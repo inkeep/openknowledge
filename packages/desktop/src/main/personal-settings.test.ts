@@ -315,6 +315,7 @@ test('a spelling change answered 503 under a code this build does not know is un
           },
         },
         startAtLogin: real.device.startAtLogin,
+        gitIdentity: real.device.gitIdentity,
         brains: real.device.brains,
         skills: real.device.skills,
         detectedSkills: real.device.detectedSkills,

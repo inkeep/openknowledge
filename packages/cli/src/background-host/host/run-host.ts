@@ -162,7 +162,11 @@ import { ossBuildFor, ossHostOrigin } from '../../brain/cli-install-kind.ts';
 import { brainRequired, missingPin } from '../../brain/routing.ts';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { catalogAccount } from '../../brain/token-subject.ts';
-import { createBrainChecks, mayBelongToLocalBrain } from '../../brain-checks/ask.ts';
+import {
+  createBrainChecks,
+  GIT_NAME_BOUND_MS,
+  mayBelongToLocalBrain,
+} from '../../brain-checks/ask.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from '../../brain-checks/helper-command.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import type { CliCloudAuth } from '../../commands/cli-auth.ts';
@@ -1755,6 +1759,7 @@ export async function runBackgroundHost(
       fields.event === 'local-endpoint.device-settings-failed' ||
       fields.event === 'local-endpoint.my-themes-failed' ||
       fields.event === 'local-endpoint.account-settings-unread' ||
+      fields.event === 'local-endpoint.account-name-unread' ||
       fields.event === 'local-endpoint.account-settings-unusable' ||
       fields.event === 'local-endpoint.account-settings-copy-unusable' ||
       fields.event === 'local-endpoint.account-settings-refused' ||
@@ -1906,6 +1911,9 @@ export async function runBackgroundHost(
             }),
           }).handle,
           ...(startAtLogin ? { startAtLogin } : {}),
+          readGitIdentity: async () => ({
+            name: await brainChecks.gitName(AbortSignal.timeout(GIT_NAME_BOUND_MS)),
+          }),
           cloud: endpointCloud,
           admitCall: () => {
             const admission = holds.admitCall('window');

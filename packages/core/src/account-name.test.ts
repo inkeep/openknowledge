@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { decideCustomName } from './account-name';
+import { decideCustomName, personNameOf } from './account-name';
+
+describe('personNameOf', () => {
+  test.each([
+    ['a name', ' Ana Ruiz ', 'Ana Ruiz'],
+    ['the email address of an account without a name', 'ana@example.test', undefined],
+    ['nothing', undefined, undefined],
+    ['blank', '  ', undefined],
+  ])('takes %s as %s', (_what, given, name) => {
+    expect(personNameOf(given)).toBe(name);
+  });
+});
 
 describe('decideCustomName', () => {
   const longEmail = `${'a'.repeat(60)}@${'b'.repeat(60)}.example.com`;

@@ -17,6 +17,7 @@ export interface EndpointCloud extends LocalEndpointCloud {
   readonly simulatedOffline: boolean;
   setSimulatedOffline(enabled: boolean): void;
   onSimulatedOfflineChange(listener: (enabled: boolean) => void): () => void;
+  onAccountUpdate(listener: () => void): () => void;
 }
 
 async function readReleaseVerdict(
@@ -45,19 +46,16 @@ async function readReleaseVerdict(
 
 const BRAIN_PATH = /^\/v1\/brains\/([^/]+)$/;
 
-function reportingDeletion(
-  call: ForwardedCall,
-  onBrainDeleted: (brainUrl: string) => void,
-): ForwardedCall {
-  const brainId = BRAIN_PATH.exec(call.address.pathname)?.[1];
-  if (call.method !== 'DELETE' || brainId === undefined) return call;
+// oxlint-disable-next-line ok/no-hand-written-api-path -- the forwarder takes raw requests and tells a window's change by its path, which a contract client cannot
+export const CLOUD_ACCOUNT_PATH = '/v1/me';
+
+function reportingSuccess(call: ForwardedCall, report: () => void): ForwardedCall {
   return {
     ...call,
     page: {
       ...call.page,
       begin: (status, headers) => {
-        if (status >= 200 && status < 300)
-          onBrainDeleted(cloudBrainBaseUrl(call.address.origin, brainId));
+        if (status >= 200 && status < 300) report();
         return call.page.begin(status, headers);
       },
     },
@@ -82,6 +80,7 @@ export function localEndpointCloud(
   const onBrainDeleted = options.onBrainDeleted ?? (() => undefined);
   let simulatingOffline = options.simulatedOffline === true;
   const simulatedOfflineListeners = new Set<(enabled: boolean) => void>();
+  const accountUpdateListeners = new Set<() => void>();
   const forwarding = createCloudForward({
     origin: cloudOrigin,
     account: auth.frontDoor,
@@ -96,6 +95,17 @@ export function localEndpointCloud(
     armDeadline: options.armRelayDeadline,
     simulatingOffline: () => simulatingOffline,
   });
+  const reportingChanges = (call: ForwardedCall): ForwardedCall => {
+    const { origin, pathname } = call.address;
+    const brainId = BRAIN_PATH.exec(pathname)?.[1];
+    if (call.method === 'DELETE' && brainId !== undefined)
+      return reportingSuccess(call, () => onBrainDeleted(cloudBrainBaseUrl(origin, brainId)));
+    if (call.method === 'PATCH' && pathname === CLOUD_ACCOUNT_PATH)
+      return reportingSuccess(call, () => {
+        for (const listener of accountUpdateListeners) listener();
+      });
+    return call;
+  };
   let releaseRead:
     | { readonly verdict: Promise<LocalCloudRelease>; readonly reading: AbortController }
     | undefined;
@@ -131,7 +141,7 @@ export function localEndpointCloud(
       auth.frontDoor.onSignedInAccountChange((origin) => {
         if (origin === cloudOrigin) listener();
       }),
-    forward: (call) => forwarding.forward(reportingDeletion(call, onBrainDeleted)),
+    forward: (call) => forwarding.forward(reportingChanges(call)),
     relay: (upgrade) => relaying.relay(upgrade),
     get simulatedOffline() {
       return simulatingOffline;
@@ -148,6 +158,10 @@ export function localEndpointCloud(
     onSimulatedOfflineChange: (listener) => {
       simulatedOfflineListeners.add(listener);
       return () => simulatedOfflineListeners.delete(listener);
+    },
+    onAccountUpdate: (listener) => {
+      accountUpdateListeners.add(listener);
+      return () => accountUpdateListeners.delete(listener);
     },
     changesArrive: (until) => relaying.changesArrive(until),
     closeRelayedSockets: () => relaying.closeRelayedSockets(),

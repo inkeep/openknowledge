@@ -20,6 +20,15 @@ export function accountName(value: unknown): string | undefined {
   return name !== undefined && name.length <= ACCOUNT_NAME_MAX_LENGTH ? name : undefined;
 }
 
+export function isEmailShapedName(name: string): boolean {
+  return /\S+@\S+/.test(name);
+}
+
+export function personNameOf(value: unknown): string | undefined {
+  const name = accountName(value);
+  return name === undefined || isEmailShapedName(name) ? undefined : name;
+}
+
 export const ACCOUNT_NAME_INVALID_MESSAGE = `Choose a name of 1 to ${ACCOUNT_NAME_MAX_LENGTH} characters, with at least one visible character and no control, line or paragraph separator, bidirectional, zero-width space, byte-order mark or stray tag characters (flag emoji are allowed)`;
 
 export const CustomAccountNameSchema = z

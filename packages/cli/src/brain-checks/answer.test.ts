@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { serveBrainQuestions } from './answer.ts';
 import type { BrainQuestion } from './questions.ts';
 
@@ -20,6 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   const locked = join(base, 'locked');
   if (existsSync(locked)) chmodSync(locked, 0o700);
   rmSync(base, { recursive: true, force: true });
@@ -43,6 +44,42 @@ function ask(question: BrainQuestion): Promise<unknown> {
     deliver({ id: 1, question });
   });
 }
+
+describe('a person’s name in Git', () => {
+  function gitSettings(text: string): void {
+    const path = join(base, 'gitconfig');
+    writeFileSync(path, text);
+    vi.stubEnv('GIT_CONFIG_GLOBAL', path);
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('GIT_CONFIG', undefined);
+    vi.stubEnv('GIT_CONFIG_COUNT', undefined);
+    vi.stubEnv('GIT_CONFIG_PARAMETERS', undefined);
+  }
+
+  test.each([
+    ['their name', '[user]\n\tname = Ana Ruiz\n', 'Ana Ruiz'],
+    ['none when none is set', '[user]\n\temail = ana@example.com\n', null],
+    ['none when it is empty', '[user]\n\tname = \n', null],
+    ['none when it cannot be shown as a name', '[user]\n\tname = "Ana\\tRuiz"\n', null],
+    ['none when Git cannot read its settings', '[user\n', null],
+  ])('is answered as %s', async (_answer, settings, name) => {
+    gitSettings(settings);
+
+    expect(await ask({ kind: 'git-name' })).toEqual({ id: 1, answer: { name } });
+  });
+
+  test('is not the one of a repository the process was started for', async () => {
+    gitSettings('[user]\n\tname = Ana Ruiz\n');
+    const repository = join(base, 'repository');
+    mkdirSync(join(repository, 'refs'), { recursive: true });
+    mkdirSync(join(repository, 'objects'));
+    writeFileSync(join(repository, 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(join(repository, 'config'), '[user]\n\tname = Somebody Else\n');
+    vi.stubEnv('GIT_DIR', repository);
+
+    expect(await ask({ kind: 'git-name' })).toEqual({ id: 1, answer: { name: 'Ana Ruiz' } });
+  });
+});
 
 test('a folder that is gone is answered as having no real path', async () => {
   expect(await askRealPath(join(base, 'gone', 'notes'))).toEqual({ id: 1, answer: { path: null } });

@@ -14,7 +14,7 @@ import {
   SingleFileNotMarkdownError,
   type SingleFileOpenPlan,
 } from '@inkeep/openknowledge-server';
-import { folderDiagnosticsAtStart } from '../settings-at-start.ts';
+import { folderSettingsAtStart } from '../settings-at-start.ts';
 import {
   type OpenTargetOptions,
   type OpenTargetOutcome,
@@ -179,7 +179,7 @@ async function runSingleFileBrowserOpen(
 
   try {
     booted = await bootStartServer({
-      ...folderDiagnosticsAtStart(),
+      ...folderSettingsAtStart(),
       cwd: brainDir,
       host: DEFAULT_SERVER_HOST,
       port: 0,

@@ -113,6 +113,7 @@ export function accountSettingsCopyPath(paths: BackgroundHostPaths): string {
 
 export const AccountSettingsCopySchema = z.object({
   accountId: z.string().min(1),
+  accountName: z.string().min(1).optional().catch(undefined),
   readAt: z.iso.datetime(),
   answer: z.unknown(),
 });
@@ -130,28 +131,24 @@ export type AccountSettingsCopyRead =
       readonly reading: AccountSettingsReading;
     };
 
-function decodedCopy(text: string): AccountSettingsCopyRead {
+function storedCopy(text: string): AccountSettingsCopy | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { kind: 'unusable' };
+    return undefined;
   }
-  const copy = AccountSettingsCopySchema.safeParse(parsed);
-  if (!copy.success) return { kind: 'unusable' };
-  const reading = readAccountSettingsAnswer(copy.data.answer);
+  return AccountSettingsCopySchema.safeParse(parsed).data;
+}
+
+function decodedCopy(text: string): AccountSettingsCopyRead {
+  const copy = storedCopy(text);
+  if (copy === undefined) return { kind: 'unusable' };
+  const { accountId, readAt, answer } = copy;
+  const reading = readAccountSettingsAnswer(answer);
   if (reading === undefined)
-    return {
-      kind: 'unusable',
-      accountId: copy.data.accountId,
-      fields: accountSettingsAnswerIssues(copy.data.answer),
-    };
-  return {
-    kind: 'copy',
-    accountId: copy.data.accountId,
-    readAt: copy.data.readAt,
-    reading,
-  };
+    return { kind: 'unusable', accountId, fields: accountSettingsAnswerIssues(answer) };
+  return { kind: 'copy', accountId, readAt, reading };
 }
 
 function copyThatCannotBeRead(error: unknown): AccountSettingsCopyRead {
@@ -178,6 +175,21 @@ function readAccountSettingsCopySync(paths: BackgroundHostPaths): AccountSetting
     return copyThatCannotBeRead(error);
   }
   return decodedCopy(text);
+}
+
+export async function readStoredAccountSettingsCopy(
+  paths: BackgroundHostPaths,
+): Promise<AccountSettingsCopy | undefined> {
+  const text = await readFile(accountSettingsCopyPath(paths), 'utf8').catch(() => undefined);
+  return text === undefined ? undefined : storedCopy(text);
+}
+
+export function readAccountNameAtStart(paths: BackgroundHostPaths): string | undefined {
+  try {
+    return storedCopy(readFileSync(accountSettingsCopyPath(paths), 'utf8'))?.accountName;
+  } catch {
+    return undefined;
+  }
 }
 
 type StartupName = AccountSettingName | DeviceSettingName;

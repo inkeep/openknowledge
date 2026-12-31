@@ -67,6 +67,7 @@ export const BrainQuestionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('place'), folder: z.string(), discovery: DiscoverySchema }),
   z.object({ kind: z.literal('real-path'), path: z.string() }),
   z.object({ kind: z.literal('folder-answer'), folder: z.string() }),
+  z.object({ kind: z.literal('git-name') }),
   z.object({ kind: z.literal('name-candidates'), discovery: DiscoverySchema }),
   z.object({
     kind: z.literal('name-brains'),
@@ -136,6 +137,7 @@ export interface BrainAnswers {
   readonly place: FolderPlace;
   readonly 'real-path': { readonly path: string | null };
   readonly 'folder-answer': { readonly listed: boolean };
+  readonly 'git-name': { readonly name: string | null };
   readonly 'name-candidates': {
     readonly candidates: readonly LocalBrainNameCandidate[];
     readonly bindingRefusal?: string;
@@ -220,6 +222,7 @@ export const BRAIN_ANSWER_SCHEMAS: {
   place: PlaceSchema,
   'real-path': z.object({ path: z.string().nullable() }),
   'folder-answer': z.object({ listed: z.boolean() }),
+  'git-name': z.object({ name: z.string().nullable() }),
   'name-candidates': z.object({
     candidates: z.array(z.object({ projectId: ResourceIdSchemas.brain, rootPath: z.string() })),
     bindingRefusal: z.string().optional(),

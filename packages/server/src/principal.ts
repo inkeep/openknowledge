@@ -8,16 +8,18 @@ import {
   mintLocalPrincipalId,
   type Principal,
 } from '@inkeep/openknowledge-core';
+import { accountName } from '@inkeep/openknowledge-core/account-name';
 import {
   principalCreatedAtOf,
   type StoredPrincipalIdentitySchema,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
+import type { FolderGitRead } from '@inkeep/openknowledge-core/git-repository';
 import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import type { z } from 'zod';
 import { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
 import { getLocalDir } from './config/paths.ts';
-import { prepareGitConfigProbe } from './folder-git-probe.ts';
+import { prepareGitConfigProbe, prepareUserGitConfigProbe } from './folder-git-probe.ts';
 import { checkSymlinkLeaf } from './fs-safety.ts';
 import { tracedAtomicFs, tracedMkdir, tracedRm, tracedWriteFile } from './fs-traced.ts';
 import { sanitizeGitIdentity } from './git-identity-sanitize.ts';
@@ -170,8 +172,7 @@ function isUnsetKeyExit(error: unknown): boolean {
   );
 }
 
-async function readGitConfigValue(brainDir: string, key: string): Promise<string | null> {
-  const read = prepareGitConfigProbe(brainDir, ['config', '--get', key]);
+async function gitConfigValue(read: FolderGitRead | null): Promise<string | null> {
   if (read === null) return null;
   try {
     const { stdout } = await execFileAsync(
@@ -191,18 +192,39 @@ async function readGitConfigValue(brainDir: string, key: string): Promise<string
   }
 }
 
+const GIT_NAME_PROBE = ['config', '--get', 'user.name'] as const;
+const GIT_EMAIL_PROBE = ['config', '--get', 'user.email'] as const;
+
 async function readGitConfig(
   brainDir: string,
 ): Promise<{ name: string | null; email: string | null }> {
   try {
     const [name, email] = await Promise.all([
-      readGitConfigValue(brainDir, 'user.name'),
-      readGitConfigValue(brainDir, 'user.email'),
+      gitConfigValue(prepareGitConfigProbe(brainDir, GIT_NAME_PROBE)),
+      gitConfigValue(prepareGitConfigProbe(brainDir, GIT_EMAIL_PROBE)),
     ]);
     return { name, email };
   } catch {
     return { name: null, email: null };
   }
+}
+
+export async function readUserGitName(): Promise<string | null> {
+  try {
+    const name = await gitConfigValue(prepareUserGitConfigProbe(GIT_NAME_PROBE));
+    return name === null ? null : (accountName(sanitizeGitIdentity(name)) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export function principalNamed(
+  principal: LocalPrincipal,
+  name: string | undefined,
+): LocalPrincipal {
+  return name === undefined
+    ? principal
+    : { ...principal, displayName: name, display_name: name, source: 'chosen' };
 }
 
 export async function loadPrincipal(

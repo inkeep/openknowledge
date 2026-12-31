@@ -11,6 +11,7 @@ import {
   LOCAL_CLOUD_RELEASE_PATH,
   LOCAL_DEVICE_BRAIN_SETTINGS_PATH,
   LOCAL_DEVICE_DETECTED_SKILLS_PATH,
+  LOCAL_DEVICE_GIT_IDENTITY_PATH,
   LOCAL_DEVICE_SETTINGS_PATH,
   LOCAL_DEVICE_SKILLS_PATH,
   LOCAL_DEVICE_START_AT_LOGIN_PATH,
@@ -97,6 +98,7 @@ import { isUploadPartRoute } from './upload-routes.ts';
 
 type LocalAccount = LocalEndpointHandlerOutputs['account']['get'];
 type LocalCloudRelease = LocalEndpointHandlerOutputs['cloudRelease']['get'];
+type LocalGitIdentity = LocalEndpointHandlerOutputs['device']['gitIdentity']['get'];
 type LoginRegistrationAnswer = z.input<typeof StartAtLoginSchema>;
 
 export type LocalEndpointStartAtLoginChange =
@@ -175,6 +177,7 @@ export type LocalEndpointLogEvent =
   | { readonly event: 'local-endpoint.my-settings-failed'; readonly failure: string }
   | { readonly event: 'local-endpoint.my-themes-failed'; readonly failure: string }
   | { readonly event: 'local-endpoint.account-settings-unread'; readonly reason: string }
+  | { readonly event: 'local-endpoint.account-name-unread'; readonly reason: string }
   | { readonly event: 'local-endpoint.account-settings-unusable'; readonly fields: string }
   | { readonly event: 'local-endpoint.account-settings-copy-unusable'; readonly fields: string }
   | { readonly event: 'local-endpoint.account-settings-uncopied'; readonly failure: string }
@@ -265,6 +268,8 @@ interface EndpointResponse extends Writable {
 
 export type LocalEndpointDeviceSkills = (request: Request) => Promise<Response | undefined>;
 
+type ReadGitIdentity = () => Promise<LocalGitIdentity>;
+
 type EndpointRoute =
   | {
       readonly kind: 'brains';
@@ -291,6 +296,7 @@ type EndpointRoute =
       readonly method: 'GET' | 'PUT';
       readonly startAtLogin: LocalEndpointStartAtLogin;
     }
+  | { readonly kind: 'git-identity'; readonly read: ReadGitIdentity }
   | { readonly kind: 'my-themes-list'; readonly query: string }
   | { readonly kind: 'my-theme-get'; readonly themeId: string }
   | {
@@ -452,6 +458,7 @@ function routeOf(
     deviceBrainSettings,
     deviceSkills,
     startAtLogin,
+    readGitIdentity,
   }: {
     readonly cloud?: LocalEndpointCloud;
     readonly deleteBrain?: DeleteThisComputersBrain;
@@ -459,6 +466,7 @@ function routeOf(
     readonly deviceBrainSettings?: LocalEndpointDeviceBrainSettings;
     readonly deviceSkills?: LocalEndpointDeviceSkills;
     readonly startAtLogin?: LocalEndpointStartAtLogin;
+    readonly readGitIdentity?: ReadGitIdentity;
   },
 ): EndpointRoute {
   const path = (target ?? '').split('?', 1)[0];
@@ -489,6 +497,8 @@ function routeOf(
     path === LOCAL_DEVICE_START_AT_LOGIN_PATH
   )
     return { kind: 'start-at-login', method, startAtLogin };
+  if (readGitIdentity && method === 'GET' && path === LOCAL_DEVICE_GIT_IDENTITY_PATH)
+    return { kind: 'git-identity', read: readGitIdentity };
   if (deviceBrainSettings && (method === 'GET' || method === 'PATCH')) {
     const segment = brainKeySegmentOf(path ?? '');
     if (segment !== undefined) {
@@ -1307,6 +1317,7 @@ export async function startLocalEndpoint(options: {
   readonly deviceBrainSettings?: LocalEndpointDeviceBrainSettings;
   readonly deviceSkills?: LocalEndpointDeviceSkills;
   readonly startAtLogin?: LocalEndpointStartAtLogin;
+  readonly readGitIdentity?: ReadGitIdentity;
   readonly mySettings: LocalEndpointMySettings;
   readonly cloud?: LocalEndpointCloud;
   readonly admitCall?: () => (() => void) | 'ending';
@@ -1463,6 +1474,10 @@ export async function startLocalEndpoint(options: {
     }
     if (route.kind === 'start-at-login') {
       void answerStartAtLogin(route, request, response, options.event);
+      return;
+    }
+    if (route.kind === 'git-identity') {
+      void route.read().then((identity) => answerJson(response, identity));
       return;
     }
     if (route.kind === 'my-settings') {

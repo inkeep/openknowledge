@@ -131,6 +131,16 @@ describe('buildAwarenessUser — state (c): principal.source === "synthesized"',
   });
 });
 
+describe('buildAwarenessUser — a name the person chose', () => {
+  test('publishes the name and principalId though the computer has none of its own for them', () => {
+    const user = buildAwarenessUser({
+      principal: { ...synthesizedPrincipal, displayName: 'Ana Ruiz', source: 'chosen' },
+      identity,
+    });
+    expect(user).toMatchObject({ name: 'Ana Ruiz', principalId: 'principal-synth-1' });
+  });
+});
+
 describe('buildAwarenessUser — authenticated cloud principal', () => {
   test('publishes the server display name, deterministic color, and principalId', () => {
     const user = buildAwarenessUser({ principal: authenticatedPrincipal, identity });

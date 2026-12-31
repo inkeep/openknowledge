@@ -694,6 +694,26 @@ async function startingPlaceUnansweredAtTheLimit(
   return { asks, children };
 }
 
+test('a Git that has not answered at the limit gives no name', async () => {
+  const read = await heldRead(home);
+  reads.push(read);
+  const { checks } = checksWith(
+    {
+      [STAND_IN_ENV.name]: '',
+      [STAND_IN_ENV.kind]: 'git-name',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    { bound: heldBounds().bound },
+  );
+  const limit = new AbortController();
+
+  const asked = checks.gitName(limit.signal);
+  await read.engaged();
+  limit.abort();
+
+  expect(await asked).toBeNull();
+});
+
 test('which brain a folder belongs to goes unanswered at the limit, and a new helper answers it when it is asked again right away', async () => {
   const { asks, children } = await startingPlaceUnansweredAtTheLimit({ exitWait: neverEnds });
   expect(await asks()).toBeDefined();

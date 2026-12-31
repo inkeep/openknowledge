@@ -1,5 +1,10 @@
 import * as z from 'zod';
 import {
+  ACCOUNT_NAME_INVALID_MESSAGE,
+  ACCOUNT_NAME_MAX_LENGTH,
+  accountName,
+} from '../account-name.ts';
+import {
   agentNewChatSettingsSchema,
   newChatSettingsDocumentSchema,
 } from '../acp/new-chat-settings/index.ts';
@@ -350,6 +355,20 @@ const emailsSubscribedToMarketing = defineSetting({
     'Whether you signed up for marketing emails in OpenKnowledge. Unsubscribing by email leaves this value unchanged. Editing it does not change your mailing list subscription.',
 });
 
+const personName = defineSetting({
+  name: 'person.name',
+  per: ['device'],
+  schema: z
+    .string()
+    .trim()
+    .max(ACCOUNT_NAME_MAX_LENGTH, { abort: true })
+    .refine((name) => accountName(name) !== undefined, { error: ACCOUNT_NAME_INVALID_MESSAGE })
+    .nullable(),
+  default: null,
+  description:
+    'Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts.',
+});
+
 const graphUrlNodesDocked = defineSetting({
   name: 'graph.urlNodesDocked',
   per: ['device'],
@@ -450,6 +469,7 @@ export const SETTINGS = [
   agentsSkipSetupPrompt,
   agentsTrustedBrains,
   emailsSubscribedToMarketing,
+  personName,
   graphUrlNodesDocked,
   graphUrlNodesFullscreen,
   graphSkillNodesFullscreen,

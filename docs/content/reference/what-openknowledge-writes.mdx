@@ -181,7 +181,7 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 
 | Path under the app's home folder | Contents |
 | --- | --- |
-| `background/account-settings.json` | Cached account preferences. Signing out removes this copy. |
+| `background/account-settings.json` | Your account's name and cached account preferences. Signing out removes this copy. |
 | `federated-mcp.json`, `run/` | Sign-in information and temporary connection files. Windows uses `run/cloud-token.key`. |
 | `run/agent-ca-<pid>.pem` | Public certificates for agents when your computer trusts extra roots. The process removes its file on exit. Later writes clean up complete or partial copies whose process ID is no longer in use. |
 | `daemon/` | Folder sync records. |

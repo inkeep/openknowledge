@@ -2,6 +2,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import type { OutgoingHttpHeaders } from 'node:http';
 import { dirname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
+import { personNameOf } from '@inkeep/openknowledge-core/account-name';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { type PollingState, pollInterval } from '@inkeep/openknowledge-core/cloud-constants';
 import {
@@ -31,6 +32,7 @@ import {
   readAccountSettingsAnswer,
   readAccountSettingsCopy,
   readSavedThemeRecord,
+  readStoredAccountSettingsCopy,
 } from '@inkeep/openknowledge-core/server';
 import {
   ACCOUNT_SETTINGS,
@@ -54,7 +56,7 @@ import {
 } from '@inkeep/openknowledge-core/user-settings-api';
 import { atomicWriteFile } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { z } from 'zod';
-import type { EndpointCloud } from './cloud.ts';
+import { CLOUD_ACCOUNT_PATH, type EndpointCloud } from './cloud.ts';
 import { failureCode } from './failure-code.ts';
 import type { EndpointPage, LocalEndpointLogEvent } from './local-endpoint.ts';
 import type {
@@ -77,6 +79,8 @@ const CLOUD_ACCOUNT_SETTINGS_PATH = '/v1/me/settings';
 const CLOUD_SAVED_THEMES_PATH = '/v1/me/settings/themes';
 
 export const ACCOUNT_SETTINGS_CALL_MS = 10_000;
+
+export const ACCOUNT_NAME_READ_MS = 24 * 60 * 60 * 1000;
 
 const PAGE_WAIT_MARGIN_MS = 5_000;
 
@@ -107,6 +111,7 @@ interface AccountState {
   readonly accountId: string;
   attempt: 'none' | 'reached' | 'failed';
   inDoubt: boolean;
+  nameReadAt: number | undefined;
   pass: Promise<boolean> | undefined;
   refresh: Promise<boolean> | undefined;
 }
@@ -141,6 +146,8 @@ interface CloudRequest {
 }
 
 const READ_SETTINGS: CloudRequest = { method: 'GET', path: CLOUD_ACCOUNT_SETTINGS_PATH };
+
+const READ_ACCOUNT: CloudRequest = { method: 'GET', path: CLOUD_ACCOUNT_PATH };
 
 function listThemesRequest({ cursor, limit }: MyThemesPage): CloudRequest {
   return {
@@ -481,6 +488,7 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
   let state: AccountState | undefined;
   let jobs: Promise<unknown> = Promise.resolve();
   let copyWork: Promise<unknown> = Promise.resolve();
+  let nameWork: Promise<void> = Promise.resolve();
   let lastView: string | undefined;
   let streamsOpen = 0;
   let polling: PollingState = 'active';
@@ -525,7 +533,14 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
 
   const stateFor = (accountId: string): AccountState => {
     if (state?.accountId !== accountId)
-      state = { accountId, attempt: 'none', inDoubt: false, pass: undefined, refresh: undefined };
+      state = {
+        accountId,
+        attempt: 'none',
+        inDoubt: false,
+        nameReadAt: undefined,
+        pass: undefined,
+        refresh: undefined,
+      };
     return state;
   };
 
@@ -586,32 +601,56 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
       await announceInLock();
     });
 
+  const storedCopyOf = async (accountId: string): Promise<AccountSettingsCopy | undefined> => {
+    const copy = await readStoredAccountSettingsCopy(paths);
+    return copy?.accountId === accountId ? copy : undefined;
+  };
+
+  const saveCopy = async (copy: AccountSettingsCopy): Promise<boolean> => {
+    try {
+      await mkdir(dirname(copyPath), { recursive: true, mode: 0o700 });
+      await atomicWriteFile(copyPath, `${JSON.stringify(copy)}\n`, { mode: 0o600 });
+      return true;
+    } catch (error) {
+      notCopied(error);
+      return false;
+    }
+  };
+
   const writeCopy = (accountId: string, answer: unknown): Promise<boolean> =>
     underCopyLock(async () => {
       const current = await who();
       if (current.kind !== 'account' || current.accountId !== accountId) return false;
       const held = stateFor(accountId);
-      const copy: AccountSettingsCopy = {
+      const before = await storedCopyOf(accountId);
+      const saved = await saveCopy({
         accountId,
+        accountName: before?.accountName,
         readAt: new Date(now()).toISOString(),
         answer,
-      };
-      try {
-        await mkdir(dirname(copyPath), { recursive: true, mode: 0o700 });
-        await atomicWriteFile(copyPath, `${JSON.stringify(copy)}\n`, { mode: 0o600 });
-        held.attempt = 'reached';
-      } catch (error) {
-        notCopied(error);
-        held.attempt = 'failed';
-      }
+      });
+      held.attempt = saved ? 'reached' : 'failed';
       await announceInLock();
-      return held.attempt === 'reached';
+      if (saved) readNameInTurn(held, before === undefined ? 'now' : 'when-due');
+      return saved;
+    });
+
+  const writeName = (accountId: string, name: string | undefined): Promise<boolean> =>
+    underCopyLock(async () => {
+      const copy = await storedCopyOf(accountId);
+      return copy !== undefined && saveCopy({ ...copy, accountName: name });
     });
 
   const unread = (reason: string) =>
     event(
       { event: 'local-endpoint.account-settings-unread', reason },
       'the background process could not read or change the account’s settings',
+    );
+
+  const nameUnread = (reason: string) =>
+    event(
+      { event: 'local-endpoint.account-name-unread', reason },
+      'the background process could not read the account’s name',
     );
 
   const copyUnusable = (copy: UnusableAccountCopy) =>
@@ -730,6 +769,22 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
       page,
     });
     return promise;
+  };
+
+  const readNameInTurn = (held: AccountState, when: 'when-due' | 'now'): void => {
+    nameWork = nameWork.then(async () => {
+      if (when === 'now') held.nameReadAt = undefined;
+      const { accountId, nameReadAt } = held;
+      const askedAt = now();
+      if (nameReadAt !== undefined && askedAt - nameReadAt < ACCOUNT_NAME_READ_MS) return;
+      const outcome = await callCloud(accountId, READ_ACCOUNT);
+      const account = successBodyOf(outcome);
+      if (account === undefined) {
+        if (outcome.kind !== 'another-account') nameUnread(unreadReason(outcome));
+        return;
+      }
+      if (await writeName(accountId, personNameOf(account.name))) held.nameReadAt = askedAt;
+    });
   };
 
   const runRefresh = async (held: AccountState): Promise<boolean> => {
@@ -1346,6 +1401,10 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
     void rearm();
   });
 
+  const stopAccountUpdates = cloud.onAccountUpdate(() => {
+    if (state !== undefined) readNameInTurn(state, 'now');
+  });
+
   const stopOfflineChanges = cloud.onSimulatedOfflineChange((enabled) => {
     void underCopyLock(announceInLock);
     if (!enabled) void check({ firstRead: false });
@@ -1375,9 +1434,11 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
       timerGeneration += 1;
       cancelTimer();
       stopAccountChanges();
+      stopAccountUpdates();
       stopOfflineChanges();
       for (const end of callsInFlight) end();
       await jobs;
+      await nameWork;
       await copyWork;
       thisComputers.close();
     },

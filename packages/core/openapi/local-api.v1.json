@@ -2685,6 +2685,40 @@
             "required": ["value", "source", "capabilities"],
             "description": "Keyed by Cloud or local brain ID: whether AI agents started in that brain’s folder on this device may use the agent config files it holds. A brain without an answer asks the first time it holds any."
           },
+          "person.name": {
+            "x-openknowledge-omitted-when": "not_supported",
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Active value for this setting."
+              },
+              "source": {
+                "type": "string",
+                "description": "`default` means nothing saved, `chosen` a saved choice. An invalid value (`unusable`), ungrouped local key (`misplaced`) or unreadable local file (`unreadable`) uses the default. Other sources may appear.",
+                "x-extensible-enum": ["default", "chosen", "unusable", "misplaced", "unreadable"],
+                "examples": ["default", "chosen", "unusable", "misplaced", "unreadable"]
+              },
+              "capabilities": {
+                "$ref": "#/components/schemas/LocalDeviceSettingCapabilities"
+              },
+              "problem": {
+                "x-openknowledge-omitted-when": "not_applicable",
+                "description": "Local file error blocking edits to this settings group. Omitted when the entire file is unreadable.",
+                "$ref": "#/components/schemas/SettingsFileProblem"
+              }
+            },
+            "required": ["value", "source", "capabilities"],
+            "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts."
+          },
           "graph.urlNodesDocked": {
             "x-openknowledge-omitted-when": "not_supported",
             "type": "object",
@@ -3011,6 +3045,17 @@
         },
         "required": ["chosen"],
         "additionalProperties": false
+      },
+      "LocalGitIdentity": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Your Git `user.name`, or `null` if Git is not installed, does not answer, or has no name that OpenKnowledge can show.",
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["name"],
+        "description": "Who you are in the Git settings on this computer."
       },
       "LocalDeviceBrainSettings": {
         "type": "object",
@@ -11565,6 +11610,18 @@
                         },
                         "description": "Keyed by Cloud or local brain ID: whether AI agents started in that brain’s folder on this device may use the agent config files it holds. A brain without an answer asks the first time it holds any."
                       },
+                      "person.name": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 120
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts."
+                      },
                       "graph.urlNodesDocked": {
                         "type": "boolean",
                         "description": "Whether the docked Graph shows a node for each external URL linked from a document."
@@ -11615,6 +11672,7 @@
                         "agents.inMenus",
                         "agents.skipSetupPrompt",
                         "agents.trustedBrains",
+                        "person.name",
                         "graph.urlNodesDocked",
                         "graph.urlNodesFullscreen",
                         "graph.skillNodesFullscreen",
@@ -11852,6 +11910,68 @@
             "text": "Requires the desktop background process. The local brain server returns `404`."
           },
           "idempotent": true
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ]
+      }
+    },
+    "/v1/local/device/git-identity": {
+      "get": {
+        "operationId": "local_device_gitIdentity_get",
+        "summary": "Read your name in Git",
+        "description": "Reads the settings Git uses for you outside any repository. Local brains use this name when neither your account nor the device setting `person.name` gives one, except a brain whose own repository sets another.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
+        "tags": ["Device"],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalGitIdentity"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Status403"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "421": {
+            "$ref": "#/components/responses/Status421"
+          },
+          "503": {
+            "description": "The desktop background process is shutting down. The operation did not start. The response has no body."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          }
+        },
+        "security": [
+          {
+            "OkLocalCapability": []
+          }
+        ],
+        "x-stability-level": "beta",
+        "x-openknowledge": {
+          "effect": "read",
+          "permission": {
+            "requires": {
+              "kind": "local-endpoint",
+              "states": []
+            },
+            "text": "Requires the desktop background process. The local brain server returns `404`."
+          }
         },
         "parameters": [
           {

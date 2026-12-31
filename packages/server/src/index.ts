@@ -589,6 +589,8 @@ export {
   type LocalPrincipalNotReplacedStage,
   LocalPrincipalUnreadableError,
   loadPrincipal,
+  principalNamed,
+  readUserGitName,
 } from './principal.ts';
 export { isProcessAlive, isValidLockPid } from './process-alive.ts';
 export {

@@ -36,7 +36,12 @@ export function buildAwarenessUser({
   principal,
   identity,
 }: BuildAwarenessUserInput): AwarenessUserPayload {
-  if (principal && (principal.source === 'git_config' || principal.source === 'authenticated')) {
+  if (
+    principal &&
+    (principal.source === 'git_config' ||
+      principal.source === 'authenticated' ||
+      principal.source === 'chosen')
+  ) {
     const color = colorFromSeed(principal.id, HUMAN_COLORS);
     return {
       type: 'human' as const,

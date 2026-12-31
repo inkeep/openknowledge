@@ -120,6 +120,13 @@ diagnostics:
   record: false
 ```
 
+While you're signed in to the desktop app, local brains call you by your account's name. When you're signed out, or your account has no name, they use the name in your Git settings, or another one you save in `settings.yml`. A brain that's running takes a new name the next time its server starts.
+
+```yaml
+person:
+  name: Ana Ruiz
+```
+
 The file tree menu saves choices per brain in `settings.yml` under `brains`. If editing by hand, keep the entire brain identifier as one key. Nest `showHidden`, `sortOrder`, `nameOrder` and `sortReverse` under `files` inside that entry.
 
 ## Menu bar or tray icon

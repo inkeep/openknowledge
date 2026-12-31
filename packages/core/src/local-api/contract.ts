@@ -23,6 +23,7 @@ import { localDeviceDetectedSkillsContract, localDeviceSkillsContract } from './
 import { localDocNoticesContract, localDocumentsContract } from './documents.ts';
 import { mergeOperationFamilies } from './families.ts';
 import { localFolderSyncContract } from './folder-sync.ts';
+import { getLocalGitIdentity } from './git-identity.ts';
 import { getLocalMySettings, updateLocalMySettings } from './me-settings.ts';
 import {
   createLocalMySettingsTheme,
@@ -131,6 +132,7 @@ export type LocalEndpointContract = {
   device: {
     settings: { get: typeof getLocalDeviceSettings; update: typeof updateLocalDeviceSettings };
     startAtLogin: { get: typeof getLocalStartAtLogin; replace: typeof updateLocalStartAtLogin };
+    gitIdentity: { get: typeof getLocalGitIdentity };
     brains: {
       settings: {
         get: typeof getLocalDeviceBrainSettings;
@@ -162,6 +164,7 @@ export const localEndpointContract = withErrorTypes<LocalEndpointContract>({
   device: {
     settings: { get: getLocalDeviceSettings, update: updateLocalDeviceSettings },
     startAtLogin: { get: getLocalStartAtLogin, replace: updateLocalStartAtLogin },
+    gitIdentity: { get: getLocalGitIdentity },
     brains: {
       settings: { get: getLocalDeviceBrainSettings, update: updateLocalDeviceBrainSettings },
     },

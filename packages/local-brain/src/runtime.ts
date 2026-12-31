@@ -15,6 +15,7 @@ import {
   OBSERVER_SYNC_ORIGIN,
   type Principal,
   pairedStagedWritePublisher,
+  principalNamed,
   type ResidentRemoval,
   scopedDeleteSourceAtMove,
   scopedRestoreTarget,
@@ -77,6 +78,7 @@ import { watcherReportsSavedFolders } from './saved-folder-reports.ts';
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly loadPrincipal?: never;
   readonly projectDir: string;
+  readonly personName?: string;
   readonly resident: (path: DocumentPath) => Promise<Y.Doc | undefined>;
   readonly residentDocuments?: () => ReadonlyMap<string, Y.Doc> | undefined;
   readonly openPages?: () => readonly DocumentPath[];
@@ -192,7 +194,9 @@ export async function openLocalBrainRuntime(
 ): Promise<LocalBrainRuntime> {
   let principalLoad: ReturnType<typeof loadPrincipal> | undefined;
   const loadLocalPrincipal = (): ReturnType<typeof loadPrincipal> => {
-    principalLoad ??= loadPrincipal(options.projectDir);
+    principalLoad ??= loadPrincipal(options.projectDir).then((principal) =>
+      principalNamed(principal, options.personName),
+    );
     return principalLoad;
   };
   const brain = await openLocalBrain({ ...options, loadPrincipal: loadLocalPrincipal });

@@ -42,9 +42,9 @@ export function prepareGitConfigProbe(
 
 export function prepareUserGitConfigProbe(
   args: readonly string[],
-  inspection: GitFolderInspection,
+  inspection?: GitFolderInspection,
 ): FolderGitRead | null {
-  return withUserGitConfig(prepareUserGitRead(args, inspection.repository?.gitDir));
+  return withUserGitConfig(prepareUserGitRead(args, inspection?.repository?.gitDir));
 }
 
 function withUserGitConfig(read: FolderGitRead | null): FolderGitRead | null {

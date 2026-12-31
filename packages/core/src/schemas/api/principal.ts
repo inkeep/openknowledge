@@ -4,11 +4,11 @@ import { responseEnum } from '../../public-api/response-enum.ts';
 import { httpsImageUrl } from '../../public-api/schemas.ts';
 import { readingHyphenatedSpellings } from './earlier-spellings.ts';
 
-const PRINCIPAL_SOURCES = ['git_config', 'authenticated', 'synthesized'] as const;
+const PRINCIPAL_SOURCES = ['git_config', 'chosen', 'authenticated', 'synthesized'] as const;
 
 const principalSourceAnswer = responseEnum(PRINCIPAL_SOURCES, {
   description:
-    '`authenticated` for a signed-in account, `git_config` for a local identity taken from Git, `synthesized` for a generated local identity.',
+    '`authenticated` for a signed-in account, `git_config` for a local identity taken from Git, `chosen` for one with the name of your account or the one typed in Settings, `synthesized` for a generated local identity.',
 });
 
 const storedPrincipalSource = readingHyphenatedSpellings(

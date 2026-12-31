@@ -70,6 +70,7 @@ import {
   loadPrincipal,
   lockKindFromEnv,
   prepareBrainLogsDir,
+  principalNamed,
   readServerLock,
   reclaimRecordedPublishCopies,
   resolveHostDocumentFile,
@@ -148,6 +149,7 @@ export interface LocalFolderBrainOptions {
   readonly recordingEnabled?: () => boolean;
   readonly diagnosticsRecord: DeviceSettingValue<'diagnostics.record'>;
   readonly initialName?: string;
+  readonly personName?: string;
   readonly onCloseStep?: CloseStepObserver;
   readonly contentDir: string;
   readonly brainDir?: string;
@@ -469,6 +471,7 @@ async function openLocalFolderBrain(
   try {
     localBrain = await openLocalBrainRuntime({
       initialName: options.initialName,
+      personName: options.personName,
       attributeChange: (relPath) => agentFileClaims.creditFor(relPath),
       folder: contentDir,
       projectDir: brainDir,
@@ -684,7 +687,8 @@ async function openLocalFolderBrain(
     if (failedWrites !== undefined) await documentNotices.observe('write_failed', failedWrites);
     if (unreadableFiles !== undefined) await documentNotices.observe('not_utf8', unreadableFiles);
     await updateNotWrittenNotices();
-    principal = local.principal ?? (await loadPrincipal(brainDir));
+    principal =
+      local.principal ?? principalNamed(await loadPrincipal(brainDir), options.personName);
     if (local.storage.skillImports !== undefined)
       await carryOverSkillsLock(brainDir, local.storage.skillImports);
     removedDocs.restore((path) => local.storage.docRegistry.idForPath(path) !== undefined);

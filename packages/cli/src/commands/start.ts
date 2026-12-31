@@ -4,7 +4,7 @@ import {
   resolveServerReuse,
   type ServerReuseInfo,
 } from '@inkeep/openknowledge-server/server-discovery';
-import { folderDiagnosticsAtStart } from '../settings-at-start.ts';
+import { folderSettingsAtStart } from '../settings-at-start.ts';
 
 export {
   resolveServerReuse,
@@ -382,6 +382,7 @@ interface BootStartServerOptions {
   readonly startedByBackgroundProcess?: boolean;
   readonly diagnosticsRecord: DeviceSettingValue<'diagnostics.record'>;
   readonly skipAgedDiagnosticsCleanup?: true;
+  readonly personName?: string;
   initialName?: string;
   cwd: string;
   host: string;
@@ -491,6 +492,7 @@ async function bootStoreBackedStart(
         }),
     ...(process.env.OK_TEST_ENABLE_ROUTES === '1' ? { enableTestRoutes: true } : {}),
     initialName: opts.initialName,
+    personName: opts.personName,
     reimportMissingDatabase: opts.reimportMissingDatabase === true,
     ...(opts.onInitialImportStart ? { onInitialImportStart: opts.onInitialImportStart } : {}),
     ...(opts.onImportProgress ? { onImportProgress: opts.onImportProgress } : {}),
@@ -906,7 +908,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
   try {
     booted = await bootStartServer({
       startedByBackgroundProcess: opts.okCloudHostChild !== undefined,
-      ...folderDiagnosticsAtStart(),
+      ...folderSettingsAtStart(),
       initialName: opts.initialName,
       reimportMissingDatabase: opts.reimport === true,
       ...(attemptFile === undefined

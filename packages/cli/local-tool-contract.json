@@ -5436,6 +5436,9 @@
           "--op.set.links.trustedComputers": {
             "type": "string"
           },
+          "--op.set.person.name": {
+            "type": "string"
+          },
           "--op.set.skills.dockExpanded": {
             "type": "boolean"
           },
@@ -5667,6 +5670,9 @@
             "type": "boolean"
           },
           "--op.set.links.trustedComputers": {
+            "type": "string"
+          },
+          "--op.set.person.name": {
             "type": "string"
           },
           "--op.set.skills.dockExpanded": {
@@ -49833,6 +49839,7 @@
                         "agents.inMenus",
                         "agents.skipSetupPrompt",
                         "agents.trustedBrains",
+                        "person.name",
                         "graph.urlNodesDocked",
                         "graph.urlNodesFullscreen",
                         "graph.skillNodesFullscreen",
@@ -49909,6 +49916,17 @@
                           "type": "string"
                         },
                         "type": "array"
+                      },
+                      "person.name": {
+                        "anyOf": [
+                          {
+                            "maxLength": 120,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "skills.dockExpanded": {
                         "type": "boolean"
@@ -50981,6 +50999,115 @@
                           "type": "string"
                         },
                         "type": "array"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "source",
+                      "capabilities"
+                    ],
+                    "type": "object",
+                    "x-openknowledge-omitted-when": "not_supported"
+                  },
+                  "person.name": {
+                    "properties": {
+                      "capabilities": {
+                        "additionalProperties": true,
+                        "properties": {
+                          "change": {
+                            "properties": {
+                              "allowed": {
+                                "type": "boolean"
+                              },
+                              "reasons": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "allowed",
+                              "reasons"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "change"
+                        ],
+                        "type": "object"
+                      },
+                      "problem": {
+                        "properties": {
+                          "column": {
+                            "anyOf": [
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "message",
+                          "file",
+                          "line",
+                          "column"
+                        ],
+                        "type": "object",
+                        "x-openknowledge-omitted-when": "not_applicable"
+                      },
+                      "source": {
+                        "examples": [
+                          "default",
+                          "chosen",
+                          "unusable",
+                          "misplaced",
+                          "unreadable"
+                        ],
+                        "type": "string",
+                        "x-extensible-enum": [
+                          "default",
+                          "chosen",
+                          "unusable",
+                          "misplaced",
+                          "unreadable"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "maxLength": 120,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -52737,6 +52864,115 @@
                           "type": "string"
                         },
                         "type": "array"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "source",
+                      "capabilities"
+                    ],
+                    "type": "object",
+                    "x-openknowledge-omitted-when": "not_supported"
+                  },
+                  "person.name": {
+                    "properties": {
+                      "capabilities": {
+                        "additionalProperties": true,
+                        "properties": {
+                          "change": {
+                            "properties": {
+                              "allowed": {
+                                "type": "boolean"
+                              },
+                              "reasons": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "allowed",
+                              "reasons"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "change"
+                        ],
+                        "type": "object"
+                      },
+                      "problem": {
+                        "properties": {
+                          "column": {
+                            "anyOf": [
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "message",
+                          "file",
+                          "line",
+                          "column"
+                        ],
+                        "type": "object",
+                        "x-openknowledge-omitted-when": "not_applicable"
+                      },
+                      "source": {
+                        "examples": [
+                          "default",
+                          "chosen",
+                          "unusable",
+                          "misplaced",
+                          "unreadable"
+                        ],
+                        "type": "string",
+                        "x-extensible-enum": [
+                          "default",
+                          "chosen",
+                          "unusable",
+                          "misplaced",
+                          "unreadable"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "maxLength": 120,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -93372,11 +93608,11 @@
     "cli read_asset": "cbfcbdd9c490c996",
     "cli rotate-token": "ef9d7c1f5435e763",
     "cli search": "3f39f849b7ed6866",
-    "cli settings": "6899cc3406ef123b",
+    "cli settings": "3afd094724211d38",
     "cli settings get": "d9156884026bb0a1",
     "cli settings get_device": "d73b2a60e9b7e5e1",
     "cli settings update": "5cf07a297e65fa8f",
-    "cli settings update_device": "b8fd4b33a41e1c87",
+    "cli settings update_device": "1c3cc3f1e6e8cd2a",
     "cli share": "b11c2ed2c759cc3e",
     "cli share add": "873e3337b6109f54",
     "cli share get": "b114ec200a0a1c34",
@@ -93455,7 +93691,7 @@
     "mcp publish": "b9cbe6fa80fabbbf",
     "mcp read_asset": "97f520e947ad234d",
     "mcp search": "1362e861aa76ae9d",
-    "mcp settings": "713c22049960bf02",
+    "mcp settings": "2417d7cbde4dec91",
     "mcp share": "c8fbe975d58e93ec",
     "mcp shared_with_me": "40d7380476936bdd",
     "mcp single-brain brains": "81d52a74eeaca809",
@@ -93760,24 +93996,24 @@
       "output": "5b204893937bea9d"
     },
     "cli settings": {
-      "input": "06dab12b05b9c9e6",
-      "output": "f0ce92c19ef288f1"
+      "input": "e08354520a7009a8",
+      "output": "895e6c2e5306a6c3"
     },
     "cli settings get": {
       "input": "9a6c88c1746e4ebd",
-      "output": "f0ce92c19ef288f1"
+      "output": "895e6c2e5306a6c3"
     },
     "cli settings get_device": {
       "input": "c08804dd43523fd3",
-      "output": "f0ce92c19ef288f1"
+      "output": "895e6c2e5306a6c3"
     },
     "cli settings update": {
       "input": "cc6547088631f88e",
-      "output": "f0ce92c19ef288f1"
+      "output": "895e6c2e5306a6c3"
     },
     "cli settings update_device": {
-      "input": "5203956bfb9ca8ba",
-      "output": "f0ce92c19ef288f1"
+      "input": "58268de27e0842c6",
+      "output": "895e6c2e5306a6c3"
     },
     "cli share": {
       "input": "54371b379f3ee42e",

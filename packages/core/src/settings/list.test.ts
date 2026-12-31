@@ -104,6 +104,48 @@ describe('the Windows terminal shell setting', () => {
   });
 });
 
+describe('the name typed for this computer', () => {
+  const NAME = 'person.name';
+  const change = (name: unknown) =>
+    settingsChangeSchema(DEVICE_SETTINGS).safeParse({ set: { [NAME]: name } });
+
+  test('this computer keeps it, with none typed to begin with', () => {
+    expect(DEVICE_SETTINGS.find((entry) => entry.name === NAME)).toMatchObject({
+      per: ['device'],
+      default: null,
+    });
+  });
+
+  test.each([
+    ['Ana Ruiz', 'Ana Ruiz'],
+    ['  Zoë Ødegård\t', 'Zoë Ødegård'],
+    ['👩🏽‍💻 Ana', '👩🏽‍💻 Ana'],
+    ['a'.repeat(120), 'a'.repeat(120)],
+    [null, null],
+  ])('a change to %j keeps %j', (typed, kept) => {
+    expect(change(typed).data).toEqual({ set: { [NAME]: kept } });
+  });
+
+  test.each(['', '   ', '\u200b', 'Ana\nRuiz', 'Ana\u202eRuiz', 'a'.repeat(121)])(
+    'a change to %j is refused with one reason',
+    (typed) => {
+      expect(change(typed).error?.issues.map(({ path }) => path)).toEqual([['set', NAME]]);
+    },
+  );
+
+  test('publishes how long a name can be to agents that change it', () => {
+    expect(z.toJSONSchema(settingsChangeSchema(DEVICE_SETTINGS), { io: 'input' })).toMatchObject({
+      properties: {
+        set: {
+          properties: {
+            [NAME]: { anyOf: [{ type: 'string', maxLength: 120 }, { type: 'null' }] },
+          },
+        },
+      },
+    });
+  });
+});
+
 describe('the Broken internal links setting', () => {
   const DESCRIPTION =
     'Whether editors highlight broken internal links. Write responses include `brokenLinks` regardless of this setting.';

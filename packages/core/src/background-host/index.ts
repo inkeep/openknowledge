@@ -239,10 +239,12 @@ export {
   type AccountSettingsReading,
   accountSettingsAnswerIssues,
   accountSettingsCopyPath,
+  readAccountNameAtStart,
   readAccountSettingsAnswer,
   readAccountSettingsCopy,
   readSavedThemeRecord,
   readSettingsAtStart,
+  readStoredAccountSettingsCopy,
   type SettingsAtStart,
   thisComputersSettingsFile,
 } from './personal-settings.ts';

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { isEmailShapedName } from '../account-name.ts';
 import {
   CLOUD_AUTH_ERROR,
   CLOUD_REQUEST_HEADER,
@@ -472,9 +473,7 @@ export const VisibleUserSchema = UserSchema.extend({
 }).meta({ id: 'VisibleUser', description: 'A person whose email may be hidden from you.' });
 export type VisibleUser = z.infer<typeof VisibleUserSchema>;
 
-export function isEmailShapedName(name: string): boolean {
-  return /\S+@\S+/.test(name);
-}
+export { isEmailShapedName };
 
 export function visibleUser(
   person: VisibleUser,

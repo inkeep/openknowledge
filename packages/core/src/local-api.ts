@@ -75,6 +75,7 @@ export {
   localEndpointSubprotocols,
 } from './local-api/endpoint.ts';
 export { FOLDER_SYNC_SWITCH_TIMEOUT_MS } from './local-api/folder-sync.ts';
+export { LOCAL_DEVICE_GIT_IDENTITY_PATH } from './local-api/git-identity.ts';
 export {
   encodeLocalListCursor,
   type LocalListCursorRead,

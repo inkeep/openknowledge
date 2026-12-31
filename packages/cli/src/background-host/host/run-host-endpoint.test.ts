@@ -2217,6 +2217,11 @@ test('the app host serves the device list and refuses a name outside it', async 
       source: 'default',
       capabilities: { change: { allowed: true, reasons: [] } },
     },
+    'person.name': {
+      value: null,
+      source: 'default',
+      capabilities: { change: { allowed: true, reasons: [] } },
+    },
     'skills.dockExpanded': {
       value: false,
       source: 'default',
@@ -2297,6 +2302,32 @@ test('the app host serves the device list and refuses a name outside it', async 
       },
     },
   });
+}, 40_000);
+
+test('the app host answers a window with the person’s name in Git, and with none while Git has none', async () => {
+  const gitSettings = join(hostHome.home, 'gitconfig');
+  writeFileSync(gitSettings, '');
+  const started = await startAppHost({
+    env: {
+      ...serverEnv(),
+      GIT_CONFIG_GLOBAL: gitSettings,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG: undefined,
+      GIT_CONFIG_COUNT: undefined,
+      GIT_CONFIG_PARAMETERS: undefined,
+    },
+  });
+  const page = await openPageSession(await readEndpoint(await connect(started)));
+  sessions.push(page);
+  const nameInGit = async () => {
+    const { status, body } = await page.request({ path: '/v1/local/device/git-identity' });
+    return { status, answer: JSON.parse(body) };
+  };
+  expect(await nameInGit()).toEqual({ status: 200, answer: { name: null } });
+
+  writeFileSync(gitSettings, '[user]\n\tname = Ana Ruiz\n');
+
+  expect(await nameInGit()).toEqual({ status: 200, answer: { name: 'Ana Ruiz' } });
 }, 40_000);
 
 test('the app host keeps a chosen Windows terminal shell for the next start and refuses a program path', async () => {

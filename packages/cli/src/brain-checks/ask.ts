@@ -30,6 +30,7 @@ import {
 } from './questions.ts';
 
 export const BRAIN_CHECK_BOUND_MS = 2_000;
+export const GIT_NAME_BOUND_MS = 5_000;
 export const BRAIN_INTEGRITY_CHECK_BOUND_MS =
   SPAWN_STARTUP_DEADLINE_MS * SPAWN_WAIT_EXTENSION_FACTOR;
 export const BRAIN_ANSWER_LIMIT_MS = SPAWN_STARTUP_DEADLINE_MS;
@@ -155,6 +156,7 @@ export interface BrainChecks {
   ): Promise<BrainCheckOutcome<{ readonly undone: boolean }>>;
   realPath(path: string, wait?: AnswerWait): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
+  gitName(signal: AbortSignal): Promise<string | null>;
   nameBrains(): Promise<BrainCheckOutcome<BrainNaming>>;
   startingPlace(cwd: string, signal: AbortSignal): Promise<StartingPlace | undefined>;
   holdChecksDuring<T>(work: (held: ChecksUnderHold) => Promise<T>): Promise<T>;
@@ -798,6 +800,10 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         { kind: 'real-path', path },
         { key: `real-path:${path}`, ...(wait === undefined ? {} : waiting(wait)) },
       ),
+    async gitName(signal) {
+      const outcome = await ask({ kind: 'git-name' }, { key: 'git-name', signal });
+      return outcome.kind === 'answered' ? outcome.value.name : null;
+    },
     async folderAnswered(folder, signal) {
       const look = () =>
         ask(

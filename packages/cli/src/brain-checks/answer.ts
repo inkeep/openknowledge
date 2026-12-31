@@ -18,6 +18,7 @@ import {
   readBrainConversion,
   UnreadableCloudMoveError,
 } from '@inkeep/openknowledge-local-brain';
+import { readUserGitName } from '@inkeep/openknowledge-server';
 import { nearestExistingFolder } from '../commands/brain-folder-location.ts';
 import { startingPlaceAt } from '../mcp/brain/starting-place.ts';
 import { prepareBrainFolder, undoBrainFolder } from './brain-folder-preparation.ts';
@@ -168,6 +169,7 @@ const ANSWERING: Answering = {
     }
   },
   'folder-answer': ({ folder }) => folderAnswer(folder),
+  'git-name': async () => ({ name: await readUserGitName() }),
   'name-candidates': ({ discovery }) =>
     withRefusal((reported) =>
       localBrainNameCandidates({ ...discovery, onNativeBindingError: reported }),
