@@ -125,8 +125,20 @@ export function isolateNpmHome(
 }
 
 async function acquisitionHome<T>(run: (home: string) => Promise<T>, network: boolean): Promise<T> {
+  const { onTestFinished } = await import('vitest');
   const prior = { ...process.env };
-  using home = mkdtempDisposableSync(join(realpathSync(tmpdir()), 'ok-acquisition-'));
+  const home = mkdtempDisposableSync(join(realpathSync(tmpdir()), 'ok-acquisition-'));
+  let environmentIsBack = false;
+  const putEnvironmentBack = () => {
+    if (environmentIsBack) return;
+    environmentIsBack = true;
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, prior);
+  };
+  onTestFinished(() => {
+    putEnvironmentBack();
+    home.remove();
+  });
   const env = {
     ...isolateNpmHome(
       home.path,
@@ -153,8 +165,7 @@ async function acquisitionHome<T>(run: (home: string) => Promise<T>, network: bo
   try {
     return await run(home.path);
   } finally {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-    Object.assign(process.env, prior);
+    putEnvironmentBack();
   }
 }
 
