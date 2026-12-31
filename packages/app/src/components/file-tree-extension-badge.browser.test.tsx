@@ -3,6 +3,7 @@ import { useFileTree } from '@pierre/trees/react';
 import { render } from '@testing-library/react';
 import { useEffect, useRef, useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { createFileTreeStyle } from '@/components/file-tree-density';
 import {
   applyExtensionBadges,
@@ -547,6 +548,26 @@ function visiblePathsAfter(paths: readonly string[], expanded: ReadonlySet<strin
   }
   return [...visible];
 }
+
+test.each([
+  { folder: 'Notes.assets', file: 'Notes.md', label: 'Notes' },
+  { folder: 'LICENSES', file: 'LICENSE', label: 'LICENSE' },
+  { folder: 'Final.assets', file: 'Final..md', label: 'Final.' },
+])(
+  '$file keeps its name when a folder above $folder collapses',
+  async ({ folder, file, label }) => {
+    const paths = ['src/Archive/Old.md', `src/${folder}/`, `src/${file}`];
+    const { container } = render(<SidebarTree width={DEFAULT_SIDEBAR_WIDTH} paths={paths} />);
+    const oldPage = page.getByRole('treeitem', { name: 'Old.md' });
+    await expect.element(oldPage).toBeVisible();
+    await page.getByRole('treeitem', { name: 'Archive' }).click();
+    await expect.element(oldPage).not.toBeInTheDocument();
+
+    const host = container.querySelector(FILE_TREE_TAG_NAME);
+    if (!host) throw new Error('The tree has not mounted');
+    expect(readRow(host, file)?.reading).toBe(label);
+  },
+);
 
 describe('a row recycled after folders expand shows only its own badge', () => {
   test.each([

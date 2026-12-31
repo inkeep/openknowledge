@@ -356,7 +356,7 @@ const create = (uploadConsent: boolean, waitMs = 5_000) =>
 test('a folder with files and no upload consent is refused with its size and who will be able to open it, and nothing is made', async () => {
   const { r, service, pending } = rig();
   const uploadTo =
-    'a new Cloud brain in the workspace Acme, which everyone in that workspace can open';
+    'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit';
   const refusal = await service(create(false), signal);
   expect(refusal).toMatchObject({
     kind: 'refused',
@@ -370,7 +370,7 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(refusal.message).toContain(
     `The folder has 2 files (8 B). Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. Uploading needs the user's consent`,
   );
-  expect(refusal.message).toContain('who will be able to open the files');
+  expect(refusal.message).toContain('who will have access to the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
 });
@@ -1310,7 +1310,8 @@ test('naming a workspace to see what a populated folder would upload does not le
   expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
     kind: 'refused',
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   expect(await service(create(true), signal)).toMatchObject({
     kind: 'refused',
@@ -1408,7 +1409,7 @@ test('a folder that gains files between the check and the bind sends the agent b
   if (created.result !== 'created-not-synced') throw new Error('unreachable');
   expect(created.failure.message).toContain('2 files');
   expect(created.failure.message).toContain(
-    'the others upload to the Cloud brain acme/notes, which everyone in its workspace can open.',
+    'the others upload to the Cloud brain acme/notes, which everyone in its workspace can open and edit.',
   );
   expect(created.retry.command).not.toContain('--op.uploadConsent');
   expect(created.next).toMatch(
@@ -1585,7 +1586,7 @@ test('binding a folder with files to an empty brain without consent uploads noth
     code: 'upload-consent-required',
     files: 2,
     bytes: 8,
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
   });
   expect(r.uploads).toEqual([]);
   expect(reportOf(await service(bind(true), signal))).toMatchObject({ result: 'synced' });
@@ -2111,7 +2112,7 @@ describe('a brain Cloud accepted and is still setting up', () => {
       result: 'created-not-synced',
       failure: { code: 'upload-consent-required' },
     });
-    expect(report.next).toContain('which everyone in its workspace can open');
+    expect(report.next).toContain('which everyone in its workspace can open and edit');
     expect(r.uploads).toEqual([]);
   });
 
@@ -2567,7 +2568,8 @@ test('a consented call that names no workspace does not upload to a workspace ot
   const { r, service } = rig();
   expect(await service(create(false), signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit',
   });
   r.workspaces = [BETA];
 
@@ -2659,7 +2661,8 @@ test('after the user was asked about another workspace, a consented call that na
   });
   expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   r.workspaces = [ACME, BETA];
 
@@ -2707,7 +2710,8 @@ const askedAboutBetaWhileCreatingInAcme = async (
   r.createGate = null;
   expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   release.resolve();
   return first;
@@ -2845,7 +2849,8 @@ test('a consented call that names no workspace does not create a brain once the 
   r.workspaces = [ACME, BETA];
   expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   release.resolve();
 
@@ -2896,19 +2901,19 @@ test.each<{
     where: 'a team workspace whose last slot it took',
     workspace: ACME_AT_LIMIT,
     now: {},
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
   },
   {
     where: 'a team workspace with room for more',
     workspace: ACME,
     now: {},
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
   },
   {
     where: 'a team workspace, whose address has changed since,',
     workspace: ACME,
     now: { name: 'Journal', alias: 'journal' },
-    uploadTo: 'the Cloud brain acme/journal, which everyone in its workspace can open',
+    uploadTo: 'the Cloud brain acme/journal, which everyone in its workspace can open and edit',
   },
   {
     where: 'a personal workspace',
@@ -2986,7 +2991,7 @@ test.each<{ readonly outcome: string; readonly canceled: boolean }>([
       expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
         code: 'upload-consent-required',
         uploadTo:
-          'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+          'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
       });
     const caller = new AbortController();
     if (canceled) await askAboutBeta();
@@ -3045,7 +3050,7 @@ test.each<{ readonly loss: string; readonly lose: (r: Rig) => Promise<void> | vo
     r.creationAnswers = [answered({ status: 'pending' })];
     await service({ ...create(true, 0), ...named }, signal);
     expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
-      uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open',
+      uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
     });
     await lose(r);
 
@@ -3064,7 +3069,7 @@ test.each<{ readonly loss: string; readonly lose: (r: Rig) => Promise<void> | vo
     expect(await service({ ...create(false), ...other }, signal)).toMatchObject({
       code: 'upload-consent-required',
       uploadTo:
-        'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+        'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit',
     });
     r.brainAnswers = [gone];
     expect(await service({ ...create(true), ...named }, signal)).toMatchObject({
@@ -3495,7 +3500,8 @@ test('an upload question still reaches the user when an approved upload elsewher
 
   expect(await aboutBeta).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   r.workspaces = [BETA];
   expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
@@ -3599,7 +3605,8 @@ const askedAboutBetaWhileUnnamedCallCreates = async (
   r.workspaces = [ACME, BETA];
   expect(await service({ ...create(false), workspaceId: 'ws2' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Beta, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Beta, which everyone in that workspace can open and edit',
   });
   release.resolve();
   return first;
@@ -3667,7 +3674,8 @@ test('a consented call that names a workspace does not replace the workspace the
   r.previewGate = null;
   expect(await service({ ...create(false), workspaceId: 'ws1' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit',
   });
   release.resolve();
   expect(reportOf(await named)).toMatchObject({ result: 'created-not-synced' });
@@ -3692,7 +3700,8 @@ test('a first consented call that names no workspace goes on when the user is as
   r.previewGate = null;
   expect(await service(create(false), signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+    uploadTo:
+      'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit',
   });
   release.resolve();
 

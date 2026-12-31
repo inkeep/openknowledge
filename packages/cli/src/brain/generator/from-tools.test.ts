@@ -116,7 +116,7 @@ const CONSENT_REFUSAL = {
         bytes: 12,
         approvalId: 'question-1',
         uploadTo:
-          'a new Cloud brain in the workspace Acme, which everyone in that workspace can open',
+          'a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit',
       },
     },
   },
@@ -172,7 +172,7 @@ test('in a terminal, a folder upload refused for consent asks the person and res
   });
   await cli.run(['brains', 'create_from_folder', '--op.folder', '/notes']);
   expect(asked).toEqual([
-    'The folder /notes has 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
+    'The folder /notes has 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit? [y/N] ',
   ]);
   expect(cli.sent()).toEqual([undefined, true]);
   expect(cli.lastOp()).toMatchObject({ approvalId: 'question-1' });
@@ -200,7 +200,7 @@ test('the terminal question for the folder of a local brain says what the refusa
   );
   await cli.run(['brains', 'bind_folder', '--brain', 'acme/notes', '--op.folder', '/notes']);
   expect(asked).toEqual([
-    'The folder /notes has 4 files. The folder is already the local brain “Field[2J notes”. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
+    'The folder /notes has 4 files. The folder is already the local brain “Field[2J notes”. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open and edit? [y/N] ',
   ]);
 });
 

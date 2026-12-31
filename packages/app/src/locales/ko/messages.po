@@ -4445,8 +4445,8 @@ msgctxt "chat width"
 msgid "Comfortable"
 msgstr "편안함"
 
-msgid "Coming from an earlier OpenKnowledge? <0>Read the upgrade guide</0>"
-msgstr "이전 OpenKnowledge에서 오셨나요? <0>업그레이드 가이드 읽기</0>"
+msgid "Coming from an earlier OpenKnowledge? Comments and settings don't carry over automatically. <0>Read the upgrade guide</0>"
+msgstr "이전 OpenKnowledge에서 오셨나요? 댓글과 설정은 자동으로 이전되지 않습니다. <0>업그레이드 가이드 읽기</0>"
 
 msgid "Command failed."
 msgstr "명령에 실패했습니다."
@@ -7214,8 +7214,8 @@ msgstr "{workspaceName}의 모든 사람이 이미 {brainName}에 있습니다."
 msgid "Everyone in {workspaceName} is already in {brainName}. Type an email to invite someone new."
 msgstr "{workspaceName}의 모든 사람이 이미 {brainName}에 있습니다. 새 사람을 초대하려면 이메일을 입력하세요."
 
-msgid "Everyone in <0>{workspaceName}</0> can open it."
-msgstr "<0>{workspaceName}</0>의 모든 사람이 열 수 있습니다."
+msgid "Everyone in <0>{workspaceName}</0> can open and edit it."
+msgstr "<0>{workspaceName}</0>의 모든 사람이 열고 편집할 수 있습니다."
 
 msgid "Everyone in the workspace"
 msgstr "워크스페이스의 모든 사람"
@@ -14048,9 +14048,6 @@ msgstr "양쪽 내용이 같음"
 
 msgid "Same folder as current file"
 msgstr "현재 파일과 같은 폴더"
-
-msgid "Sample image"
-msgstr "샘플 이미지"
 
 msgid "Save"
 msgstr "저장"

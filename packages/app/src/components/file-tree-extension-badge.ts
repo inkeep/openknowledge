@@ -56,6 +56,13 @@ export function applyExtensionBadges(
     }
     const ext = getFileExtension(displayedName);
     if (!ext) {
+      if (row.hasAttribute(OK_FULLNAME_ROW_ATTR) && row.ariaLabel) {
+        const segment = resolveBasenameSegment(row);
+        const suffix = segment?.nextElementSibling?.querySelector(
+          '[data-truncate-content="visible"]',
+        )?.textContent;
+        if (segment && suffix) setSegmentText(segment, row.ariaLabel.slice(0, -suffix.length));
+      }
       clearExtensionRow(row, fileMarker?.paths.has(treePath) ? fileMarker.label : undefined);
       continue;
     }
@@ -72,7 +79,7 @@ export function applyExtensionBadges(
 
     row.setAttribute(OK_EXT_ROW_ATTR, '');
     row.removeAttribute(OK_FULLNAME_ROW_ATTR);
-    trimTrailingDotInBasenameSegment(basenameSeg);
+    setSegmentText(basenameSeg, displayedName.slice(0, -ext.length));
 
     const isMarkdown = ext.toLowerCase() === '.md';
     if (isMarkdown) {
@@ -123,23 +130,13 @@ function leafName(treePath: string): string {
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
 }
 
-function mapSegmentTextNodes(segment: HTMLElement, transform: (current: string) => string): void {
+function setSegmentText(segment: HTMLElement, text: string): void {
   const contentDivs = segment.querySelectorAll<HTMLElement>('[data-truncate-content]');
   for (const contentDiv of contentDivs) {
     const firstChild = contentDiv.firstChild;
     if (!firstChild || firstChild.nodeType !== Node.TEXT_NODE) continue;
-    const current = firstChild.textContent ?? '';
-    const next = transform(current);
-    if (next !== current) firstChild.textContent = next;
+    if (firstChild.textContent !== text) firstChild.textContent = text;
   }
-}
-
-function setSegmentText(segment: HTMLElement, text: string): void {
-  mapSegmentTextNodes(segment, () => text);
-}
-
-function trimTrailingDotInBasenameSegment(basenameSeg: HTMLElement): void {
-  mapSegmentTextNodes(basenameSeg, (current) => current.replace(/\.+$/, ''));
 }
 
 function upsertBadge(row: HTMLElement, label: string): void {

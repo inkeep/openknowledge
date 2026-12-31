@@ -4445,8 +4445,8 @@ msgctxt "chat width"
 msgid "Comfortable"
 msgstr "Nyaman"
 
-msgid "Coming from an earlier OpenKnowledge? <0>Read the upgrade guide</0>"
-msgstr "Beralih dari OpenKnowledge versi sebelumnya? <0>Baca panduan peningkatan</0>"
+msgid "Coming from an earlier OpenKnowledge? Comments and settings don't carry over automatically. <0>Read the upgrade guide</0>"
+msgstr "Beralih dari OpenKnowledge versi sebelumnya? Komentar dan pengaturan tidak ikut berpindah secara otomatis. <0>Baca panduan peningkatan</0>"
 
 msgid "Command failed."
 msgstr "Perintah gagal."
@@ -7214,8 +7214,8 @@ msgstr "Semua orang di {workspaceName} sudah ada di {brainName}."
 msgid "Everyone in {workspaceName} is already in {brainName}. Type an email to invite someone new."
 msgstr "Semua orang di {workspaceName} sudah ada di {brainName}. Ketik email untuk mengundang orang baru."
 
-msgid "Everyone in <0>{workspaceName}</0> can open it."
-msgstr "Semua orang di <0>{workspaceName}</0> dapat membukanya."
+msgid "Everyone in <0>{workspaceName}</0> can open and edit it."
+msgstr "Semua orang di <0>{workspaceName}</0> dapat membuka dan menyuntingnya."
 
 msgid "Everyone in the workspace"
 msgstr "Semua orang di ruang kerja"
@@ -14048,9 +14048,6 @@ msgstr "Konten sama di kedua sisi"
 
 msgid "Same folder as current file"
 msgstr "Folder yang sama dengan berkas saat ini"
-
-msgid "Sample image"
-msgstr "Contoh gambar"
 
 msgid "Save"
 msgstr "Simpan"

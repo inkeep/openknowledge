@@ -319,7 +319,7 @@ test('changing workspace after Back keeps the folder and name and asks again for
   expect(dialog.getByRole('textbox', { name: 'Brain name' })).toHaveValue('Trip journal');
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
   await dialog.findByRole('group', {
-    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open it.',
+    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   });
   await userEvent.click(dialog.getByRole('button', { name: 'Upload' }));
 
@@ -359,7 +359,7 @@ test('teams whose names look alike stay distinguishable in the picker and the up
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
 
   await dialog.findByRole('group', {
-    name: /in Acme \(acme\) \(sales\)\. Everyone in Acme \(acme\) \(sales\) can open it\./,
+    name: /in Acme \(acme\) \(sales\)\. Everyone in Acme \(acme\) \(sales\) can open and edit it\./,
   });
   expect(shell.bridge.requests.createFromFolder).toEqual([
     expect.objectContaining({ workspaceId: 'org-acme-2' }),
@@ -629,7 +629,7 @@ test('File → Open folder inside a Cloud brain names its workspace and audience
   shell.sendMenuAction('open-folder');
 
   expect(await screen.findByRole('dialog', { name: 'Open a folder' })).toHaveAccessibleDescription(
-    'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open it.',
+    'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   );
 });
 
@@ -660,13 +660,13 @@ test('Continue on a workspace Home asks before anything uploads, then Upload mak
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
 
   const summary = await dialog.findByRole('group', {
-    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open it.',
+    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   });
   await waitFor(() => expect(summary).toHaveFocus());
   expect(screen.getByRole('dialog', { name: 'Open a folder' })).toHaveAccessibleDescription(
     'Turn an existing folder on your computer into a brain in Acme (acme).',
   );
-  expect(dialog.getAllByText(/can open it\./)).toHaveLength(1);
+  expect(dialog.getAllByText(/can open and edit it\./)).toHaveLength(1);
   expect(
     dialog.getByText('The folder stays where it is and keeps syncing with the brain.'),
   ).toBeVisible();
@@ -738,7 +738,7 @@ test('an empty folder becomes the Cloud brain on Continue, with no upload questi
   const shell = await folderWindow({ startAddress: '/acme' });
   const dialog = await chooseFolder();
   expect(screen.getByRole('dialog', { name: 'Open a folder' })).toHaveAccessibleDescription(
-    'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open it.',
+    'Turn an existing folder on your computer into a brain in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   );
 
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
@@ -780,7 +780,7 @@ test('when the count stops short, the upload question says the folder holds at l
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
 
   await dialog.findByRole('group', {
-    name: 'The folder holds at least 200,000 files (at least 3 GiB). Upload turns the folder into a brain named Field notes in Acme (acme). Everyone in Acme (acme) can open it.',
+    name: 'The folder holds at least 200,000 files (at least 3 GiB). Upload turns the folder into a brain named Field notes in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   });
 });
 
@@ -993,7 +993,7 @@ test('a brain made from an empty folder that now holds files asks before Continu
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
 
   await dialog.findByRole('group', {
-    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Field notes in Acme (acme). Everyone in Acme (acme) can open it.',
+    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Field notes in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   });
   await userEvent.click(dialog.getByRole('button', { name: 'Upload' }));
   await shell.shownAt('/acme/trip-journal/');
@@ -1048,7 +1048,7 @@ test('after a brain was made, browsing to its folder again keeps its workspace a
   await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
 
   await dialog.findByRole('group', {
-    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open it.',
+    name: 'The folder holds 3 files (32.1 KiB). Upload turns the folder into a brain named Trip journal in Acme (acme). Everyone in Acme (acme) can open and edit it.',
   });
   expect(
     shell.bridge.requests.createFromFolder.map((request) => [

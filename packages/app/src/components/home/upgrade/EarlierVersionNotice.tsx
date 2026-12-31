@@ -15,7 +15,8 @@ export function EarlierVersionNotice({ onDismiss }: { onDismiss: () => void }) {
     >
       <p className="min-w-0 flex-1">
         <Trans>
-          Coming from an earlier OpenKnowledge?{' '}
+          Coming from an earlier OpenKnowledge? Comments and settings don't carry over
+          automatically.{' '}
           <TextLink href={MIGRATION_GUIDE_URL} external>
             Read the upgrade guide
           </TextLink>

@@ -364,6 +364,23 @@ test.each(['while Files stays as it is', 'while Files is read again'])(
   },
 );
 
+test('refusing a page extension change keeps the original name selected and ready to rename again', async () => {
+  const { paths } = await openFilesWindow();
+  await openPage('source.md');
+  await renameInline('source.md', 'source.md copy');
+  await changesHaveLanded();
+
+  expect.soft(selectedRowNames()).toEqual(['source.md']);
+  expect.soft(focusedInTree()).toBe('source.md');
+  await userEvent.keyboard('{F2}');
+  await expect.element(nameField('source.md')).toHaveValue('source.md');
+  await userEvent.fill(nameField('source.md'), 'cedar.md');
+  await userEvent.keyboard('{Enter}');
+  await changesHaveLanded();
+  expect(paths()).toContain('cedar.md');
+  expect(paths()).not.toContain('source.md');
+});
+
 test('a name that no file may have, left by a click below the files, gives the keyboard back to the file', async () => {
   const { sent } = await openFilesWindow({ documents: ['agenda.md', 'source.md'] });
   await nameWithF2('why?');

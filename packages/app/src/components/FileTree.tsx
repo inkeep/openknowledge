@@ -3339,6 +3339,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             : { message: t`Network error — please try again`, offline: true, unconfirmed: false };
         }
       }
+      if (failure !== null) await Promise.resolve();
       const unconfirmedMove = failure?.unconfirmed === true ? moves[moved.length] : undefined;
       if (unconfirmedMove !== undefined && !signal.aborted)
         keepUnconfirmedTreeMove(pendingMoves, unconfirmedMove);

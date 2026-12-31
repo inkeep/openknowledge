@@ -82,7 +82,7 @@ Supported now:
               from a folder of notes and syncs the two; brains bind_folder --brain
               NAME --op.folder PATH syncs a folder with an existing Cloud brain. A
               folder that holds files is refused with its file count, its size and
-              who will be able to open the files: tell the user, and add
+              who will have access to the files: tell the user, and add
               --op.uploadConsent only after a yes. For create_from_folder, include
               --op.approvalId ID when the question returns one. A folder another
               app on this computer syncs is refused. brains sync_folder runs one

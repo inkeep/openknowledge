@@ -4445,8 +4445,8 @@ msgctxt "chat width"
 msgid "Comfortable"
 msgstr "आरामदायक"
 
-msgid "Coming from an earlier OpenKnowledge? <0>Read the upgrade guide</0>"
-msgstr "OpenKnowledge के पुराने संस्करण से आ रहे हैं? <0>अपग्रेड गाइड पढ़ें</0>"
+msgid "Coming from an earlier OpenKnowledge? Comments and settings don't carry over automatically. <0>Read the upgrade guide</0>"
+msgstr "OpenKnowledge के पुराने संस्करण से आ रहे हैं? टिप्पणियाँ और सेटिंग अपने-आप ट्रांसफ़र नहीं होतीं। <0>अपग्रेड गाइड पढ़ें</0>"
 
 msgid "Command failed."
 msgstr "कमांड विफल।"
@@ -7214,8 +7214,8 @@ msgstr "{workspaceName} में सभी पहले से {brainName} म�
 msgid "Everyone in {workspaceName} is already in {brainName}. Type an email to invite someone new."
 msgstr "{workspaceName} में सभी पहले से {brainName} में हैं। किसी नए व्यक्ति को आमंत्रित करने के लिए ईमेल टाइप करें।"
 
-msgid "Everyone in <0>{workspaceName}</0> can open it."
-msgstr "<0>{workspaceName}</0> में सभी इसे खोल सकते हैं।"
+msgid "Everyone in <0>{workspaceName}</0> can open and edit it."
+msgstr "<0>{workspaceName}</0> में सभी इसे खोल और संपादित कर सकते हैं।"
 
 msgid "Everyone in the workspace"
 msgstr "कार्यक्षेत्र में सभी"
@@ -14048,9 +14048,6 @@ msgstr "दोनों ओर सामग्री एक जैसी है"
 
 msgid "Same folder as current file"
 msgstr "मौजूदा फ़ाइल वाला ही फ़ोल्डर"
-
-msgid "Sample image"
-msgstr "नमूना छवि"
 
 msgid "Save"
 msgstr "सहेजें"

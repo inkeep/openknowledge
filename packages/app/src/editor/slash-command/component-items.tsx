@@ -50,11 +50,11 @@ const PREVIEW_CONFIG: Record<string, PreviewConfig> = {
   },
   img: {
     description: msg`Embed an image with optional alt text.`,
-    props: () => ({ src: imagePreview, alt: t`Sample image` }),
+    render: () => <img src={imagePreview} alt="" />,
   },
   video: {
     description: msg`Embed a video with playback controls.`,
-    props: () => ({ controls: true, poster: videoPreview }),
+    render: () => <video className="ok-video" controls muted inert poster={videoPreview} />,
   },
   audio: {
     description: msg`Embed an audio file with playback controls.`,

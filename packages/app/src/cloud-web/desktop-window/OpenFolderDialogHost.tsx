@@ -146,7 +146,7 @@ function Audience({ workspace }: { workspace: WorkspaceDestination }) {
       <bdi translate="no" className="font-medium">
         {workspaceName}
       </bdi>{' '}
-      can open it.
+      can open and edit it.
     </Trans>
   );
 }

@@ -4,6 +4,12 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { ParkingActivity } from '@/lib/activity-park';
+import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import {
+  SHOWN_CLOUD_BRAIN,
+  showCloudBrainInDesktopWindow,
+} from '@/lib/cloud-media-window.test-helper';
 import {
   __resetFileOpsCapabilityStoreForTests,
   DISK_FILE_OPS_CAPABILITIES,
@@ -20,6 +26,8 @@ import { undoManagerOf } from '../undo-isolation';
 import { getComponentItems } from './component-items';
 import { subscribeToEmojiPickerOpens } from './emoji-picker-event';
 import type { SlashCommandItem } from './items';
+import imagePreview from './preview-assets/image-preview.png';
+import videoPreview from './preview-assets/video-preview.png';
 import { SlashCommandMenu } from './SlashCommandMenu';
 
 vi.mock('@/components/PageListContext', async (importOriginal) => {
@@ -125,6 +133,31 @@ test('the slash menu starts on its first command, follows the arrow keys round i
   await expect.element(page.getByText('No results')).toBeVisible();
   await userEvent.keyboard('{Enter}next');
   expect(savedMarkdown(editor)).toBe('/head /xyz\n\nnext\n');
+});
+
+describe.each(['browser', 'desktop'])('slash previews in a Cloud brain (%s)', (host) => {
+  test.each([
+    { command: 'photo', tag: 'img', attribute: 'src', sample: imagePreview },
+    { command: 'video', tag: 'video', attribute: 'poster', sample: videoPreview },
+  ])(
+    '/$command shows the sample bundled with the app',
+    async ({ command, tag, attribute, sample }) => {
+      if (host === 'desktop') showCloudBrainInDesktopWindow();
+      else {
+        enterBrain({ brain: SHOWN_CLOUD_BRAIN, name: 'Field notes' });
+        onTestFinished(() => switchBrainScope({ brainPath: null }));
+      }
+      setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+      await openPage();
+      await userEvent.keyboard(`/${command}`);
+
+      await expect
+        .poll(() =>
+          document.querySelector(`.ok-suggestion-preview ${tag}`)?.getAttribute(attribute),
+        )
+        .toBe(sample);
+    },
+  );
 });
 
 test('the sections of the slash menu are named in the language of the app', async () => {

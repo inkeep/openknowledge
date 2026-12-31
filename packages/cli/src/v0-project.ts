@@ -20,7 +20,7 @@ export function isInV0Project(folder: string, homes: ReadonlySet<string>): boole
 export function v0ProjectNotice(folder: string): string | undefined {
   try {
     if (isInV0Project(realpathSync.native(folder), new Set([realpathSync.native(homedir())])))
-      return `OpenKnowledge v0 project found. v0 settings and ignore files don't carry over. See ${MIGRATION_GUIDE_URL}`;
+      return `OpenKnowledge v0 project found. v0 settings, comments and ignore files don't carry over. See ${MIGRATION_GUIDE_URL}`;
   } catch {
     return undefined;
   }

@@ -4445,8 +4445,8 @@ msgctxt "chat width"
 msgid "Comfortable"
 msgstr "舒适"
 
-msgid "Coming from an earlier OpenKnowledge? <0>Read the upgrade guide</0>"
-msgstr "从早期版本的 OpenKnowledge 升级？<0>阅读升级指南</0>"
+msgid "Coming from an earlier OpenKnowledge? Comments and settings don't carry over automatically. <0>Read the upgrade guide</0>"
+msgstr "从早期版本的 OpenKnowledge 升级？评论和设置需单独迁移。<0>阅读升级指南</0>"
 
 msgid "Command failed."
 msgstr "命令执行失败。"
@@ -7214,8 +7214,8 @@ msgstr "{workspaceName} 中的所有人都已在 {brainName} 中。"
 msgid "Everyone in {workspaceName} is already in {brainName}. Type an email to invite someone new."
 msgstr "{workspaceName} 中的所有人都已在 {brainName} 中。输入邮箱即可邀请新成员。"
 
-msgid "Everyone in <0>{workspaceName}</0> can open it."
-msgstr "<0>{workspaceName}</0> 中的所有人都可以打开它。"
+msgid "Everyone in <0>{workspaceName}</0> can open and edit it."
+msgstr "<0>{workspaceName}</0> 中的所有人都可以打开和编辑它。"
 
 msgid "Everyone in the workspace"
 msgstr "工作区中的所有人"
@@ -14048,9 +14048,6 @@ msgstr "两边内容相同"
 
 msgid "Same folder as current file"
 msgstr "与当前文件相同的文件夹"
-
-msgid "Sample image"
-msgstr "示例图片"
 
 msgid "Save"
 msgstr "保存"
