@@ -9,7 +9,7 @@ import {
   parseDocId,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import type { BrainTransaction } from '../db/contract.ts';
-import type { AssetDigestKind } from '../db/schema.ts';
+import { type AssetDigestKind, ROOT_PARENT_SENTINEL } from '../db/schema.ts';
 import { readLogHead } from '../doclog/log-state.ts';
 import { splitPath } from '../registry/catalog/names.ts';
 
@@ -132,25 +132,39 @@ function preferred<Row extends { readonly name: string; readonly name_fold: stri
   );
 }
 
-function childFolder(
+const LIVE_SIBLING = `brain_id = ? AND coalesce(parent_folder_id, '${ROOT_PARENT_SENTINEL}') = ?
+                      AND parent_folder_id IS ? AND deleted_at IS NULL`;
+
+interface SiblingRow {
+  readonly item_id: string;
+  readonly name: string;
+  readonly name_fold: string | null;
+}
+
+function catalogSibling(
   tx: BrainTransaction,
+  table: 'folders' | 'docs',
   brainId: string,
   parentFolderId: string | null,
   leaf: string,
-): { readonly folderId: string | undefined; readonly contested: boolean } {
+): { readonly itemId: string | undefined; readonly contested: boolean } {
+  const select =
+    table === 'folders'
+      ? 'SELECT folder_id AS item_id, name, name_fold FROM folders'
+      : 'SELECT doc_id AS item_id, name, name_fold FROM docs';
   const fold = foldCatalogName(leaf);
-  const folders = sameFold(
-    tx.query<{ folder_id: string; name: string; name_fold: string | null }>(
-      `SELECT folder_id, name, name_fold FROM folders
-        WHERE brain_id = ? AND parent_folder_id IS ? AND (name_fold = ? OR name_fold IS NULL)
-          AND deleted_at IS NULL`,
-      [brainId, parentFolderId, fold],
+  const parent = [brainId, parentFolderId ?? ROOT_PARENT_SENTINEL, parentFolderId];
+  const siblings = `${select} WHERE ${LIVE_SIBLING}`;
+  const rows = sameFold(
+    tx.query<SiblingRow>(
+      `${siblings} AND name_fold = ? UNION ALL ${siblings} AND name_fold IS NULL`,
+      [...parent, fold, ...parent],
     ).rows,
     fold,
   );
   return {
-    folderId: preferred(folders, leaf, fold)?.folder_id,
-    contested: folders.length > 1,
+    itemId: preferred(rows, leaf, fold)?.item_id,
+    contested: rows.length > 1,
   };
 }
 
@@ -160,38 +174,32 @@ function occupantOf(
   parentFolderId: string | null,
   leaf: string,
 ): Pick<FolderSyncPathObservation, 'occupant' | 'contested'> {
-  const folder = childFolder(tx, brainId, parentFolderId, leaf);
-  if (folder.folderId !== undefined)
+  const folder = catalogSibling(tx, 'folders', brainId, parentFolderId, leaf);
+  if (folder.itemId !== undefined)
     return {
-      occupant: { kind: 'folder', itemId: folder.folderId },
+      occupant: { kind: 'folder', itemId: folder.itemId },
       ...(folder.contested && { contested: true }),
     };
-  const fold = foldCatalogName(leaf);
-  const docs = sameFold(
-    tx.query<{ doc_id: string; name: string; name_fold: string | null }>(
-      `SELECT doc_id, name, name_fold FROM docs
-        WHERE brain_id = ? AND parent_folder_id IS ? AND (name_fold = ? OR name_fold IS NULL)
-          AND deleted_at IS NULL`,
-      [brainId, parentFolderId, fold],
-    ).rows,
-    fold,
-  );
-  const doc = preferred(docs, leaf, fold);
-  if (doc !== undefined)
+  const doc = catalogSibling(tx, 'docs', brainId, parentFolderId, leaf);
+  if (doc.itemId !== undefined)
     return {
-      occupant: { kind: 'document', itemId: doc.doc_id },
-      ...(docs.length > 1 && { contested: true }),
+      occupant: { kind: 'document', itemId: doc.itemId },
+      ...(doc.contested && { contested: true }),
     };
+  const params = [
+    brainId,
+    parentFolderId ?? ROOT_PARENT_SENTINEL,
+    parentFolderId,
+    foldAssetName(leaf),
+  ];
   const asset = tx.query<{ asset_id: string }>(
-    `SELECT asset_id FROM assets
-      WHERE brain_id = ? AND parent_folder_id IS ? AND name_fold = ? AND deleted_at IS NULL`,
-    [brainId, parentFolderId, foldAssetName(leaf)],
+    `SELECT asset_id FROM assets WHERE ${LIVE_SIBLING} AND name_fold = ?`,
+    params,
   ).rows[0]?.asset_id;
   if (asset !== undefined) return { occupant: { kind: 'asset', itemId: asset } };
   const link = tx.query<{ symlink_id: string; target: string }>(
-    `SELECT symlink_id, target FROM symlinks
-      WHERE brain_id = ? AND parent_folder_id IS ? AND name_fold = ? AND deleted_at IS NULL`,
-    [brainId, parentFolderId, foldAssetName(leaf)],
+    `SELECT symlink_id, target FROM symlinks WHERE ${LIVE_SIBLING} AND name_fold = ?`,
+    params,
   ).rows[0];
   return {
     occupant:
@@ -207,19 +215,20 @@ export function folderSyncFolderHolds(
   return (
     tx.query<{ held: number }>(
       `SELECT 1 AS held FROM folders
-        WHERE brain_id = ? AND parent_folder_id = ? AND deleted_at IS NULL
+        WHERE +brain_id = ? AND unlikely(parent_folder_id IS ?) AND deleted_at IS NULL
        UNION ALL
        SELECT 1 FROM docs
-        WHERE brain_id = ? AND parent_folder_id = ? AND deleted_at IS NULL
+        WHERE +brain_id = ? AND unlikely(parent_folder_id IS ?) AND deleted_at IS NULL
        UNION ALL
        SELECT 1 FROM assets
-        WHERE brain_id = ? AND parent_folder_id = ? AND deleted_at IS NULL
+        WHERE +brain_id = ? AND unlikely(parent_folder_id IS ?) AND deleted_at IS NULL
        UNION ALL
        SELECT 1 FROM symlinks
-        WHERE brain_id = ? AND parent_folder_id = ? AND deleted_at IS NULL
+        WHERE +brain_id = ? AND unlikely(parent_folder_id IS ?) AND deleted_at IS NULL
        UNION ALL
        SELECT 1 FROM uploads
-        WHERE brain_id = ? AND parent_folder_id = ? AND state IN ('uploading', 'unfinished')
+        WHERE +brain_id = ? AND unlikely(parent_folder_id IS ?)
+          AND state IN ('uploading', 'unfinished')
           AND replace_expected_etag IS NULL AND sync_operation_id IS NULL
        LIMIT 1`,
       Array.from({ length: 5 }, () => [brainId, folderId]).flat(),
@@ -258,15 +267,15 @@ export function observeFolderSyncPath(
   let parentFolderId: string | null = null;
   let parentContested = false;
   for (const segment of parentPath === '' ? [] : parentPath.split('/')) {
-    const folder = childFolder(tx, brainId, parentFolderId, segment);
+    const folder = catalogSibling(tx, 'folders', brainId, parentFolderId, segment);
     parentContested ||= folder.contested;
-    if (folder.folderId === undefined)
+    if (folder.itemId === undefined)
       return {
         parent: { kind: 'missing' },
         occupant: null,
         ...(parentContested && { contested: true }),
       };
-    parentFolderId = folder.folderId;
+    parentFolderId = folder.itemId;
   }
   return {
     parent:

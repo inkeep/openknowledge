@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
-import { type BrainDb, openNodeSqliteDb } from '../db/open.ts';
+import { type BrainDb, type BrainTransaction, openNodeSqliteDb } from '../db/open.ts';
 import { folderSyncFolderHolds, observeFolderSyncPath } from './observe.ts';
 
 const BRAIN = '12345678-1234-4234-8234-123456789012';
@@ -58,6 +58,53 @@ async function observedAt(db: BrainDb, path: string) {
   return { occupant, contested };
 }
 
+function queryPlan(tx: BrainTransaction, observe: (transaction: BrainTransaction) => void) {
+  const details: string[] = [];
+  let statements = 0;
+  observe({
+    ...tx,
+    query<R>(sql: string, params?: readonly unknown[]) {
+      statements += 1;
+      const plan = tx.query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params);
+      for (const { detail } of plan.rows) {
+        if (/^(SEARCH|SCAN) /.test(detail)) details.push(detail);
+      }
+      return tx.query<R>(sql, params);
+    },
+  });
+  return { statements, details };
+}
+
+test('missing paths seek live siblings by brain, parent and fold before and after ANALYZE', async () => {
+  const db = await brainWith([]);
+  await db.transaction((tx) => {
+    const series = 'WITH RECURSIVE r(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM r WHERE i<256)';
+    tx.query(
+      `${series} INSERT INTO folders(folder_id, brain_id, name, name_fold)
+       SELECT 'f'||i, ?, 'f'||i, 'f'||i FROM r`,
+      [BRAIN],
+    );
+    tx.query(
+      `${series} INSERT INTO docs(doc_id, brain_id, name, name_fold, current_epoch)
+       SELECT 'd'||i, ?, i||'.md', i||'.md', 'epoch' FROM r`,
+      [BRAIN],
+    );
+    for (const state of ['fresh', 'analyzed']) {
+      if (state === 'analyzed') tx.query('ANALYZE');
+      const { statements, details } = queryPlan(tx, (read) =>
+        observeFolderSyncPath(read, BRAIN, 'absent.md'),
+      );
+      expect.soft(statements, state).toBe(4);
+      for (const table of ['folders', 'docs', 'assets', 'symlinks']) {
+        const accesses = details.filter((detail) => detail.split(' ')[1] === table);
+        expect.soft(accesses, state).toHaveLength(table === 'folders' || table === 'docs' ? 2 : 1);
+        for (const detail of accesses)
+          expect.soft(detail, state).toContain('(brain_id=? AND <expr>=? AND name_fold=?)');
+      }
+    }
+  });
+});
+
 test.each([
   ['decomposed', NFD, NFC],
   ['composed', NFC, NFD],
@@ -81,6 +128,82 @@ test.each([
   },
 );
 
+test('folder holds seek all five child kinds by parent before and after ANALYZE', async () => {
+  const db = await brainWith(
+    [],
+    [
+      { id: 'empty', name: 'Empty', fold: 'Empty' },
+      { id: 'other', name: 'Other', fold: 'Other' },
+    ],
+  );
+  await db.transaction((tx) => {
+    const series = 'WITH RECURSIVE r(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM r WHERE i<256)';
+    tx.query(
+      `${series} INSERT INTO docs(doc_id, brain_id, parent_folder_id, name, name_fold, current_epoch, deleted_at)
+       SELECT 'gone-'||i, ?, 'empty', i||'.md', i||'.md', 'epoch', 42 FROM r`,
+      [BRAIN],
+    );
+    tx.query(
+      `${series} INSERT INTO uploads(upload_id, brain_id, asset_id, state, mode, declared_size,
+         declared_content_type, declared_ext, parent_folder_id, name, name_fold, part_size,
+         part_count, uploaded_by, created_at, last_progress_at, expires_at, hard_expires_at)
+       SELECT 'u-'||i, ?, 'a-'||i, 'uploading', 'parts', 1, 'image/png', 'png', 'other',
+         i||'.png', i||'.png', 1, 1, 'someone', 0, 0, 0, 0 FROM r`,
+      [BRAIN],
+    );
+    for (const state of ['fresh', 'analyzed']) {
+      if (state === 'analyzed') tx.query('ANALYZE');
+      const { statements, details } = queryPlan(tx, (read) =>
+        folderSyncFolderHolds(read, BRAIN, 'empty'),
+      );
+      expect.soft(statements, state).toBe(1);
+      expect
+        .soft(
+          details.map((access) => access.split(' ')[1]),
+          state,
+        )
+        .toEqual(['folders', 'docs', 'assets', 'symlinks', 'uploads']);
+      for (const access of details)
+        expect.soft(access, state).toMatch(/^SEARCH .*_(live|held) \(parent_folder_id=\?\)$/);
+    }
+  });
+});
+
+test.each([
+  [
+    'folder',
+    `INSERT INTO folders (folder_id, brain_id, parent_folder_id, name, name_fold, deleted_at)
+     VALUES ('child', ?, 'folder', 'sub', 'sub', ?)`,
+  ],
+  [
+    'document',
+    `INSERT INTO docs (doc_id, brain_id, parent_folder_id, name, name_fold, current_epoch, deleted_at)
+     VALUES ('child', ?, 'folder', 'a.md', 'a.md', 'epoch', ?)`,
+  ],
+  [
+    'asset',
+    `INSERT INTO assets (asset_id, brain_id, parent_folder_id, name, name_fold, ext, sha256,
+       byte_length, content_type, uploaded_by, deleted_at)
+     VALUES ('child', ?, 'folder', 'a.png', 'a.png', 'png', '${'0'.repeat(64)}', 1, 'image/png', 'someone', ?)`,
+  ],
+  [
+    'symlink',
+    `INSERT INTO symlinks (symlink_id, brain_id, parent_folder_id, name, name_fold, target, target_kind, deleted_at)
+     VALUES ('child', ?, 'folder', 'link', 'link', 'a.md', 'page', ?)`,
+  ],
+] as const)('a folder holding a %s blocks deletion only while live', async (_kind, sql) => {
+  for (const [deletedAt, holds] of [
+    [null, true],
+    [42, false],
+  ] as const) {
+    const db = await brainWith([], [{ id: 'folder', name: 'inbox', fold: 'inbox' }]);
+    await db.query(sql, [BRAIN, deletedAt]);
+    expect(
+      await db.transaction((transaction) => folderSyncFolderHolds(transaction, BRAIN, 'folder')),
+    ).toBe(holds);
+  }
+});
+
 test.each([
   ['holds', NFC],
   ['does not hold', null],
@@ -95,6 +218,50 @@ test.each([
     });
   },
 );
+
+test('a literal ~root folder and the root keep their own live siblings in this brain', async () => {
+  const db = await brainWith(
+    [
+      { id: 'inside', name: NFD, fold: null, folder: '~root' },
+      { id: 'outside', name: 'root', fold: 'root' },
+    ],
+    [{ id: '~root', name: 'Legacy', fold: 'Legacy' }],
+  );
+  await db.query("INSERT INTO brains (brain_id, name) VALUES ('other', 'Other')");
+  await db.query(
+    `INSERT INTO docs (doc_id, brain_id, name, name_fold, current_epoch, deleted_at)
+     VALUES ('deleted', ?, 'gone.md', 'gone.md', 'epoch', 42),
+            ('foreign', 'other', 'other.md', 'other.md', 'epoch', NULL)`,
+    [BRAIN],
+  );
+  expect(await observedAt(db, `Legacy/${NFC}.md`)).toEqual({
+    occupant: { kind: 'document', itemId: 'inside' },
+    contested: undefined,
+  });
+  expect((await observedAt(db, 'root.md')).occupant).toEqual({
+    kind: 'document',
+    itemId: 'outside',
+  });
+  for (const path of [`${NFC}.md`, 'Legacy/root.md', 'gone.md', 'other.md'])
+    expect(await observedAt(db, path), path).toEqual({ occupant: null, contested: undefined });
+});
+
+test('a third spelling of unclaimed Unicode twins is contested between them', async () => {
+  const twins = [
+    { id: 'angstrom', name: '\u212b', fold: null },
+    { id: 'ring', name: 'A\u030a', fold: null },
+  ];
+  const db = await brainWith(twins, twins);
+  const itemId = expect.stringMatching(/^(angstrom|ring)$/);
+  expect(await observedAt(db, '\u00c5')).toEqual({
+    occupant: { kind: 'folder', itemId },
+    contested: true,
+  });
+  expect(await observedAt(db, '\u00c5.md')).toEqual({
+    occupant: { kind: 'document', itemId },
+    contested: true,
+  });
+});
 
 test('a page path is not taken by a legacy twin with another page extension, and neither path is contested', async () => {
   const db = await brainWith([
