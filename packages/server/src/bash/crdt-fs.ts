@@ -113,6 +113,7 @@ import {
   shownShortOf,
 } from './connection-views.ts';
 import { type GivenPages, sameVersion } from './given-pages.ts';
+import { isPlainCat } from './named-operands.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
 import { isReplicaOverloaded } from './remote-shell/contract.ts';
 import type { SearchClock } from './search-clock.ts';
@@ -849,8 +850,9 @@ export class CrdtFileSystem implements IFileSystem {
     }
   }
 
-  async readsShown(output: string): Promise<readonly ReadLogEntry[]> {
+  async readsShown(output: string, command: string): Promise<readonly ReadLogEntry[]> {
     const { connection, base, ledger } = this.deps;
+    if (!output && isPlainCat(command)) return this.reads.map((read) => ({ ...read, limit: {} }));
     if (!output || (!connection && !base)) return this.reads;
     let offset = 0;
     const complete = this.reads.every(({ documentPath, version }) => {
@@ -1659,6 +1661,11 @@ export class CrdtFileSystem implements IFileSystem {
     return node.base;
   }
 
+  private async clearedSince(base: PageBase, op: string, path: string): Promise<boolean> {
+    if (!base.text.trim() || this.inputVersions.has(base.documentPath)) return false;
+    return !(await this.headText(base.documentPath, op, path, false)).trim();
+  }
+
   private async textOf(node: TreeNode, op: string, path: string, record = true): Promise<string> {
     if (node.kind === 'dir') {
       throw fsError('EISDIR', 'illegal operation on a directory', 'read', path);
@@ -2056,6 +2063,8 @@ export class CrdtFileSystem implements IFileSystem {
     const current = node.staged?.text ?? base?.text ?? '';
     const target = next(current);
     if (target === undefined) return;
+    if (mode === 'replace' && target === base?.text && (await this.clearedSince(base, op, path)))
+      throw this.refuse('overwrite-unread', op, path);
     if (target === current) {
       this.noOps.push({ path, op: 'update' });
       return;

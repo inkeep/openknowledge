@@ -588,6 +588,44 @@ describe('what a version in an answer says the agent has not seen', () => {
     expect(store.headText('plan.md')).toBe('1\nMINE\ntheirs\n');
   });
 
+  test.each([
+    'cat other.md\nhead -n 1 plan.md',
+    'cat blank.md\nsed -n 99p plan.md',
+    'cat "$(sed -n /zebra/p plan.md; echo blank.md)"',
+  ])(
+    'a cat with another command beside it does not show the rest of a page: %j',
+    async (command) => {
+      const { store, started } = brainWith({
+        'plan.md': 'one\ntwo\n',
+        'other.md': 'other\n',
+        'blank.md': '',
+      });
+      const exec = started('s');
+      await exec({ command: 'cat plan.md' });
+      store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'theirs\n'));
+      store.catchUpMirror('plan.md');
+      await exec({ command });
+
+      await exec({ command: "printf 'one\\nMINE\\n' > plan.md" });
+
+      expect(store.headText('plan.md')).toBe('one\nMINE\ntheirs\n');
+    },
+  );
+
+  test('two edits that each take out one line of two may leave the page blank', async () => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo' });
+    const exec = started('s');
+    await exec({ command: 'cat plan.md' });
+    store.editAfterMirror('plan.md', (text) => text.delete('one\n'.length, 'two'.length));
+    store.catchUpMirror('plan.md');
+    await exec({ command: 'grep -q . plan.md' });
+
+    const written = await exec({ command: "printf '\\ntwo' > plan.md" });
+
+    expect(written.structuredContent).toMatchObject({ exitCode: 0 });
+    expect(store.headText('plan.md').trim()).toBe('');
+  });
+
   test('a rewrite from a version shown in part leaves out what somebody else took out', async () => {
     const { store, started } = brainWith({ 'plan.md': 'one\ntwo\nthree\nfour\n' });
     store.editAfterMirror('plan.md', (text) => text.delete('one\ntwo\n'.length, 'three\n'.length));
@@ -625,6 +663,95 @@ describe('what a version in an answer says the agent has not seen', () => {
       },
     });
     expect(store.headText('plan.md')).toBe('');
+  });
+
+  describe('a page that somebody has emptied since the agent read it', () => {
+    const text = 'one\ntwo\n';
+
+    async function emptied() {
+      const { store, started } = brainWith({ 'plan.md': text, 'backup.md': text });
+      const tool = started('s');
+      await tool({ command: 'cat plan.md' });
+      store.editAfterMirror('plan.md', (page) => page.delete(0, page.length));
+      store.catchUpMirror('plan.md');
+      return { store, started, tool };
+    }
+
+    test.each([
+      'cp backup.md plan.md',
+      'cat backup.md > plan.md',
+      'tee plan.md < backup.md > /dev/null',
+    ])('is filled by %s once the agent has read it', async (command) => {
+      const { store, tool } = await emptied();
+      await tool({ command: 'cat plan.md' });
+
+      const restored = await tool({ command });
+
+      expect(restored.structuredContent).toMatchObject({ exitCode: 0 });
+      expect(store.headText('plan.md')).toBe(text);
+    });
+
+    test.each(callers)(
+      'is filled by a write that names the version of that read, $caller',
+      async ({ connectionId }) => {
+        const { store, started } = await emptied();
+        const again = started(connectionId);
+        const read = await again({ command: 'cat plan.md', base: { [PLAN]: 'e1.1' } });
+        expect(read.structuredContent).toMatchObject({
+          stdout: '',
+          enrichedPaths: [{ path: PLAN, version: 'e1.2' }],
+        });
+
+        await again({ command: 'cp backup.md plan.md', base: { [PLAN]: 'e1.2' } });
+
+        expect(store.headText('plan.md')).toBe(text);
+      },
+    );
+
+    test.each([
+      'cat plan.md > /dev/null',
+      'cat plan.md > /dev/null && echo done',
+      "sed -i 's/one/1/' plan.md",
+      'grep -q . plan.md',
+      'wc -c plan.md',
+      'cat plan.md backup.md',
+      'ls',
+    ])('is not written over after %s until the agent has read it', async (check) => {
+      const { store, tool } = await emptied();
+      await tool({ command: check });
+
+      const refused = await tool({ command: 'mv backup.md plan.md' });
+
+      expect(refused.structuredContent).toMatchObject({
+        error: {
+          code: 'overwrite-unread',
+          message: expect.stringContaining(
+            "First run `cat '/brain/plan.md'` as a command of its own",
+          ),
+        },
+      });
+      expect(store.headText('plan.md')).toBe('');
+
+      await tool({ command: 'cat plan.md' });
+      await tool({ command: 'mv backup.md plan.md' });
+      expect(store.headText('plan.md')).toBe(text);
+    });
+
+    test('keeps what somebody types on it meanwhile beside the text put back', async () => {
+      const { store, tool } = await emptied();
+      await tool({ command: 'cat plan.md' });
+      store.editAfterMirror('plan.md', (page) => page.insert(0, 'theirs\n'));
+      store.catchUpMirror('plan.md');
+
+      await tool({ command: 'cp backup.md plan.md' });
+
+      expect(store.headText('plan.md').split('\n').toSorted()).toEqual([
+        '',
+        'one',
+        'theirs',
+        'two',
+      ]);
+    });
   });
 
   test('a page read without output and moved in one command says so under its new path', async () => {

@@ -27,6 +27,13 @@ function tokensOf(command: string): readonly ParseEntry[] | undefined {
   }
 }
 
+export function isPlainCat(command: string): boolean {
+  const line = command.trim();
+  if (line.includes('\n') || substitutes(line)) return false;
+  const tokens = tokensOf(line) ?? [];
+  return tokens[0] === 'cat' && tokens.every((token) => typeof token === 'string');
+}
+
 interface PathNode {
   readonly name: string;
   readonly parent: PathNode | undefined;

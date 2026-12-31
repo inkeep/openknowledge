@@ -925,7 +925,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     }
     const printed = output.stderr ? `${output.stdout}\n${output.stderr}` : output.stdout;
     try {
-      output.reads = await project.readsShown(printed);
+      output.reads = await project.readsShown(printed, input.command);
     } catch (error) {
       if (!stopped()) throw error;
       return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));

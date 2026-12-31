@@ -642,6 +642,9 @@ export async function stagedUpdate(
       return { ...staged, heldPage };
     const text = ownWriters.size === 0 ? keepingTextNotShown(document, shown, page) : undefined;
     if (text === undefined) return { refusal: refusalOf('brain-changed', 'commit', pathOfPage) };
+    const wasBlank = !page.getText('source').toString().trim();
+    if (wasBlank && !text.trim() && document.text.trim())
+      return { refusal: refusalOf('overwrite-unread', 'commit', pathOfPage) };
     return tooLarge(text) ?? editedUpdate(document, text, applyWordEdits, page);
   } finally {
     doc.destroy();

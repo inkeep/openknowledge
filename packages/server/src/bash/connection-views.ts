@@ -437,9 +437,10 @@ export function readsAsShown<Read extends ReadLogEntry>(
   return reads.map((read) => {
     const { documentPath, version } = read;
     if (!version) return read;
-    const shown = printed
-      ? read.limit
-      : shownShortOf(connection, documentPath, version, [base?.get(documentPath)]);
+    const shown =
+      printed || read.limit
+        ? read.limit
+        : shownShortOf(connection, documentPath, version, [base?.get(documentPath)]);
     return shown ? { ...read, version: { ...version, ...shown } } : read;
   });
 }
