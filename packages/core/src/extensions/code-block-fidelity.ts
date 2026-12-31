@@ -1,4 +1,9 @@
-import { type Extensions, isNodeActive } from '@tiptap/core';
+import {
+  type Command,
+  commands as coreCommands,
+  type Extensions,
+  isNodeActive,
+} from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
 import { setBlockType } from '@tiptap/pm/commands';
 import type { NodeType } from '@tiptap/pm/model';
@@ -13,40 +18,40 @@ function restoreCodeText(
   type: NodeType,
   extensions: Extensions,
 ): void {
+  const before = tr.docs[stepsBefore];
+  const start = before?.content.findDiffStart(tr.doc.content);
+  const end = before?.content.findDiffEnd(tr.doc.content)?.a;
+  if (!before || typeof start !== 'number' || end === undefined) return;
+  const from = Math.min(start, end) - 1;
+  const to = Math.min(Math.max(start, end) + 1, before.content.size);
   let markdown: MarkdownManager | undefined;
-  for (const { $from, $to } of selection.ranges) {
-    $from.doc.nodesBetween($from.pos, $to.pos, (block, start) => {
-      if (!block.isTextblock) return;
-      block.forEach((child, offset) => {
-        if (child.isText || child.type === type.schema.linebreakReplacement) return;
-        const pos = start + 1 + offset;
-        const at = tr.mapping.slice(stepsBefore).map(pos);
-        if (tr.doc.resolve(at).parent.type !== type) return;
-        markdown ??= new MarkdownManager({ extensions });
-        const text = markdown
-          .serialize({
-            type: 'doc',
-            content: [{ type: 'paragraph', content: [child.mark([]).toJSON()] }],
-          })
-          .replace(/\n$/, '');
-        if (text === '') return;
-        tr.insert(at, type.schema.text(text, type.allowedMarks(child.marks)));
-        if (selection instanceof TextSelection) {
-          const kept = (end: number, now: number) =>
-            end < pos + child.nodeSize ? Math.min(now, at + Math.max(0, end - pos - 1)) : now;
-          const { anchor, head } = tr.selection;
-          tr.setSelection(
-            TextSelection.create(
-              tr.doc,
-              kept(selection.anchor, anchor),
-              kept(selection.head, head),
-            ),
-          );
-        }
-      });
-      return false;
+  before.nodesBetween(from, to, (block, blockPos) => {
+    if (!block.isTextblock) return;
+    block.forEach((child, offset) => {
+      if (child.isText || child.type === type.schema.linebreakReplacement) return;
+      const pos = blockPos + 1 + offset;
+      const at = tr.mapping.slice(stepsBefore).map(pos);
+      if (tr.doc.resolve(at).parent.type !== type) return;
+      markdown ??= new MarkdownManager({ extensions });
+      const text = markdown
+        .serialize({
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [child.mark([]).toJSON()] }],
+        })
+        .replace(/\n$/, '');
+      if (text === '') return;
+      tr.insert(at, type.schema.text(text, type.allowedMarks(child.marks)));
+      if (selection instanceof TextSelection) {
+        const kept = (end: number, now: number) =>
+          end < pos + child.nodeSize ? Math.min(now, at + Math.max(0, end - pos - 1)) : now;
+        const { anchor, head } = tr.selection;
+        tr.setSelection(
+          TextSelection.create(tr.doc, kept(selection.anchor, anchor), kept(selection.head, head)),
+        );
+      }
     });
-  }
+    return false;
+  });
 }
 
 function codeStartsInSelection({ doc, selection }: Transaction, type: NodeType): number[] {
@@ -93,8 +98,23 @@ export const CodeBlockFidelity = CodeBlock.extend({
   },
 
   addCommands() {
+    const keepingText =
+      (join: () => Command): (() => Command) =>
+      () =>
+      (props) => {
+        const { dispatch, tr } = props;
+        const { selection } = tr;
+        const stepsBefore = tr.mapping.maps.length;
+        if (!join()(props)) return false;
+        if (dispatch)
+          restoreCodeText(tr, selection, stepsBefore, this.type, this.editor.options.extensions);
+        return true;
+      };
     return {
       ...this.parent?.(),
+      joinBackward: keepingText(coreCommands.joinBackward),
+      joinForward: keepingText(coreCommands.joinForward),
+      joinItemBackward: keepingText(coreCommands.joinItemBackward),
       toggleCodeBlock:
         (attributes) =>
         ({ commands, dispatch, state, tr }) => {

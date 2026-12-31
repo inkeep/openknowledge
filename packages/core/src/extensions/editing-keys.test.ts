@@ -408,6 +408,60 @@ describe('Backspace and Delete in a list', () => {
   });
 });
 
+describe('a line pulled up into the code above it keeps what is written in it', () => {
+  const CODE = '```js\npack()';
+  test.each<Edit>([
+    {
+      name: 'a page link, with Backspace at its start',
+      page: `${CODE}\n\`\`\`\n\n^Trip [[guide]] end`,
+      keys: '{Backspace}',
+      becomes: `${CODE}^Trip [[guide]] end\n\`\`\`\n`,
+    },
+    {
+      name: 'a tag, a formula, a component and a picture, with Delete at the end of the code',
+      page: `${CODE}^\n\`\`\`\n\nTrip #topic $a+b$ <Badge>new</Badge> ![Shot](shot.png)`,
+      keys: '{Delete}',
+      becomes: `${CODE}^Trip #topic $a+b$ <Badge>new</Badge> ![Shot](shot.png)\n\`\`\`\n`,
+    },
+    {
+      name: 'a tag, when the two lines below it hold the same one',
+      page: `${CODE}^\n\`\`\`\n\n#topic\n\n#topic\n\n#topic`,
+      keys: '{Delete}',
+      becomes: `${CODE}^#topic\n\`\`\`\n\n#topic\n\n#topic\n`,
+    },
+    {
+      name: 'a page link in the next item of a list, whose nested item comes along',
+      page: '- ```js\n  pack()\n  ```\n- ^Trip [[guide]] end\n  - below',
+      keys: '{Backspace}',
+      becomes: '- ```js\n  pack()^Trip [[guide]] end\n  ```\n  - below\n',
+    },
+    {
+      name: 'a tag at the start of the next item of a list',
+      page: '- ```js\n  pack()\n  ```\n- ^#topic\n- last',
+      keys: '{Backspace}',
+      becomes: '- ```js\n  pack()^#topic\n  ```\n- last\n',
+    },
+    {
+      name: 'a page link in the same item',
+      page: '- One\n\n  ```js\n  pack()\n  ```\n\n  ^Trip [[guide]] end',
+      keys: '{Backspace}',
+      becomes: '- One\n\n  ```js\n  pack()^Trip [[guide]] end\n  ```\n',
+    },
+    {
+      name: 'a page link below a list whose nested item ends in code',
+      page: '- One\n  - ```js\n    pack()\n    ```\n\n^Trip [[guide]] end',
+      keys: '{Backspace}',
+      becomes: '- One\n  - ```js\n    pack()^Trip [[guide]] end\n    ```\n',
+    },
+    {
+      name: 'a page link beside bold words and a line break, whose words stay',
+      page: `${CODE}^\n\`\`\`\n\nTrip **[[guide]]** **today**\\\nand on`,
+      keys: '{Delete}',
+      becomes: `${CODE}^Trip [[guide]] today\nand on\n\`\`\`\n`,
+    },
+  ])('$name', expectEdit);
+});
+
 describe('Enter, Tab and Shift+Tab in a list', () => {
   test.each<Edit>([
     {
