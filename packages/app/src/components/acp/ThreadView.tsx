@@ -6690,7 +6690,8 @@ function ThreadComposer({
       }}
       onClick={() => {
         onSubmit();
-        if (!waitsForAgent && !lastInputWasTouch()) composerRef.current?.focus();
+        if (waitsForAgent) composerRef.current?.blur();
+        else if (!lastInputWasTouch()) composerRef.current?.focus();
       }}
       aria-label={
         canQueue ? t`Queue message` : waitsForAgent ? t`Send when ${agentName} is ready` : t`Send`

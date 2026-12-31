@@ -6,6 +6,9 @@ import { openWebWindow } from './web-window.test-helper';
 const CHATS = '/src/components/SessionsHost.tsx';
 const PASSAGE = 'The trail ends at the lake.';
 
+const holdsSelection = (field: Element) =>
+  field.contains(document.getSelection()?.anchorNode ?? null);
+
 test('typing right after asking about Markdown leaves the marked text, also before the chats have loaded and when a rename ends afterwards', async () => {
   onTestFinished(async () => {
     cancelRenameFocusIntent();
@@ -24,8 +27,10 @@ test('typing right after asking about Markdown leaves the marked text, also befo
   await source.getByText(PASSAGE).click();
   await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
   await expect.poll(() => commands.servedPathsRequested()).toContain(CHATS);
+  expect(holdsSelection(source.element())).toBe(true);
 
   await userEvent.keyboard('{ControlOrMeta>}l{/ControlOrMeta}');
+  expect(holdsSelection(source.element())).toBe(false);
   await userEvent.keyboard('why here?');
 
   await expect.element(source).toHaveTextContent(PASSAGE);

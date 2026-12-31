@@ -30,6 +30,7 @@ afterEach(resetThreadView);
 
 const composer = page.getByRole('textbox', { name: 'Message Echo' });
 const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+const waitingSendButton = page.getByRole('button', { name: 'Send when Echo is ready' });
 const VIAS = {
   Send: { control: 'agent-thread-send', op: 'prompt' },
   'Steer now': { control: 'agent-thread-steer', op: 'steer' },
@@ -140,10 +141,15 @@ async function settled(): Promise<void> {
   await expect.poll(() => threadRoot().getAttribute('data-composer-send-state')).toBe('idle');
 }
 
-function sendDomButton(): HTMLElement {
-  const button = sendButton.element();
+function sendDomButton(locator = sendButton): HTMLElement {
+  const button = locator.element();
   if (!(button instanceof HTMLElement)) throw new Error('Expected the Send button');
   return button;
+}
+
+function tap(button: HTMLElement): void {
+  button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+  button.click();
 }
 
 test.for([
@@ -225,32 +231,41 @@ test.for([
 test('a touch on Send leaves the box without the keyboard', async () => {
   const info = await openThread(echoThread({}));
   await typeDraft(info.threadId, 'First question');
-  const button = sendDomButton();
   expect(composer.element()).not.toHaveFocus();
 
-  button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
-  button.click();
+  tap(sendDomButton());
   await accept(await nextFrame('prompt', 1));
   await expect.element(composer).toHaveTextContent('');
 
   expect(composer.element()).not.toHaveFocus();
 });
 
-test('words typed after Send while the agent still starts do not go along', async () => {
-  const info = echoThread({ status: 'spawning' });
-  mountThread(info);
-  await composer.click();
-  await userEvent.keyboard('First question');
-  await page.getByRole('button', { name: 'Send when Echo is ready' }).click();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  expect(composer.element()).not.toHaveFocus();
-  await userEvent.keyboard('AndMore');
+test.each([
+  { by: 'click', send: () => waitingSendButton.click() },
+  { by: 'tap', send: () => tap(sendDomButton(waitingSendButton)) },
+])(
+  'words typed after a $by on Send while the agent still starts do not go along',
+  async ({ send }) => {
+    const info = echoThread({ status: 'spawning' });
+    mountThread(info);
+    await composer.click();
+    await userEvent.keyboard('First question');
+    const holdsSelection = () =>
+      composer.element().contains(document.getSelection()?.anchorNode ?? null);
+    expect(holdsSelection()).toBe(true);
+    await expect.element(waitingSendButton).toBeEnabled();
+    await send();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(composer.element()).not.toHaveFocus();
+    expect(holdsSelection()).toBe(false);
+    await userEvent.keyboard('AndMore');
 
-  await receive({ op: 'info', info: { ...info, status: 'ready' } });
+    await receive({ op: 'info', info: { ...info, status: 'ready' } });
 
-  await nextFrame('prompt', 1);
-  expect(framesOf('prompt')[0]?.content).toBe('First question');
-});
+    await nextFrame('prompt', 1);
+    expect(framesOf('prompt')[0]?.content).toBe('First question');
+  },
+);
 
 test.for([
   { via: 'Send', during: 'the file check' },

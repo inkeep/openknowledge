@@ -399,6 +399,7 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
     if (taken && focused instanceof HTMLElement && isInCodeEditor(focused)) {
       cancelRenameFocusIntent();
       focused.blur();
+      document.getSelection()?.removeAllRanges();
     }
     return taken;
   });
