@@ -653,6 +653,22 @@ function sortedChildren(dir: DirNode): [string, TreeNode][] {
 const readKey = (path: DocumentPath, { epoch, seq }: StoredHeadVersion) =>
   JSON.stringify([path, epoch, seq]);
 
+function showsNumberedPage(output: string, text: string): boolean {
+  const lines = text.replace(/\n$/, '').split('\n');
+  const first = `${lines[0]}\n`;
+  for (let at = output.indexOf(first); at >= 0; at = output.indexOf(first, at + 1)) {
+    let start = output.lastIndexOf('\n', at - 1) + 1;
+    const isWhole = lines.every((line, index) => {
+      const row = output.slice(start, output.indexOf('\n', start));
+      start += row.length + 1;
+      const label = row.endsWith(line) ? row.slice(0, row.length - line.length) : '';
+      return Number(/^[^\p{L}\d]*(\d+)[^\p{L}\d]+$/u.exec(label)?.[1]) === index + 1;
+    });
+    if (isWhole) return true;
+  }
+  return false;
+}
+
 function showsChanges(
   output: string,
   path: string,
@@ -674,6 +690,7 @@ function showsChanges(
     output.slice(indent.length).replaceAll(`\n${indent}`, '\n') === displayed
   )
     return true;
+  if (showsNumberedPage(output, displayed)) return true;
   const offsets = new Map<string, number>();
   const written = (from: number, to: number) =>
     lines.slice(from, to).filter((line) => line.trim()).length;
