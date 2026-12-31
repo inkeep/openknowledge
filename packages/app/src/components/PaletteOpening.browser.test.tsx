@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { use } from 'react';
 import { expect, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
@@ -56,3 +56,19 @@ test.each([
     expect(await screen.findByRole('textbox', { name: 'Results' })).toHaveValue('cafe');
   },
 );
+
+test('search keeps the completed word when composition ends before the final input', async () => {
+  const resultsArrive = await openBeforeTheResultsArrive();
+  const search = screen.getByRole('combobox');
+  await userEvent.keyboard('caf');
+  fireEvent.compositionStart(search);
+  fireEvent.input(search, { target: { value: 'caf´' }, isComposing: true });
+  expect(search).toHaveValue('caf´');
+
+  fireEvent.compositionEnd(search, { target: { value: 'café' }, data: 'é' });
+  await Promise.resolve();
+  fireEvent.input(search, { data: 'é' });
+  await resultsArrive();
+
+  expect(await screen.findByRole('textbox', { name: 'Results' })).toHaveValue('café');
+});

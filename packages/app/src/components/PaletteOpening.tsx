@@ -48,9 +48,9 @@ export function PaletteOpening({
   const [input, setInput] = useState(empty);
   if (!opening && input !== empty) setInput(empty);
   const label = t`Search files, folders, or commands`;
-  function endComposition() {
+  function endComposition(query: string) {
     input.composition?.resolve();
-    setInput((prev) => ({ ...prev, composition: null }));
+    setInput({ query, composition: null });
   }
   const loading = opening && (
     <CommandDialog
@@ -72,10 +72,10 @@ export function PaletteOpening({
         onCompositionStart={() =>
           setInput({ ...input, composition: Promise.withResolvers<void>() })
         }
-        onCompositionEndCapture={endComposition}
-        onInput={({ nativeEvent }) => {
+        onCompositionEndCapture={({ currentTarget }) => endComposition(currentTarget.value)}
+        onInput={({ nativeEvent, currentTarget }) => {
           const isComposing = nativeEvent instanceof InputEvent && nativeEvent.isComposing;
-          if (input.composition && !isComposing) endComposition();
+          if (input.composition && !isComposing) endComposition(currentTarget.value);
         }}
         onKeyDown={(event) => {
           if (isImeCompositionKey(event)) return;
