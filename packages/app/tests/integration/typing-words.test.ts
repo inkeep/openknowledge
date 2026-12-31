@@ -1,4 +1,3 @@
-import { EditorState } from '@codemirror/state';
 import { redo, undo } from '@tiptap/y-tiptap';
 import { assert, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -7,9 +6,8 @@ import { composeAndWriteRawBody } from '../../../server/src/bridge-intake.ts';
 import { mdManager } from '../../../server/src/md-manager.ts';
 import { settlePendingFragmentForPublication } from '../../../server/src/server-observers.ts';
 import { withLiveAgentClientId } from '../../../server/src/storage/live-agent-client-id.ts';
-import { markdownChanges, regionsOf, SourceText } from '../../src/components/text-source-collab';
 import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
-import { openPage, pageEditor } from './word-edits.test-helper.ts';
+import { markdownEditor, openPage, pageEditor } from './word-edits.test-helper.ts';
 
 const pageWords =
   'early birds chase small flies above green reeds along quiet river banks every night three brown foxes climb steep hills where apple trees catch light';
@@ -122,41 +120,26 @@ function connect(
   };
 }
 
-function markdownEditor(doc: Y.Doc, at: string) {
+function markdownWriter(doc: Y.Doc, at: string) {
   const source = doc.getText('source');
-  const own = {};
-  const history = new Y.UndoManager(source, {
-    trackedOrigins: new Set([own]),
-    captureTimeout: Number.POSITIVE_INFINITY,
-  });
+  const editor = markdownEditor(doc);
   const start = source.toString();
   assert(start.includes(at));
-  let state = EditorState.create({
-    doc: start,
-    selection: { anchor: start.indexOf(at) + at.length },
-  });
-  source.observe((event, tr) => {
-    if (tr.origin === own) return;
-    const before = new SourceText(state.doc.toString(), 'markdown');
-    const after = new SourceText(source.toString(), 'markdown');
-    const changes = markdownChanges(regionsOf(before, after, event.delta), before, after);
-    state = state.update({ changes }).state;
-    assert(state.doc.toString() === source.toString());
-  });
+  editor.update({ selection: { anchor: start.indexOf(at) + at.length } });
+  source.observe(() => expect(editor.state.doc.toString()).toBe(source.toString()));
   function type(letter: string) {
-    const from = state.selection.main.head;
+    const from = editor.state.selection.main.head;
     if (letter === '\n') {
-      const line = state.doc.lineAt(from);
+      const line = editor.state.doc.lineAt(from);
       const mark = /^[> ]*(?:- (?:\[ \] )?)?/.exec(line.text)?.[0] ?? '';
       if (from - line.from >= mark.length) letter += mark;
     }
-    state = state.update({
+    editor.update({
       changes: { from, insert: letter },
       selection: { anchor: from + letter.length },
-    }).state;
-    doc.transact(() => source.insert(from, letter), own);
+    });
   }
-  return { history, type };
+  return { history: editor.history, type };
 }
 
 test.each(stories)('story $id keeps every word in a $block, $carets, $finish', async (story) => {
@@ -170,7 +153,7 @@ test.each(stories)('story $id keeps every word in a $block, $carets, $finish', a
   const left = replica(bytes),
     right = replica(bytes);
   const { editor, endOf } = pageEditor(left);
-  const source = markdownEditor(
+  const source = markdownWriter(
     right,
     carets === 'start and sunset' ? 'sunset' : carets === 'block end and ridge' ? 'ridge' : 'sky',
   );
@@ -223,12 +206,31 @@ test.each(stories)('story $id keeps every word in a $block, $carets, $finish', a
     assert(source.history.redo());
   }
   vi.runAllTimers();
+  const saved = await reopen();
+  const onPage = block === 'list' || block === 'task' ? page : page.replace('\n', '\n\n');
+  function intendedLines() {
+    switch (carets) {
+      case 'start and sunset':
+        return initial.replace('orange', `${onPage}orange`).replace('sunset', `sunset${markdown}`);
+      case 'orange and sky':
+        return initial.replace('orange', `orange${onPage}`).replace('sky', `sky${markdown}`);
+      case 'block end and ridge':
+        return initial.replace('sky', `sky${onPage}`).replace('ridge', `ridge${markdown}`);
+      case 'block end and sky':
+        if (block === 'quote') return undefined;
+        return initial.replace(
+          'sky',
+          `sky${saved.indexOf('early') < saved.indexOf('young') ? onPage + markdown : markdown + onPage}`,
+        );
+    }
+  }
   checkWords(
     id,
     ['Page:', page, 'Markdown:', markdown].join('\n'),
-    await reopen(),
+    saved,
     [initial, page, markdown].join(' '),
     'app run test:integration typing-words.test.ts',
+    intendedLines(),
   );
 });
 
@@ -376,13 +378,10 @@ test.each(listStories)(
     let from = 'morning',
       to = 'sunrise';
     if (peer) {
-      const text = peer.getText('source');
-      const at = text.toString().indexOf(from);
+      const source = markdownEditor(peer);
+      const at = source.state.doc.toString().indexOf(from);
       assert(at >= 0);
-      peer.transact(() => {
-        text.delete(at, from.length);
-        text.insert(at, to);
-      });
+      source.update({ changes: { from: at, to: at + from.length, insert: to } });
     } else {
       if (edit === 'a bullet is added' || edit === 'a bullet is removed') {
         from = `${inner}Clover wheat\n`;

@@ -4,6 +4,7 @@ export function checkWords(
   saved: string,
   expected: string,
   run: string,
+  lines?: string,
 ) {
   const problems: string[] = [];
   for (const word of new Set(expected.match(/\w+/g))) {
@@ -12,6 +13,18 @@ export function checkWords(
     if (copies > 1) problems.push(`doubled: ${word}`);
     if (new RegExp(`[a-zA-Z0-9]${word}|${word}[a-zA-Z0-9]`).test(saved))
       problems.push(`glued: ${word}`);
+  }
+  if (lines !== undefined) {
+    const wordsByLine = (text: string) =>
+      text
+        .replaceAll('&#x20;', ' ')
+        .split('\n')
+        .map((line) => line.match(/\w+/g)?.join(' ') ?? '')
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    if (wordsByLine(saved) !== wordsByLine(lines))
+      problems.push('Expected these words on each line:', wordsByLine(lines));
   }
   if (!problems.length) return;
   throw new Error(

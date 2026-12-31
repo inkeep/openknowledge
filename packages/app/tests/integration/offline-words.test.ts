@@ -88,12 +88,14 @@ test.each(stories)(
     const { editor, endOf } = pageEditor(page);
     const before = editor.state.doc;
     let expected = change;
+    let lines = change;
     editor.commands.setTextSelection(endOf('river'));
     switch (action) {
       case 'type at the end':
         editor.commands.setTextSelection(editor.state.selection.$head.end());
         editor.view.dispatch(editor.state.tr.insertText(` ${mine}`));
         expected += mine;
+        lines = change.replace('\n\nautumn', ` ${mine}\n\nautumn`);
         break;
       case 'insert a paragraph':
         editor.commands.insertContentAt(editor.state.selection.$head.after(), {
@@ -101,9 +103,11 @@ test.each(stories)(
           content: [{ type: 'text', text: mine }],
         });
         expected += mine;
+        lines = change.replace('\n\nautumn', `\n\n${mine}\n\nautumn`);
         break;
       case 'split after river':
         editor.commands.splitBlock();
+        lines = change.replace('river ', 'river\n\n');
         break;
       case 'make a heading':
         editor.commands.setHeading({ level: 2 });
@@ -135,6 +139,7 @@ test.each(stories)(
       await reopen(),
       expected,
       'app run test:integration offline-words.test.ts',
+      lines,
     );
     expect(cached).toBe(disconnectSeconds === 2 ? initial : change);
   },

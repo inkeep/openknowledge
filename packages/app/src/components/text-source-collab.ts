@@ -324,7 +324,7 @@ export function sourceEditsForEditorChange(
   return result === nextEditorText ? sourceEdits : null;
 }
 
-function writeEditorChanges(binding: TextSourceBinding, changes: ChangeSet): void {
+export function writeEditorChanges(binding: TextSourceBinding, changes: ChangeSet): void {
   const source = binding.source;
   const splices: Splice[] = [];
   let text = source.text;

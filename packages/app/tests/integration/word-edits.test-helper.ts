@@ -1,9 +1,12 @@
-import { Hocuspocus } from '@hocuspocus/server';
+import { EditorState as MarkdownState, type TransactionSpec } from '@codemirror/state';
+import { type Connection, Hocuspocus, MessageType } from '@hocuspocus/server';
 import { sharedExtensions } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
 import { EditorState, type Plugin } from '@tiptap/pm/state';
 import { initProseMirrorDoc, ySyncPlugin, yUndoPlugin, yUndoPluginKey } from '@tiptap/y-tiptap';
-import { assert, onTestFinished, vi } from 'vitest';
+import * as encoding from 'lib0/encoding';
+import { assert, expect, onTestFinished, vi } from 'vitest';
+import { writeUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody } from '../../../server/src/bridge-intake.ts';
 import { mdManager, schema } from '../../../server/src/md-manager.ts';
@@ -12,8 +15,24 @@ import {
   readBridgeAttachment,
 } from '../../../server/src/server-observer-extension.ts';
 import { settlePendingFragmentForPublication } from '../../../server/src/server-observers.ts';
+import {
+  markdownChanges,
+  regionsOf,
+  SourceText,
+  writeEditorChanges,
+} from '../../src/components/text-source-collab';
+import { SourceDirtyObserver } from '../../src/editor/extensions/source-dirty-observer';
+
+function message(type: MessageType, write: (encoder: encoding.Encoder) => void) {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarString(encoder, 'a.md');
+  encoding.writeVarUint(encoder, type);
+  write(encoder);
+  return encoding.toUint8Array(encoder);
+}
 
 async function openOnServer(clientID: number, saved: Uint8Array) {
+  const joined = Promise.withResolvers<Connection>();
   const hocuspocus = new Hocuspocus({
     quiet: true,
     extensions: [
@@ -21,6 +40,9 @@ async function openOnServer(clientID: number, saved: Uint8Array) {
         async onLoadDocument({ document }) {
           document.clientID = clientID;
           Y.applyUpdate(document, saved);
+        },
+        async connected({ connection }) {
+          joined.resolve(connection);
         },
       },
       createServerObserverExtension({ mdManager, schema }),
@@ -30,7 +52,28 @@ async function openOnServer(clientID: number, saved: Uint8Array) {
   onTestFinished(() => connection.disconnect());
   const { document } = connection;
   assert(document && readBridgeAttachment(document) === 'attached');
-  return document;
+  const join = async () => {
+    const socket = hocuspocus.handleConnection(
+      { readyState: 1, send() {}, close() {} },
+      new Request('http://localhost/collab'),
+    );
+    onTestFinished(() => socket.handleClose());
+    socket.handleMessage(
+      message(MessageType.Auth, (encoder) => {
+        encoding.writeVarUint(encoder, 0);
+        encoding.writeVarString(encoder, '');
+      }),
+    );
+    const writer = await joined.promise;
+    const serverErrors = vi.spyOn(console, 'error');
+    onTestFinished(() => serverErrors.mockRestore());
+    return async (update: Uint8Array) => {
+      socket.handleMessage(message(MessageType.Sync, (encoder) => writeUpdate(encoder, update)));
+      await writer.waitForPendingMessages();
+      expect(serverErrors, 'The server failed on an edit').not.toHaveBeenCalled();
+    };
+  };
+  return { server: document, join };
 }
 
 export async function openPage(id: number, text: string) {
@@ -56,13 +99,49 @@ export async function openPage(id: number, text: string) {
   const serverClientID = drawClientID();
   const initial = replica();
   initial.transact(() => composeAndWriteRawBody(initial, text, 'file-watcher'));
-  const server = await openOnServer(serverClientID, Y.encodeStateAsUpdate(initial));
-  async function reopen() {
+  const { server, join } = await openOnServer(serverClientID, Y.encodeStateAsUpdate(initial));
+  async function reopenDocument() {
     settlePendingFragmentForPublication(server);
-    const saved = await openOnServer(drawClientID(), Y.encodeStateAsUpdate(server));
-    return saved.getText('source').toString();
+    return (await openOnServer(drawClientID(), Y.encodeStateAsUpdate(server))).server;
   }
-  return { server, replica, reopen };
+  async function reopen() {
+    return (await reopenDocument()).getText('source').toString();
+  }
+  return { server, join, replica, reopen, reopenDocument };
+}
+
+export function markdownEditor(doc: Y.Doc) {
+  const ytext = doc.getText('source');
+  const read = () => new SourceText(ytext.toString(), 'markdown');
+  const binding = { ytext, format: 'markdown' as const, source: read() };
+  const history = new Y.UndoManager(ytext, {
+    trackedOrigins: new Set([binding]),
+    captureTimeout: Number.POSITIVE_INFINITY,
+  });
+  onTestFinished(() => history.destroy());
+  let state = MarkdownState.create({ doc: binding.source.text });
+  ytext.observe((event, { origin }) => {
+    const before = binding.source;
+    binding.source = read();
+    if (origin === binding) return;
+    const regions = regionsOf(before, binding.source, event.delta);
+    state = state.update({ changes: markdownChanges(regions, before, binding.source) }).state;
+  });
+  return {
+    history,
+    get state() {
+      return state;
+    },
+    update(spec: TransactionSpec) {
+      const transaction = state.update(spec);
+      state = transaction.state;
+      if (transaction.docChanged)
+        writeEditorChanges(
+          binding as Parameters<typeof writeEditorChanges>[0],
+          transaction.changes,
+        );
+    },
+  };
 }
 
 export function pageEditor(doc: Y.Doc) {
@@ -70,7 +149,7 @@ export function pageEditor(doc: Y.Doc) {
   const editor = new Editor({
     element: null,
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
-    extensions: sharedExtensions,
+    extensions: [...sharedExtensions, SourceDirtyObserver],
   });
   const page = initProseMirrorDoc(fragment, editor.schema);
   const binding: Plugin = ySyncPlugin(fragment, { mapping: page.mapping });

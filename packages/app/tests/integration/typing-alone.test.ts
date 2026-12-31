@@ -1,0 +1,837 @@
+import { isTransactionOrigin } from '@hocuspocus/server';
+import { parsedBodyOf } from '@inkeep/openknowledge-core';
+import { bindFrontmatterDoc } from '@inkeep/openknowledge-core/bridge';
+import type { Node } from '@tiptap/pm/model';
+import { redo, undo, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
+import { withoutEscapeMarks } from '../../../server/src/escape-marks.ts';
+import { mdManager, schema } from '../../../server/src/md-manager.ts';
+import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
+import { markdownEditor, openPage, pageEditor } from './word-edits.test-helper.ts';
+
+type Page = Awaited<ReturnType<typeof openPage>>;
+
+async function connect({ server, join }: Page, client: Y.Doc) {
+  const deliver = await join();
+  const pending: Uint8Array[] = [];
+  client.on('update', (update: Uint8Array, origin: unknown) => {
+    if (origin !== 'remote') pending.push(update);
+  });
+  server.on('update', (update: Uint8Array, origin: unknown) => {
+    if (isTransactionOrigin(origin) && origin.source === 'connection') return;
+    setTimeout(() => Y.applyUpdate(client, update, 'remote'), 40);
+  });
+  return async () => {
+    if (pending.length) await deliver(Y.mergeUpdates(pending.splice(0)));
+  };
+}
+
+function markdown(client: Y.Doc) {
+  const editor = markdownEditor(client);
+  const { history } = editor;
+  function replace(
+    insert: string,
+    { from, to }: { from: number; to: number } = editor.state.selection.main,
+  ) {
+    editor.update({
+      changes: { from, to, insert },
+      selection: { anchor: from + insert.length },
+    });
+  }
+  function endOf(word: string) {
+    const at = editor.state.doc.toString().indexOf(word);
+    assert(at >= 0, `No ${word} in Markdown`);
+    return at + word.length;
+  }
+  function prefix(insert: string, remove = 0) {
+    const { from } = editor.state.doc.lineAt(editor.state.selection.main.from);
+    replace(insert, { from, to: from + remove });
+  }
+  return {
+    endOf,
+    select(anchor: number, head: number) {
+      editor.update({ selection: { anchor, head } });
+    },
+    insert: replace,
+    paste: replace,
+    backspace() {
+      const { from, to, empty } = editor.state.selection.main;
+      replace('', { from: empty ? from - 1 : from, to });
+    },
+    delete() {
+      const { from } = editor.state.selection.main;
+      replace('', { from, to: from + 1 });
+    },
+    enter(hard = false) {
+      replace(hard ? '\\\n' : '\n');
+    },
+    undo() {
+      assert(history.undo());
+    },
+    redo() {
+      assert(history.redo());
+    },
+    bold() {
+      const { from, to } = editor.state.selection.main;
+      replace(`**${editor.state.sliceDoc(from, to)}**`);
+    },
+    heading() {
+      prefix('## ');
+    },
+    list() {
+      prefix('- ');
+    },
+    quote() {
+      prefix('> ');
+    },
+    indent() {
+      prefix('  ');
+    },
+    outdent() {
+      prefix('', 2);
+    },
+    moveDown() {
+      const line = editor.state.doc.lineAt(editor.state.selection.main.from);
+      const next = editor.state.doc.line(line.number + 2);
+      replace(`${next.text}\n\n${line.text}`, { from: line.from, to: next.to });
+    },
+    visible: () => editor.state.doc.toString(),
+  };
+}
+
+const handlePaste = createHandlePaste({ mdManager });
+
+function visual(client: Y.Doc) {
+  const { editor, endOf } = pageEditor(client);
+  const { view } = editor;
+  return {
+    endOf,
+    select(from: number, to: number) {
+      editor.commands.setTextSelection({ from, to });
+    },
+    insert(text: string) {
+      view.dispatch(view.state.tr.insertText(text));
+    },
+    paste(text: string) {
+      const event = {
+        clipboardData: {
+          types: ['text/plain'],
+          getData: (type: string) => (type === 'text/plain' ? text : ''),
+        },
+      } as unknown as ClipboardEvent;
+      assert(handlePaste(view, event));
+    },
+    backspace() {
+      const { from, empty, $from } = view.state.selection;
+      if (!empty) assert(editor.commands.deleteSelection());
+      else if ($from.parentOffset === 0) assert(editor.commands.joinBackward());
+      else view.dispatch(view.state.tr.delete(from - 1, from));
+    },
+    delete() {
+      const { from } = view.state.selection;
+      view.dispatch(view.state.tr.delete(from, from + 1));
+    },
+    enter(hard = false) {
+      assert(
+        hard ? editor.commands.insertContent({ type: 'hardBreak' }) : editor.commands.splitBlock(),
+      );
+    },
+    undo() {
+      assert(undo(view.state));
+    },
+    redo() {
+      assert(redo(view.state));
+    },
+    bold() {
+      assert(editor.commands.toggleMark('strong'));
+    },
+    heading() {
+      assert(editor.commands.setNode('heading', { level: 2 }));
+    },
+    list() {
+      assert(editor.commands.toggleBulletList());
+    },
+    quote() {
+      assert(editor.commands.wrapIn('blockquote'));
+    },
+    indent() {
+      assert(editor.commands.sinkListItem('listItem'));
+    },
+    outdent() {
+      assert(editor.commands.liftListItem('listItem'));
+    },
+    moveDown() {
+      const { doc, selection, tr } = view.state;
+      const start = selection.$from.before(1);
+      const next = selection.$from.after(1);
+      const block = doc.nodeAt(next);
+      assert(block);
+      view.dispatch(tr.delete(next, next + block.nodeSize).insert(start, block));
+    },
+    replaceComponent(text: string) {
+      const { tr, doc } = view.state;
+      const content = editor.schema.nodeFromJSON(mdManager.parse(text)).content;
+      doc.descendants((node, at) => {
+        if (node.type.name !== 'jsxComponent' && node.type.name !== 'jsxInline') return;
+        tr.replaceWith(at, at + node.nodeSize, node.isInline ? content.child(0).content : content);
+      });
+      assert(tr.docChanged);
+      view.dispatch(tr.setMeta('paste', true));
+    },
+    visible: () => shown(view.state.doc),
+  };
+}
+
+function shown(node: Node) {
+  return JSON.stringify(withoutEscapeMarks(node).toJSON(), (key, value: unknown) =>
+    key === 'sourceRaw' ||
+    key === 'sourceDirty' ||
+    key === 'sourceMarkerSpacings' ||
+    key === 'bulletMarker'
+      ? undefined
+      : value,
+  );
+}
+
+function expectedPage(text: string) {
+  return shown(schema.nodeFromJSON(mdManager.parseWithFallback(parsedBodyOf(text))));
+}
+
+function pageOf(doc: Y.Doc) {
+  return yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema);
+}
+
+async function writer(client: Y.Doc, page: Page, mode: 'page' | 'Markdown') {
+  const edit = mode === 'page' ? { ...visual(client), mode } : { ...markdown(client), mode };
+  const send = await connect(page, client);
+  async function pause() {
+    await send();
+    await vi.runAllTimersAsync();
+  }
+  return {
+    ...edit,
+    client,
+    pause,
+    saved: () => page.server.getText('source').toString(),
+    after(word: string, offset = 0) {
+      const at = edit.endOf(word) + offset;
+      edit.select(at, at);
+    },
+    selectWord(first: string, last = first) {
+      edit.select(edit.endOf(first) - first.length, edit.endOf(last));
+    },
+    async type(...bursts: string[]) {
+      for (const burst of bursts) {
+        let next = 0;
+        for (const letter of burst) {
+          edit.insert(letter);
+          if (Date.now() >= next) {
+            await send();
+            next = Date.now() + 500;
+          }
+          vi.advanceTimersByTime(110);
+        }
+        await pause();
+      }
+    },
+  };
+}
+
+type Writer = Awaited<ReturnType<typeof writer>>;
+function story(
+  name: string,
+  initial: string,
+  expected: string,
+  act: (w: Writer) => void | Promise<void>,
+  pageExpected = expected,
+) {
+  for (const mode of ['page', 'Markdown'] as const) {
+    const title = `${mode} ${name}`;
+    test(title, async () => {
+      if (initial.includes('<mark')) {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('OK_BRIDGE_THROW_ON_VIOLATION', undefined);
+        vi.stubEnv('OK_RETHROW_BRIDGE_LOSS', undefined);
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+      }
+      const page = await openPage(11, initial);
+      const { server, replica, reopenDocument } = page;
+      const client = replica(Y.encodeStateAsUpdate(server));
+      const w = await writer(client, page, mode);
+      await act(w);
+      await w.pause();
+      const source = server.getText('source').toString();
+      const live = pageOf(server);
+      const saved = await reopenDocument();
+      const file = saved.getText('source').toString();
+      const want = mode === 'page' ? pageExpected : expected;
+      const intended = expectedPage(want);
+
+      const filter = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const message = [
+        `Start ${JSON.stringify(initial)}`,
+        `Want  ${JSON.stringify(want)}`,
+        `Saved ${JSON.stringify(file)}`,
+        `Page  ${live.toString()}`,
+        `corepack pnpm --dir packages/app run test:integration typing-alone.test.ts -t '^${filter}$'`,
+      ].join('\n');
+      expect(source, message).toBe(want);
+      expect(file, message).toBe(want);
+      expect(client.getText('source').toString(), message).toBe(want);
+      expect(w.visible(), message).toBe(mode === 'page' ? intended : want.replaceAll('\r\n', '\n'));
+      expect(shown(live), message).toBe(intended);
+      expect(shown(pageOf(saved)), message).toBe(intended);
+    });
+  }
+}
+
+const line = 'birds sing here';
+const extra = ' admiral triduan rarity';
+const across = 'birds sing here\neagle flies';
+const surround = (body: string) => `cairn dense\n\n${body}\n\nwiden puist\n`;
+async function pauseAfterSpaces(w: Writer) {
+  w.after('here');
+  await w.type(' ', 'admiral ', 'triduan rarity');
+}
+for (const [name, body] of Object.entries({
+  paragraph: across,
+  list: '- birds sing here\n  eagle flies\n- lime',
+  numbered: '1. birds sing here\n   eagle flies\n2. lime',
+  quote: '> birds sing here\n> eagle flies',
+  note: '> [!NOTE]\n> birds sing here\n> eagle flies',
+  callout: '<Callout type="info">\n  birds sing here\n  eagle flies\n</Callout>',
+  highlight: `moss <mark style="background: #fc0">batad</mark> ${across}`,
+  tag: `moss <mark>batad</mark> ${across}`,
+})) {
+  const initial = surround(body);
+  story(
+    `pause after spaces in ${name}`,
+    initial,
+    initial.replace('here', `here${extra}`),
+    pauseAfterSpaces,
+  );
+}
+const windows = surround(across).replaceAll('\n', '\r\n');
+story(
+  'pause after spaces in Windows',
+  windows,
+  windows.replace('here', `here${extra}`),
+  pauseAfterSpaces,
+);
+
+const coloured = 'Leave <mark style="background: #fc0">early</mark> birds sing here\neagle flies\n';
+for (const [kind, raw] of [
+  ['a Windows page', coloured.replaceAll('\n', '\r\n')],
+  ['a page with leading blank lines', `\n\n${coloured}`],
+  ['a page with properties', `---\ntitle: Notes\n---\n\n${coloured}`],
+  ['a line below a heading', `## Packing\n- ${coloured.replace('eagle', '  eagle')}`],
+] as const)
+  story(`first space on ${kind}`, raw, raw.replace('here', 'here first'), (w) => {
+    w.after('here');
+    return w.type(' ', 'f', 'irst');
+  });
+
+const signs = surround('birds sing here\nlime teak\n\neagle ~5 batad_x * 3 [y] velum');
+story('undo beside an untouched paragraph', signs, signs, async (w) => {
+  w.after('here');
+  await w.type(extra);
+  expect(w.saved()).toBe(signs.replace('here', `here${extra}`));
+  w.undo();
+});
+story('rewrite beside an untouched paragraph', signs, signs.replace(line, 'admiral'), async (w) => {
+  w.selectWord('birds', 'here');
+  w.backspace();
+  await w.pause();
+  await w.type('admiral');
+});
+const table = surround(
+  '| moss | teak |\n| --- | --- |\n| luxus | spise |\n| sulla | eagle |\n| velum | lime |',
+);
+story('undo across table headers', table, table, async (w) => {
+  w.selectWord('moss', 'teak');
+  w.backspace();
+  await w.pause();
+  expect(w.saved()).not.toContain('teak');
+  w.undo();
+});
+
+function action(
+  name: string,
+  result: string,
+  act: (w: Writer) => void | Promise<void>,
+  before = line,
+  pageResult = result,
+) {
+  story(name, surround(before), surround(result), act, surround(pageResult));
+}
+action('three words at the start', `admiral triduan rarity ${line}`, (w) => {
+  w.after('birds', -5);
+  return w.type('admiral triduan rarity ');
+});
+action('pause before spaces', line + extra, (w) => {
+  w.after('here');
+  return w.type(' admiral', ' triduan', ' rarity');
+});
+action('a word and its space', 'birds red admiral sing here', (w) => {
+  w.after('birds', 1);
+  return w.type('red ', 'admiral ');
+});
+action('backspace three times', 'birds sing home', (w) => {
+  w.after('here');
+  w.backspace();
+  w.backspace();
+  w.backspace();
+  return w.type('ome');
+});
+action('delete three times', 'birds sing there', (w) => {
+  w.after('here', -4);
+  w.delete();
+  w.delete();
+  w.delete();
+  return w.type('ther');
+});
+action('replace a word', 'birds fly here', (w) => {
+  w.selectWord('sing');
+  return w.type('fly');
+});
+action('pause after deleting a word', 'birds fly here', async (w) => {
+  w.selectWord('sing');
+  w.backspace();
+  await w.pause();
+  await w.type('fly');
+});
+action(
+  'enter and type',
+  `${line}\nadmiral triduan`,
+  (w) => {
+    w.after('here');
+    w.enter();
+    return w.type('admiral triduan');
+  },
+  line,
+  `${line}\n\nadmiral triduan`,
+);
+action(
+  'enter twice and type',
+  `${line}\n\nadmiral`,
+  (w) => {
+    w.after('here');
+    w.enter();
+    w.enter();
+    return w.type('admiral');
+  },
+  line,
+  `${line}\n\n\nadmiral`,
+);
+action('hard break and type', `${line}\\\nadmiral`, (w) => {
+  w.after('here');
+  w.enter(true);
+  return w.type('admiral');
+});
+action('paste two words', 'birds red blue here', (w) => {
+  w.selectWord('sing');
+  w.paste('red blue');
+});
+action('paste three lines', 'birds red\n\nblue\n\ngreen here', (w) => {
+  w.selectWord('sing');
+  w.paste('red\n\nblue\n\ngreen');
+});
+action('redo after undo', line + extra, async (w) => {
+  w.after('here');
+  await w.type(extra);
+  w.undo();
+  await w.pause();
+  expect(w.saved()).toBe(surround(line));
+  w.redo();
+});
+story(
+  'return to an earlier line',
+  surround(across),
+  surround(across.replace('here', 'here admiral rarity')).replace('puist', 'puist triduan'),
+  async (w) => {
+    w.after('here');
+    await w.type(' admiral');
+    w.after('puist');
+    await w.type(' triduan');
+    w.after('admiral');
+    await w.type(' rarity');
+  },
+);
+action(
+  'leave a space and type elsewhere',
+  'birds sing here\neagle flies high',
+  async (w) => {
+    w.after('sing');
+    await w.type(' ');
+    w.after('flies');
+    await w.type(' high');
+  },
+  'birds singhere\neagle flies',
+);
+action('correct two slips', `${line} admiral`, async (w) => {
+  w.after('here');
+  await w.type(' admx');
+  w.backspace();
+  await w.type('rr');
+  w.backspace();
+  w.backspace();
+  await w.pause();
+  await w.type('iral');
+});
+action(
+  'type signs',
+  `${line} *red* _x 2 < 3 & [y`,
+  (w) => {
+    w.after('here');
+    return w.type(' *red* ', '_x 2 < 3 & [y');
+  },
+  line,
+  `${line} \\*red\\* \\_x 2 < 3 & [y`,
+);
+action('undo a split with backspace', `${line} admiral`, async (w) => {
+  w.after('here');
+  w.enter();
+  await w.pause();
+  w.backspace();
+  await w.type(' admiral');
+});
+action(
+  'remove a soft break',
+  `${line} and eagle flies`,
+  async (w) => {
+    w.after('here');
+    w.delete();
+    await w.pause();
+    await w.type(' and ');
+  },
+  across,
+);
+action(
+  'type across a soft break',
+  'birds sing and flies',
+  (w) => {
+    w.selectWord('here', 'eagle');
+    return w.type('and');
+  },
+  across,
+);
+action('bold a word then type', 'birds **sing** here too', async (w) => {
+  w.selectWord('sing');
+  w.bold();
+  await w.pause();
+  w.after('here');
+  await w.type(' too');
+});
+for (const [kind, marker] of [
+  ['heading', '## '],
+  ['list', '- '],
+  ['quote', '> '],
+] as const) {
+  action(`make a ${kind} then type`, `${marker + line} too`, async (w) => {
+    w.after('here');
+    w[kind]();
+    await w.pause();
+    w.after('here');
+    await w.type(' too');
+  });
+}
+for (const outdent of [false, true]) {
+  action(
+    outdent ? 'Tab and Shift+Tab' : 'Tab',
+    `- eagle\n${outdent ? '' : '  '}- ${line} too`,
+    async (w) => {
+      w.after('here');
+      w.indent();
+      await w.pause();
+      expect(w.saved()).toBe(surround(`- eagle\n  - ${line}`));
+      if (outdent) {
+        w.outdent();
+        await w.pause();
+      }
+      w.after('here');
+      await w.type(' too');
+    },
+    `- eagle\n- ${line}`,
+  );
+}
+action(
+  'move the block down then type',
+  `eagle flies\n\n${line} too`,
+  async (w) => {
+    w.after('here');
+    w.moveDown();
+    await w.pause();
+    w.after('here');
+    await w.type(' too');
+  },
+  `${line}\n\neagle flies`,
+);
+action(
+  'cut and paste before typing',
+  `more ${line} too`,
+  async (w) => {
+    w.selectWord('birds', 'here');
+    w.backspace();
+    await w.pause();
+    w.paste(line);
+    await w.type(' too');
+  },
+  `more ${line}`,
+);
+const rich = '**admiral** [triduan](https://a.example/c)';
+action('paste a bold word and a link', `${line + rich} rarity`, (w) => {
+  w.after('here');
+  w.paste(rich);
+  return w.type(' rarity');
+});
+
+function correct(w: Writer) {
+  const at = w.endOf('sing') - 3;
+  w.select(at, at + 1);
+  w.insert('a');
+}
+
+function place(name: string, template: string) {
+  const initial = template.replace('@', line);
+  story(`place ${name}`, initial, initial.replace('sing', 'sang'), correct);
+}
+
+function undoInPlace(name: string, template: string) {
+  const initial = template.replace('@', line);
+  story(
+    `place ${name}`,
+    initial,
+    initial.replace('sing', 'sang'),
+    (w) => {
+      correct(w);
+      if (w.mode === 'page') {
+        expect(w.visible(), name).toBe(expectedPage(initial.replace('sing', 'sang')));
+        w.undo();
+        w.after('dense');
+        w.insert('ly');
+      }
+    },
+    initial.replace('dense', 'densely'),
+  );
+}
+const blocks = {
+  'paragraph, one line': '@',
+  'paragraph, first of two lines': '@\neagle velum',
+  'paragraph, middle of three lines': 'eagle velum\n@\nlime teak',
+  'paragraph, last of two lines': 'eagle velum\n@',
+  'line break with two blanks': '@  \neagle velum',
+  'line break with a backslash': '@\\\neagle velum',
+  'line below a break': 'eagle velum  \n@',
+  'paragraph, more empty lines around': 'eagle\n\n\n@\n\n\n\nvelum',
+  heading: '## @',
+  'heading with closing signs': '## @ ##',
+  'heading underlined': '@\n===',
+  'heading straight above text': '## @\neagle velum',
+  'text straight below a list': '- eagle\n- velum\n\n@',
+  'list, tight, first': '- @\n- eagle\n- velum',
+  'list, tight, middle': '- eagle\n- @\n- velum',
+  'list, tight, last': '- eagle\n- velum\n- @',
+  'list with *': '* eagle\n* @\n* velum',
+  'list with +': '+ eagle\n+ @\n+ velum',
+  'list, loose, first': '- @\n\n- eagle\n\n- velum',
+  'list, loose, middle': '- eagle\n\n- @\n\n- velum',
+  'list, loose, last': '- eagle\n\n- velum\n\n- @',
+  'list, half loose': '- eagle\n- @\n\n- velum',
+  'list item over two lines': '- @\n  eagle velum\n- lime',
+  'list item over two lines, not indented': '- @\neagle velum\n- lime',
+  'list item, second line': '- eagle velum\n  @\n- lime',
+  'list item, second paragraph': '- eagle\n\n  @\n\n- velum',
+  'nested list, 2 blanks': '- eagle\n  - @\n  - velum\n- lime',
+  'nested list, 4 blanks': '- eagle\n    - @\n    - velum\n- lime',
+  'nested list, loose': '- eagle\n\n  - @\n\n  - velum\n\n- lime',
+  'parent of a nested list': '- @\n  - eagle\n  - velum',
+  'three levels': '- eagle\n  - velum\n    - @\n  - lime',
+  numbers: '1. eagle\n2. @\n3. velum',
+  'numbers with )': '1) eagle\n2) @\n3) velum',
+  'numbers, all 1': '1. eagle\n1. @\n1. velum',
+  'numbers from 5': '5. eagle\n6. @\n7. velum',
+  'numbers, loose': '1. eagle\n\n2. @\n\n3. velum',
+  'numbers over two lines': '1. @\n   eagle velum\n2. lime',
+  tasks: '- [ ] eagle\n- [x] @\n- [ ] velum',
+  'tasks, loose': '- [ ] eagle\n\n- [ ] @\n\n- [ ] velum',
+  'quote in a list': '- eagle\n\n  > @\n\n- velum',
+  'code in a list': '- eagle\n\n  ```\n  @\n  ```\n\n- velum',
+  'quote, one line': '> @',
+  'quote over two lines': '> @\n> eagle velum',
+  'quote, second line without its sign': '> eagle velum\n@',
+  'quote, two paragraphs, first': '> @\n>\n> eagle velum',
+  'quote, two paragraphs, last': '> eagle velum\n>\n> @',
+  'quote without blanks': '>@\n>eagle velum',
+  'quote in a quote': '> eagle\n>\n> > @\n>\n> velum',
+  'list in a quote': '> - eagle\n> - @\n> - velum',
+  note: '> [!NOTE]\n> @\n>\n> eagle velum',
+  'note, last line': '> [!NOTE]\n> eagle velum\n>\n> @',
+  'note over two lines': '> [!NOTE]\n> @\n> eagle velum',
+  'callout, indented, first': '<Callout type="info">\n  @\n\n  eagle velum\n</Callout>',
+  'callout, indented, last': '<Callout type="info">\n  eagle velum\n\n  @\n</Callout>',
+  'callout, only line': '<Callout type="info">\n  @\n</Callout>',
+  'callout over two lines': '<Callout type="info">\n  @\n  eagle velum\n</Callout>',
+  'callout with a title': '<Callout type="info" title="eagle">\n  @\n</Callout>',
+  accordion: '<Accordion title="eagle">\n  @\n\n  velum\n</Accordion>',
+  details: '<details>\n<summary>eagle</summary>\n\n@\n\nvelum\n\n</details>',
+  steps:
+    '<Steps>\n  <Step title="A">\n    @\n  </Step>\n  <Step title="B">\n    eagle velum\n  </Step>\n</Steps>',
+  cards:
+    '<Cards>\n  <Card title="A">\n    @\n  </Card>\n  <Card title="B">\n    eagle velum\n  </Card>\n</Cards>',
+  'table, first row': '| moss | teak |\n| --- | --- |\n| @ | eagle |\n| velum | lime |',
+  'table, last row': '| moss | teak |\n| --- | --- |\n| velum | lime |\n| @ | eagle |',
+  'table, last cell': '| moss | teak |\n| --- | --- |\n| eagle | @ |\n| velum | lime |',
+  'table, head': '| @ | teak |\n| --- | --- |\n| velum | lime |',
+  'table, padded':
+    '| moss              | teak  |\n| ----------------- | ----- |\n| @ | eagle |\n| velum             | lime  |',
+  'table, narrow': '|moss|teak|\n|-|-|\n|@|eagle|\n|velum|lime|',
+  'table without outer bars': 'moss | teak\n--- | ---\n@ | eagle\nvelum | lime',
+  'table, aligned': '| moss | teak |\n| :--- | ---: |\n| @ | eagle |',
+  'code block': '```js\n@\neagle velum\n```',
+  'code block, only line': '```\n@\n```',
+  'code block with ~~~': '~~~\n@\neagle velum\n~~~',
+  'code, indented': '    @\n    eagle velum',
+  'text between two rules': '---\n\n@\n\n---',
+  'text above dashes': '@\n\n---',
+  'footnote text': 'eagle[^1]\n\n[^1]: @',
+  'text beside a link definition': '@ [eagle][a]\n\n[a]: https://a.example/b',
+  'html block': '<div align="center">\n\n@\n\n</div>',
+  'text straight above a component': '@\n<Callout type="info">\n  eagle\n</Callout>',
+  'text straight below a table': '| moss | teak |\n| --- | --- |\n| velum | lime |\n\n@',
+};
+const undoBeforeSending = {
+  'paragraph with a blank at its end': '@ \n\neagle velum',
+  'indented second line': '@\n   eagle velum',
+  'text straight above a heading': '@\n## eagle velum',
+  'text straight above a list': '@\n- eagle\n- velum',
+  'callout, not indented': '<Callout type="info">\n@\n\neagle velum\n</Callout>',
+  'callout, empty lines, first': '<Callout type="info">\n\n@\n\neagle velum\n\n</Callout>',
+  'callout, empty lines, last': '<Callout type="info">\n\neagle velum\n\n@\n\n</Callout>',
+  'callout, empty lines, only line': '<Callout type="info">\n\n@\n\n</Callout>',
+  'list in a callout': '<Callout type="info">\n\n- eagle\n- @\n- velum\n\n</Callout>',
+  'accordion, empty lines': '<Accordion title="eagle">\n\n@\n\nvelum\n\n</Accordion>',
+  'tabs, first':
+    '<Tabs>\n  <Tab title="A">\n    @\n  </Tab>\n  <Tab title="B">\n    eagle velum\n  </Tab>\n</Tabs>',
+  'tabs, last':
+    '<Tabs>\n  <Tab title="A">\n    eagle velum\n  </Tab>\n  <Tab title="B">\n    @\n  </Tab>\n</Tabs>',
+  'tabs, empty lines':
+    '<Tabs>\n<Tab title="A">\n\n@\n\n</Tab>\n<Tab title="B">\n\neagle velum\n\n</Tab>\n</Tabs>',
+  'text straight below a component': '<Callout type="info">\n  eagle\n</Callout>\n@',
+};
+for (const [name, template] of Object.entries(undoBeforeSending))
+  undoInPlace(name, surround(template));
+
+for (const [name, template] of Object.entries(blocks)) place(name, surround(template));
+place('after leading blank lines', '\n\n@\neagle flies\n\n');
+place('first line', '@\neagle velum\n');
+place('only line', '@\n');
+undoInPlace('last line without a newline', 'cairn dense\n\n@');
+place('below properties', '---\ntitle: eagle\n---\n\n@\nvelum lime\n');
+for (const [name, template] of [
+  ['note with a title', '> [!TIP] @\n> eagle velum'],
+  ['callout in one line', '<Callout type="info">@</Callout>'],
+  ['formula block', '$$\n@\n$$'],
+  ['diagram', '```mermaid\ngraph TD\n  @\n```'],
+] as const) {
+  const initial = surround(template.replace('@', line));
+  story(`place ${name}`, initial, initial.replace('sing', 'sang'), (w) => {
+    if (w.mode === 'page') w.replaceComponent(template.replace('@', 'birds sang here'));
+    else correct(w);
+  });
+}
+for (const [name, template, path] of [
+  ['value', 'title: @\ntags: [a, b]', ['title']],
+  ['list item', 'tags:\n  - eagle\n  - @', ['tags', 1]],
+] as const) {
+  const initial = `---\n${template.replace('@', line)}\n---\n\ncairn dense\n\nwiden puist\n`;
+  story(`place property ${name}`, initial, initial.replace('sing', 'sang'), (w) => {
+    if (w.mode === 'Markdown') return correct(w);
+    const binding = bindFrontmatterDoc({ document: w.client, on() {}, off() {} });
+    onTestFinished(() => binding.dispose());
+    assert(binding.patchPath(path, 'birds sang here').ok);
+  });
+}
+
+const beside = {
+  plain: 'batad',
+  'coloured highlight': '<mark style="background: #fc0">batad</mark>',
+  'highlight tag': '<mark>batad</mark>',
+  'highlight ==': '==batad==',
+  links: '[batad](https://a.example/b) [batad](./other.md) [[batad]]',
+  addresses: 'https://a.example/batad <https://a.example/batad>',
+  emphasis: '**batad** __batad__ *batad* _batad_ ***batad*** ~~batad~~',
+  'code and tags': '`batad` <u>batad</u> <kbd>batad</kbd>',
+  comments: '<!-- batad --> {/* batad */} %%batad%%',
+  footnote: 'batad[^1]',
+  'formula and image': '$batad + 1$ ![batad](https://a.example/p.png)',
+  'component and emoji': '<Badge>batad</Badge> 🌵 batad',
+  'escapes and entity': '\\*batad\\* 1\\. \\_ batad &amp; &nbsp;co',
+  'tag and break': '#batad batad<br>',
+};
+function around(name: string, near: string, edit: typeof place) {
+  const suffix = name === 'footnote' ? '\n[^1]: note\n' : '';
+  edit(
+    `after ${name} and in another paragraph`,
+    surround(`moss ${near} @\n\neagle ${near} velum`) + suffix,
+  );
+  edit(
+    `between lines with ${name}`,
+    surround(`lime ${near} teak\nmoss ${near} @ ${near}\neagle ${near} velum`) + suffix,
+  );
+}
+for (const [name, near] of Object.entries(beside)) around(name, near, place);
+around('signs that get a backslash', '~5 batad_x * 3 [y]', undoInPlace);
+const inside = {
+  'coloured highlight': '<mark style="background: #fc0">@</mark>',
+  'highlight tag': '<mark>@</mark>',
+  'highlight ==': '==@==',
+  link: '[@](https://a.example/b)',
+  'link to a page': '[@](./other.md)',
+  bold: '**@**',
+  'bold with __': '__@__',
+  italic: '*@*',
+  'italic with _': '_@_',
+  'bold italic': '***@***',
+  'struck out': '~~@~~',
+  code: '`@`',
+  'underline tag': '<u>@</u>',
+  'key tag': '<kbd>@</kbd>',
+  component: '<Badge>@</Badge>',
+};
+for (const [name, template] of Object.entries(inside))
+  place(`inside ${name}`, surround(`moss ${template} teak\neagle velum`));
+
+for (const [name, before, add] of [
+  ['Chinese', '山高水長', '，江河奔流'],
+  ['Arabic', 'سماء صافية', ' فَوْقَ البحر'],
+  ['emoji', '👩🏽‍💻', '🏳️‍🌈👨‍👩‍👧‍👦'],
+] as const) {
+  const initial = surround(`${before}\neagle velum`);
+  story(`place ${name}`, initial, initial.replace(before, before + add), (w) => {
+    w.after(before);
+    w.insert(add);
+  });
+}
+
+action(
+  'change a composed emoji',
+  'crew 👨🏽‍💻 here\neagle flies',
+  (w) => {
+    w.selectWord('👩🏽‍💻');
+    w.insert('👨🏽‍💻');
+  },
+  'crew 👩🏽‍💻 here\neagle flies',
+);
+
+action(
+  'replace a house with a circle',
+  'map 🟠 here\neagle flies',
+  (w) => {
+    w.selectWord('🏠');
+    w.insert('🟠');
+  },
+  'map 🏠 here\neagle flies',
+);
