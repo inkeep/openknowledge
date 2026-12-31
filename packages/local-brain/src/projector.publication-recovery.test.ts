@@ -43,6 +43,7 @@ import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-co
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { MAX_LCS_CELLS } from '@inkeep/openknowledge-server/merge';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import { stageTextOnlyContent } from '@inkeep/openknowledge-server/text-only-write';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import {
   type BrainStorageBundle,
@@ -52,7 +53,9 @@ import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/
 import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   isPublicationArtifactOf,
   publicationArtifactPrefix,
@@ -86,7 +89,7 @@ const latest = 'Latest canonical version C.\n';
 async function fixture(
   additional: readonly { name: string; content: string }[] = [],
   initialContent = base,
-  { birthTimesKnown = false } = {},
+  { birthTimesKnown = false, extension = 'md' } = {},
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-projector-recovery-')));
   const resources: {
@@ -117,8 +120,9 @@ async function fixture(
       throw new Error('Fixture writes refuse symlinks');
     await mkdir(path);
   }
-  const target = join(folder, 'note.md');
-  for (const { name, content } of [{ name: 'note.md', content: initialContent }, ...additional]) {
+  const mainFile = `note.${extension}`;
+  const target = join(folder, mainFile);
+  for (const { name, content } of [{ name: mainFile, content: initialContent }, ...additional]) {
     const path = join(folder, name);
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
       throw new Error('Fixture writes refuse symlinks');
@@ -162,28 +166,38 @@ async function fixture(
       doc_id: string;
       current_epoch: string;
       name: string;
-      update_bytes: Uint8Array;
     }>(
-      `SELECT d.doc_id, d.current_epoch, d.name, r.update_bytes
+      `SELECT d.doc_id, d.current_epoch, d.name
       FROM docs d JOIN replica r ON d.doc_id = r.doc_id WHERE r.workspace_id = ?`,
       [`${bindingId}:${generation}:1`],
     )
   ).rows;
   const documents = new Map(rows.map((row) => [row.name, { ...row, seq: 1 }]));
-  const primary = documents.get('note.md');
+  const primary = documents.get(mainFile);
   if (!primary) throw new Error('Missing imported document');
   const key: DocKey = { workspaceId: `${bindingId}:${generation}:1`, docId: primary.doc_id };
   const published: number[] = [];
+  const storedPage = (row: { doc_id: string; current_epoch: string }) =>
+    storage.transactCanonical((tx) => {
+      const page = new Y.Doc();
+      try {
+        replayDocStateInTransaction(tx, page, parseDocId(row.doc_id), row.current_epoch);
+        return { update: Y.encodeStateAsUpdate(page), text: page.getText('source').toString() };
+      } finally {
+        page.destroy();
+      }
+    });
   const edit = async (content: string, name = 'note') => {
-    const row = documents.get(`${name}.md`);
+    const row = documents.get(`${name}.${extension}`);
     if (!row) throw new Error('Missing imported document');
-    row.update_bytes = stageFileContent(row.update_bytes, content);
+    const stage = extension === 'md' ? stageFileContent : stageTextOnlyContent;
+    const bytes = stage((await storedPage(row)).update, content);
     row.seq++;
     await storage.transactCanonical((tx) =>
       appendLogUpdate(tx, {
         docId: parseDocId(row.doc_id),
         epoch: row.current_epoch,
-        bytes: row.update_bytes,
+        bytes,
         principal: 'user',
         session: 'editor',
         brainId,
@@ -222,7 +236,8 @@ async function fixture(
     bindingId,
     published,
     edit,
-    disk: (name = 'note') => readFile(join(folder, `${name}.md`), 'utf8'),
+    page: async () => (await storedPage(primary)).text,
+    disk: (name = 'note') => readFile(join(folder, `${name}.${extension}`), 'utf8'),
     publication: () =>
       storage.transactCanonical((tx) => CustodyStore.fromTransaction(tx).readPublication(key)),
     projector,
@@ -244,7 +259,7 @@ async function fixture(
             generation,
             bindingEpoch: 1,
             docId: parseDocId(key.docId),
-            relPath: 'note.md',
+            relPath: mainFile,
             bytes,
             fileIdentity: `${entry.dev}:${entry.ino}`,
             expectedHead: { epoch: head.current_epoch, seq: head.seq },
@@ -5107,3 +5122,445 @@ test.each(['edit', 'rename'] as const)(
     expect((await readdir(f.folder)).filter((name) => name.includes('.publication-'))).toEqual([]);
   },
 );
+
+describe('another program saves the file right after the app did, while somebody types on in a line', () => {
+  const synced = '# Monday\n\nBuy milk.\n\n# Tuesday\n\nWash the car.\n';
+  const under = (heading: string, line: string, text = synced): string =>
+    text.replace(`# ${heading}\n`, `# ${heading}\n\n${line}\n`);
+  const saved = under('Monday', 'Call Jo');
+  const typed = under('Monday', 'Call Joel tonight.');
+  const belowMilk = (line: string): string =>
+    synced.replace('Buy milk.\n', `Buy milk.\n\n${line}\n`);
+
+  const movedMilk = (gap = '\n\n'): string =>
+    `Buy milk.${gap}${synced.replace('Buy milk.\n\n', '')}`;
+  const quotedMilk = `${synced.replace('Buy milk.\n\n', '')}\n> Buy milk.\n`;
+  const code = (line: string, below: string): string =>
+    `# Plan\n\n\`\`\`js\n${line}\n\`\`\`\n${below}\n`;
+  const call = (name: string): string => `function ${name}() {\n  run('${name}');\n}\n`;
+  const limits = (most: number, call: string): string =>
+    `const limit = ${most};\n\nexport function load() {\n  return ${call};\n}\n`;
+  const chores = (name: string): string =>
+    ['buys milk', 'washes the car', 'calls Jo', 'pays the rent']
+      .map((chore) => `${name} ${chore}.\n`)
+      .join('\n');
+
+  const long = `${synced}\n${Array.from({ length: Math.ceil(Math.sqrt(MAX_LCS_CELLS)) + 10 }, (_, row) => `Row ${row}.`).join('\n\n')}\n`;
+
+  test.each([
+    {
+      does: 'adds a paragraph elsewhere',
+      outside: `${saved}\nPay the rent.\n`,
+      merged: `${typed}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a paragraph after the app stopped',
+      stops: true,
+      outside: `${saved}\nPay the rent.\n`,
+      merged: `${typed}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a paragraph right above that line',
+      outside: under('Monday', 'Pay the rent.\n\nCall Jo'),
+      merged: under('Monday', 'Pay the rent.\n\nCall Joel tonight.'),
+    },
+    {
+      does: 'changes that line as well',
+      outside: under('Monday', 'Call Jo and Ann'),
+      merged: under('Monday', 'Call Joel tonight.\n\nCall Jo and Ann'),
+    },
+    {
+      does: 'adds a paragraph to an older copy',
+      outside: `${synced}\nPay the rent.\n`,
+      merged: `${typed}\nPay the rent.\n`,
+    },
+    {
+      does: 'writes the same words in an older copy',
+      outside: under('Tuesday', 'Call Jo'),
+      merged: under('Tuesday', 'Call Jo', typed),
+    },
+    {
+      does: 'adds a paragraph elsewhere, and somebody deletes that line',
+      page: synced,
+      outside: `${saved}\nPay the rent.\n`,
+      merged: `${synced}\nPay the rent.\n`,
+    },
+    {
+      does: 'writes the same words in an older copy, and the line is left as it is',
+      page: saved,
+      outside: under('Tuesday', 'Call Jo'),
+      merged: under('Tuesday', 'Call Jo', saved),
+    },
+    {
+      does: 'edits the heading right above that line',
+      outside: saved.replace('# Monday', '# Monday morning'),
+      merged: typed.replace('# Monday', '# Monday morning'),
+    },
+    {
+      does: 'edits the paragraph right above that line',
+      save: belowMilk('Call Jo'),
+      page: belowMilk('Call Joel tonight.'),
+      outside: belowMilk('Call Jo').replace('milk', 'oat milk'),
+      merged: belowMilk('Call Joel tonight.').replace('milk', 'oat milk'),
+    },
+    {
+      does: 'removes the paragraph right above that line',
+      save: belowMilk('Call Jo'),
+      page: belowMilk('Call Joel tonight.'),
+      outside: belowMilk('Call Jo').replace('Buy milk.\n\n', ''),
+      merged: belowMilk('Call Joel tonight.').replace('Buy milk.\n\n', ''),
+    },
+    {
+      does: 'edits what stands right above and right below that line',
+      outside: saved.replace('# Monday', '# Monday morning').replace('milk', 'oat milk'),
+      merged: typed.replace('# Monday', '# Monday morning').replace('milk', 'oat milk'),
+    },
+    {
+      does: 'puts a blank line between a heading and that line in a text file',
+      extension: 'txt',
+      save: synced.replace('# Monday\n', '# Monday\nCall Jo\n'),
+      page: synced.replace('# Monday\n', '# Monday\nCall Joel tonight.\n'),
+      outside: saved,
+      merged: typed,
+    },
+    {
+      does: 'keeps two separate changes of that save in a text file and edits a line between them',
+      extension: 'txt',
+      save: saved.replace('car', 'bike'),
+      page: typed.replace('car', 'bike'),
+      outside: saved.replace('car', 'bike').replace('milk', 'oat milk'),
+      merged: typed.replace('car', 'bike').replace('milk', 'oat milk'),
+    },
+    {
+      does: 'adds a paragraph to a save in which somebody moved another one, and the move is undone',
+      save: movedMilk(),
+      page: synced,
+      outside: `${movedMilk()}\nPay the rent.\n`,
+      merged: `${synced}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a paragraph to a save in which somebody dragged another one into a quote, and the move is undone',
+      save: quotedMilk,
+      page: synced,
+      outside: `${quotedMilk}\nPay the rent.\n`,
+      merged: `${synced}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a paragraph to a save in which somebody deleted another one, and the deletion is undone',
+      save: synced.replace('Buy milk.\n\n', ''),
+      page: synced,
+      outside: `${synced.replace('Buy milk.\n\n', '')}\nPay the rent.\n`,
+      merged: `${synced}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a paragraph to a save in which somebody also moved another one',
+      save: under('Tuesday', 'Call Jo', movedMilk()),
+      page: under('Tuesday', 'Call Joel tonight.', movedMilk()),
+      outside: `${under('Tuesday', 'Call Jo', movedMilk())}\nPay the rent.\n`,
+      merged: `${under('Tuesday', 'Call Joel tonight.', movedMilk())}\nPay the rent.\n`,
+    },
+    {
+      does: 'adds a second line to a save that set its first one apart from the code block above it',
+      before: code('run', 'Pay the rent.'),
+      save: code('run fas', '\nPay the rent.'),
+      page: code('run faster', '\nPay the rent.'),
+      outside: code('run fas', '\nPay the rent.\nBuy eggs.'),
+      merged: code('run faster', '\nPay the rent.\nBuy eggs.'),
+    },
+    {
+      does: 'changes a line that somebody had changed in that save and takes back',
+      save: synced.replace('milk', 'milk and eggs'),
+      page: synced,
+      outside: synced.replace('milk', 'milk and eggs today'),
+      merged: synced.replace('milk', 'milk and eggs today'),
+    },
+    {
+      does: 'adds a line to a text file in which somebody moved another one, and the move is undone',
+      extension: 'txt',
+      save: movedMilk('\n'),
+      page: synced,
+      outside: `${movedMilk('\n')}Pay the rent.\n`,
+      merged: `${synced}Pay the rent.\n`,
+    },
+    {
+      does: 'puts a function on top of a code file in which somebody moved another one, and the move is undone',
+      extension: 'ts',
+      before: [call('one'), call('two')].join('\n'),
+      save: [call('two'), call('one')].join('\n'),
+      page: [call('one'), call('two')].join('\n'),
+      outside: [call('three'), call('two'), call('one')].join('\n'),
+      merged: [call('three'), call('two'), call('one')].join('\n'),
+    },
+    {
+      does: 'changes one of the two lines of a code file that were changed in that save',
+      extension: 'ts',
+      before: limits(10, 'read(limit)'),
+      save: limits(20, 'read(limit, true)'),
+      page: limits(20, 'read(limit, true)'),
+      outside: `export ${limits(20, 'read(limit, true)')}`,
+      merged: `export ${limits(20, 'read(limit, true)')}`,
+    },
+    {
+      does: 'adds a paragraph to a text file after a save that changed all the others',
+      extension: 'txt',
+      before: chores('Ann'),
+      save: chores('Anna'),
+      page: chores('Anna'),
+      outside: `${chores('Anna')}\nWater the plants.\n`,
+      merged: `${chores('Anna')}\nWater the plants.\n`,
+    },
+    {
+      does: 'spells a line of an older code file differently that is deleted in that save',
+      extension: 'py',
+      before: "start()\nsend('Ann')\nclose()\n",
+      save: 'start()\nclose()\n',
+      page: 'start()\nclose()\n',
+      outside: 'start()\nsend("Ann")\nclose()\n',
+      merged: 'start()\nclose()\n',
+    },
+    {
+      does: 'adds a line to an older copy, and that save added one that equals its neighbour',
+      extension: 'txt',
+      before: 'Call Jo.\nWash the car.\n',
+      save: 'Call Jo.\nCall Jo.\nWash the car.\n',
+      page: 'Call Jo.\nCall Jo.\nWash the car.\n',
+      outside: 'Buy milk.\nCall Jo.\nWash the car.\n',
+      merged: 'Buy milk.\nCall Jo.\nCall Jo.\nWash the car.\n',
+    },
+    {
+      does: 'removes a line from an older copy, and that save removed one of two equal ones',
+      extension: 'txt',
+      before: 'Wash the car.\nCall Jo.\nCall Jo.\n',
+      save: 'Wash the car.\nCall Jo.\n',
+      page: 'Wash the car.\nCall Jo.\n',
+      outside: 'Call Jo.\nCall Jo.\n',
+      merged: 'Call Jo.\n',
+    },
+    {
+      does: 'removes a paragraph that somebody had copied into a list in that save, and the copy is undone',
+      save: `${synced}\n- Buy milk.\n`,
+      page: synced,
+      outside: `${synced.replace('Buy milk.\n\n', '')}\n- Buy milk.\n`,
+      merged: `${synced.replace('Buy milk.\n\n', '')}\n- Buy milk.\n`,
+    },
+    {
+      does: 'adds a function to a code file in which somebody deleted another one, and the deletion is undone',
+      extension: 'ts',
+      before: [call('one'), call('two')].join('\n'),
+      save: call('two'),
+      page: [call('one'), call('two')].join('\n'),
+      outside: [call('two'), call('three')].join('\n'),
+      merged: [call('one'), call('two'), call('three')].join('\n'),
+    },
+    {
+      does: 'adds a function to an older code file, and that save only added a closing bracket',
+      extension: 'ts',
+      before: `${call('one')}finish();\n`,
+      save: `${call('one')}}\nfinish();\n`,
+      page: `${call('one')}}\nfinish();\n`,
+      outside: `${call('one')}${call('two')}finish();\n`,
+      merged: `${call('one')}}\n${call('two')}finish();\n`,
+    },
+    {
+      does: 'removes a line from an older code file, and that save only removed an empty one',
+      extension: 'py',
+      before: 'start()\nstore()\n\n',
+      save: 'start()\nstore()\n',
+      page: 'start()\nstore()\n',
+      outside: 'start()\n',
+      merged: 'start()\nstore()\n',
+    },
+    {
+      does: 'replaces a line in an older text file that somebody had moved in that save',
+      extension: 'txt',
+      before: 'Buy milk.\nWash the car.\n',
+      save: 'Wash the car.\nBuy milk.\n',
+      page: 'Wash the car.\nBuy milk.\n',
+      outside: 'Wash the car.\nPay the rent.\n',
+      merged: 'Wash the car.\nBuy milk.\nPay the rent.\n',
+    },
+    {
+      does: 'removes the empty line below the line of that save in a text file',
+      extension: 'txt',
+      before: 'Buy milk.\nWash the car.\n',
+      save: 'Call Jo\n\nWash the car.\n',
+      page: 'Call Joel tonight.\n\nWash the car.\n',
+      outside: 'Call Jo\nWash the car.\n',
+      merged: 'Call Joel tonight.\nWash the car.\n',
+    },
+    {
+      does: 'removes the line right below the one of that save in a text file, and the page is left as it is',
+      extension: 'txt',
+      before: 'Buy milk.\nWash the car.\n',
+      save: 'Call Jo\nWash the car.\n',
+      page: 'Call Jo\nWash the car.\n',
+      outside: 'Call Jo\n',
+      merged: 'Call Jo\n',
+    },
+    {
+      does: 'adds a paragraph to a very long save that somebody has undone',
+      save: long,
+      page: synced,
+      outside: `${long}\nPay the rent.\n`,
+      merged: `${long}\nPay the rent.\n`,
+    },
+  ])(
+    'it $does: nothing is lost or doubled',
+    async ({
+      before = synced,
+      save = saved,
+      page = typed,
+      outside,
+      merged,
+      stops = false,
+      extension = 'md',
+    }) => {
+      const f = await fixture([], before, { extension });
+      await saveBesideAnotherProgram(f, { saved: save, outside, stops });
+
+      await f.edit(page);
+      await (await f.files()).reconcile();
+
+      expect(await f.page()).toBe(merged);
+      expect(await f.disk()).toBe(merged);
+    },
+  );
+
+  test.each([
+    {
+      does: 'right below that line',
+      saved: 'milk\nbre\n',
+      outside: 'milk\nbre\neggs\n',
+      page: 'milk\nbread\n',
+      merged: 'milk\nbread\neggs\n',
+    },
+    {
+      does: 'that begins with the same letter to an older copy',
+      saved: 'milk\nb\n',
+      outside: 'milk\nbutter\n',
+      page: 'milk\nb\n',
+      merged: 'milk\nb\nbutter\n',
+    },
+    {
+      does: 'and takes away the blank one at the end',
+      saved: 'milk\nbre\n\n',
+      outside: 'eggs\nmilk\nbre\n',
+      page: 'milk\nbread\n\n',
+      merged: 'eggs\nmilk\nbread\n',
+    },
+    {
+      does: 'where somebody deletes the next one',
+      saved: 'bre\nmilk\n',
+      outside: 'bre\neggs\nmilk\n',
+      page: 'bread\n',
+      merged: 'bre\neggs\nbread\n',
+    },
+  ])('it adds a line to a text file $does: no line is lost', async (saves) => {
+    const f = await fixture([], 'milk\n', { extension: 'txt' });
+    await saveBesideAnotherProgram(f, saves);
+
+    await f.edit(saves.page);
+    await (await f.files()).reconcile();
+
+    expect(await f.disk()).toBe(saves.merged);
+  });
+
+  const bothChanged = saved.replace('car', 'bike');
+
+  test.each([
+    {
+      does: 'removes a paragraph and puts it back',
+      save: saved,
+      first: saved.replace('Buy milk.\n\n', ''),
+      edits: [],
+      last: saved,
+    },
+    {
+      does: 'takes back a part of that save and writes it again after somebody took it back too',
+      save: bothChanged,
+      first: saved,
+      edits: [saved],
+      last: bothChanged,
+    },
+  ])('it $does: its last version stands', async ({ save, first, edits, last }) => {
+    const f = await fixture([], synced);
+    await saveBesideAnotherProgram(f, { saved: save, outside: first });
+    expect(await f.acceptDisk()).toMatchObject({ kind: 'accepted' });
+    for (const text of edits) await f.edit(text);
+    expect(await f.publication()).not.toBeNull();
+
+    await writeFile(f.target, last);
+    expect(await f.acceptDisk()).toMatchObject({ kind: 'accepted' });
+    await (await f.files()).reconcile();
+
+    expect(await f.page()).toBe(last);
+    expect(await f.disk()).toBe(last);
+  });
+
+  test.each(['md', 'txt'])(
+    'it adds a paragraph after each of four saves of a .%s file, and somebody undoes the last words in between: every word stands there once',
+    async (extension) => {
+      const f = await fixture([], synced, { extension });
+      const files = await f.files();
+      const withLine = async (line: string): Promise<string> =>
+        (await f.page()).replace(/# Monday\n(\nCall .*\n)?/, `# Monday\n\n${line}\n`);
+      const rounds = [
+        { line: 'Call Jo', typedOn: ['Call Joel'], paragraph: 'Pay the rent.' },
+        {
+          line: 'Call Joel tonight',
+          typedOn: ['Call Joel', 'Call Joel tomorrow'],
+          paragraph: 'Water the plants.',
+        },
+        {
+          line: 'Call Joel tomorrow at',
+          typedOn: ['Call Joel tomorrow at no'],
+          paragraph: 'Book a room.',
+        },
+        {
+          line: 'Call Joel tomorrow at noon',
+          typedOn: ['Call Joel tomorrow at noon.'],
+          paragraph: 'Send the letter.',
+        },
+      ];
+      for (const { line, typedOn, paragraph } of rounds) {
+        const read = await withLine(line);
+        await saveBesideAnotherProgram(f, { saved: read, outside: `${read}\n${paragraph}\n` });
+        for (const text of typedOn) await f.edit(await withLine(text));
+        await files.reconcile();
+      }
+
+      const page = await f.page();
+      expect(page).toBe(
+        [
+          under('Monday', 'Call Joel tomorrow at noon.'),
+          ...rounds.map(({ paragraph }) => `${paragraph}\n`),
+        ].join('\n'),
+      );
+      expect(await f.disk()).toBe(page);
+    },
+  );
+});
+
+async function saveBesideAnotherProgram(
+  f: Awaited<ReturnType<typeof fixture>>,
+  { saved, outside, stops = false }: { saved: string; outside: string; stops?: boolean },
+): Promise<void> {
+  await f.edit(saved);
+  const publish = daemonFsAdapter.publish;
+  if (publish === undefined) throw new Error('Missing production publication seam');
+  const saving = f.projector({
+    ...daemonFsAdapter,
+    publish: async (from, to) => {
+      await publish(from, to);
+      if (to !== f.target) return;
+      if (stops) throw crash;
+      await writeFile(to, outside);
+    },
+  });
+  if (stops) {
+    await expect(saving.drain()).rejects.toBe(crash);
+    await writeFile(f.target, outside);
+    await f.projector().drain();
+  } else await saving.drain();
+  expect(await f.disk()).toBe(outside);
+}

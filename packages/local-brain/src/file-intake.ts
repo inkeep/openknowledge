@@ -40,6 +40,7 @@ import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
 import { documentFileTime } from './file-modified-at.ts';
 import { recordedBirth } from './inventory.ts';
 import { type KeptVersionSite, type KeptVersions, noticeKeptVersions } from './kept-versions.ts';
+import { keepsLinesOfBoth, textBothHaveSeen } from './own-save.ts';
 import { takesTypedWords } from './typed-words.ts';
 
 const log = getLogger('local-file-intake');
@@ -304,16 +305,31 @@ export function reconcileLocalFile(
       return { kind: 'conflict', reason: 'conflict-markers' };
     const zeroed = isZeroed(proposal.bytes, [agreed, ours], proposalMtimeMs(proposal));
     const keepsPage = olderCopy || zeroed;
+    const save = custody.readPublication(key);
+    const seen =
+      save !== null && save.seq > base.seq
+        ? textBothHaveSeen(synced, Buffer.from(save.incomingBytes).toString('utf8'), theirs)
+        : synced;
+    const mergeFrom = (text: string): KeepBothOutcome =>
+      mergeFile(
+        tx,
+        { relPath: proposal.relPath, base: text, ours, theirs },
+        { operationId: base.seq, docId: proposal.docId, epoch: doc.current_epoch },
+        embedResolverFor(embeds, proposal.relPath),
+      );
+    const merge = (): KeepBothOutcome => {
+      if (theirs === baseText) return { kind: 'clean', newContent: ours };
+      if (seen === synced) return mergeFrom(synced);
+      if (seen === theirs) return { kind: 'clean', newContent: ours };
+      const merged = mergeFrom(seen);
+      const isWhole =
+        (merged.kind === 'clean' || merged.kind === 'merged') &&
+        keepsLinesOfBoth(ours, theirs, merged.newContent);
+      return isWhole ? merged : mergeFrom(synced);
+    };
     const result = keepsPage
       ? ({ kind: zeroed ? 'zeroed' : 'older-copy', newContent: ours } as const)
-      : theirs === baseText
-        ? ({ kind: 'clean', newContent: ours } as const)
-        : mergeFile(
-            tx,
-            { relPath: proposal.relPath, base: synced, ours, theirs },
-            { operationId: base.seq, docId: proposal.docId, epoch: doc.current_epoch },
-            embedResolverFor(embeds, proposal.relPath),
-          );
+      : merge();
     if (result.kind === 'noop') return { kind: 'unchanged' };
     const startsEntry =
       result.newContent !== ours &&
