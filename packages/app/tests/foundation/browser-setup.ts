@@ -10,6 +10,7 @@ import './browser-uncaught-errors';
 import './browser-storage-lifecycle';
 import './browser-network-check';
 import './browser-page-handover';
+import './animation-speed';
 import '@/lib/data/unanswered-public-api.test-helper';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';

@@ -20,6 +20,7 @@ import {
   THEMES,
 } from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { ConnectingBanner } from './ConnectingBanner';
 import {
   BannerToaster,
@@ -250,15 +251,8 @@ test('without an updater the notice links to the download page of this app, read
   await expect.element(download).toHaveAttribute('href', 'https://openknowledge.com/download/beta');
   await expect.element(banner.getByRole('button', { name: 'Update' })).not.toBeInTheDocument();
 
-  const animated = () =>
-    Promise.all(
-      banner
-        .element()
-        .getAnimations({ subtree: true })
-        .map((animation) => animation.finished),
-    );
   const contrast = async () => {
-    await animated();
+    await settleAnimations();
     const { checked, failing, undetermined } = await colorContrastOf(download.element());
     return { checked: checked.length > 0, failing, undetermined };
   };

@@ -1,4 +1,5 @@
 import { onTestFinished } from 'vitest';
+import { playAnimationsAtTheirOwnSpeed } from './animation-speed';
 
 export interface FrameRecording<T> {
   readonly stop: () => readonly T[];
@@ -14,6 +15,7 @@ interface FrameWaiter<T> {
 }
 
 export function recordEveryFrame<T>(sample: () => T): FrameRecording<T> {
+  playAnimationsAtTheirOwnSpeed();
   const samples: T[] = [];
   const waiters = new Set<FrameWaiter<T>>();
   const record = (frame: T) => {

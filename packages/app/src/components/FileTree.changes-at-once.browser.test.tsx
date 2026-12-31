@@ -870,6 +870,7 @@ test('Undo and Redo take a rename and a copy back and make them again, and a nam
     .toBeVisible();
   await redo();
   await undo();
+  await answerTrashQuestion('other copy.md', 'Cancel');
   await expect.element(row('ideas.md')).toBeVisible();
   expect(sentPaths('rename')).toEqual(['ideas.md', 'source.md', 'ideas.md', 'source.md']);
 });

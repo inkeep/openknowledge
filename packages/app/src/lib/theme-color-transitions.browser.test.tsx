@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { cdp } from 'vitest/browser';
+import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import { useThemeColorTransitions } from './theme-color-transitions';
 
 const root = document.documentElement;
@@ -51,6 +52,7 @@ const setMotion = (value: 'no-preference' | 'reduce') =>
   });
 
 test('a theme fades the page once it is ready, no element lags behind it, and nothing else is cut short', async () => {
+  playAnimationsAtTheirOwnSpeed();
   await setMotion('no-preference');
   onTestFinished(async () => {
     await cdp().send('Emulation.setEmulatedMedia', { features: [] });

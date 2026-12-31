@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import { installThemeColorMeta } from './theme-color-meta';
 
 let uninstall: () => void = () => {};
@@ -40,6 +41,7 @@ test('the status bar and the installed app take the color of the app’s own chr
 });
 
 test('moves the manifest only once a theme crossfade settles', async () => {
+  playAnimationsAtTheirOwnSpeed();
   try {
     CSS.registerProperty({
       name: '--sidebar',

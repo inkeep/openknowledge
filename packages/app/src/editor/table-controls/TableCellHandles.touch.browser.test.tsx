@@ -2,6 +2,7 @@ import { Editor, EditorContent } from '@tiptap/react';
 import { expect, onTestFinished, test } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
 import { sharedExtensions } from '../extensions/shared';
@@ -47,6 +48,7 @@ test.each([
 ])(
   'a tap on %s opens the menu, the next one closes it, and it stays open to choose %s',
   async (name, action, removed, kept) => {
+    playAnimationsAtTheirOwnSpeed();
     const editor = await openTable();
     const handle = await handleBesideCell(name);
     const item = page.getByRole('menuitem', { name: action });

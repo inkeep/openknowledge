@@ -11,6 +11,7 @@ import { readShownDockArrangement } from '@/lib/dock-arrangement-store';
 import { requestDockPaneMove } from '@/lib/dock-move-requests';
 import { deepActiveElement } from '@/lib/focus-return';
 import { isFollowingAgent } from '@/presence/follow-target-store';
+import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { recordEveryFrame } from '../../../tests/foundation/frame-recorder.test-helper';
 import { sidebarBrainRow, sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
 import { openWorkspaceSidebar } from '../shell-rail.test-helper';
@@ -403,6 +404,7 @@ function agentsRowGeometry(pane: DOMRectReadOnly, dock: DOMRectReadOnly) {
 }
 
 function observeAgentsBottomRow({ signal, onTestFailed }: TestContext) {
+  playAnimationsAtTheirOwnSpeed();
   let targets: ReturnType<typeof activeAgentsRow>;
   let latest: { pane: Element; dock: Element; time: number } | undefined;
   let firstBadRow: ReturnType<typeof agentsRowGeometry> | undefined;
