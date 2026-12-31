@@ -1,7 +1,9 @@
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
 import { documentScrollports, isPinnedToEnd } from '@/editor/document-scrollports';
+import { applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
 import { browserPoint, centerOf, tapAt } from '@/test-utils/chromium-touch.test-helper';
+import { replaceRawBody } from '../../../server/src/bridge-intake';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import {
   caretVisibleIn,
@@ -119,6 +121,70 @@ for (const mode of ['page', 'Markdown'] as const) {
     }
   });
 }
+
+const orders = Array.from({ length: 30 }, (_, index) => `Order ${index + 1}.`).join('\n\n');
+
+test('sideways, the line one reaches for keeps its place above the keyboard and stays there when somebody adds one above', async ({
+  signal,
+}) => {
+  await openSideways('Orders.md', orders, 'page');
+  const line = visual.getByText('Order 15.', { exact: true });
+  line.element().scrollIntoView({ block: 'center' });
+  await tap(line);
+  await expect.element(visual).toHaveFocus();
+  const lineTop = () => line.element().getBoundingClientRect().top;
+  keyboard(168);
+  await framesPassed(signal);
+  expect(header()).toBe(true);
+  const withBars = lineTop();
+  keyboard(167);
+  await framesPassed(signal);
+  await expect.poll(header).toBe(false);
+  expect(Math.abs(lineTop() - withBars), 'as the bars leave').toBeLessThanOrEqual(2);
+  keyboard(160);
+  await framesPassed(signal);
+  const aboveKeyboard = 160 - lineTop();
+  for (const height of [120, 160]) {
+    keyboard(height);
+    await framesPassed(signal);
+    expect(Math.abs(height - lineTop() - aboveKeyboard), `at ${height}px`).toBeLessThanOrEqual(1);
+  }
+  const before = lineTop();
+  const provider = window.__activeProvider;
+  assert(provider);
+
+  applyRemoteChange(provider.document, (remote) => replaceRawBody(remote, `New.\n\n${orders}`));
+
+  await expect.poll(() => visual.element().textContent).toContain('New.');
+  await framesPassed(signal);
+  expect(Math.abs(lineTop() - before)).toBeLessThanOrEqual(1);
+});
+
+test('sideways, Next match brings each match into sight above the keyboard', async ({ signal }) => {
+  await openSideways('Orders.md', orders, 'page');
+  await tap(visual.getByText('Order 3.', { exact: true }));
+  await expect.element(visual).toHaveFocus();
+  keyboard(160);
+  await expect.poll(header).toBe(false);
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  await expect.element(find).toHaveFocus();
+  await userEvent.keyboard('Order');
+  const match = () => part('.ok-find-match-active');
+  await expect.poll(() => match().textContent).toBe('Order');
+  for (let press = 1; press <= 4; press++) {
+    const last = match().parentElement?.textContent;
+    await tap(page.getByRole('button', { name: 'Next match' }));
+    await expect.poll(() => match().parentElement?.textContent).not.toBe(last);
+    await framesPassed(signal);
+    const { top, bottom } = match().getBoundingClientRect();
+    const pageTop = page
+      .getByTestId('editor-scroll-container')
+      .element()
+      .getBoundingClientRect().top;
+    expect(top, `top after press ${press}`).toBeGreaterThanOrEqual(pageTop);
+    expect(bottom, `bottom after press ${press}`).toBeLessThanOrEqual(160);
+  }
+});
 
 for (const [gesture, title] of [
   ['tap', 'with the keyboard open a tap edits the word under the finger and leaves it in place'],

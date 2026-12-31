@@ -1558,14 +1558,10 @@ body[data-writing-space] [data-app-header],
   scroll-padding-bottom: var(--ask-composer-height, 0px);
 }
 
-[data-writing-space] .editor-doc-scroll {
-  overflow-anchor: none;
-
-  &::before {
-    content: "";
-    display: block;
-    height: max(0px, 100% - var(--writing-room));
-  }
+[data-writing-space] .editor-doc-scroll::before {
+  content: "";
+  display: block;
+  height: max(0px, 100% - var(--writing-room));
 }
 .editor-doc-scroll :is(.ProseMirror, .cm-content) {
   /* STOP: add the trailing zone. This selector outranks .ProseMirror, so the inset alone leaves no band to click below the last block. */

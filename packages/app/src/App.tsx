@@ -1174,6 +1174,14 @@ function fitAboveKeyboard(main: HTMLDivElement) {
   const frame = main.parentElement;
   if (!viewport || !frame) return;
   const touch = window.matchMedia(COARSE_POINTER_QUERY);
+  let page: Element | null = null;
+  let scrollTopBefore: number | null = null;
+  const holdPlace = (scroller: Element) => {
+    page = scroller;
+    scrollTopBefore ??= scroller.scrollTop;
+    shownPage.disconnect();
+    shownPage.observe(scroller);
+  };
   const fit = () => {
     if (
       (viewport.scale !== 1 && !main.hasAttribute('data-writing-space')) ||
@@ -1189,13 +1197,17 @@ function fitAboveKeyboard(main: HTMLDivElement) {
   };
   const bringBarsBack = () => {
     shownPage.disconnect();
+    page = null;
+    scrollTopBefore = null;
     main.removeAttribute('data-writing-space');
     document.body.removeAttribute('data-writing-space');
     main.style.removeProperty('--writing-room');
     fit();
   };
-  const shownPage = new ResizeObserver(([page]) => {
-    if (page?.target.clientHeight === 0) bringBarsBack();
+  const shownPage = new ResizeObserver(() => {
+    if (page?.clientHeight === 0) bringBarsBack();
+    if (page && scrollTopBefore !== null) page.scrollTop = scrollTopBefore;
+    scrollTopBefore = null;
   });
   const resize = (event: Event) => {
     const barsAndTwoLines = 168;
@@ -1214,14 +1226,14 @@ function fitAboveKeyboard(main: HTMLDivElement) {
         scroller &&
         main.contains(scroller)
       ) {
+        holdPlace(scroller);
         const top = scroller.getBoundingClientRect().top - visibleTopPx(viewport);
         const height = input ? viewport.height : barsAndTwoLines;
         main.style.setProperty('--writing-room', `${height - top}px`);
         main.setAttribute('data-writing-space', '');
         document.body.setAttribute('data-writing-space', '');
-        shownPage.observe(scroller);
       }
-    }
+    } else if (page && !input) holdPlace(page);
     fit();
   };
   fit();
