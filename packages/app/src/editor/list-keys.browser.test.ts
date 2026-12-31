@@ -201,6 +201,13 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- top\n  - childnextlast\n',
   },
   {
+    name: 'Delete inside a word above a nested item takes out one letter',
+    page: '- one\n  - next',
+    caretBefore: 'ne',
+    keys: '{Delete}',
+    becomes: '- oe\n  - next\n',
+  },
+  {
     name: 'Delete twice on the words of a done task takes out its line and ticks nothing',
     page: '- [x] Send proofs\n- [ ] Collect licence',
     caretBefore: 'Send',

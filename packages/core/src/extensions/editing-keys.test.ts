@@ -1,5 +1,5 @@
 import { Editor, isMacOS, type JSONContent } from '@tiptap/core';
-import { type Plugin, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, type Plugin, TextSelection } from '@tiptap/pm/state';
 import { assert, describe, expect, onTestFinished, test } from 'vitest';
 import { MarkdownManager } from '../markdown/index.ts';
 import { selectedListKind, setTaskBranchChecked } from './list.ts';
@@ -13,7 +13,7 @@ function openPage(source: string): Editor {
   const editor = new Editor({
     element: null,
     extensions: sharedExtensions,
-    content: markdown.parse(source),
+    content: markdown.parseWithFallback(source),
   });
   onTestFinished(() => editor.destroy());
   const { state, extensionManager } = editor;
@@ -197,6 +197,84 @@ describe('Backspace and Delete in a list', () => {
       becomes: '- a\n  - b\n    - c^d\n',
     },
     {
+      name: 'Delete at the end of a list pulls up the words below it',
+      page: '- one\n- two^\n\nnext',
+      keys: '{Delete}',
+      becomes: '- one\n- two^next\n',
+    },
+    {
+      name: 'Delete at the end of a nested item pulls up a whole heading',
+      page: '- one\n  - two^\n\n## next',
+      keys: '{Delete}',
+      becomes: '- one\n  - two^next\n',
+    },
+    {
+      name: 'Delete at the end of a list pulls up code with its line breaks',
+      page: '- one\n- two^\n\n```\nnext\nmore\n```',
+      keys: '{Delete}',
+      becomes: '- one\n- two^next\\\n  more\n',
+    },
+    {
+      name: 'Delete at the end of a list pulls up one number and leaves the others numbered',
+      page: '- one\n- two^\n\n1. next\n2. more\n3. last',
+      keys: '{Delete}',
+      becomes: '- one\n- two^next\n\n1. more\n2. last\n',
+    },
+    {
+      name: 'Delete at the end of a list takes out the empty line below it',
+      page: '- one\n- two^\n\n\n\nnext',
+      keys: '{Delete}{Delete}{Delete}',
+      becomes: '- one\n- two^next\n',
+    },
+    {
+      name: 'Delete in an empty bullet takes it out and keeps the heading below it',
+      page: '- one\n- ^\n\n## next',
+      keys: '{Delete}',
+      becomes: '- one\n\n## ^next\n',
+    },
+    {
+      name: 'Delete in an empty bullet takes out the empty line below it',
+      page: '- one\n- ^\n\n\n\nnext',
+      keys: '{Delete}',
+      becomes: '- one\n- ^\n\n\nnext\n',
+    },
+    {
+      name: 'Delete on an empty line in a nested item leaves the next item an item',
+      page: '- a\n  - b\n\n    ^\n- [ ] d',
+      keys: '{Delete}',
+      becomes: '- a\n  - b\n- [ ] ^d\n',
+    },
+    {
+      name: 'Delete behind code pulls the words below into it',
+      page: '- one\n\n  ```\n  run^\n  ```\n\nnext',
+      keys: '{Delete}',
+      becomes: '- one\n\n  ```\n  run^next\n  ```\n',
+    },
+    {
+      name: 'Delete behind code joins the code below it, which keeps its lines',
+      page: '- one\n\n  ```\n  run^\n  ```\n\n```\nnext\nmore\n```',
+      keys: '{Delete}',
+      becomes: '- one\n\n  ```\n  run^next\n  more\n  ```\n',
+    },
+    {
+      name: 'Delete behind code brings the next item with a formula in below the code',
+      page: '- one\n\n  ```\n  run^\n  ```\n- see $x$ here',
+      keys: '{Delete}',
+      becomes: '- one\n\n  ```\n  run^\n  ```\n\n  see $x$ here\n',
+    },
+    {
+      name: 'Delete behind code in a quote keeps the formula in the quote below',
+      page: '> - step\n>\n>   ```\n>   run^\n>   ```\n\n> Area is $a$ here',
+      keys: '{Delete}',
+      becomes: '> - step\n>\n>   ```\n>   run^\n>   ```\n>\n> Area is $a$ here\n',
+    },
+    {
+      name: 'Delete on an empty line in an item keeps the heading below it',
+      page: '- one\n\n  ^\n\n  ## next',
+      keys: '{Delete}',
+      becomes: '- one\n\n  ## ^next\n',
+    },
+    {
       name: 'Delete keeps the second paragraph of the item it joins',
       page: '- a\n  - b^\n- d\n\n  d two',
       keys: '{Delete}',
@@ -299,12 +377,29 @@ describe('Backspace and Delete in a list', () => {
       becomes: '- [x] ^\n- [ ] last\n',
     },
     {
+      name: 'Backspace below an empty bullet goes up into it',
+      page: '- one\n-\n\n^next',
+      keys: '{Backspace}',
+      becomes: '- one\n- ^next\n',
+    },
+    {
       name: 'Backspace on an empty line goes up into the empty task',
       page: '- [x]\n\n^',
       keys: '{Backspace}',
       becomes: '- [x] ^\n',
     },
   ])('$name', expectEdit);
+
+  test.each([
+    { below: 'an item with one nested under it', page: '- one^\n  - next\n    - more\n' },
+    { below: 'broken source', page: '- one^\n\n<A>\nnext\n</B>\n' },
+    { below: 'a divider', page: '- one^\n\n---\n' },
+  ])('Delete above $below selects it and changes nothing', ({ page }) => {
+    const editor = openPage(page);
+    type(editor, '{Delete}');
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(markdown.serialize(editor.getJSON())).toBe(page.replace(CARET, ''));
+  });
 });
 
 describe('Enter, Tab and Shift+Tab in a list', () => {

@@ -47,33 +47,25 @@ function previousItemAtStart(state: EditorState): PmNode | null {
   return itemIndex === 0 ? null : $cursor.node(li - 1).child(itemIndex - 1);
 }
 
-function nextListItemDepthAfter($cursor: ResolvedPos, li: number): number | null {
-  for (let d = li - 1; d >= 0; d--) {
-    const parent = $cursor.node(d);
-    const idx = $cursor.index(d);
-    if (idx < parent.childCount - 1) {
-      let node = parent.child(idx + 1);
-      let depth = d + 1;
-      while (node.type.name === 'list' && node.firstChild) {
-        node = node.firstChild;
-        depth += 1;
-      }
-      return node.type.name === 'listItem' ? depth : null;
-    }
-  }
-  return null;
+function lineBelow($line: ResolvedPos): ResolvedPos | undefined {
+  return Selection.findFrom($line.doc.resolve($line.after()), 1, true)?.$from;
 }
 
-function isNestedBoundaryDelete(state: EditorState): boolean {
+function pullUpNextLine(state: EditorState): Transaction | null {
   const $cursor = cursorOf(state);
-  if (!$cursor || $cursor.parentOffset !== $cursor.parent.content.size) return false;
-  const li = listItemDepth($cursor);
-  if (li === null) return false;
-  for (let d = $cursor.depth; d > li; d--) {
-    if ($cursor.index(d - 1) !== $cursor.node(d - 1).childCount - 1) return false;
-  }
-  const nextDepth = nextListItemDepthAfter($cursor, li);
-  return nextDepth !== null && nextDepth < li;
+  if (!$cursor || listItemDepth($cursor) === null || !joinTextblockForward(state)) return null;
+  const $next = lineBelow($cursor);
+  if (!$next || $next.parent.type.spec.isolating) return null;
+  if ($cursor.parent.content.size === 0 && $next.parent.content.size > 0) return null;
+  const { schema, tr } = state;
+  if ($next.parent.type.spec.code && !$cursor.parent.type.spec.code)
+    tr.setBlockType($next.pos, $next.pos, schema.nodes.paragraph);
+  const item = listItemDepth($next);
+  const startsList = item !== null && $next.before(item - 1) > $cursor.pos;
+  if (startsList && $next.node(item - 1).childCount > 1) tr.split($next.after(item));
+  tr.delete($cursor.pos, $next.pos);
+  const $joined = tr.doc.resolve($cursor.pos);
+  return lineBelow($joined)?.parent === lineBelow($next)?.parent ? tr.scrollIntoView() : null;
 }
 
 interface Range {
@@ -81,18 +73,21 @@ interface Range {
   readonly to: number;
 }
 
-function isEmptyTask(item: PmNode): boolean {
-  return item.attrs.checked !== null && item.childCount === 1 && item.child(0).content.size === 0;
+function isEmptyItem(item: PmNode): boolean {
+  return item.childCount === 1 && item.child(0).content.size === 0;
 }
 
-function emptyTaskAround($pos: ResolvedPos): Range | null {
-  const item = listItemDepth($pos);
-  if (item === null || !isEmptyTask($pos.node(item))) return null;
-  const depth = $pos.node(item - 1).childCount > 1 ? item : item - 1;
+function removable($pos: ResolvedPos, depth: number): Range | null {
   const index = $pos.index(depth - 1);
   return $pos.node(depth - 1).canReplace(index, index + 1)
     ? { from: $pos.before(depth), to: $pos.after(depth) }
     : null;
+}
+
+function emptyItemAround($pos: ResolvedPos): Range | null {
+  const item = listItemDepth($pos);
+  if (item === null || !isEmptyItem($pos.node(item))) return null;
+  return removable($pos, $pos.node(item - 1).childCount > 1 ? item : item - 1);
 }
 
 function emptyTaskAbove(state: EditorState): Range | null {
@@ -106,14 +101,17 @@ function emptyTaskAbove(state: EditorState): Range | null {
     above = above.lastChild;
     end -= 1;
   }
-  return above?.isTextblock ? emptyTaskAround(state.doc.resolve(end - 1)) : null;
+  if (!above?.isTextblock) return null;
+  const $above = state.doc.resolve(end - 1);
+  return typeof $above.node(-1).attrs.checked === 'boolean' ? emptyItemAround($above) : null;
 }
 
-function emptyTaskAtCursor(state: EditorState): Range | null {
+function emptyLineAtCursor(state: EditorState): Range | null {
   const $cursor = cursorOf(state);
-  const task = $cursor && emptyTaskAround($cursor);
-  const next = task && Selection.findFrom(state.doc.resolve(task.to), 1);
-  return next?.$from.parent.content.size ? task : null;
+  if (!$cursor || listItemDepth($cursor) === null || $cursor.parent.content.size > 0) return null;
+  const line = emptyItemAround($cursor) ?? removable($cursor, $cursor.depth);
+  const next = line && Selection.findFrom(state.doc.resolve(line.to), 1);
+  return next?.$from.parent.content.size ? line : null;
 }
 
 function goBackToItemEndingInBlock(state: EditorState): Transaction | null {
@@ -157,10 +155,10 @@ export const ListBoundaryMerge = Extension.create({
   name: 'listBoundaryMerge',
 
   addKeyboardShortcuts() {
-    const takeOut = (emptyTask: Range | null) =>
-      emptyTask !== null &&
+    const takeOut = (empty: Range | null) =>
+      empty !== null &&
       this.editor.commands.command(({ tr }) => {
-        tr.delete(emptyTask.from, emptyTask.to).scrollIntoView();
+        tr.delete(empty.from, empty.to).scrollIntoView();
         return true;
       });
     const backspace = () => {
@@ -180,10 +178,10 @@ export const ListBoundaryMerge = Extension.create({
     const forwardDelete = () => {
       const { editor } = this;
       if (!editor.state.selection.empty) return false;
-      if (takeOut(emptyTaskAtCursor(editor.state))) return true;
-      if (!isNestedBoundaryDelete(editor.state))
-        return listHelpers.handleDelete(editor, 'listItem');
-      return joinTextblockForward(editor.state, editor.view.dispatch);
+      if (takeOut(emptyLineAtCursor(editor.state))) return true;
+      const pulledUp = pullUpNextLine(editor.state);
+      if (pulledUp) editor.view.dispatch(pulledUp);
+      return pulledUp !== null;
     };
     return {
       Backspace: backspace,
