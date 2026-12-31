@@ -18,6 +18,8 @@ import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises';
 import {
+  brainLocatorFileName,
+  DESKTOP_PRODUCTS,
   formatStartErrorMarker,
   LOCAL_IMPORT_PROGRESS_FILE,
   LOCAL_IMPORT_PROGRESS_STALE_MS,
@@ -31,14 +33,17 @@ import {
 import { LocalBrainRecordIdSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   type BrainServerTarget,
+  backgroundHostPaths,
   LOCATOR_VERSION_CEILING,
   readStartBrainServerReply,
   SERVER_STOP_GRACE_MS,
   type StartBrainServerProgress,
   type StartBrainServerReply,
+  thisComputersSettingsFile,
 } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import {
+  aliasClaimOwner,
   clearBrainConversion,
   discoverLocalBrains,
   type ImportedLocalBrain,
@@ -54,6 +59,7 @@ import {
   readServerLock,
   releaseServerLock,
   resolveLockDir,
+  settingsFileStore,
 } from '@inkeep/openknowledge-server';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type AnswerWait, BRAIN_CHECK_BOUND_MS, type BrainChecks } from '../../brain-checks/ask.ts';
@@ -67,6 +73,7 @@ import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts'
 import { setUpBrainFolder } from '../../commands/brain-folder-location.ts';
 import { LAST_PORT_FILE } from '../../commands/last-port.ts';
 import { createLocalBrains } from '../../mcp/brain/local-brains.ts';
+import { forgetLocalBrainSettings } from '../endpoint/forget-brain-settings.ts';
 import {
   type HeldProcess,
   startAnsweringHolder,
@@ -477,6 +484,97 @@ async function reportedBrainId(apiOrigin: string): Promise<string> {
     throw new Error(`the server reported no project id: ${JSON.stringify(config)}`);
   return config.projectId;
 }
+
+function interruptedDeletes() {
+  const settings = settingsFileStore(
+    thisComputersSettingsFile(backgroundHostPaths(DESKTOP_PRODUCTS.stable, home)),
+  );
+  const { supervisor, checks } = harness();
+  const events: unknown[] = [];
+  const deletion = createLocalBrainDeletion({
+    stateRoot: stateRoot(),
+    holdOff: supervisor.holdOff,
+    inUse: supervisor.inUse,
+    stopAndHold: supervisor.stopAndHold,
+    lookup: checks.lookup,
+    place: checks.place,
+    checkFolder: checks.folder,
+    inspect: checks.inspect,
+    deleted: (event) => events.push(event),
+    holdChecksDuring: checks.holdChecksDuring,
+    forgetSettings: (id) => forgetLocalBrainSettings(settings, id),
+    listChanged: () => events.push('changed'),
+    logger: { info: () => {}, warn: () => {} },
+  });
+  return { deletion, checks, settings, events };
+}
+
+test('an interrupted delete clears the folder marker even when the helper starts slowly', async () => {
+  const brain = await createLocalFolderBrain('notes', {
+    stateRoot: stateRoot(),
+    folder: join(home, 'notes'),
+  });
+  const marker = join(brain.lockDir, brainLocatorFileName());
+  expect(existsSync(marker)).toBe(true);
+  renameSync(brain.directory, join(stateRoot(), `.removed-${brain.projectId}`));
+  const start = await heldRead(home);
+  closers.push(() => start.close());
+  const pool = heldBrainChecks({
+    env: { ...childEnv(), [STAND_IN_ENV.start]: start.path },
+    cwd: home,
+    helper: BUILT_HELPER_WITH_FAULTS,
+    discovery: { stateRoot: stateRoot() },
+  });
+  closers.push(pool.close);
+  const { deletion } = interruptedDeletes();
+  const limits: AbortController[] = [];
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+    const limit = new AbortController();
+    limits.push(limit);
+    return limit.signal;
+  });
+  onTestFinished(() => timeout.mockRestore());
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const finishing = deletion.finishInterruptedDeletes(pool.checks.realPath);
+  const starting = await start.engaged();
+  for (const limit of limits) limit.abort();
+  starting.release();
+  await finishing;
+  vi.useRealTimers();
+
+  expect(existsSync(marker)).toBe(false);
+  expect(timeout).toHaveBeenCalledWith(BRAIN_CHECK_BOUND_MS);
+}, 60_000);
+
+test('finishing interrupted deletes preserves a restored brain, its name and its settings', async () => {
+  const restored = await folderBrain('restored');
+  const deleted = await folderBrain('deleted');
+  const detached = (brain: ImportedLocalBrain) => join(stateRoot(), `.removed-${brain.projectId}`);
+  mkdirSync(detached(restored));
+  renameSync(deleted.directory, detached(deleted));
+  const database = readFileSync(restored.databasePath);
+  const nameOwner = () => aliasClaimOwner(brainsRoot(), restored.alias);
+  expect(nameOwner()).toBe(restored.projectId);
+  const { deletion, checks, settings, events } = interruptedDeletes();
+  writeFileSync(
+    settings.path,
+    `brains:\n  local/${restored.projectId}:\n    files:\n      showHidden: true\n  local/${deleted.projectId}:\n    files:\n      showHidden: true\n`,
+  );
+
+  await deletion.finishInterruptedDeletes(checks.realPath);
+
+  expect(existsSync(detached(deleted))).toBe(false);
+  expect.soft(existsSync(detached(restored))).toBe(true);
+  expect.soft(nameOwner()).toBe(restored.projectId);
+  expect.soft(readFileSync(settings.path, 'utf8')).toContain(restored.projectId);
+  expect(readFileSync(settings.path, 'utf8')).not.toContain(deleted.projectId);
+  expect(events).toEqual([]);
+  expect(readFileSync(restored.databasePath)).toEqual(database);
+}, 60_000);
 
 describe('the start-brain-server operation', () => {
   test.each([

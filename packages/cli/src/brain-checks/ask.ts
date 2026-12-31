@@ -153,7 +153,7 @@ export interface BrainChecks {
     made: FolderMade,
     signal: AbortSignal,
   ): Promise<BrainCheckOutcome<{ readonly undone: boolean }>>;
-  realPath(path: string): Promise<string | undefined>;
+  realPath(path: string, wait?: AnswerWait): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
   nameBrains(): Promise<BrainCheckOutcome<BrainNaming>>;
   startingPlace(cwd: string, signal: AbortSignal): Promise<StartingPlace | undefined>;
@@ -793,10 +793,11 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     prepareFolder: ({ folder, source }, signal) =>
       ask({ kind: 'prepare-folder', folder, source, discovery }, { signal }),
     undoFolder: (folder, made, signal) => ask({ kind: 'undo-folder', folder, made }, { signal }),
-    async realPath(path) {
-      const outcome = await ask({ kind: 'real-path', path }, { key: `real-path:${path}` });
-      return outcome.kind === 'answered' ? (outcome.value.path ?? undefined) : undefined;
-    },
+    realPath: (path, wait) =>
+      ask(
+        { kind: 'real-path', path },
+        { key: `real-path:${path}`, ...(wait === undefined ? {} : waiting(wait)) },
+      ),
     async folderAnswered(folder, signal) {
       const look = () =>
         ask(

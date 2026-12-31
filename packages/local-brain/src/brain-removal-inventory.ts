@@ -1,4 +1,5 @@
 import { lstatSync, readdirSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { OPENKNOWLEDGE_DIR, SERVER_CRASH_LOG, SERVER_EXIT_LOG } from '@inkeep/openknowledge-core';
@@ -11,6 +12,8 @@ import {
   NAMED_BRAIN_PRINCIPAL_FILE,
   recordedBrainStateFolder,
 } from '@inkeep/openknowledge-core/brain-discovery';
+import { LocalBrainRecordIdSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
+import { isResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { LOCATOR_VERSION_CEILING } from '@inkeep/openknowledge-core/server';
 import { canonicalFolderLockPath, foldersWithRecordedLocks } from '@inkeep/openknowledge-daemon';
 import { FileLock } from '@inkeep/openknowledge-native-config';
@@ -101,13 +104,24 @@ export type FolderRealPath =
   | { readonly kind: 'unresolved' }
   | { readonly kind: 'unanswered' };
 
+const REMOVED_PREFIX = '.removed-';
+
+export async function detachedBrainIds(stateRoot: string) {
+  const entries = await readdir(stateRoot, { withFileTypes: true });
+  return entries.flatMap((entry) => {
+    if (!entry.isDirectory() || !entry.name.startsWith(REMOVED_PREFIX)) return [];
+    const id = LocalBrainRecordIdSchema.safeParse(entry.name.slice(REMOVED_PREFIX.length));
+    return id.success && isResourceId('brain', id.data) ? [id.data] : [];
+  });
+}
+
 export function brainRemovalInventory(stateRoot: string, brainId: string) {
   const directory = localBrainDirectory(stateRoot, brainId);
   return {
     directory,
     releaseClaims: (unreadable: 'ignore' | 'report') =>
       releaseLocalAliases(dirname(directory), brainId, unreadable),
-    detached: join(stateRoot, `.removed-${brainId}`),
+    detached: join(stateRoot, `${REMOVED_PREFIX}${brainId}`),
   };
 }
 

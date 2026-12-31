@@ -19,6 +19,7 @@ import {
   aliasBase,
   type BrainConversion,
   type BrainDirectoryComparison,
+  detachedBrainIds,
   type FolderRealPath,
   isConversionOf,
   type LocalBrainRemoval,
@@ -92,6 +93,7 @@ type FolderMode =
   | { readonly kind: 'missing-only'; readonly admit: (folder: string) => boolean };
 
 export interface LocalBrainDeletion {
+  finishInterruptedDeletes(realPath: BrainChecks['realPath']): Promise<void>;
   deleteOpenBrain(
     brainId: DeviceBrainId,
     folder: FolderChoice,
@@ -146,6 +148,13 @@ function conversionRefusal(conversion: BrainConversion) {
 }
 
 const bound = () => AbortSignal.timeout(BRAIN_CHECK_BOUND_MS);
+
+function folderPath(answer: Awaited<ReturnType<BrainChecks['realPath']>>): FolderRealPath {
+  if (answer.kind !== 'answered') return { kind: 'unanswered' };
+  return answer.value.path === null
+    ? { kind: 'unresolved' }
+    : { kind: 'resolved', path: answer.value.path };
+}
 
 function createRemoval(options: RemovalOptions) {
   const { logger, stateRoot } = options;
@@ -277,17 +286,45 @@ function createRemoval(options: RemovalOptions) {
     return removal;
   };
 
+  const finishInterruptedDeletes: LocalBrainDeletion['finishInterruptedDeletes'] = async (
+    realPath,
+  ) => {
+    for (const brainId of await detachedBrainIds(stateRoot)) {
+      await withLifecycle<void>(brainId, undefined, async (take) => {
+        const hold = take();
+        if ('heldBy' in hold) return;
+        try {
+          const result = await removeLocalBrain({
+            projectId: brainId,
+            stateRoot,
+            detachedOnly: true,
+            realFolder: async (folder) => folderPath(await realPath(folder, bound)),
+          });
+          if (result.kind === 'failed') throw result.error;
+          reportLeft(brainId, result.retained ?? []);
+          if (result.kind !== 'removed') return;
+          await forgetSettings(brainId);
+          logger.info(
+            { event: 'local-brain.delete.finished', brainId },
+            'finished an interrupted local brain delete',
+          );
+        } finally {
+          hold.release();
+        }
+      }).catch((error) =>
+        logger.warn(
+          { event: 'local-brain.delete.left', brainId, detail: String(error) },
+          'could not finish an interrupted local brain delete',
+        ),
+      );
+    }
+  };
+
   const remove = (brainId: DeviceBrainId, held: ChecksUnderHold) =>
     removeLocalBrain({
       projectId: brainId,
       stateRoot,
-      realFolder: async (folder): Promise<FolderRealPath> => {
-        const answer = await held.realPath(folder, bound);
-        if (answer.kind !== 'answered') return { kind: 'unanswered' };
-        return answer.value.path === null
-          ? { kind: 'unresolved' }
-          : { kind: 'resolved', path: answer.value.path };
-      },
+      realFolder: async (folder) => folderPath(await held.realPath(folder, bound)),
     });
 
   const commitRemoval = async (brainId: DeviceBrainId, requestId?: string) =>
@@ -317,6 +354,7 @@ function createRemoval(options: RemovalOptions) {
   return {
     withReservation,
     withLifecycle,
+    finishInterruptedDeletes,
     checkConversion,
     commitRemoval,
     commitRemovalIfConfirmed,
@@ -666,6 +704,7 @@ export function createLocalBrainDeletion({
     );
 
   return {
+    finishInterruptedDeletes: removal.finishInterruptedDeletes,
     checkBrainDeletion,
     deleteUnavailableBrain: createUnavailableDeletion(
       removal,

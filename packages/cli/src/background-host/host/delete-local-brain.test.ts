@@ -632,3 +632,42 @@ test('a brain something else holds open is not deleted, and a brain whose folder
     folder: { path: held.contentRoot, outcome: 'kept' },
   });
 }, 120_000);
+
+test('startup finishes an interrupted delete and opens the kept folder as a new brain', async () => {
+  const { stateRoot } = hostHome.paths;
+  const { projectId, contentRoot } = await createLocalFolderBrain('notes', {
+    stateRoot,
+    folder: join(hostHome.home, 'notes'),
+  });
+  const settings = thisComputersSettingsFile(hostHome.paths).path;
+  mkdirSync(join(settings, '..'), { recursive: true });
+  writeFileSync(settings, `brains:\n  local/${projectId}:\n    files:\n      showHidden: true\n`);
+  expect(claimsOf(projectId)).not.toEqual([]);
+  const detached = join(stateRoot, `.removed-${projectId}`);
+  renameSync(storeOf(projectId), detached);
+
+  await startAppHost();
+  const app = await connectApp();
+  await vi.waitFor(
+    () => {
+      expect(existsSync(detached)).toBe(false);
+      expect(readFileSync(settings, 'utf8')).not.toContain(projectId);
+    },
+    { timeout: 30_000 },
+  );
+  expect(claimsOf(projectId)).toEqual([]);
+  const ready = served(
+    readStartBrainServerReply(
+      await app.client.request(START_BRAIN_SERVER_REQUEST, {
+        mode: 'start-or-reuse',
+        waiterId: 'reopen',
+        target: { kind: 'folder', folder: contentRoot },
+        serverOptions: SERVER_OPTIONS,
+      }),
+    ),
+  );
+  const config = await fetch(`${ready.server.apiOrigin}/v1/brains/local/bootstrap`);
+  const reopened = await config.json();
+  expect(reopened.projectId).toBeTypeOf('string');
+  expect(reopened.projectId).not.toBe(projectId);
+}, 120_000);

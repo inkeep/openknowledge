@@ -20,11 +20,12 @@ export {
   readImportedMetadata,
   recordImportedBrain,
 } from './brain-metadata.ts';
-export type {
-  FolderRealPath,
-  LocalBrainRemovalFailurePiece,
-  LocalBrainRemovalPiece,
-  RetainedBrainState,
+export {
+  detachedBrainIds,
+  type FolderRealPath,
+  type LocalBrainRemovalFailurePiece,
+  type LocalBrainRemovalPiece,
+  type RetainedBrainState,
 } from './brain-removal-inventory.ts';
 export {
   type CloudImportPlan,

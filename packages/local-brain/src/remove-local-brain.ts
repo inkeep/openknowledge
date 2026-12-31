@@ -25,6 +25,7 @@ import { importRecordsDirectory } from './mapping-read.ts';
 import { deletedBrainRecordPath, isRegularFile } from './state-root.ts';
 
 export interface RemoveLocalBrainOptions {
+  readonly detachedOnly?: boolean;
   readonly projectId: string;
   readonly stateRoot: string;
   readonly realFolder: (folder: string) => Promise<FolderRealPath>;
@@ -69,9 +70,10 @@ async function ensureDeletionRecord(path: string): Promise<RetainedBrainState> {
   }
 }
 
-async function clearDetached(path: string, retained: RetainedBrainState[]): Promise<void> {
+async function clearDetached(path: string, retained: RetainedBrainState[]): Promise<boolean> {
   try {
     await tracedRm(path, { recursive: true, force: true });
+    return true;
   } catch (error) {
     retained.push({
       kind: 'unremoved',
@@ -80,10 +82,12 @@ async function clearDetached(path: string, retained: RetainedBrainState[]): Prom
       reason: 'error',
       message: String(error),
     });
+    return false;
   }
 }
 
 export async function removeLocalBrain({
+  detachedOnly,
   projectId: brainId,
   stateRoot,
   realFolder,
@@ -112,6 +116,7 @@ export async function removeLocalBrain({
   try {
     const stat = lstatSync(directory, { throwIfNoEntry: false });
     recovering = stat === undefined;
+    if (detachedOnly && !recovering) return { kind: 'absent' };
     if (recovering) await releaseRemainingClaims();
     const source = recovering ? detached : directory;
     const entry = recovering ? lstatSync(source, { throwIfNoEntry: false }) : stat;
@@ -205,8 +210,8 @@ export async function removeLocalBrain({
         path: detached,
         reason: 'pending-folder-cleanup',
       });
-    else await clearDetached(detached, retained);
-    return recovering
+    const cleared = !unfinished && (await clearDetached(detached, retained));
+    return recovering && !(detachedOnly && cleared)
       ? { kind: 'absent', retained }
       : { kind: 'removed', retained, folder: root?.path ?? null };
   } catch (error) {

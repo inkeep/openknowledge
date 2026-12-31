@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   cp,
@@ -32,7 +33,11 @@ import {
 import { afterEach, assert, beforeEach, expect, test, vi } from 'vitest';
 import * as metadata from './brain-metadata.ts';
 import { aliasClaimOwner, recordImportedBrain } from './brain-metadata.ts';
-import { brainRemovalInventory, type FolderRealPath } from './brain-removal-inventory.ts';
+import {
+  brainRemovalInventory,
+  detachedBrainIds,
+  type FolderRealPath,
+} from './brain-removal-inventory.ts';
 import { BrainSettingsCopy } from './brain-settings-copy.ts';
 import { brainSummaryPath } from './brain-summary.ts';
 import {
@@ -788,6 +793,16 @@ test('a different spelling of the id cannot delete the original store', async ()
   });
   expect(existsSync(directory)).toBe(true);
   expect(aliasClaimOwner(localBrainsRoot(stateRoot), 'notes')).toBe(brainId);
+});
+
+test('recovery selects the detached brain but leaves backup names and older IDs alone', async () => {
+  const { projectId, directory } = await importFolder();
+  const { detached } = brainRemovalInventory(stateRoot, projectId);
+  await rename(directory, detached);
+  await mkdir(`${detached}.backup`);
+  await mkdir(join(stateRoot, `.removed-${randomUUID()}`));
+
+  expect(await detachedBrainIds(stateRoot)).toEqual([projectId]);
 });
 
 test('an internal folder name never identifies a brain to remove', async () => {

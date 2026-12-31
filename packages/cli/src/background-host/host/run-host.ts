@@ -991,6 +991,11 @@ export async function runBackgroundHost(
       warn: (fields, message) => logger.warn(fields, message),
     },
   });
+  void localBrainDeletion
+    .finishInterruptedDeletes(brainChecks.realPath)
+    .catch((error) =>
+      warn(`could not check for interrupted local brain deletes: ${reason(error)}`),
+    );
   const removeCanceledSetup = async (canceled: string): Promise<void> => {
     const brainId = parseDeviceBrainId(canceled);
     if (brainId === undefined) return;
@@ -1610,7 +1615,10 @@ export async function runBackgroundHost(
   });
   const fixedPort = options.port ?? product.gatewayPort;
   const appWindows = createAppWindows({
-    realPath: (path) => brainChecks.realPath(path),
+    realPath: async (path) => {
+      const outcome = await brainChecks.realPath(path);
+      return outcome.kind === 'answered' ? (outcome.value.path ?? undefined) : undefined;
+    },
     changed: () => menuPushes?.changed(),
   });
   const attentionClock = createMenuAttentionClock(options.menuRedAfterMs);

@@ -28,7 +28,11 @@ import {
   OPENKNOWLEDGE_DIR,
   parseLocalImportProgress,
 } from '@inkeep/openknowledge-core';
-import { brainLockDir, importProgressPath } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  brainLockDir,
+  importProgressPath,
+  localBrainDirectory,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import {
   LOCAL_ACCOUNT_PATH,
   LOCAL_BRAINS_PATH,
@@ -1158,6 +1162,54 @@ test('a folder that answers after its read sends `brains`, and the read made on 
     { timeout: 30_000 },
   );
   expect(brainCountLines().map((line) => JSON.parse(line).brains)).toEqual([{ available: 1 }]);
+}, 60_000);
+
+test('a start and its windows do not wait for the cleanup of an interrupted delete, and a cleanup that fails leaves the other brains listed', async () => {
+  const { stateRoot, logPath } = hostHome.paths;
+  const deleted = await folderBrain('deleted');
+  const other = await folderBrain('other');
+  const detached = join(stateRoot, `.removed-${deleted.brainId}`);
+  renameSync(localBrainDirectory(stateRoot, deleted.brainId), detached);
+  const lock = FolderLock.acquire({ folder: deleted.folder, stateDir: stateRoot });
+  releases.push(() => lock.release());
+  const read = await heldRead(hostHome.home);
+  heldReads.push(read);
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const limits = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation((ms) =>
+      ms === BRAIN_CHECK_BOUND_MS ? new AbortController().signal : timeout(ms),
+    );
+  onTestFinished(() => limits.mockRestore());
+
+  const starting = startAppHost({
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
+    env: {
+      ...serverEnv(),
+      [STAND_IN_ENV.name]: deleted.folder,
+      [STAND_IN_ENV.kind]: 'real-path',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+  });
+  const cleanup = await read.engaged();
+  releases.push(cleanup.release);
+  const value = await readEndpoint(await connect(await starting));
+  expect(await thisComputersBrains(value)).toEqual([listedFolder(other, { kind: 'available' })]);
+
+  cleanup.release();
+
+  await vi.waitFor(
+    () =>
+      expect(
+        readFileSync(logPath, 'utf8')
+          .split('\n')
+          .filter((line) => line.includes('"event":"local-brain.delete.left"'))
+          .map((line) => JSON.parse(line)),
+      ).toContainEqual(expect.objectContaining({ brainId: deleted.brainId, piece: 'folder-lock' })),
+    { timeout: 30_000 },
+  );
+  expect(existsSync(detached)).toBe(true);
+  expect(await thisComputersBrains(value)).toEqual([listedFolder(other, { kind: 'available' })]);
 }, 60_000);
 
 test('two reads that arrive while a folder is being checked share that check, and both list the brain as available once it answers', async () => {
