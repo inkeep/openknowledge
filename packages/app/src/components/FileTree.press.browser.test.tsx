@@ -72,3 +72,26 @@ test('when someone trashes one marked file, only a new selection opens the other
   await row('first.md').click();
   await expect.poll(currentRoute).toBe('#/first.md');
 });
+
+test.each(['drop', 'dragend'])(
+  'a drag that ends with %s alone leaves the next click to the page it points at',
+  async (ending) => {
+    await openFilesWindow({ documents: ['source.md', 'other.md'] });
+    await row('source.md').click();
+    await expect.poll(currentRoute).toBe('#/source.md');
+    await expect.element(row('other.md')).toBeVisible();
+    const source = row('source.md').element();
+    const mouse = { bubbles: true, composed: true, pointerId: 1, pointerType: 'mouse' };
+    source.dispatchEvent(new PointerEvent('pointerdown', mouse));
+    source.dispatchEvent(new DragEvent(ending, { bubbles: true, composed: true }));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    const next = row('other.md').element();
+    next.dispatchEvent(new PointerEvent('pointerup', mouse));
+    const click = new PointerEvent('click', { ...mouse, detail: 1, cancelable: true });
+    next.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+
+    await expect.poll(currentRoute).toBe('#/other.md');
+  },
+);

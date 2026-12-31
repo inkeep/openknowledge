@@ -30,12 +30,12 @@ function hold(
   event: SyntheticEvent,
   by: number,
   identityOf: RowIdentity,
-  endings: readonly ('pointerup' | 'pointercancel' | 'keyup' | 'blur')[],
+  endings: readonly ('pointerup' | 'pointercancel' | 'drop' | 'dragend' | 'keyup' | 'blur')[],
 ): void {
   const press = { by, row: rowUnder(event, identityOf) };
   presses.set(event.currentTarget, press);
   const listening = new AbortController();
-  const end = (ended: PointerEvent | KeyboardEvent | FocusEvent) => {
+  const end = (ended: PointerEvent | DragEvent | KeyboardEvent | FocusEvent) => {
     if (ended instanceof KeyboardEvent && ended.key !== ' ') return;
     if (ended instanceof PointerEvent && ended.pointerId !== by) return;
     if (ended instanceof FocusEvent && ended.target !== window) return;
@@ -55,7 +55,7 @@ export function noteFileTreePress(event: ReactPointerEvent, identityOf = byPath)
     event,
     event.pointerId,
     identityOf,
-    clicksInTheSameTask ? ['pointerup', 'pointercancel'] : [],
+    clicksInTheSameTask ? ['pointerup', 'pointercancel', 'drop', 'dragend'] : [],
   );
 }
 

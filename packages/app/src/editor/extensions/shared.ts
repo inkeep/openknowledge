@@ -44,6 +44,7 @@ import { ImageReference } from './image-reference';
 import { InternalLink } from './internal-link';
 import { JsxComponent } from './jsx-component';
 import { JsxInline } from './jsx-inline';
+import { LineEdgeKeys } from './line-edge-keys';
 import { LinkEnd } from './link-end';
 import { ListNumbering } from './list-numbering';
 import { LocalRenderDrag } from './local-render-drag';
@@ -162,6 +163,7 @@ export const sharedExtensions = [
   TableRowEdges,
   TableRowEnter,
   HardBreakArrowDown,
+  LineEdgeKeys,
   WrappedProse,
   SourceDirtyObserver,
   GfmAutolink,

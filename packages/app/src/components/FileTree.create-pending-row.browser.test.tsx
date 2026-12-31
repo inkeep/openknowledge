@@ -1905,14 +1905,37 @@ test('Undo after renaming a folder and naming a page in it waits for the page, t
 
 test('a file extension typed over the selected part of Untitled.md replaces the suggested extension', async () => {
   const { paths } = await openFilesWindow({ documents: ['source.md'] });
-  for (const name of ['README.md', 'data.csv', 'Node.js.md']) {
+  for (const name of ['README.md', 'data.csv', 'Node.js.md', 'Makefile']) {
     await toolbar('New file').click();
     await nameFieldReady('Untitled.md');
-    await userEvent.keyboard(`${name}{Enter}`);
+    await userEvent.keyboard(name);
+    expect(nameField('Untitled.md').element()).toHaveValue(name);
+    await userEvent.keyboard('{Enter}');
     await expect.poll(paths).toContain(name);
     await expect.poll(shownAddress).toBe(name);
   }
 
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await userEvent.keyboard('source.md{Enter}');
+  await expect.element(takenNotice()).toBeVisible();
+  await nameFieldReady('Untitled.md');
+});
+
+test('Undo while a new file is being named brings the suggested extension back', async () => {
+  await openFilesWindow({ documents: ['source.md'] });
+  await toolbar('New file').click();
+  await nameFieldReady('Untitled.md');
+  await userEvent.keyboard('Makefile');
+  await expect.element(nameField('Untitled.md')).toHaveValue('Makefile');
+
+  await userEvent.keyboard(undoChord);
+
+  await expect.element(nameField('Untitled.md')).toHaveValue('Makefil.md');
+});
+
+test('a file extension entered with an IME replaces the suggested extension', async () => {
+  const { paths } = await openFilesWindow({ documents: ['source.md'] });
   const compose = async (text: string) => {
     await cdp().send('Input.imeSetComposition', {
       text,
@@ -1928,10 +1951,4 @@ test('a file extension typed over the selected part of Untitled.md replaces the 
   await compose('md');
   await userEvent.keyboard('{Enter}');
   await expect.poll(paths).toContain('Notes.md');
-
-  await toolbar('New file').click();
-  await nameFieldReady('Untitled.md');
-  await userEvent.keyboard('source.md{Enter}');
-  await expect.element(takenNotice()).toBeVisible();
-  await nameFieldReady('Untitled.md');
 });

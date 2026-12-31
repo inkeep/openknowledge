@@ -115,14 +115,19 @@ export function applyRenameInputAffordance(root: ParentNode, onAbsent?: () => vo
       const { selectionStart, selectionEnd, value } = input;
       if (
         event.isComposing ||
+        !event.cancelable ||
         !event.data ||
         selectionStart === null ||
         selectionEnd === null ||
+        selectionEnd === value.length ||
         value.slice(selectionEnd) !== input.getAttribute(RENAME_SELECTION_MARKER)
       )
         return;
       if (namesOwnType(value.slice(0, selectionStart) + event.data)) {
+        event.preventDefault();
         input.selectionEnd = value.length;
+        // oxlint-disable-next-line typescript/no-deprecated -- setRangeText clears the field's undo history
+        input.ownerDocument.execCommand('insertText', false, event.data);
       }
     });
     input.addEventListener('compositionend', () => {
