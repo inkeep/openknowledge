@@ -240,13 +240,24 @@ function containingPattern(needle: string): string {
 }
 
 export function likePatternContaining(needle: string): string {
-  const chars = Array.from(needle);
-  let pattern = containingPattern(needle);
-  while (chars.length > 1 && utf8.encode(pattern).length > LIKE_PATTERN_MAX_BYTES) {
-    chars.pop();
-    pattern = containingPattern(chars.join(''));
+  if (needle.length * 3 + 2 <= LIKE_PATTERN_MAX_BYTES) return containingPattern(needle);
+  let bytes = 2;
+  let out = '';
+  for (const char of needle) {
+    if (char === '\\' || char === '%' || char === '_') {
+      if (bytes + 2 > LIKE_PATTERN_MAX_BYTES) break;
+      out += `\\${char}`;
+      bytes += 2;
+      continue;
+    }
+    const code = char.codePointAt(0);
+    const charBytes =
+      code === undefined || code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+    if (bytes + charBytes > LIKE_PATTERN_MAX_BYTES) break;
+    out += char;
+    bytes += charBytes;
   }
-  return pattern;
+  return `%${out}%`;
 }
 
 export function createMirroredHeadsMentioningReader(options: {
