@@ -509,6 +509,11 @@ export default defineConfig({
     'typescript/require-array-sort-compare': 'off',
     'typescript/no-redundant-type-constituents': 'off',
     'unicorn/no-new-array': 'off',
+    'unicorn/no-useless-fallback-in-spread': 'off',
+    'unicorn/no-useless-length-check': 'off',
+    'unicorn/no-useless-spread': 'off',
+    'unicorn/prefer-set-size': 'off',
+    'unicorn/prefer-string-starts-ends-with': 'off',
     'eslint/no-shadow-restricted-names': 'off',
     'eslint/no-empty-pattern': 'off',
     'unicorn/no-empty-file': 'off',
@@ -589,7 +594,6 @@ export default defineConfig({
     {
       files: ['**/*.test.{ts,tsx,cts,mts,mjs}'],
       rules: {
-        'unicorn/no-useless-spread': 'off',
         'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax, noRequireInTests],
       },
     },
