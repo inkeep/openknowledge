@@ -836,6 +836,7 @@ export interface FolderBindingManagerDeps {
   readonly brainDeleted?: (brainUrl: string) => boolean;
   readonly disableCustody: DisableCustody;
   readonly reenableCustody: ReenableCustody;
+  readonly folderLetGo?: (stateDir: string) => Promise<boolean>;
   readonly retiredRecovery?: RetiredBindingRecovery;
   readonly prepareReplacement?: (
     retired: RetiredCloudFolderBinding,
@@ -1581,6 +1582,7 @@ export interface LocalFolderBindingManager extends FolderBindingManager {
   announceState(brainUrl: string): void;
   forBrainDeletion(brainUrl: string, principal: string): BrainDeletionFolder;
   retireDeletedBrain(brainUrl: string): Promise<void>;
+  finishTurnOffs(): Promise<void>;
   syncPassState(brainUrl: string): CloudFolderState | null;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
   localBrainAt(folder: string): Promise<LocalBrainAt>;
@@ -4437,6 +4439,33 @@ export function createFolderBindingManager(
     }
   }
 
+  async function finishTurnOff({ projectUrl: brainUrl, folder }: CloudFolderBinding) {
+    const record = retiredRecordFor(brainUrl, folder);
+    const listed = deps
+      .loadBindings()
+      .some((binding) => binding.projectUrl === brainUrl && binding.folder === folder);
+    if (record === null || !listed) return;
+    try {
+      if ((await deps.folderLetGo?.(record.stateDir)) === false) return;
+    } catch (error) {
+      deps.logger.warn(
+        { ...brainLogIdentity(brainUrl), err: error },
+        'a turn-off that was cut short waits, because the sync process of the folder could not be ruled out',
+      );
+      return;
+    }
+    await finishRetirement(record, 'report');
+  }
+
+  async function finishTurnOffs(): Promise<void> {
+    await Promise.all(
+      deps
+        .loadBindings()
+        .filter(({ projectUrl, folder }) => retiredRecordFor(projectUrl, folder) !== null)
+        .map((binding) => queueAdmission(binding.projectUrl, () => finishTurnOff(binding))),
+    );
+  }
+
   function finishOnceExited(runtime: BindingRuntime, exit: Promise<void>): void {
     const { projectUrl: brainUrl } = runtime;
     deps.logger.warn(
@@ -4468,12 +4497,9 @@ export function createFolderBindingManager(
       .loadBindings()
       .filter((binding) => binding.projectUrl === brainUrl && binding.folder !== held);
     for (const binding of stopped) {
-      let record = retiredRecordFor(brainUrl, binding.folder);
-      if (record === null) {
-        record = await retirementRecord(binding, 'turned-off');
-        deps.retiredBindings.retire(record);
-      }
-      await finishRetirement(record, 'report');
+      if (retiredRecordFor(brainUrl, binding.folder) === null)
+        deps.retiredBindings.retire(await retirementRecord(binding, 'turned-off'));
+      await finishTurnOff(binding);
     }
   }
 
@@ -5919,6 +5945,7 @@ export function createFolderBindingManager(
       };
     },
     retireDeletedBrain,
+    finishTurnOffs,
     unbind: (brainUrl) => unbind(brainUrl, 'unbind'),
     async turnOff(brainUrl) {
       try {

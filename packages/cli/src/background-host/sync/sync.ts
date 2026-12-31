@@ -998,6 +998,13 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       (await import('@inkeep/openknowledge-daemon')).persistBindingDisabled(target),
     reenableCustody: async (target) =>
       (await import('@inkeep/openknowledge-daemon')).persistBindingReenabled(target),
+    folderLetGo: async (stateDir) => {
+      const { FolderLock } = await import('@inkeep/openknowledge-daemon');
+      const locks = FolderLock.holdEvery(stateDir);
+      if ('heldBy' in locks) return false;
+      locks.release();
+      return true;
+    },
     retiredRecovery: {
       recover: async (record, headers) =>
         (await import('@inkeep/openknowledge-daemon'))
@@ -1107,12 +1114,13 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     );
   };
 
-  const finishDeletions = async (): Promise<void> => {
+  const finishTurnOffs = async (): Promise<void> => {
     const { deletedBrains } = registry.current();
     const stillBound = new Set(bindingsForService().map((binding) => binding.projectUrl));
-    await Promise.all(
-      deletedBrains.filter((brainUrl) => stillBound.has(brainUrl)).map(turnOffDeleted),
-    );
+    await Promise.all([
+      manager.finishTurnOffs(),
+      ...deletedBrains.filter((brainUrl) => stillBound.has(brainUrl)).map(turnOffDeleted),
+    ]);
   };
 
   const resume = async (brainUrl: string, needsCredential: boolean): Promise<void> => {
@@ -1149,7 +1157,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
 
   const resumeAll = async () => {
     if (runState.kind !== 'running') return;
-    await Promise.all([finishDeletions(), resumeEach([...recordedBrains()], () => true)]);
+    await Promise.all([finishTurnOffs(), resumeEach([...recordedBrains()], () => true)]);
   };
 
   const setWanted = (next: boolean) => {
@@ -1202,7 +1210,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       );
     };
     await Promise.all([
-      finishDeletions(),
+      finishTurnOffs(),
       resumeEach(
         [...recordedBrains()].filter(listed),
         (brainUrl) => options.credentials.currentCredential(brainUrl) === null,
@@ -1460,6 +1468,8 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     },
   };
 
+  const cutShortTurnOffs = manager.finishTurnOffs();
+
   return {
     manager,
     handlers,
@@ -1486,6 +1496,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       unsubscribe();
       reachability.dispose();
       credentialReachability.dispose();
+      await cutShortTurnOffs;
       try {
         manager.dispose();
       } finally {

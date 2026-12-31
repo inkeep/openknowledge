@@ -32,6 +32,7 @@ import {
   BindingSafetyGate,
   bindingStateDir,
   CustodyStore,
+  FolderLock,
   IMPORT_STAMP_FILE,
   type UploadNowHandoff,
 } from '@inkeep/openknowledge-daemon';
@@ -47,7 +48,7 @@ import {
   stagingRootFor,
 } from '@inkeep/openknowledge-daemon/bindings';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createGitFixture } from '../../../../daemon/src/git-coverage/git-fixture.test-helper.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import * as openTargets from '../../utils/open-target.ts';
@@ -1909,6 +1910,83 @@ test('Turn off remembers the account folder across host restart, without changin
     folder,
     source: 'earlier',
   });
+});
+
+describe('a turn-off that ended with the process halfway', () => {
+  function cutShort({ brainDeleted = false } = {}) {
+    isolateHome();
+    const paths = hostPaths();
+    const folder = join(home, 'Notes');
+    const theirs = join(home, 'Theirs');
+    const stateDir = join(home, 'state', 'p1');
+    mkdirSync(folder);
+    mkdirSync(theirs);
+    const registry = createHostRegistry(paths, () => undefined);
+    registry.bind({ projectUrl: P1, folder: theirs, principalId: 'principal-b' });
+    registry.bind({ projectUrl: P1, folder, principalId: 'principal-a' });
+    registry.retire({
+      projectUrl: P1,
+      folder,
+      principalId: 'principal-a',
+      stateDir,
+      workspaceId: 'p1',
+      retiredAt: 5,
+      cause: 'turned-off',
+    });
+    if (brainDeleted) registry.markDeleted(P1);
+    createHostHandoffs(paths, () => undefined, silentLogger).queue.hold(
+      P1,
+      { kind: 'folder', folder },
+      HANDOFF,
+    );
+    return { paths, folder, theirs, stateDir };
+  }
+
+  test('is finished at the next start, so another brain can sync the folder', async () => {
+    const { paths, folder, theirs } = cutShort();
+
+    const { sync: started } = start();
+    await vi.waitFor(
+      () =>
+        expect(started.bindings()).toEqual([
+          { projectUrl: P1, folder: theirs, principalId: 'principal-b' },
+        ]),
+      { timeout: 10_000 },
+    );
+
+    expect(await started.manager.preflightFolder(folder)).toMatchObject({ ok: true, folder });
+    expect(readRegistry(paths)).toMatchObject({
+      bindings: [{ folder: theirs }],
+      retired: [{ projectUrl: P1, folder }],
+      earlierFolders: { [JSON.stringify([P1, 'principal-a'])]: folder },
+    });
+    expect(createHostHandoffs(paths, () => undefined, silentLogger).brains()).toEqual([]);
+  });
+
+  test.each([
+    ['', {}],
+    [', also when its brain was deleted since', { brainDeleted: true }],
+  ])(
+    'is not finished while the sync process of that folder is still there%s',
+    async (_when, since) => {
+      const { folder, stateDir } = cutShort(since);
+      const lock = FolderLock.acquire({ folder, stateDir });
+      onTestFinished(() => lock.release());
+
+      const { sync: started } = start();
+      await started.start();
+      expect(await started.manager.preflightFolder(folder)).toMatchObject({
+        ok: false,
+        reason: 'already-bound',
+      });
+
+      lock.release();
+      await started.resumeBrains([
+        { kind: 'cloud', origin: 'https://cloud.example.com', brainId: 'kept' },
+      ]);
+      expect(await started.manager.preflightFolder(folder)).toMatchObject({ ok: true });
+    },
+  );
 });
 
 test('registry preserves machine-local folder maps through binding and undrained saves', () => {
