@@ -7,7 +7,7 @@ import {
   findInlineCodeRegions,
   isInsideFence,
 } from '../markdown/fence-regions.ts';
-import { setHtmlAttribute } from '../markdown/html-attribute.ts';
+import { findHtmlAttribute, setHtmlAttribute } from '../markdown/html-attribute.ts';
 import { maskMarkdownCode } from '../markdown/non-rendering-contexts.ts';
 import { parseMarkdownToMdast } from '../markdown/pipeline.ts';
 import { authoredImageUrl, readWikiImageLabel } from '../markdown/resolve-image-url.ts';
@@ -56,6 +56,73 @@ function summaryLine(title: string, sourceRaw: string): string {
     }
   }
   return title ? `<summary>${escapeHtmlText(title)}</summary>${match?.[2] ?? ''}` : '';
+}
+
+interface SectionProps {
+  readonly title?: string;
+  readonly defaultOpen?: boolean;
+  readonly name?: string;
+  readonly id?: string;
+}
+
+const AUTHORED_TAG_RE = /^\s*<details(\s[^>]*)?>/;
+const ENDS_IN_QUOTE = /=\s*(?:"[^"]*|'[^']*)$/;
+
+function authoredSettings(sourceRaw: string): string {
+  const [, settings = ''] = AUTHORED_TAG_RE.exec(sourceRaw) ?? [];
+  if (ENDS_IN_QUOTE.test(settings)) return '';
+  if (!settings.includes('\n')) return settings;
+  const lines = settings.split(/\n\s*/).map((line) => line.trimEnd());
+  return lines.join(' ').trimEnd();
+}
+
+function withSettings(authored: string, { defaultOpen, ...props }: SectionProps): string {
+  const isOpen = findHtmlAttribute(authored, 'open') !== null;
+  let settings = defaultOpen ? authored : setHtmlAttribute(authored, 'open', null);
+  if (defaultOpen && !isOpen) settings = ` open${settings}`;
+  for (const name of ['name', 'id'] as const) {
+    const value = props[name] ?? '';
+    const written = findHtmlAttribute(settings, name)?.value ?? '';
+    if (written === value) continue;
+    settings = setHtmlAttribute(settings, name, value ? escapeHtmlAttr(value) : null);
+  }
+  return settings;
+}
+
+function readSection(markdown: string): SectionProps | undefined {
+  try {
+    const [section, ...others] = parseMarkdownToMdast(markdown).children;
+    if (section?.type !== 'mdxJsxFlowElement' || section.name !== 'HtmlDetailsAccordion') return;
+    if (section.children.length > 0 || others.length > 0) return;
+    return Object.fromEntries(
+      section.attributes.map((attr) => ['name' in attr ? attr.name : '', attr.value ?? true]),
+    );
+  } catch {
+    return;
+  }
+}
+
+function readsAs(opening: string, props: SectionProps): boolean {
+  const read = readSection(`${opening}\n\n</details>`);
+  return (
+    read !== undefined &&
+    !read.defaultOpen === !props.defaultOpen &&
+    (['name', 'id'] as const).every((setting) => {
+      const value = props[setting] ?? '';
+      return [value, escapeHtmlAttr(value)].includes(read[setting] ?? '');
+    })
+  );
+}
+
+function sectionOpening(props: SectionProps, sourceRaw: string): string {
+  const summary = summaryLine(props.title?.trim() ?? '', sourceRaw);
+  const authored = authoredSettings(sourceRaw);
+  const [asAuthored, changed, plain] = [
+    authored,
+    withSettings(authored, props),
+    withSettings('', props),
+  ].map((settings) => `<details${settings}>\n${summary}`);
+  return [asAuthored, changed].find((opening) => readsAs(opening, props)) ?? plain;
 }
 
 function infoFence(lang: 'mermaid' | 'math', meta: unknown, value: string): Code {
@@ -353,13 +420,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
       rendersAs: 'Accordion',
       translateProps: (props) => props,
       serialize: (node, ctx) => {
-        const p = node.attrs.props as
-          | { title?: string; defaultOpen?: boolean; name?: string; id?: string }
-          | undefined;
-        const open = p?.defaultOpen ? ' open' : '';
-        const nameAttr = p?.name ? ` name="${escapeHtmlAttr(p.name)}"` : '';
-        const idAttr = p?.id ? ` id="${escapeHtmlAttr(p.id)}"` : '';
-        const summary = summaryLine(p?.title?.trim() ?? '', String(node.attrs.sourceRaw ?? ''));
+        const props: SectionProps = node.attrs.props ?? {};
         return {
           type: 'mdxJsxFlowElement' as const,
           name: 'HtmlDetailsAccordion',
@@ -367,7 +428,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
           children: ctx.all(node) as never,
           data: {
             htmlBoundary: {
-              opener: `<details${open}${nameAttr}${idAttr}>\n${summary}`,
+              opener: sectionOpening(props, String(node.attrs.sourceRaw ?? '')),
               closer: '</details>',
             },
           },
