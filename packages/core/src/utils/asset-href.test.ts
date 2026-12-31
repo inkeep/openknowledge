@@ -1008,6 +1008,7 @@ describe('mapSrcsetUrls', () => {
 
   test('a candidate with no descriptor stays bare', () => {
     expect(mapSrcsetUrls('a.png, b.png 2x', tag)).toBe('<a.png>, <b.png> 2x');
+    expect(mapSrcsetUrls('a.png,, b.png 2x', tag)).toBe('<a.png>, <b.png> 2x');
     expect(mapSrcsetUrls('  a.png  ', tag)).toBe('<a.png>');
   });
 

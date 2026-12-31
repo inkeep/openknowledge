@@ -423,7 +423,9 @@ export function parseSrcset(srcset: string): ParsedSrcsetCandidate[] {
     let url = srcset.slice(urlStart, at);
     let descriptors = '';
     if (url.endsWith(',')) {
-      url = url.replace(/,+$/, '');
+      let end = url.length;
+      while (end > 0 && url.charCodeAt(end - 1) === 0x2c) end -= 1;
+      url = url.slice(0, end);
     } else {
       const descriptorStart = at;
       let depth = 0;
