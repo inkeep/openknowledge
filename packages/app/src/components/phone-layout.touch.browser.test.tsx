@@ -587,6 +587,36 @@ test('a panel being read returns below the page unless closed while sideways', a
   expect(stacked()).toBe(false);
 });
 
+test('a sentence goes on in a page opened from Files when the phone is turned', async ({
+  signal,
+}) => {
+  await openWebWindow({
+    documents: { 'Menu.md': 'Cold salad.', 'Tea.md': 'Collect tea.' },
+    viewport: PHONE,
+  });
+  await expect.element(visual).toBeVisible();
+  await tap(page.getByRole('button', { name: /^Show Files/ }));
+  const row = page.getByRole('treeitem', { name: 'Tea.md' });
+  await row.click();
+  await tap(visual.getByText('Collect tea.', { exact: true }));
+  await userEvent.keyboard('{End}');
+  keyboard(340);
+  await userEvent.keyboard(' Call Rosa');
+
+  await page.viewport(852, 393);
+  await expect.element(row).toBeVisible();
+  await framesPassed(signal);
+  keyboard(190);
+  await framesPassed(signal);
+  await expect.element(row).toBeVisible();
+  await expect
+    .element(page.getByRole('navigation', { name: 'File sidebar', exact: true }))
+    .not.toHaveAttribute('inert');
+  await userEvent.keyboard(' at five.');
+
+  await expect.element(visual).toMatchTextContent('Collect tea. Call Rosa at five.');
+});
+
 test('turning a phone with a panel open leaves the keyboard in the field being written', async ({
   signal,
 }) => {

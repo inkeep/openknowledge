@@ -354,6 +354,13 @@ test('after a folder is folded from its pinned header, Delete asks about the row
   await foldAndMoveDown();
   expect(await trashQuestion()).toBe('Move Overview.md to the Trash');
 
+  await toggleFolderByCaret('Atlas');
+  const written = page.getByRole('textbox', { name: 'Page content', exact: true });
+  await written.click();
+  await expect.element(written).toHaveFocus();
+  await foldAndMoveDown();
+  expect(await trashQuestion()).toBe('Move Overview.md to the Trash');
+
   window.location.hash = '#/Atlas/';
   await eventually(selectedRowNames).toEqual(['Atlas']);
   await toggleFolderByCaret('Atlas');

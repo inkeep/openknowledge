@@ -182,7 +182,7 @@ index 9dc5225312bad2fe59a2478c4117f51a5a586f6c..6122cc476884a1a5a9a46a485acfe23a
  					foundDirectory = false;
  					break;
 diff --git a/dist/render/FileTreeView.js b/dist/render/FileTreeView.js
-index 648639b4b65c1dd797434e3afe189848426f4d53..46d41bb17b8f2b1a062d0addb829951055ad03d9 100644
+index 648639b4b65c1dd797434e3afe189848426f4d53..9ac1e0723223c03a255c1765c8a122c1b9ef15d6 100644
 --- a/dist/render/FileTreeView.js
 +++ b/dist/render/FileTreeView.js
 @@ -11,15 +11,23 @@ import { classifyFileTreeRenameHandoff } from "./renameHandoff.js";
@@ -746,7 +746,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..46d41bb17b8f2b1a062d0addb8299510
  	useLayoutEffect(() => {
  		if (activeContextMenuKey == null) {
  			slotHost?.clearSlotContent(CONTEXT_MENU_SLOT_NAME);
-@@ -1508,7 +1685,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1508,12 +1685,18 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		const shouldRestoreStickyKeyboardViewportOffset = !shouldSuppressDomFocusForScrollRequest && pendingStickyKeyboardViewportOffset != null && pendingStickyKeyboardViewportOffset.path === focusedPath && scrollFocusedRowToViewportOffset(scrollElement, focusedIndex, itemHeight, resolvedViewportHeight, totalScrollableHeight, pendingStickyKeyboardViewportOffset.viewportOffset);
  		const shouldRestoreStickyKeyboardScrollTop = !shouldSuppressDomFocusForScrollRequest && pendingStickyKeyboardScrollTop != null && pendingStickyKeyboardScrollTop.path === focusedPath && scrollElement.scrollTop !== pendingStickyKeyboardScrollTop.scrollTop;
  		if (shouldRestoreStickyKeyboardScrollTop) scrollElement.scrollTop = pendingStickyKeyboardScrollTop.scrollTop;
@@ -761,6 +761,12 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..46d41bb17b8f2b1a062d0addb8299510
  		if (shouldSuppressDomFocusForScrollRequest) {
  			previousFocusedPathRef.current = focusedPath;
  			return;
+ 		}
+-		if (!shouldOwnDomFocus) {
++		if (!shouldOwnDomFocus || !focusWithinTree && pendingStickyFocusPath !== focusedPath && (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.matches(":read-write")) {
+ 			previousFocusedPathRef.current = focusedPath;
+ 			return;
+ 		}
 @@ -1552,6 +1735,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		isRenaming,
  		isSearchOpen,

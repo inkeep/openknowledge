@@ -4,7 +4,11 @@ import { cdp, type Locator, page, userEvent } from 'vitest/browser';
 import { deepActiveElement } from '@/lib/focus-return';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { folderItem } from '@/test-utils/file-items.test-helper';
-import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
+import {
+  advanceTime,
+  framesPassed,
+  useControlledTime,
+} from '../../tests/foundation/controlled-time.test-helper';
 import { filesSidebar, openCloudBrainWindow } from './cloud-brain-window.test-helper';
 import {
   sidebarBrainMenuButton,
@@ -229,6 +233,32 @@ async function openBrainMenu(name: string): Promise<void> {
 }
 
 const findButton = workspaceSidebar.getByRole('button', { name: 'Find a brain', exact: true });
+
+test('a brain search goes on in its field when Files is redrawn beside it after a tablet was turned while writing', async ({
+  signal,
+}) => {
+  await page.viewport(440, 763);
+  await openCloudBrainWindow(ROADMAP, LAUNCH);
+  await page.getByRole('button', { name: /^Show Files/ }).click();
+  await fileRow('notes.md').click();
+  const written = page.getByRole('textbox', { name: 'Page content', exact: true });
+  await written.click();
+  await expect.element(written).toHaveFocus();
+  await page.viewport(1024, 768);
+  await expect.element(fileRow('notes.md')).toBeVisible();
+  await framesPassed(signal);
+
+  await openWorkspaceSidebar();
+  await findBrain('Lau');
+  await page.viewport(1024, 600);
+  await framesPassed(signal);
+  await expect.element(filesSidebar).not.toHaveAttribute('inert');
+  await userEvent.keyboard('nch');
+
+  await expect
+    .element(workspaceSidebar.getByRole('textbox', { name: 'Find a brain', exact: true }))
+    .toHaveValue('Launch');
+});
 
 test('a row menu in one list closes the search in the other', async () => {
   await openCloudBrainWindow(ROADMAP, LAUNCH);
