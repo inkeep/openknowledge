@@ -28,7 +28,12 @@ import {
 import { fileOpsWaitForSetup, getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
-import { canEditDocument, hasDocumentEditAccess, useDocumentAccess } from './document-access';
+import {
+  canEditDocument,
+  hasDocumentEditAccess,
+  holdDocumentEditsForMove,
+  useDocumentAccess,
+} from './document-access';
 import { markReadOnlyDocumentProvider } from './read-only-document';
 
 vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
@@ -106,6 +111,7 @@ interface Inputs {
   readonly sessionEnded?: boolean;
   readonly phase?: Phase;
   readonly pendingBrain?: boolean;
+  readonly moving?: boolean;
 }
 
 interface Reading {
@@ -164,6 +170,7 @@ function enter(inputs: Inputs): string {
     if (inputs.sessionEnded === true) endPageAccountSession();
     setBrainOpenState(OPEN_STATES[inputs.phase ?? 'open']);
     presentPendingBrain(inputs.pendingBrain === true ? BRAIN_ID : null);
+    holdDocumentEditsForMove(inputs.moving === true);
   });
   const readings: Reading[] = [];
   render(
@@ -199,6 +206,7 @@ afterEach(() => {
     setBrowserBrainId(null);
     setBrainOpenState(BRAIN_OPEN);
     presentPendingBrain(null);
+    holdDocumentEditsForMove(false);
     resetAppUpdateRequiredForTests();
     resetPageAccountForTests();
   });
@@ -252,6 +260,11 @@ test.each<{ who: string; inputs: Inputs; answer: string }>([
     answer: `${VIEWS} capacity=n`,
   },
   { who: 'an editor on a local host', inputs: { host: 'local' }, answer: `${EDITS} capacity=n` },
+  {
+    who: 'an editor on a local host while the move to Cloud stops its server',
+    inputs: { host: 'local', moving: true },
+    answer: 'doc=-- chrome=-- canEdit=y hasEdit=y files=all capacity=n',
+  },
   {
     who: 'a Cloud editor on a file shared with them to view',
     inputs: { fileView: true },

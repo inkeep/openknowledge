@@ -43,6 +43,7 @@ export interface DesktopConvertInput {
   readonly frontDoor: FrontDoorAuth;
   readonly cloudOrigin: () => string | undefined;
   readonly atHome: CloudConvertCoordinatorDeps['atHome'];
+  readonly framesShowing: CloudConvertCoordinatorDeps['framesShowing'];
   readonly localWindow: (webContentsId: number) => LocalWindowInfo | null;
   readonly readServerLock: (
     lockDir: string,
@@ -176,6 +177,7 @@ export function createDesktopConvertCoordinator(
         nativeBindingRoot: null,
         randomUUID,
       }),
+    framesShowing: input.framesShowing,
     retire: (lockDir) =>
       retireLocalServer(lockDir, {
         readLock: input.readServerLock,

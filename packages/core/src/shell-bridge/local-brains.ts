@@ -24,6 +24,9 @@ import {
   openRefusalDetails,
 } from '../schemas/local-import-progress.ts';
 
+export const HOLD_TYPING_FOR_MOVE = 'ok:hold-typing-for-move';
+export const MOVE_TO_CLOUD_ENDED = 'ok:move-to-cloud-ended';
+
 export const WaiterIdSchema = z.string().min(1);
 
 export const LocalServerOriginSchema = z.string().regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/);

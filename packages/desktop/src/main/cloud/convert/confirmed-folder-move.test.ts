@@ -196,6 +196,7 @@ async function openFolder() {
       },
       cloudOrigin: () => 'https://cloud.example',
       atHome: () => false,
+      framesShowing: () => [],
       localWindow: () => ({ projectPath: folder, brainId }),
       readServerLock: () => null,
       boundFolders: () => [],

@@ -22,11 +22,29 @@ import {
   getBrainOpenState,
   subscribeBrainOpenState,
 } from '@/lib/brain-open-store';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import {
   accountSessionEndedForShownBrain,
   useAccountSessionEndedForShownBrain,
 } from '@/lib/brain-session-ended';
 import { isReadOnlyDocumentProvider } from './read-only-document';
+
+let moving = false;
+const moveListeners = new Set<() => void>();
+const isMoving = () => moving;
+function subscribeMove(listener: () => void) {
+  moveListeners.add(listener);
+  return () => {
+    moveListeners.delete(listener);
+  };
+}
+
+export function holdDocumentEditsForMove(hold: boolean) {
+  moving = hold;
+  for (const listener of moveListeners) listener();
+}
+
+registerBrainScopeReset(() => holdDocumentEditsForMove(false));
 
 export interface DocumentAccess extends BrainAccess {
   readonly writeHold: WriteHeldPhase | null;
@@ -48,6 +66,10 @@ function documentEditAccess(provider: HocuspocusProvider): DocumentEditAccess {
 
 export function canEditDocument(provider: HocuspocusProvider): boolean {
   return editsNow(documentEditAccess(provider));
+}
+
+export function pageTakesLocalChange(provider: HocuspocusProvider): boolean {
+  return !moving && canEditDocument(provider);
 }
 
 export function hasDocumentEditAccess(provider: HocuspocusProvider): boolean {
@@ -80,6 +102,7 @@ export function useDocumentAccess(provider?: HocuspocusProvider): DocumentAccess
   const sessionEnded = useAccountSessionEndedForShownBrain();
   const updateRequired = useAppUpdateRequiredForShownBrain();
   const phase = useSyncExternalStore(subscribeBrainOpenState, brainOpenPhase, brainOpenPhase);
+  const held = useSyncExternalStore(subscribeMove, isMoving, isMoving);
   const fileAccess = useFileAccess();
   const file =
     fileAccess !== null
@@ -87,6 +110,7 @@ export function useDocumentAccess(provider?: HocuspocusProvider): DocumentAccess
       : provider !== undefined && isReadOnlyDocumentProvider(provider)
         ? fileViewAccess(undefined)
         : null;
+  if (held) return { canEdit: false, canComment: false, writeHold: null };
   return documentAccessOf(
     classifyDocumentEditAccess({ brain, file, sessionEnded, updateRequired, phase }),
     provider !== undefined,

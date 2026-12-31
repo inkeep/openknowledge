@@ -24,6 +24,7 @@ import {
   canEditDocument,
   DocumentEditsContext,
   hasDocumentEditAccess,
+  pageTakesLocalChange,
   useDocumentAccess,
 } from './document-access';
 import { focusPageForReading } from './document-scrollports';
@@ -370,7 +371,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
               return [
                 new Plugin({
                   filterTransaction: (transaction) =>
-                    canEditDocument(provider) ||
+                    pageTakesLocalChange(provider) ||
                     !transaction.docChanged ||
                     isRemoteDocumentChange(transaction),
                 }),

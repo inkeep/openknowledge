@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { currentCloudBrainUrl, parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import {
   CLOUD_IMPORT_MAX_CONCURRENT_UPLOADS,
@@ -55,6 +56,7 @@ import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/imp
 import { AliasSchema } from '@inkeep/openknowledge-core/public-api-alias';
 import type { OtherInstallSync } from '@inkeep/openknowledge-core/server';
 import { BRAIN_SETTINGS } from '@inkeep/openknowledge-core/settings';
+import { HOLD_TYPING_FOR_MOVE, MOVE_TO_CLOUD_ENDED } from '@inkeep/openknowledge-core/shell-bridge';
 import type { BrainLockHold } from '@inkeep/openknowledge-daemon';
 import { parseBranchSelections } from '@inkeep/openknowledge-daemon/bindings';
 import { mapWithConcurrency } from '@inkeep/openknowledge-daemon/concurrency';
@@ -73,6 +75,7 @@ import type {
   ConvertReceipt,
 } from '../../../shared/convert-host-protocol.ts';
 import type { CloudConvertController } from '../ipc.ts';
+import { withinAnswerWait } from '../synced-item-resolver.ts';
 import {
   accountRequest,
   type ConvertAccountApi,
@@ -121,6 +124,7 @@ const TOKEN_RENEW_LEAD_MS = 60_000;
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;
 const CLOUD_RELEASE_READ_TIMEOUT_MS = 10_000;
 const RECOVERY_TIMEOUT_MS = 10_000;
+const TYPING_SAVE_WAIT_MS = 10_000;
 const NO_WINDOW = -1;
 
 export interface ConvertWindowBrain {
@@ -165,6 +169,9 @@ export interface CloudConvertCoordinatorDeps {
   readonly apiTokenForProject: (brainUrl: string) => Promise<ConvertBearer>;
   readonly fetch: ConvertFetch;
   readonly host: () => ConvertHostClient;
+  readonly framesShowing: (
+    id: DeviceBrainId,
+  ) => readonly { executeJavaScript(code: string): Promise<unknown> }[];
   readonly retire: (lockDir: string) => Promise<RetireOutcome>;
   readonly boundFolders: () => readonly string[];
   readonly unsafeLocation: (folder: string) => CloudFolderUnsafeLocation | null;
@@ -1294,6 +1301,7 @@ export function createCloudConvertCoordinator(
         throw new ConvertProblemError('cloud-open-failed', opened.message);
       }
       attempt.cloudWindow = 'opened';
+      tellPages(MOVE_TO_CLOUD_ENDED, { brainId: attempt.brainId });
     }
     await connectFolder(host, attempt, exported);
   }
@@ -1703,6 +1711,7 @@ export function createCloudConvertCoordinator(
     err: unknown,
     exported: ConvertExportSummary | null,
   ): Promise<void> {
+    if (attempt.state.holds.cloud !== 'sealed') holdTyping(attempt.brainId, false);
     const stage = convertStage(attempt.state);
     const { problem: cause, message } = classifyConvertError(err);
     const problem =
@@ -1766,6 +1775,25 @@ export function createCloudConvertCoordinator(
           'Not enough space for the move on this computer.',
         );
     }
+  }
+
+  function tellPages(event: string, detail: { brainId: DeviceBrainId; hold?: boolean }) {
+    const dispatch = `(() => {
+      const detail = ${JSON.stringify(detail)};
+      window.dispatchEvent(new CustomEvent('${event}', { detail }));
+      return detail.saved;
+    })()`;
+    return deps.framesShowing(detail.brainId).map(async (frame) => {
+      try {
+        return await frame.executeJavaScript(dispatch);
+      } catch (err) {
+        return errorMessage(err);
+      }
+    });
+  }
+
+  function holdTyping(brainId: DeviceBrainId, hold: boolean) {
+    return tellPages(HOLD_TYPING_FOR_MOVE, { brainId, hold });
   }
 
   async function run(
@@ -1840,6 +1868,16 @@ export function createCloudConvertCoordinator(
       checkStop(attempt);
 
       send(attempt, { kind: 'stage-reached', stage: 'exporting' });
+      const waitOver = withinAnswerWait(
+        once(attempt.abort.signal, 'abort'),
+        TYPING_SAVE_WAIT_MS,
+      ).then(() => 'timed-out');
+      const answers = await Promise.all(
+        holdTyping(attempt.brainId, true).map((answer) => Promise.race([answer, waitOver])),
+      );
+      checkStop(attempt);
+      if (answers.some((answer) => answer !== 'saved'))
+        deps.logger.warn({ attemptId: attempt.id, answers }, 'cloud.convert.typing-unconfirmed');
       const retired = await deps.retire(attempt.lockDir);
       if (retired.kind === 'refused') throw new ConvertProblemError('local-busy', retired.message);
       if (retired.kind === 'timeout')
@@ -2501,6 +2539,7 @@ export function createCloudConvertCoordinator(
           if (outcome === 'released' && attempt.reopen && displayedAttempt(event) === attempt)
             await deps.reopenLocalBrain(attempt);
         }
+        tellPages(MOVE_TO_CLOUD_ENDED, { brainId: attempt.brainId });
         forgetAttempt(attempt);
       } finally {
         attempt.dismissing = false;

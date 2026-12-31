@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { brotliDecompressSync } from 'node:zlib';
 import {
   CLOUD_IMPORT_MAX_CONCURRENT_UPLOADS,
@@ -29,6 +30,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/import-records';
 import { BRAIN_SETTINGS } from '@inkeep/openknowledge-core/settings';
+import { HOLD_TYPING_FOR_MOVE, MOVE_TO_CLOUD_ENDED } from '@inkeep/openknowledge-core/shell-bridge';
 import { BrainConvertedError, LocalBrainHeldByOpenError } from '@inkeep/openknowledge-local-brain';
 import { NamedBrainConvertedError } from '@inkeep/openknowledge-node-sqlite-host/named-brain-metadata';
 import type { RetireOutcome } from '@inkeep/openknowledge-server';
@@ -861,6 +863,7 @@ function createRig(options: RigOptions = {}) {
     },
     fetch: cloud.fetch,
     host,
+    framesShowing: () => [],
     retire: async () => {
       calls.push('retire');
       const outcomes = options.retire;
@@ -1073,6 +1076,7 @@ describe('local recovery on move dismissal', () => {
       onTestFinished(() => fetch.mockRestore());
       const desktop = createDesktopConvertCoordinator({
         ...moves,
+        framesShowing: () => [],
         frontDoor: createRemoteAccountAuth(async () => ({
           kind: 'token',
           token: {
@@ -1118,6 +1122,25 @@ describe('local recovery on move dismissal', () => {
     },
   );
 });
+
+function windowShowingTheBrain(save: () => Promise<unknown> = async () => 'saved') {
+  const held: boolean[] = [];
+  const ended: string[] = [];
+  const page = new EventTarget();
+  page.addEventListener(MOVE_TO_CLOUD_ENDED, (event) => {
+    ended.push((event as CustomEvent<{ brainId: string }>).detail.brainId);
+  });
+  page.addEventListener(HOLD_TYPING_FOR_MOVE, (event) => {
+    const { detail } = event as CustomEvent<{ hold: boolean; saved?: Promise<unknown> }>;
+    held.push(detail.hold);
+    if (detail.hold) detail.saved = save();
+  });
+  return {
+    held,
+    ended,
+    executeJavaScript: async (code: string) => runInNewContext(code, { window: page, CustomEvent }),
+  };
+}
 
 describe('cloud convert coordinator', () => {
   test('conversion carries the brain root into the prepared folder binding', async () => {
@@ -1580,6 +1603,93 @@ describe('cloud convert coordinator', () => {
     expect(rig.hostRequests.find((request) => request.kind === 'export')).toMatchObject({
       ownerLocalIds: [LOCAL_ID],
     });
+  });
+
+  test('the local server stops only after every window has saved what was typed', async () => {
+    const lastSave = Promise.withResolvers<string>();
+    const windows = [windowShowingTheBrain(), windowShowingTheBrain(() => lastSave.promise)];
+    const rig = createRig();
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue(windows);
+
+    await rig.coordinator.start(rig.event, INPUT);
+    await vi.waitFor(() => expect(windows.map((shown) => shown.held)).toEqual([[true], [true]]));
+    expect(rig.calls).not.toContain('retire');
+    lastSave.resolve('saved');
+
+    expect(await rig.settle()).toMatchObject({ stage: 'ready' });
+    expect(rig.calls).toContain('retire');
+    const { brainId } = localBrain(1);
+    expect(windows.map((shown) => shown.ended)).toEqual([[brainId], [brainId]]);
+  });
+
+  test.each([
+    ['has unsaved work', async () => 'unsaved'],
+    ['closes', () => Promise.reject(new Error('The window closed'))],
+  ])('the move goes on when a window %s', async (_, save) => {
+    const rig = createRig();
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([windowShowingTheBrain(save)]);
+
+    await rig.coordinator.start(rig.event, INPUT);
+
+    expect(await rig.settle()).toMatchObject({ stage: 'ready' });
+  });
+
+  test('a window that never answers holds up the move for ten seconds at most', async () => {
+    const rig = createRig();
+    const sleeping = windowShowingTheBrain(() => new Promise(() => {}));
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([sleeping]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    await rig.coordinator.start(rig.event, INPUT);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sleeping.held).toEqual([true]);
+    expect(rig.calls).not.toContain('retire');
+    await vi.advanceTimersByTimeAsync(1);
+    vi.useRealTimers();
+
+    expect(await rig.settle()).toMatchObject({ stage: 'ready' });
+  });
+
+  test('typing goes on at once when somebody stops the move while a window does not answer', async () => {
+    const rig = createRig();
+    const shown = windowShowingTheBrain(() => new Promise(() => {}));
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([shown]);
+
+    await rig.coordinator.start(rig.event, INPUT);
+    await vi.waitFor(() => expect(shown.held).toEqual([true]));
+    await rig.coordinator.stop(rig.event, rig.attemptId);
+
+    expect(await rig.settle()).toMatchObject({ stage: 'stopped' });
+    expect(shown.held).toEqual([true, false]);
+    expect(rig.calls).not.toContain('retire');
+  });
+
+  test('a window whose page is gone does not keep a failed move from ending', async () => {
+    const rig = createRig({ retire: { kind: 'refused', reason: 'rejected', message: 'In use' } });
+    const gone = {
+      executeJavaScript: () => {
+        throw new Error('Render frame was disposed before WebFrameMain could be accessed');
+      },
+    };
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([gone]);
+
+    await rig.coordinator.start(rig.event, INPUT);
+
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'local-busy' });
+  });
+
+  test('typing goes on when the local server refuses to stop', async () => {
+    const rig = createRig({ retire: { kind: 'refused', reason: 'rejected', message: 'In use' } });
+    const shown = windowShowingTheBrain();
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([shown]);
+
+    await rig.coordinator.start(rig.event, INPUT);
+
+    expect(await rig.settle()).toMatchObject({ stage: 'failed', problem: 'local-busy' });
+    expect(shown.held).toEqual([true, false]);
   });
 
   test('a full conversion creates, uploads, verifies, connects the folder and shows the cloud brain in the window that ran it', async () => {
@@ -3708,6 +3818,8 @@ describe('cloud convert coordinator', () => {
 
   test('a receipt mismatch keeps the brain closed, cleans up and reopens the local brain on dismiss', async () => {
     const rig = createRig({ sealMismatch: true });
+    const other = windowShowingTheBrain();
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([other]);
     await rig.coordinator.start(rig.event, INPUT);
     const status = await rig.settle();
     expect(status).toMatchObject({
@@ -3721,19 +3833,23 @@ describe('cloud convert coordinator', () => {
     expect(rig.calls).toContain('host:clear');
     expect(rig.calls).not.toContain('host:mark:converted');
     expect(convertedMove(rig)).toBeUndefined();
+    expect(other.ended).toEqual([]);
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
+    expect(other.ended).toEqual([localBrain(1).brainId]);
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
 
-  test('a sealed move waits for the final local mark on Close and never reopens a local copy', async () => {
+  test('a sealed move waits for the final local mark on Close, takes no more typing and never reopens a local copy', async () => {
     let held = true;
     const rig = createRig({
       get convertedMarkFails() {
         return held ? FOLDER_HELD : undefined;
       },
     });
+    const shown = windowShowingTheBrain();
+    vi.spyOn(rig.deps, 'framesShowing').mockReturnValue([shown]);
     const host = rig.deps.host();
     const dispose = vi.spyOn(host, 'dispose');
     const createHost = vi.spyOn(rig.deps, 'host').mockReturnValueOnce(host);
@@ -3750,6 +3866,8 @@ describe('cloud convert coordinator', () => {
       { state: 'sealed', attemptId: failed.attemptId },
     ]);
     expect(dispose).not.toHaveBeenCalled();
+    expect(shown.held).toEqual([true]);
+    expect(shown.ended).toEqual([]);
     held = false;
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
     expect(createHost).toHaveBeenCalledOnce();
@@ -3764,6 +3882,8 @@ describe('cloud convert coordinator', () => {
     expect(rig.calls).not.toContain('host:clear');
     expect(rig.calls).not.toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.cloud.deleted).toBe(false);
+    expect(shown.held).toEqual([true]);
+    expect(shown.ended).toEqual([localBrain(1).brainId]);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
 

@@ -1,9 +1,13 @@
 import { CC1_CONTRACT_VERSION, SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
-import type { BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
+import {
+  type BrainOpenAnswer,
+  type BrainOpenFailure,
+  MOVE_TO_CLOUD_ENDED,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import { cleanup } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { getPageListCache } from '@/editor/page-list-cache';
 import { pushRoute } from '@/lib/app-route';
@@ -101,6 +105,49 @@ test("Home in a note's window offers no Delete brain on the brain that cannot op
 
   await expect.element(page.getByRole('menuitem', { name: 'Copy path' })).toBeVisible();
   expect(page.getByRole('menuitem').elements()).toHaveLength(1);
+});
+
+test.each([
+  ['says that the brain is moving', 'waits'],
+  ['still asks for its brain', 'asks'],
+])("a note's window that %s shows its page once a failed move has ended", async (_, when) => {
+  const path = storedDocumentPath('garden.md');
+  const brain = { documents: [path], WebSocket: brainDocumentSocket(() => 'Two roses.') };
+  serveBrainToThePage(brain);
+  const moving = Promise.withResolvers<BrainOpenAnswer>();
+  const stillMoving = () =>
+    moving.resolve({
+      kind: 'failed',
+      failure: {
+        kind: 'moved-to-cloud',
+        conversion: { state: 'converting', projectUrl: 'https://cloud.example/brains/1' },
+      },
+    });
+  const open = vi
+    .fn<() => Promise<BrainOpenAnswer>>()
+    .mockReturnValueOnce(moving.promise)
+    .mockResolvedValue({ kind: 'ready', origin: BRAIN_SERVER });
+  await openDesktopWindow({
+    windowKind: 'note',
+    startTarget: {
+      kind: 'brain',
+      brain: { host: 'device', brainId: BRAIN_ID },
+      destination: { kind: 'doc', path },
+    },
+    answers: { open },
+    prepare: (endpoint) => signedOutThisComputer(endpoint, brain),
+  });
+  const notice = page.getByText('This brain is moving to the cloud', { exact: true });
+  if (when === 'waits') {
+    stillMoving();
+    await expect.element(notice).toBeVisible();
+  } else await expect.poll(() => open).toHaveBeenCalled();
+
+  window.dispatchEvent(new CustomEvent(MOVE_TO_CLOUD_ENDED, { detail: { brainId: BRAIN_ID } }));
+  stillMoving();
+
+  await expect.element(page.getByText('Two roses.', { exact: true })).toBeVisible();
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
 test('Back and Forward visit the same pages while a note is deleted and after it returns', async () => {

@@ -1,5 +1,9 @@
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
-import type { BrainOpenAnswer, BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
+import {
+  type BrainOpenAnswer,
+  type BrainOpenFailure,
+  MOVE_TO_CLOUD_ENDED,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import {
   createContext,
   useEffect,
@@ -11,6 +15,7 @@ import {
 } from 'react';
 import { registerMoveFailureArrival } from '@/components/cloud/move-failure-arrival';
 import { getBrainScope, getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
+import { pageEvent } from '@/lib/page-event';
 import { noteArrivalInPlace } from '../brain-switch';
 import { localBrainPath } from '../this-computer-paths';
 import {
@@ -24,6 +29,7 @@ type ReopenDecision = 'resume' | 'deleted';
 export type ReleaseReopen = (result: ReopenDecision) => void;
 type HoldReopen = () => ReleaseReopen;
 export const LocalBrainDeletionHold = createContext<HoldReopen | null>(null);
+const moveToCloudEnded = pageEvent<{ brainId: DeviceBrainId }>(MOVE_TO_CLOUD_ENDED);
 
 interface OpenAttempt {
   readonly resetScope: boolean;
@@ -58,6 +64,7 @@ export function useLocalBrainOpen(
   const [acceptedAttemptId, recordMoveStart] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<OpenAttempt>({ resetScope: false, stopHolder: false });
   const [switching, setSwitching] = useState<ServerSwitch | null>(null);
+  const [moveEnded, setMoveEnded] = useState(false);
   const waiting = useRef<string | null>(null);
   const deletionHold = useRef<Promise<ReopenDecision> | null>(null);
   const reopens = useRef(new Set<string>());
@@ -96,6 +103,27 @@ export function useLocalBrainOpen(
         }),
     });
   }, [acceptedAttemptId, opened, switching]);
+
+  useEffect(
+    () =>
+      moveToCloudEnded.subscribe((move) => {
+        if (move.brainId === brainId) setMoveEnded(true);
+      }),
+    [brainId],
+  );
+
+  const askAgainAfterMove = useEffectEvent(() => {
+    setMoveEnded(false);
+    tryAgain();
+  });
+
+  useEffect(() => {
+    const saysItMoves =
+      opened.kind === 'failed' &&
+      opened.failure.kind === 'moved-to-cloud' &&
+      opened.failure.conversion.state === 'converting';
+    if (moveEnded && saysItMoves) askAgainAfterMove();
+  }, [moveEnded, opened]);
 
   const recoverAfterMove = useEffectEvent(() => {
     tryAgain(false, opened.kind === 'ready');

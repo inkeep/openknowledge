@@ -4170,6 +4170,15 @@ function createCloudConvert(
         configuredOrigin: configuredCloudOrigin(),
       }),
     ...moveWindows(),
+    framesShowing: (brainId) =>
+      installedAppWindows()
+        .registry.windows()
+        .flatMap((entry) => {
+          const brain = brainShownIn(entry)?.brain;
+          return brain?.host === 'device' && brain.brainId === brainId
+            ? [entry.window.webContents.mainFrame]
+            : [];
+        }),
     readServerLock: (lockDir) => readServerLock(lockDir),
     boundFolders: () => appState.cloudFolders.map((binding) => binding.folder),
     otherAppSyncing: (folder) =>

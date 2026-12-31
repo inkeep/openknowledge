@@ -1,12 +1,19 @@
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { PROTOCOL_VERSION } from '@inkeep/openknowledge-core/protocol-version';
-import type { BrainOpenAnswer } from '@inkeep/openknowledge-core/shell-bridge';
+import {
+  type BrainOpenAnswer,
+  HOLD_TYPING_FOR_MOVE,
+  MOVE_TO_CLOUD_ENDED,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { pickerBridge, READY_PREVIEW } from '@/components/cloud/convert-destination.test-helper';
 import { LazyAddToCloudDialog } from '@/components/cloud/LazyAddToCloudDialog';
 import { clientPersistenceDbName, UNKNOWN_BRANCH_SENTINEL } from '@/editor/client-persistence';
+import { persistMode, readInitialMode } from '@/editor/use-editor-mode';
 import { getShownBrain } from '@/lib/brain-scope';
 import { openStoredDatabase, storedDatabaseExists } from '@/lib/browser-storage/indexed-db';
 import { BRAIN_ID } from '@/lib/cloud-brain-window.test-helper';
@@ -23,7 +30,7 @@ import {
 } from '../../../tests/foundation/controlled-time.test-helper';
 import { openBrainSettingsSection } from '../brain-settings-navigation';
 import { localBrain } from '../this-mac-home.test-helper';
-import { brainDocumentSocket } from './brain-document-socket.test-helper';
+import { brainDocumentSocket, servedDocuments } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
   serveBrainToThePage,
@@ -62,13 +69,17 @@ const ANOTHER_IMPORT: MoveEnding = {
 async function sourceWindow(
   ending: MoveEnding = ANOTHER_IMPORT,
   reopen: BrainOpenAnswer | Promise<BrainOpenAnswer> = REFUSAL,
+  note = 'Source note',
 ) {
   makeTimeSkippable();
   const source = localBrain(crypto.randomUUID(), READY_PREVIEW.projectName, {
     folder: READY_PREVIEW.folder,
   });
+  const brainId = parseDeviceBrainId(source.id);
+  if (!brainId) throw new Error('Expected the id of a brain on this computer');
   const sourcePath = `/this-device/${source.id}/`;
   const collabOpened = Promise.withResolvers<FakeCollabSocket>();
+  const served = servedDocuments();
   const brain = {
     answer: (url: URL) =>
       url.pathname === `/v1/brains/${source.id}`
@@ -80,9 +91,14 @@ async function sourceWindow(
             folder: source.folder,
           })
         : undefined,
-    WebSocket: brainDocumentSocket('Source note', (socket) => {
-      if (new URL(socket.url).pathname === '/collab') collabOpened.resolve(socket);
-    }),
+    WebSocket: brainDocumentSocket(
+      note,
+      (socket) => {
+        if (new URL(socket.url).pathname === '/collab') collabOpened.resolve(socket);
+      },
+      undefined,
+      served,
+    ),
   };
   serveBrainToThePage(brain);
   const attemptId = crypto.randomUUID();
@@ -151,6 +167,10 @@ async function sourceWindow(
   };
   return {
     shell,
+    served,
+    connection: collabOpened.promise,
+    open,
+    brainId,
     stopServer,
     finishMove() {
       status = { ...uploading, ...READY, canStop: false };
@@ -195,6 +215,204 @@ async function sourceWindow(
     },
   };
 }
+
+function holdTyping(brainId: string, hold: boolean) {
+  const detail: { brainId: string; hold: boolean; saved?: Promise<string> } = { brainId, hold };
+  window.dispatchEvent(new CustomEvent(HOLD_TYPING_FOR_MOVE, { detail }));
+  return detail.saved;
+}
+
+async function openNoteIn(view: 'Page' | 'Markdown') {
+  await page.getByRole('link', { name: /^note Edited/ }).click();
+  await expect.element(page.getByText('Source note', { exact: true })).toBeVisible();
+  if (view === 'Page') return page.getByText(/^Source note/);
+  const priorMode = readInitialMode();
+  onTestFinished(() => persistMode(priorMode));
+  await page.getByRole('button', { name: 'Markdown editor', pressed: false }).click();
+  return page.getByRole('textbox', { name: 'Markdown source' });
+}
+
+test.each(['Page', 'Markdown'] as const)(
+  '%s takes no more keys while a move stops the local server, and takes them again when the move ends early',
+  async (view) => {
+    const { brainId } = await sourceWindow();
+    const text = await openNoteIn(view);
+    await text.click();
+    await userEvent.keyboard('{ControlOrMeta>}{Home}{/ControlOrMeta}{End}A');
+    expect(text.element().textContent).toBe('Source noteA');
+
+    const saved = holdTyping(brainId, true);
+    await userEvent.keyboard('B');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(text.element().textContent).toBe('Source noteA');
+    await expect(saved).resolves.toBe('saved');
+
+    holdTyping(brainId, false);
+    await text.click();
+    await userEvent.keyboard('{End}C');
+    expect(text.element().textContent).toBe('Source noteAC');
+  },
+);
+
+test('Replace changes nothing on a page that is held for a move', async () => {
+  const { brainId } = await sourceWindow();
+  const text = await openNoteIn('Page');
+  await text.click();
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  const bar = page.getByTestId('find-replace-bar');
+  await bar.getByRole('textbox', { name: 'Find', exact: true }).fill('note');
+  await bar.getByRole('button', { name: 'Show replace', exact: true }).click();
+  await bar.getByRole('textbox', { name: 'Replace', exact: true }).fill('page');
+  const replaceAll = bar.getByRole('button', { name: 'Replace all matches', exact: true });
+
+  await expect(holdTyping(brainId, true)).resolves.toBe('saved');
+  await replaceAll.click();
+  expect(text.element().textContent).toBe('Source note');
+
+  holdTyping(brainId, false);
+  await replaceAll.click();
+  await expect.element(page.getByText('Source page', { exact: true })).toBeVisible();
+});
+
+test('a page that works keeps a property still being entered when a move of its brain has ended', async () => {
+  const { brainId } = await sourceWindow();
+  await openNoteIn('Page');
+  await page.getByRole('button', { name: 'Add properties' }).click();
+  const name = page.getByRole('textbox', { name: 'New property name', exact: true });
+  await name.fill('status');
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent(MOVE_TO_CLOUD_ENDED, { detail: { brainId } }));
+  });
+
+  await expect.element(name).toHaveValue('status');
+});
+
+const sourceOnServer = ({ served }: Awaited<ReturnType<typeof sourceWindow>>) =>
+  [...served.documents.values()].map((document) => document.getText('source').toString()).join();
+
+test('a property value still being typed is saved before the page stops taking keys', async () => {
+  const source = await sourceWindow(undefined, undefined, '---\nstatus: Alpha\n---\n\nSource note');
+  await openNoteIn('Page');
+  const value = page.getByRole('textbox', { name: 'status value' });
+  await value.click();
+  await userEvent.keyboard('{End}Beta');
+  expect(sourceOnServer(source)).toContain('status: Alpha\n');
+
+  await expect(holdTyping(source.brainId, true)).resolves.toBe('saved');
+  expect(sourceOnServer(source)).toContain('status: AlphaBeta\n');
+
+  holdTyping(source.brainId, false);
+  await expect.element(value).toHaveValue('AlphaBeta');
+});
+
+test('a diagram label still being typed is saved before the page stops taking keys', async () => {
+  const source = await sourceWindow(
+    undefined,
+    undefined,
+    'Source note\n\n```mermaid\nflowchart LR\nA[Harbor] --> B[Road]\n```',
+  );
+  await openNoteIn('Page');
+  const label = page.getByText('Harbor', { exact: true });
+  await expect.element(label).toBeVisible();
+  await label.dblClick();
+  await expect
+    .poll(() => document.activeElement?.closest('.ok-mermaid-svg [contenteditable="true"]'))
+    .toBeTruthy();
+  const blocksOnServer = () =>
+    [...source.served.documents.values()]
+      .flatMap((document) => document.getXmlFragment('default').toArray())
+      .map((block) => block instanceof Y.XmlElement && block.getAttributes());
+  const labeled = (name: string) =>
+    expect.objectContaining({ props: { chart: `flowchart LR\nA[${name}] --> B[Road]` } });
+  vi.setTimerTickMode('manual');
+  await userEvent.keyboard('Pier');
+  expect(blocksOnServer()).toContainEqual(labeled('Harbor'));
+
+  const saved = holdTyping(source.brainId, true);
+  vi.setTimerTickMode('interval');
+  await expect(saved).resolves.toBe('saved');
+  expect(blocksOnServer()).toContainEqual(labeled('Pier'));
+});
+
+async function noteWithUnconfirmedLetters() {
+  const source = await sourceWindow();
+  const text = await openNoteIn('Page');
+  await text.click();
+  const connection = await source.connection;
+  const lateAnswers: Parameters<typeof connection.receive>[0][] = [];
+  const receive = vi.spyOn(connection, 'receive').mockImplementation((answer) => {
+    lateAnswers.push(answer);
+  });
+  await userEvent.keyboard('{End}A');
+  await page.getByRole('button', { name: 'Add properties' }).click();
+  return {
+    source,
+    confirmLetters() {
+      receive.mockRestore();
+      for (const answer of lateAnswers) connection.receive(answer);
+    },
+  };
+}
+
+test('a first property that waits for earlier letters is saved with them', async () => {
+  const { source, confirmLetters } = await noteWithUnconfirmedLetters();
+  await page.getByRole('textbox', { name: 'New property name', exact: true }).fill('status');
+  await page
+    .getByTestId('add-property-row')
+    .getByRole('textbox', { name: 'status value', exact: true })
+    .fill('Alpha');
+  await page.getByTestId('add-property-commit').click();
+  await expect.element(page.getByTestId('add-property-notice')).toBeVisible();
+
+  const saved = holdTyping(source.brainId, true);
+  confirmLetters();
+
+  await expect(saved).resolves.toBe('saved');
+  expect(sourceOnServer(source)).toContain('status: Alpha');
+});
+
+test('a first tag still being typed is saved with the letters before it', async () => {
+  const { source, confirmLetters } = await noteWithUnconfirmedLetters();
+  await page.getByRole('textbox', { name: 'tags value', exact: true }).click();
+  await userEvent.keyboard('harbor');
+
+  const saved = holdTyping(source.brainId, true);
+  confirmLetters();
+
+  await expect(saved).resolves.toBe('saved');
+  expect(sourceOnServer(source)).toContain('harbor');
+});
+
+test('a letter that the local server has not confirmed does not count as saved', async () => {
+  const { brainId, served } = await sourceWindow();
+  const text = await openNoteIn('Page');
+  await text.click();
+  served.receivesTyping = false;
+  await userEvent.keyboard('{End}A');
+
+  const saved = holdTyping(brainId, true);
+  await advanceTime(10_000);
+
+  await expect(saved).resolves.toBe('unsaved');
+});
+
+test('the page takes keys again in the brain that comes back after a stopped move', async () => {
+  const source = await sourceWindow();
+  await expect(holdTyping(source.brainId, true)).resolves.toBe('saved');
+  await source.refuseReopen();
+  source.open.mockReturnValueOnce({ kind: 'ready', origin: BRAIN_SERVER });
+  source.shell.bridge.sendTarget({
+    kind: 'brain',
+    brain: { host: 'device', brainId: source.brainId },
+    reopenAfterMove: true,
+  });
+
+  const text = await openNoteIn('Page');
+  await text.click();
+  await userEvent.keyboard('{End}A');
+  expect(text.element().textContent).toBe('Source noteA');
+});
 
 test('shows the failure reason and retry action when the move has already failed as the local brain leaves the window', async () => {
   const source = await sourceWindow();

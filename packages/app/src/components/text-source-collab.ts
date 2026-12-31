@@ -900,6 +900,7 @@ function sourceCollab(binding: TextSourceBinding, awareness: Awareness | null): 
     );
   }
   const step = (view: EditorView, direction: 'undo' | 'redo'): true => {
+    if (view.state.readOnly) return true;
     if (binding.format === 'markdown') {
       binding.beforeMarkdownEdit = binding.relativeRange(view.state.selection.main);
     }
