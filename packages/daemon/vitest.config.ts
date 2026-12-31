@@ -1,7 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { partByDuration } from '../../test-support/duration-sequencer.ts';
-import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
+import {
+  COUNT_BUFFERS_IN_HEAP_LIMIT,
+  okVitestBase,
+  withSharedWorkers,
+} from '../../test-support/vitest.base.ts';
 
 // WARN: this cap of two governs every run that names no number of workers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon), and the Mac step for tests that no other job runs passes its cores; every other run, such as the other platform steps, takes the cap.
 // Spread rather than inlined for the same reason the base does it: the
@@ -26,7 +30,11 @@ const shared = withSharedWorkers(
         { find: /^@\//, replacement: appSrcDir },
       ],
     },
-    test: { ...okVitestBase.test, ...workerCap },
+    test: {
+      ...okVitestBase.test,
+      ...workerCap,
+      execArgv: [...okVitestBase.test.execArgv, COUNT_BUFFERS_IN_HEAP_LIMIT],
+    },
   },
   {
     root: new URL('./', import.meta.url),

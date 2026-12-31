@@ -16,6 +16,9 @@ const readDeclarationsPath = fileURLToPath(new URL('./read-declarations.ts', imp
 const testHomeGlobalSetup = fileURLToPath(new URL('./test-home.ts', import.meta.url));
 const testHomeSetup = fileURLToPath(new URL('./test-home.setup.ts', import.meta.url));
 
+// UPSTREAM(nodejs/node#61967): since Node 24, V8 starts a full garbage collection for every 64 MB that lie outside its heap, however much memory is free. A suite that hands Workers and their bundles around starts hundreds of them. The flag counts that memory into the heap's own limit, as V8 14.8 does by itself. A Node that no longer knows it ends every test process with exit code 9: take the flag out then.
+export const COUNT_BUFFERS_IN_HEAP_LIMIT = '--external-memory-accounted-in-global-limit';
+
 export const okVitestBase = {
   // WARN: Vite compiles every module a test loads with this root tsconfig.json, so emit options in a package's own tsconfig.json (jsx, decorators, class fields) do not reach those modules; code a test bundles with esbuild still reads the nearest tsconfig.json, and a package that needs its own emit options in Vite names its own tsconfig in its Vitest config.
   tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
