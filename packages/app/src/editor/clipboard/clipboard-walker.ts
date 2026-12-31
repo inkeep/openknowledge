@@ -347,12 +347,13 @@ function unhideErrorSlotImages(clone: Element, inErrorSlot = false): void {
   }
 }
 
-function reflectCheckboxCheckedState(live: Element, clone: Element): void {
+function reflectCheckbox(live: Element, clone: Element): void {
   if (live.tagName.toUpperCase() !== 'INPUT') return;
   const input = live as HTMLInputElement;
   if (input.type !== 'checkbox') return;
   if (input.checked) clone.setAttribute('checked', '');
   else clone.removeAttribute('checked');
+  if (live.closest('li')?.querySelector(`[${OPT_OUT_ATTR}]`)) clone.removeAttribute('aria-label');
 }
 
 function opacityOf(color: string): number {
@@ -437,7 +438,7 @@ function walkPair(
     }
   }
 
-  reflectCheckboxCheckedState(live, clone);
+  reflectCheckbox(live, clone);
 
   const liveKids = Array.from(live.children);
   const cloneKids = Array.from(clone.children);

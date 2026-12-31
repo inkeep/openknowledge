@@ -90,6 +90,7 @@ import {
   type WikiLinkEmbedMdast,
   type WikiLinkMdast,
 } from './mdast-augmentation.ts';
+import { withNotesInLines } from './notes-in-cells.ts';
 import { parseWithFallback } from './parse-with-fallback.ts';
 import { restoreParserSource } from './parser-reservations.ts';
 import {
@@ -1569,10 +1570,10 @@ function buildPmToMdastHandlers(
   };
   if (n.tableCell)
     nodeHandlers.tableCell = (pmNode: PmNode, _parent, state) =>
-      buildCellNode(pmNode, state.all(pmNode));
+      buildCellNode(pmNode, state.all(withNotesInLines(pmNode)));
   if (n.tableHeader)
     nodeHandlers.tableHeader = (pmNode: PmNode, _parent, state) =>
-      buildCellNode(pmNode, state.all(pmNode));
+      buildCellNode(pmNode, state.all(withNotesInLines(pmNode)));
 
   if (n.image) {
     nodeHandlers.image = (pmNode: PmNode) => {

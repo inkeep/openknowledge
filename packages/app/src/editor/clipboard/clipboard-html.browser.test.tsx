@@ -1044,6 +1044,41 @@ describe('a private note in copied text', () => {
     expect(markdown.serialize(editor.getJSON()).trim()).toBe('');
   });
 
+  test.each(['%%hidden note%%', '<!-- hidden note -->'])(
+    'only a to-do that holds %s is copied with a checkbox without a name of its own',
+    async (note) => {
+      const editor = await mountClipboardEditor(`- [ ] Pay the baker ${note}\n- [ ] Add salt`);
+      editor.commands.selectAll();
+
+      const clipboard = take(editor);
+
+      expect(clipboard.getData('text/html')).not.toMatch(NOTE_BYTES);
+      const copied = [...pageOf(clipboard).querySelectorAll('li')].map((item) => [
+        item.textContent?.trim(),
+        item.querySelector('input')?.getAttribute('aria-label'),
+      ]);
+      expect(copied).toEqual([
+        ['Pay the baker', null],
+        ['Add salt', 'Add salt'],
+      ]);
+    },
+  );
+
+  test('goes into a table cell as a note, with the words around it', async () => {
+    const editor = await mountClipboardEditor(
+      'Before.\n\n%%\nhidden\nnote\n%%\n\nAfter.\n\n| a |\n| --- |\n| Eat |',
+    );
+    selectSpan(editor, 'Before.', 'After.');
+    const clipboard = take(editor);
+
+    editor.commands.setTextSelection(textPosition(editor, 'Eat') + 'Eat'.length);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+
+    expect(markdown.serialize(editor.getJSON())).toContain(
+      '| Eat<br />Before.<br />%% hidden %%<br />%% note %%<br />After. |',
+    );
+  });
+
   test('table cells leave it out of both public formats and offer no private one', async () => {
     const editor = await mountClipboardEditor(
       '| a | b |\n| --- | --- |\n| %%hidden note%% x | d |',
