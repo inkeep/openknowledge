@@ -1,34 +1,14 @@
-import { type FSWatcher, watch } from 'node:fs';
-import { basename, dirname } from 'node:path';
-import { failureCode } from './failure-code.ts';
-import type { LocalEndpointLogEvent } from './local-endpoint.ts';
+import { type Stats, unwatchFile, watchFile } from 'node:fs';
 
-interface SettingsFileWatch {
-  close(): void;
-}
+const SETTINGS_FILE_CHECK_MS = 1_000;
 
-export function watchSettingsFile(
-  path: string,
-  changed: () => void,
-  event: (fields: LocalEndpointLogEvent, message: string) => void,
-): SettingsFileWatch {
-  const name = basename(path);
-  const unwatched = (error: unknown) =>
-    event(
-      { event: 'local-endpoint.settings-unwatched', failure: failureCode(error) },
-      'the local endpoint does not watch this computer’s settings file',
-    );
-  let watcher: FSWatcher | undefined;
-  try {
-    watcher = watch(dirname(path), (_change, changedName) => {
-      if (changedName === name) changed();
-    });
-    watcher.on('error', (error) => {
-      unwatched(error);
-      watcher?.close();
-    });
-  } catch (error) {
-    unwatched(error);
-  }
-  return { close: () => watcher?.close() };
+export function watchSettingsFile(path: string, changed: () => void): { close(): void } {
+  let firstReport = true;
+  const compare = (now: Stats, before: Stats) => {
+    const missingFromTheStart = firstReport && now.nlink === 0 && before.nlink === 0;
+    firstReport = false;
+    if (!missingFromTheStart) changed();
+  };
+  watchFile(path, { interval: SETTINGS_FILE_CHECK_MS, persistent: false }, compare);
+  return { close: () => unwatchFile(path, compare) };
 }

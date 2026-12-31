@@ -1756,8 +1756,7 @@ export async function runBackgroundHost(
       fields.event === 'local-endpoint.this-computers-settings-unremoved' ||
       fields.event === 'local-endpoint.this-computers-themes-unremoved' ||
       fields.event === 'local-endpoint.this-computers-settings-unread' ||
-      fields.event === 'local-endpoint.this-computers-themes-unread' ||
-      fields.event === 'local-endpoint.settings-unwatched'
+      fields.event === 'local-endpoint.this-computers-themes-unread'
         ? logger.warn(fields, message)
         : logger.info(fields, message),
   });
@@ -1775,7 +1774,6 @@ export async function runBackgroundHost(
       paths,
       store,
       changed: settingsChanged,
-      event: endpointLog.event,
     });
   const accountSettings =
     thisComputersSettings &&

@@ -174,7 +174,6 @@ export type LocalEndpointLogEvent =
   | { readonly event: 'local-endpoint.start-at-login-failed'; readonly failure: string }
   | { readonly event: 'local-endpoint.my-settings-failed'; readonly failure: string }
   | { readonly event: 'local-endpoint.my-themes-failed'; readonly failure: string }
-  | { readonly event: 'local-endpoint.settings-unwatched'; readonly failure: string }
   | { readonly event: 'local-endpoint.account-settings-unread'; readonly reason: string }
   | { readonly event: 'local-endpoint.account-settings-unusable'; readonly fields: string }
   | { readonly event: 'local-endpoint.account-settings-copy-unusable'; readonly fields: string }

@@ -7,6 +7,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +35,7 @@ import {
   DEVICE_SETTINGS,
 } from '@inkeep/openknowledge-core/settings';
 import { brainSettingsFileStore, settingsFileStore } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
   SAVED_THEME_DIRECTORY_ENTRY_CAP,
@@ -75,6 +76,7 @@ import {
   themeInput,
   themeScheme,
 } from './saved-themes-scenarios.test-helper.ts';
+import * as settingsWatch from './settings-file-watch.ts';
 
 const SETTINGS_FILE = 'settings.yml';
 
@@ -102,7 +104,6 @@ beforeEach(async () => {
     store,
     paths,
     changed,
-    event: (fields) => events.push(fields),
   });
   started = await startLocalEndpoint({
     event: (fields) => events.push(fields),
@@ -374,10 +375,13 @@ describe('your settings on this computer, with nobody signed in and no Cloud par
   ])(
     'a hand edit %s sends settings, and a read made when it arrives shows it',
     async (_how, edit) => {
+      const settings = await stream();
+      const appeared = settings.next();
       writeFileSync(settingsPath, 'appearance:\n  theme: dark\n');
+      await appeared;
       const window = await page();
       expect((await mySettingsOf(window)).settings['appearance.theme']?.value).toBe('dark');
-      const heard = (await stream()).next();
+      const heard = settings.next();
 
       edit(
         `appearance:\n  theme: light\nbrains:\n  ${LOCAL_KEY}: { example: { enabled: true } }\n`,
@@ -395,6 +399,43 @@ describe('your settings on this computer, with nobody signed in and no Cloud par
       });
     },
   );
+
+  test('an edit to the file that the settings file links to sends settings', async () => {
+    const settings = await stream();
+    const appeared = settings.next();
+    const linked = join(home, 'dotfiles.yml');
+    writeFileSync(linked, 'appearance:\n  theme: dark\n');
+    symlinkSync(linked, settingsPath);
+    await appeared;
+    const window = await page();
+    expect((await mySettingsOf(window)).settings['appearance.theme']?.value).toBe('dark');
+    const heard = settings.next();
+
+    writeFileSync(linked, 'appearance:\n  theme: light\n');
+    await heard;
+
+    expect((await mySettingsOf(window)).settings['appearance.theme']?.value).toBe('light');
+  });
+
+  test.each([
+    ['the settings file', () => writeFileSync(settingsPath, 'appearance:\n  theme: dark\n')],
+    ['a settings link that leads back to itself', () => symlinkSync(SETTINGS_FILE, settingsPath)],
+  ])('deleting %s sends settings', async (_what, create) => {
+    const settings = await stream();
+    const appeared = settings.next();
+    create();
+    await appeared;
+    const heard = settings.next();
+
+    rmSync(settingsPath);
+    await heard;
+
+    const read = await mySettingsOf(await page());
+    expect(read.settings['appearance.theme']).toMatchObject({
+      source: 'default',
+      capabilities: { change: { allowed: true } },
+    });
+  });
 });
 
 test('startup reads device values from the file alongside the account copy and reports file-wide failure', async () => {
@@ -620,19 +661,18 @@ describe('the start-up read with a copy of an account’s settings', () => {
   });
 });
 
-describe('when the watch on this computer’s file could not start', () => {
-  test('a change through the endpoint still sends settings, and the failure is logged', async () => {
+describe('when the watch on this computer’s file notices nothing', () => {
+  test('a change through the endpoint still sends settings', async () => {
+    const watch = vi
+      .spyOn(settingsWatch, 'watchSettingsFile')
+      .mockReturnValue({ close: () => undefined });
+    onTestFinished(() => watch.mockRestore());
     const unwatchedPaths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, join(home, 'not-made-yet'));
-    const seen: LocalEndpointLogEvent[] = [];
     let own: LocalEndpoint | undefined;
     const store = settingsFileStore(thisComputersSettingsFile(unwatchedPaths));
     const changed = () => own?.sendEvent(LOCAL_ENDPOINT_EVENT_TYPES.settingsChanged);
-    const unwatched = createThisComputersSettings({
-      store,
-      paths: unwatchedPaths,
-      changed,
-      event: (fields) => seen.push(fields),
-    });
+    const unwatched = createThisComputersSettings({ store, paths: unwatchedPaths, changed });
+    expect(watch).toHaveBeenCalledOnce();
     let session: PageSession | undefined;
     let opened: SettingsStream | undefined;
     try {
@@ -658,10 +698,6 @@ describe('when the watch on this computer’s file could not start', () => {
       await heard;
 
       expect(answer.status).toBe(200);
-      expect(seen).toContainEqual({
-        event: 'local-endpoint.settings-unwatched',
-        failure: 'ENOENT',
-      });
       const deviceHeard = opened.next();
       expect((await deviceRequest(session, { set: { [DEVICE_SETTING.name]: true } })).status).toBe(
         200,

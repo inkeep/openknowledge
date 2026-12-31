@@ -43,7 +43,6 @@ import {
   type SettingsFileStore,
   savedThemesInFolder,
 } from '@inkeep/openknowledge-server';
-import type { LocalEndpointLogEvent } from './local-endpoint.ts';
 import { watchSettingsFile } from './settings-file-watch.ts';
 
 export type MySettingsChange = SettingsChange<AccountSettingsList>;
@@ -239,14 +238,13 @@ export function createThisComputersSettings(options: {
   readonly paths: BackgroundHostPaths;
   readonly store: SettingsFileStore;
   readonly changed: () => void;
-  readonly event: (fields: LocalEndpointLogEvent, message: string) => void;
 }): ThisComputersSettings {
   const service = createSettingsService({
     settings: ACCOUNT_SETTINGS,
     store: options.store,
   });
   const themes = savedThemesInFolder({ home: options.paths.home });
-  const fileWatch = watchSettingsFile(options.store.path, options.changed, options.event);
+  const fileWatch = watchSettingsFile(options.store.path, options.changed);
   const written = (
     value: LocalSettingsThemeResource | LocalSettingsThemeDeleted,
     status: 200 | 201,
