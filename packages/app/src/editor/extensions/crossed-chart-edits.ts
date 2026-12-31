@@ -100,7 +100,7 @@ function joinCharts(base: string, arrived: string, mine: string): JoinedCharts {
   const refused = { chart: arrived, keepsMine: false };
   const kinds = new Set([base, arrived, mine].map(diagramKind));
   if (kinds.size > 1) return refused;
-  const merge = mergeTextLines(base, arrived, mine, MERGE_BUDGET);
+  const merge = mergeTextLines(base, arrived, mine, MERGE_BUDGET, { joinsWords: true });
   if (merge.kind === 'over-budget') return refused;
   const { text } = merge;
   if (!keepsLinesBothKept(base, arrived, mine, text) || stylesALostLink(text, arrived, mine))

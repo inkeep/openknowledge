@@ -572,6 +572,45 @@ describe('files that merge by line', () => {
     ).toEqual({ kind: 'lines-collided', newContent: 'one mine\ntwo\nthree yours\n' });
   });
 
+  test.each([
+    { relPath: 'flow.mmd', outcome: { kind: 'merged', newContent: 'A[Gate] --> B[Audit]\n' } },
+    { relPath: 'flow.mermaid', outcome: { kind: 'merged', newContent: 'A[Gate] --> B[Audit]\n' } },
+    {
+      relPath: 'flow.ts',
+      outcome: { kind: 'lines-collided', newContent: 'A[Gate] --> B[Seal]\n' },
+    },
+    {
+      relPath: 'flow.txt',
+      outcome: { kind: 'lines-collided', newContent: 'A[Gate] --> B[Seal]\n' },
+    },
+  ])(
+    '$relPath, where both sides changed another word of one line, comes out as $outcome.kind',
+    ({ relPath, outcome }) => {
+      const base = 'A[Dock] --> B[Seal]\n';
+      const ours = 'A[Gate] --> B[Seal]\n';
+      const theirs = 'A[Dock] --> B[Audit]\n';
+      expect(mergeKeepingBoth({ relPath, base, ours, theirs })).toMatchObject(outcome);
+    },
+  );
+
+  test('two shapes that each side moved in a drawing written on one line both move', () => {
+    const drawing = (first: number, second: number) =>
+      `${JSON.stringify({
+        elements: [
+          { id: 'a', x: first },
+          { id: 'b', x: second },
+        ],
+      })}\n`;
+    expect(
+      mergeKeepingBoth({
+        relPath: 'board.excalidraw',
+        base: drawing(10, 50),
+        ours: drawing(20, 50),
+        theirs: drawing(10, 55),
+      }),
+    ).toMatchObject({ kind: 'merged', newContent: drawing(20, 55) });
+  });
+
   const shapes = (...ids: string[]) =>
     `${JSON.stringify({ elements: ids.map((id) => ({ id, x: 0 })) }, null, 2)}\n`;
   const EMPTY_DRAWING = DRAWING.replace('"elements": []', '"elements": [\n  ]');

@@ -286,6 +286,15 @@ test.each([
     both: `${CODE.replace('1', '100')}const during = 1;\nconst after = 2;\n`,
   },
   {
+    relPath: 'board.mmd',
+    initial: 'graph TD\n  A[Dock] --> B[Seal]\n  B --> C\n',
+    canonical: 'graph TD\n  A[Gate] --> B[Seal]\n  B --> C\n',
+    duringSave: (page: string) =>
+      writeFileSync(page, 'graph TD\n  A[Dock] --> B[Audit]\n  B --> C\n  C --> D\n'),
+    afterSave: (page: string) => appendFileSync(page, '  C --> E\n'),
+    both: 'graph TD\n  A[Gate] --> B[Audit]\n  B --> C\n  C --> D\n  C --> E\n',
+  },
+  {
     relPath: 'board.excalidraw',
     initial: BOARD,
     canonical: BOARD.replace('{\n', '{\n  "version": 2,\n'),
@@ -326,15 +335,15 @@ test('a change with Git conflict markers that a program made during the save of 
   expect((await f.status(f.docId)).state).not.toBe('settled');
 });
 
-test.each(['2', '1000'])(
-  'an agent that writes to plan.ts is told that a hidden change of the value typed here to %s is not on the page, although the change of its file is',
+test.each([CODE.replace('1', '2'), CODE.replace('1', '1000'), CODE.replace('const', 'let')])(
+  'an agent that writes to plan.ts is told that a hidden change of the line typed here is not on the page, although the change of its file is: %j',
   async (hidden) => {
     const f = await textOnlyFixture({
       relPath: 'plan.ts',
       initial: CODE,
       canonical: CODE.replace('1', '100'),
       outside: CODE,
-      duringSave: (page) => writeFileSync(page, CODE.replace('1', hidden)),
+      duringSave: (page) => writeFileSync(page, hidden),
       afterSave: (page) => appendFileSync(page, 'const after = 2;\n'),
     });
     await f.sync.reconcile();

@@ -189,7 +189,8 @@ export function takeInHiddenText(
     return decision;
   };
   const kind = lexicalDocClass(mapping.relPath);
-  const joined = kind === 'excalidraw' ? undefined : joinLines(since, text, standing);
+  const joined =
+    kind === 'excalidraw' ? undefined : joinLines(since, text, standing, kind === 'mermaid');
   const takeInJoinedOrAlone = (): LocalFileDecision => {
     const together = joined === undefined ? undefined : takeIn(Buffer.from(joined), agreed);
     return together === undefined || wasRefused(kind, together)
@@ -212,8 +213,13 @@ function wasRefused(
   return decision.kind !== 'unchanged';
 }
 
-function joinLines(since: string, hidden: string, standing: string): string | undefined {
-  const merge = mergeTextLines(since, hidden, standing, MAX_LCS_CELLS);
+function joinLines(
+  since: string,
+  hidden: string,
+  standing: string,
+  joinsWords: boolean,
+): string | undefined {
+  const merge = mergeTextLines(since, hidden, standing, MAX_LCS_CELLS, { joinsWords });
   if (merge.kind === 'over-budget') return undefined;
   const keepsStanding =
     merge.kind === 'merged' ||

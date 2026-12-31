@@ -5138,8 +5138,6 @@ describe('another program saves the file right after the app did, while somebody
   const code = (line: string, below: string): string =>
     `# Plan\n\n\`\`\`js\n${line}\n\`\`\`\n${below}\n`;
   const call = (name: string): string => `function ${name}() {\n  run('${name}');\n}\n`;
-  const limits = (most: number, call: string): string =>
-    `const limit = ${most};\n\nexport function load() {\n  return ${call};\n}\n`;
   const chores = (name: string): string =>
     ['buys milk', 'washes the car', 'calls Jo', 'pays the rent']
       .map((chore) => `${name} ${chore}.\n`)
@@ -5292,13 +5290,13 @@ describe('another program saves the file right after the app did, while somebody
       merged: [call('three'), call('two'), call('one')].join('\n'),
     },
     {
-      does: 'changes one of the two lines of a code file that were changed in that save',
-      extension: 'ts',
-      before: limits(10, 'read(limit)'),
-      save: limits(20, 'read(limit, true)'),
-      page: limits(20, 'read(limit, true)'),
-      outside: `export ${limits(20, 'read(limit, true)')}`,
-      merged: `export ${limits(20, 'read(limit, true)')}`,
+      does: 'changes one of the two lines of a diagram that were changed in that save',
+      extension: 'mmd',
+      before: 'graph TD\n  A[Dock] --> B[Seal]\n  B --> C[Load]\n',
+      save: 'graph TD\n  A[Gate] --> B[Seal]\n  B --> C[Check]\n',
+      page: 'graph TD\n  A[Gate] --> B[Seal]\n  B --> C[Check]\n',
+      outside: 'graph TD\n  A[Gate] --> B[Audit]\n  B --> C[Check]\n',
+      merged: 'graph TD\n  A[Gate] --> B[Audit]\n  B --> C[Check]\n',
     },
     {
       does: 'adds a paragraph to a text file after a save that changed all the others',

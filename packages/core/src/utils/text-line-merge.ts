@@ -44,6 +44,10 @@ interface Part {
   readonly losesTheirs: boolean;
 }
 
+interface LineMergeOptions {
+  readonly joinsWords: boolean;
+}
+
 interface LineMerge {
   readonly text: string;
   readonly lineCount: number;
@@ -214,14 +218,15 @@ function settle(
   ours: readonly string[],
   theirs: readonly string[],
   budget: AlignmentBudget,
+  { joinsWords }: LineMergeOptions,
 ): Part {
   const joined = (lines: readonly string[]): Part => ({ base, theirs, lines, losesTheirs: false });
   if (sameLines(ours, base)) return joined(theirs);
   if (sameLines(theirs, base) || sameLines(theirs, ours)) return joined(ours);
   if (base.length === 0) return joined([...ours, ...theirs]);
   const [was, here, there] = [base, ours, theirs].map((lines) => lines.join(''));
-  const words = joinWords(was, here, there, budget) ?? { lines: ours, losesTheirs: true };
-  return { base, theirs, ...words };
+  const words = joinsWords ? joinWords(was, here, there, budget) : undefined;
+  return { base, theirs, ...(words ?? { lines: ours, losesTheirs: true }) };
 }
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -256,6 +261,7 @@ function mergeLines(
   ours: string,
   theirs: string,
   workBudget: number,
+  options: LineMergeOptions,
 ): LineMerge | undefined {
   const baseLines = linesWithEndings(base);
   const sides: Record<Side, string[]> = {
@@ -305,9 +311,9 @@ function mergeLines(
       baseAt = part.end;
       for (const settled of isLineByLine
         ? partBase.map((line, index) =>
-            settle([line], [partOurs[index]], [partTheirs[index]], wordBudget),
+            settle([line], [partOurs[index]], [partTheirs[index]], wordBudget, options),
           )
-        : [settle(partBase, partOurs, partTheirs, wordBudget)]) {
+        : [settle(partBase, partOurs, partTheirs, wordBudget, options)]) {
         parts.push(settled);
         chunks.push(settled.lines);
       }
@@ -336,8 +342,9 @@ export function mergeTextLines(
   ours: string,
   theirs: string,
   workBudget: number,
+  options: LineMergeOptions,
 ): TextLineMerge {
-  const merge = mergeLines(base, ours, theirs, workBudget);
+  const merge = mergeLines(base, ours, theirs, workBudget, options);
   if (merge === undefined) return { kind: 'over-budget' };
   const { conflicts, text, lineCount } = merge;
   if (conflicts.length === 0) return { kind: 'merged', text, lineCount };
@@ -346,7 +353,7 @@ export function mergeTextLines(
   const lineBreak = LINE_BREAK.exec([base, ours, theirs].join(' '))?.[0] ?? '\n';
   const closed = (side: 'base' | Side): string =>
     edges[side].isOpen ? edges[side].source + lineBreak : edges[side].source;
-  const settled = mergeLines(closed('base'), closed('ours'), closed('theirs'), workBudget);
+  const settled = mergeLines(closed('base'), closed('ours'), closed('theirs'), workBudget, options);
   if (settled === undefined) return { kind: 'over-budget' };
   const edge = (of: 'hadBom' | 'isOpen'): boolean => {
     const isChanged = [edges.ours, edges.theirs].some(

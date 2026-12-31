@@ -3,6 +3,8 @@ import { mergeTextLines } from './text-line-merge.ts';
 
 const WORK = 4_000_000;
 
+const WORDS = { joinsWords: true };
+
 describe('mergeTextLines', () => {
   test('disjoint line edits merge with every untouched byte kept, CRLF, tabs and no final newline included', () => {
     const base =
@@ -12,7 +14,7 @@ describe('mergeTextLines', () => {
     const theirs =
       'def a():\r\n\treturn 1\r\n\r\ndef b():\r\n\treturn 2\r\n\r\ndef c():\r\n\treturn 30';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toEqual({
       kind: 'merged',
       text: 'def a():\r\n\treturn 10\r\n\r\ndef b():\r\n\treturn 2\r\n\r\ndef c():\r\n\treturn 30',
       lineCount: 8,
@@ -24,7 +26,7 @@ describe('mergeTextLines', () => {
     const ours = 'name: app\nversion: 1\nport: 8080\nhost: a\nmode: dev\n';
     const theirs = 'name: app\nversion: 1\nport: 9090\nhost: a\nmode: dev\n';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toEqual({
       kind: 'conflicts',
       text: ours,
       losesTheirs: true,
@@ -39,7 +41,7 @@ describe('mergeTextLines', () => {
     const ours = 'name: mine\nversion: 1\nport: 8080\nhost: a\nmode: dev\n';
     const theirs = 'name: app\nversion: 1\nport: 9090\nhost: a\nmode: live\n';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toMatchObject({
       kind: 'conflicts',
       text: 'name: mine\nversion: 1\nport: 8080\nhost: a\nmode: live\n',
       losesTheirs: true,
@@ -47,7 +49,9 @@ describe('mergeTextLines', () => {
   });
 
   test('a run of touching lines keeps each side on the lines only it changed', () => {
-    expect(mergeTextLines('a\nb\nc\nd\n', 'a\nB\nC\nd\n', 'a\nb\nc2\nD\n', WORK)).toMatchObject({
+    expect(
+      mergeTextLines('a\nb\nc\nd\n', 'a\nB\nC\nd\n', 'a\nb\nc2\nD\n', WORK, WORDS),
+    ).toMatchObject({
       kind: 'conflicts',
       text: 'a\nB\nC\nD\n',
       losesTheirs: true,
@@ -182,7 +186,7 @@ describe('mergeTextLines', () => {
       text: '\uFEFFx\ny\na\nb\n',
     },
   ])('$change: both stay', ({ base, ours, theirs, text }) => {
-    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toMatchObject({
       kind: 'conflicts',
       text,
       losesTheirs: false,
@@ -289,7 +293,7 @@ describe('mergeTextLines', () => {
       text: 'b',
     },
   ])('$change: ours wins where both changed lines', ({ base, ours, theirs, text }) => {
-    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toMatchObject({
       kind: 'conflicts',
       text,
       losesTheirs: true,
@@ -322,11 +326,54 @@ describe('mergeTextLines', () => {
       theirs: 'm1\nm2\nm3\nfunction a() {\n  one();\n}\n',
     },
   ])('a line moved there $move: ours stays whole', ({ base, ours, theirs }) => {
-    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toMatchObject({
       kind: 'conflicts',
       text: ours,
       losesTheirs: true,
     });
+  });
+
+  test.each([
+    {
+      change: 'a word typed on, behind whose first letters stands a semicolon there',
+      base: 'sto\n',
+      ours: 'store(re)\n',
+      theirs: 'sto;\n',
+    },
+    {
+      change: 'a word typed behind a comma that is gone there',
+      base: "show('ab', );\n",
+      ours: "show('ab', x);\n",
+      theirs: 'show("ab");\n',
+    },
+    {
+      change: 'a line typed on an empty line that is gone there',
+      base: 'start()\n\narchive()\n',
+      ours: 'start()\n# store\narchive()\n',
+      theirs: 'start()\narchive()\n',
+    },
+    {
+      change: 'a line typed on an empty line that is gone there, with Windows line ends',
+      base: 'start()\r\n\r\narchive()\r\n',
+      ours: 'start()\r\n# store\r\narchive()\r\n',
+      theirs: 'start()\r\narchive()\r\n',
+    },
+    {
+      change: 'a line typed on an empty line that is gone there, and the next line changed there',
+      base: 'open()\n\nclose()\n',
+      ours: 'open()\ncommit()\nclose()\n',
+      theirs: 'open()\ndisconnect()\n',
+    },
+    {
+      change: 'words typed behind a word that is another one there',
+      base: 'Buy some milk\n',
+      ours: 'Buy some milk today\n',
+      theirs: 'Buy fresh milk\n',
+    },
+  ])('$change: without joining words the lines typed here stay as they are', (row) => {
+    expect(
+      mergeTextLines(row.base, row.ours, row.theirs, WORK, { joinsWords: false }),
+    ).toMatchObject({ kind: 'conflicts', text: row.ours, losesTheirs: true });
   });
 
   test('a byte order mark on an untouched first line survives a merge', () => {
@@ -334,7 +381,7 @@ describe('mergeTextLines', () => {
     const ours = '\uFEFF{\n  "a": 10,\n  "b": 2,\n  "c": 3\n}\n';
     const theirs = '\uFEFF{\n  "a": 1,\n  "b": 2,\n  "c": 30\n}\n';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toEqual({
       kind: 'merged',
       text: '\uFEFF{\n  "a": 10,\n  "b": 2,\n  "c": 30\n}\n',
       lineCount: 5,
@@ -346,7 +393,7 @@ describe('mergeTextLines', () => {
     const ours = 'root:\r\n  child:\n    - uno\r\n    - two\n  other: x\r\nlast: y\n';
     const theirs = 'root:\r\n  child:\n    - one\r\n    - two\n  other: x\r\nlast: z\n';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toEqual({
       kind: 'merged',
       text: 'root:\r\n  child:\n    - uno\r\n    - two\n  other: x\r\nlast: z\n',
       lineCount: 6,
@@ -357,7 +404,7 @@ describe('mergeTextLines', () => {
     const base = 'graph TD\n  A --> B\n  B --> C\n';
     const both = 'graph TD\n  A --> B\n  B --> D\n';
 
-    expect(mergeTextLines(base, both, both, WORK)).toEqual({
+    expect(mergeTextLines(base, both, both, WORK, WORDS)).toEqual({
       kind: 'merged',
       text: both,
       lineCount: 3,
@@ -369,7 +416,7 @@ describe('mergeTextLines', () => {
     const ours = 'all:\n\tbuild\n\nbuild:\n\tcc main.c\n';
     const theirs = 'all:\n\tbuild test\n\nbuild:\n\tcc main.c\n\nclean:\n\trm -f main\n';
 
-    expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
+    expect(mergeTextLines(base, ours, theirs, WORK, WORDS)).toEqual({
       kind: 'merged',
       text: 'all:\n\tbuild test\n\nbuild:\n\tcc main.c\n',
       lineCount: 5,
@@ -379,7 +426,7 @@ describe('mergeTextLines', () => {
   test('both sides appending different lines at the end is a conflict whose text keeps both, ours first', () => {
     const base = 'one\ntwo\n';
 
-    expect(mergeTextLines(base, 'one\ntwo\nmine\n', 'one\ntwo\ntheirs\n', WORK)).toEqual({
+    expect(mergeTextLines(base, 'one\ntwo\nmine\n', 'one\ntwo\ntheirs\n', WORK, WORDS)).toEqual({
       kind: 'conflicts',
       text: 'one\ntwo\nmine\ntheirs\n',
       losesTheirs: false,
@@ -390,7 +437,7 @@ describe('mergeTextLines', () => {
   test('a file that uses lone carriage returns merges line by line', () => {
     const base = 'a\rb\rc\rd\re';
 
-    expect(mergeTextLines(base, 'a\rB\rc\rd\re', 'a\rb\rc\rD\re', WORK)).toEqual({
+    expect(mergeTextLines(base, 'a\rB\rc\rd\re', 'a\rb\rc\rD\re', WORK, WORDS)).toEqual({
       kind: 'merged',
       text: 'a\rB\rc\rD\re',
       lineCount: 5,
@@ -398,7 +445,7 @@ describe('mergeTextLines', () => {
   });
 
   test('edits on two touching lines count as overlapping and are a conflict', () => {
-    expect(mergeTextLines('a\nb\nc\nd\n', 'a\nB\nc\nd\n', 'a\nb\nC\nd\n', WORK)).toEqual({
+    expect(mergeTextLines('a\nb\nc\nd\n', 'a\nB\nc\nd\n', 'a\nb\nC\nd\n', WORK, WORDS)).toEqual({
       kind: 'conflicts',
       text: 'a\nB\nC\nd\n',
       losesTheirs: false,
@@ -420,6 +467,7 @@ describe('mergeTextLines', () => {
         withRow(10, 'ours,row\n'),
         withRow(3_990, 'theirs,row\n'),
         WORK,
+        WORDS,
       ),
     ).toEqual({ kind: 'merged', text: merged.join(''), lineCount: 4_000 });
   });
@@ -430,7 +478,7 @@ describe('mergeTextLines', () => {
     const theirs = [...rows.slice(0, -1), 'last\n'];
     const merged = ['first\n', ...rows.slice(1, -1), 'last\n'];
 
-    expect(mergeTextLines(rows.join(''), ours.join(''), theirs.join(''), WORK)).toEqual({
+    expect(mergeTextLines(rows.join(''), ours.join(''), theirs.join(''), WORK, WORDS)).toEqual({
       kind: 'merged',
       text: merged.join(''),
       lineCount: 140_000,
@@ -442,7 +490,9 @@ describe('mergeTextLines', () => {
     const editedEvery = (offset: number, mark: string): string =>
       rows.map((row, index) => (index % 20 === offset ? `${mark}${row}` : row)).join('');
 
-    expect(mergeTextLines(rows.join(''), editedEvery(0, 'o'), editedEvery(10, 't'), WORK)).toEqual({
+    expect(
+      mergeTextLines(rows.join(''), editedEvery(0, 'o'), editedEvery(10, 't'), WORK, WORDS),
+    ).toEqual({
       kind: 'over-budget',
     });
   });

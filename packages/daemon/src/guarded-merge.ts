@@ -3,6 +3,7 @@ import {
   detectFmRegion,
   isExcalidrawDocFile,
   isMarkdownDocFile,
+  isMermaidDocFile,
   isTextDocumentName,
   mergeFrontmatterKeepingBoth,
   mergeTextLines,
@@ -163,7 +164,8 @@ function mergeLines({
   ours,
   theirs,
 }: ReconcileInput): Exclude<TextLineMerge, { kind: 'over-budget' }> | undefined {
-  const merge = mergeTextLines(base, ours, theirs, MAX_LCS_CELLS);
+  const joinsWords = isMermaidDocFile(documentPath) || isExcalidrawDocFile(documentPath);
+  const merge = mergeTextLines(base, ours, theirs, MAX_LCS_CELLS, { joinsWords });
   if (merge.kind === 'over-budget') return undefined;
   if (isExcalidrawDocFile(documentPath) && isJson(ours) && !isJson(merge.text)) return undefined;
   return merge;
