@@ -73,6 +73,8 @@ const FILES_THAT_CHECK_THE_CLIPBOARD = [
 ];
 const INPUT_PROFILE_BROWSER_FILE =
   'src/components/acp/ThreadView.message-actions-input.browser.test.tsx';
+const MOUSE_ONLY_BLINK_SETTINGS =
+  'primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2';
 const INPUT_PROFILE_BROWSER_INSTANCES = [
   {
     name: 'chromium-input-touchscreen-laptop',
@@ -87,8 +89,7 @@ const INPUT_PROFILE_BROWSER_INSTANCES = [
   },
   {
     name: 'chromium-input-mouse-only',
-    blinkSettings:
-      'primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
+    blinkSettings: MOUSE_ONLY_BLINK_SETTINGS,
   },
   {
     name: 'chromium-input-no-pointer',
@@ -136,6 +137,12 @@ const CHROMIUM_LAUNCH_ARGS_WITH_WEBGL = [
 ];
 export const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];
 
+// UPSTREAM(playwright@1.66.1): it passes the mouse in a --blink-settings of its own, and Chromium keeps only the last one, so this one names the mouse again.
+const REDUCED_TRANSPARENCY_LAUNCH_ARGS = [
+  ...CHROMIUM_LAUNCH_ARGS,
+  `--blink-settings=${MOUSE_ONLY_BLINK_SETTINGS},prefersReducedTransparency=true`,
+];
+
 const browserOptions = {
   tsconfig: okVitestBase.tsconfig,
   resolve: {
@@ -164,7 +171,7 @@ const browserOptions = {
       enabled: true,
       importMapMocks: true,
       dependencySourcemaps: process.env.CI === 'true' ? false : undefined,
-      provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS } }),
+      provider: playwright({ launchOptions: { args: REDUCED_TRANSPARENCY_LAUNCH_ARGS } }),
       headless: true,
       screenshotFailures: false,
       instances: [
@@ -185,7 +192,7 @@ const browserOptions = {
           include: [TOUCH_BROWSER_TEST_FILES],
           setupFiles: [PARK_POINTER_SETUP_FILE],
           provider: playwright({
-            launchOptions: { args: CHROMIUM_LAUNCH_ARGS },
+            launchOptions: { args: REDUCED_TRANSPARENCY_LAUNCH_ARGS },
             contextOptions: { hasTouch: true },
           }),
         },

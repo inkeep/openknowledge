@@ -1,5 +1,6 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import type { ThemePreference } from '@/lib/use-apply-config-theme';
 import {
@@ -104,6 +105,16 @@ function installControllableMatchMedia(initialMatches: boolean) {
 }
 
 describe('desktop theme reports', () => {
+  beforeAll(async () => {
+    const browser = cdp();
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
+    });
+    return async () => {
+      await browser.send('Emulation.setEmulatedMedia', { features: [] });
+    };
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
