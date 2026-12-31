@@ -64,10 +64,10 @@ export function usePublishFrontmatterSelection(
         publishSelectionContext(documentPath, 'frontmatter', 'replaced');
       }
     };
-    document.addEventListener('input', onInput, true);
+    document.addEventListener('input', onInput);
     document.addEventListener('selectionchange', onSelectionChange);
     return () => {
-      document.removeEventListener('input', onInput, true);
+      document.removeEventListener('input', onInput);
       document.removeEventListener('selectionchange', onSelectionChange);
       publishSelectionContext(documentPath, 'frontmatter', null);
     };

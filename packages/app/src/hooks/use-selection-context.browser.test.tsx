@@ -1,8 +1,9 @@
 import { render } from '@testing-library/react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { assert, describe, expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { getSelectionContext } from '@/editor/selection-context';
-import { usePublishFrontmatterSelection } from './use-selection-context';
+import { usePublishFrontmatterSelection, useSelectionContext } from './use-selection-context';
 
 const DOC = 'notes';
 
@@ -17,8 +18,24 @@ function Harness() {
   );
 }
 
-function mountTextarea() {
-  const { getByRole, unmount } = render(<Harness />);
+function RedrawnField() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [value, setValue] = useState('Kim');
+  usePublishFrontmatterSelection(ref, DOC);
+  useSelectionContext(DOC, 'frontmatter');
+  return (
+    <div ref={ref}>
+      <textarea
+        aria-label="Property value"
+        value={value}
+        onChange={(event) => setValue(event.currentTarget.value)}
+      />
+    </div>
+  );
+}
+
+function mountTextarea(field = <Harness />) {
+  const { getByRole, unmount } = render(field);
   const textarea = getByRole('textbox', { name: 'Property value' });
   assert(textarea instanceof HTMLTextAreaElement);
   textarea.focus();
@@ -74,6 +91,17 @@ describe('usePublishFrontmatterSelection', () => {
 
     unmount();
 
+    expect(frontmatterSelection()).toBeNull();
+  });
+
+  test('a field drawn anew in the moment its passage is typed over keeps the new value', async () => {
+    const { textarea } = mountTextarea(<RedrawnField />);
+    textarea.setSelectionRange(0, 'Kim'.length);
+    await expect.poll(frontmatterSelection).toMatchObject({ markdown: 'Kim' });
+
+    await userEvent.keyboard('Ada');
+
+    expect(textarea.value).toBe('Ada');
     expect(frontmatterSelection()).toBeNull();
   });
 });
