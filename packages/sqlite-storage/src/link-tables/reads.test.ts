@@ -579,7 +579,8 @@ test('hubs read the ranking a page at a time after a count and name', async () =
 });
 
 test('hubs keep ties in byte order a page at a time, and find a long boundary name by its prefix', async () => {
-  const long = `notes/${'x'.repeat(150)}/${'x'.repeat(150)}`;
+  const prefix = `notes/${'x'.repeat(92)}👍🏿`;
+  const long = `${prefix}${'x'.repeat(50)}/${'x'.repeat(150)}`;
   for (const name of ['Zeta', 'alpha', long])
     await createPage(storedDocumentPath(`${name}.md`), `# ${name}\n`);
   await createPage(
@@ -595,7 +596,7 @@ test('hubs keep ties in byte order a page at a time, and find a long boundary na
   expect(
     await names(5, {
       count: 1,
-      prefix: long.slice(0, 100),
+      prefix,
       isLast: (name) => name === `${long}.md`,
     }),
   ).toEqual([]);

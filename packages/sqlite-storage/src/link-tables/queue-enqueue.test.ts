@@ -20,6 +20,7 @@ import {
   uploadFile,
   useQueueFixture,
 } from './queue.test-helper.ts';
+import { linkTablesReader } from './reads.ts';
 
 useQueueFixture({ trashLifetimeMs: CLOUD_TRASH_LIFETIME_MS });
 
@@ -236,3 +237,67 @@ test('moved pages beyond the per-transaction share wait under the pending marker
     { target: 'big/p-398', resolved: null },
   ]);
 }, 120_000);
+
+async function backlinksOf(target: string): Promise<string[]> {
+  await drain();
+  const [brain] = await rows<{ brain_id: string }>('SELECT brain_id FROM brains');
+  expect(await queued()).toEqual([]);
+  return fx.db.transaction((tx) =>
+    linkTablesReader(tx, required(brain).brain_id).backlinkPaths(target),
+  );
+}
+
+test.each([
+  ['Alias.md', 'Real/Page.md', '[see](Alias.md)'],
+  ['Alias.MDx', 'Real/Page.md', '[see](Alias.MDx)'],
+  ['Alias.md', 'Real/Page.md', '[see](alias.md)'],
+  ['Alias.md', 'Real/Page.md', '[[Alias.md]]'],
+  ['Alias', 'Real', '[see](Alias/Page.md)'],
+  ['𠏿', 'Real', '[[𠏿/Page]]'],
+  ['Ϲ', 'Real', '[[ϲ/Page]]'],
+  ['ϲ', 'Real', '[[Ϲ/Page]]'],
+  ['Ϲοϲα', 'Real', '[[Ϲοϲα/Page]]'],
+  ['ϲß', 'Real', '[[Ϲß/Page]]'],
+  ['👍🏿', 'Real', '[[👍🏿/Page]]'],
+  ['👍🏿', 'Real', '[see](👍🏿/Page.md)'],
+])('creating symlink %s -> %s after indexing %s updates backlinks', async (path, target, link) => {
+  await createPage(storedDocumentPath('Real/Page.md'), '# Target\n');
+  await createPage(storedDocumentPath('ref.md'), `# Ref\n\n${link}\n`);
+  await mirrorAll();
+  expect(await backlinksOf('Real/Page.md')).toEqual([]);
+
+  expect(await fx.storage.docRegistry.createSymlink({ path, target, attribution })).toMatchObject({
+    ok: true,
+  });
+
+  expect(await backlinksOf('Real/Page.md')).toEqual(['ref.md']);
+});
+
+test.each(['remove', 'rename'] as const)(
+  '%s symlink to a page moves Markdown backlinks to the names that still reach it',
+  async (action) => {
+    await createPage(storedDocumentPath('Real/Page.md'), '# Target\n');
+    expect(
+      await fx.storage.docRegistry.createSymlink({
+        path: 'Alias.md',
+        target: 'Real/Page.md',
+        attribution,
+      }),
+    ).toMatchObject({ ok: true });
+    await createPage(storedDocumentPath('ref.md'), '# Ref\n\n[see](Alias.md)\n');
+    await createPage(storedDocumentPath('away-ref.md'), '# Ref\n\n[see](Away.md)\n');
+    await mirrorAll();
+    expect(await backlinksOf('Real/Page.md')).toEqual(['ref.md']);
+
+    const changed =
+      action === 'remove'
+        ? await fx.storage.docRegistry.removeSymlink({ path: 'Alias.md', attribution })
+        : await fx.storage.docRegistry.renameSymlink({
+            from: 'Alias.md',
+            to: 'Away.md',
+            attribution,
+          });
+    expect(changed.ok).toBe(true);
+    expect(await backlinksOf('Real/Page.md')).toEqual(action === 'remove' ? [] : ['away-ref.md']);
+  },
+);

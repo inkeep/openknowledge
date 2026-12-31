@@ -1,4 +1,5 @@
-import { dependencySlug, identityKey } from '@inkeep/openknowledge-core';
+import { dependencySlug, toWikiLinkSlug } from '@inkeep/openknowledge-core';
+import { wikiLinkStem } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import {
   type DependencyKey,
   pageDependencyKeys,
@@ -56,8 +57,8 @@ export function enqueueMovedDocs(
     );
 }
 
-function prefixUpperBound(prefix: string): string {
-  return `${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`;
+function folderPageKeys(folderSlug: string): readonly [from: string, before: string] {
+  return folderSlug === '' ? ['p:', 'p;'] : [`p:${folderSlug}`, `p:${folderSlug}.`];
 }
 
 export function enqueueLinkDependents(
@@ -66,14 +67,24 @@ export function enqueueLinkDependents(
   now: number,
 ): void {
   if (linkPaths.length === 0) return;
-  transactionShare(tx).enqueued = true;
-  for (const path of linkPaths)
-    for (const prefix of [`p:${dependencySlug(path)}`, `f:${identityKey('folder', path)}`])
-      tx.query(
-        `INSERT OR IGNORE INTO link_resolve_queue (source_id, enqueued_at, available_at)
-           SELECT DISTINCT source_id, $1, $1 FROM lg_dep WHERE key >= $2 AND key < $3`,
-        [now, prefix, prefixUpperBound(prefix)],
-      );
+  const folderSlugs = new Set(
+    linkPaths
+      .flatMap((path) => [path, path.toLowerCase(), path.replaceAll('ϲ', 'Ϲ')])
+      .map(toWikiLinkSlug),
+  );
+  for (const folderSlug of folderSlugs)
+    tx.query(
+      `INSERT OR IGNORE INTO link_resolve_queue (source_id, enqueued_at, available_at)
+         SELECT DISTINCT source_id, $1, $1 FROM lg_dep WHERE key >= $2 AND key < $3`,
+      [now, ...folderPageKeys(folderSlug)],
+    );
+  enqueueKeys(
+    tx,
+    linkPaths
+      .flatMap((path) => [path, wikiLinkStem(path)])
+      .map((name): DependencyKey => `p:${dependencySlug(name)}`),
+    now,
+  );
 }
 
 function inlineShare(tx: BrainTransaction, wanted: number): number {

@@ -155,7 +155,7 @@ function byLocale(a: string, b: string): number {
 }
 
 function prefixUpperBound(prefix: string): string {
-  return `${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`;
+  return `${prefix}\u{10FFFF}`;
 }
 
 function pageFact(row: PageFactRow): PageFact {
