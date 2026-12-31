@@ -7,15 +7,18 @@ import {
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import {
+  type DataTag,
   type DefaultError,
   type FetchStatus,
   type Mutation,
   MutationCache,
   type MutationFunctionContext,
+  onlineManager,
   partialMatchKey,
   type Query,
   QueryCache,
   QueryClient,
+  type QueryExecuteOptions,
   type QueryKey,
 } from '@tanstack/react-query';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
@@ -25,6 +28,7 @@ import {
   pollWhileActive,
   type RefusableRead,
   resumePollingQueries,
+  schedulePagePoll,
   subscribeToPollingResume,
   waitsOutRefusal,
 } from '@/lib/page-polling';
@@ -35,7 +39,12 @@ import type { DeviceBrainSettingsPlace } from './clients/device-brain-settings-c
 import type { DeviceSettingsPlace } from './clients/device-settings-client';
 import type { PersonalSettingsPlace } from './clients/personal-settings-client';
 import { accountRoot } from './query-roots';
-import { namedWaitMs, retryTransientOnceWhileOnline, retryWaitMs } from './resource-error';
+import {
+  isTransientFailure,
+  namedWaitMs,
+  retryTransientOnceWhileOnline,
+  retryWaitMs,
+} from './resource-error';
 
 type OkMutationMeta = {
   readonly staleReads?: readonly QueryKey[];
@@ -69,6 +78,11 @@ function retryChannelRead(failureCount: number, error: DefaultError): boolean {
 export const LOST_CONNECTION_POLL_MS = 5_000;
 const REFUSED_READ_LONGEST_WAIT_MS = 60_000;
 const REFUSED_READ_SPREAD = 1 + Math.random() / 2;
+
+function refusalDelay(attempt: number, named: number) {
+  if (named > REFUSED_READ_LONGEST_WAIT_MS) return false;
+  return retryDelayMs(attempt, named) * REFUSED_READ_SPREAD;
+}
 
 interface FailingRead {
   readonly state: {
@@ -105,9 +119,8 @@ export const readFailedAgain = pollWhileActive((read: FailingRead) => {
     refusalsInARow.delete(read);
     return buildingWaitMs ?? (isCloudNetworkError(error) ? LOST_CONNECTION_POLL_MS : false);
   }
-  const refusals = countRefusals(read, error);
-  if (named > REFUSED_READ_LONGEST_WAIT_MS) return false;
-  const wait = retryDelayMs(refusals - 1, named) * REFUSED_READ_SPREAD;
+  const wait = refusalDelay(countRefusals(read, error) - 1, named);
+  if (wait === false) return false;
   const left = errorUpdatedAt + wait - Date.now();
   if (left > 0) return left;
   return fetchStatus === 'idle' ? 1 : wait;
@@ -229,6 +242,49 @@ export function serverReadsLanded(): ServerReadOrder {
 
 export function serverReadLandedOrder(query: Query<unknown, unknown>): ServerReadOrder | undefined {
   return serverReadLandings.get(query);
+}
+
+export function recoverRead<T, K extends QueryKey>(
+  queryKey: DataTag<QueryKey, T, Error>,
+  error: Error,
+  recovery: QueryExecuteOptions<T, Error, T, T, K>,
+) {
+  const cache = queryClient.getQueryCache();
+  const read = cache.find<unknown, unknown>({ queryKey, exact: true });
+  if (read?.state.error !== error || read.state.fetchStatus !== 'idle') return;
+  const failed = read.state;
+  let stopped = false;
+  let stopPoll: (() => void) | undefined;
+  let attempt = 0;
+  const current = () => !stopped && queryClient.getQueryState(queryKey) === failed;
+  const schedule = (reason: unknown) => {
+    const { status = null, source } = classifyPublicApiError(reason);
+    if (!current() || !isTransientFailure({ status, source })) return;
+    const delay = refusalDelay(attempt++, namedWaitMs(reason) ?? 0);
+    if (delay === false) return;
+    const due = Date.now() + Math.ceil(delay);
+    const poll = () => {
+      if (!current() || !onlineManager.isOnline()) return;
+      const left = due - Date.now();
+      if (left > 0) {
+        stopPoll = schedulePagePoll(poll, left);
+        return;
+      }
+      void queryClient.query(recovery).then((page) => {
+        const source = cache.find<unknown, unknown>({ queryKey: recovery.queryKey, exact: true });
+        const order = source && serverReadLandedOrder(source);
+        if (!current() || order === undefined) return;
+        serverReadLandings.set(read, order);
+        queryClient.setQueryData(queryKey, page);
+      }, schedule);
+    };
+    stopPoll = schedulePagePoll(poll, delay);
+  };
+  schedule(error);
+  return () => {
+    stopped = true;
+    stopPoll?.();
+  };
 }
 
 export function mutationSettledOrder<TError>(

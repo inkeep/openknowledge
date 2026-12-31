@@ -1,6 +1,6 @@
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page as browser, userEvent } from 'vitest/browser';
 import { WindowReportHost } from '@/components/WindowReportHost';
@@ -327,6 +327,37 @@ describe('the bare address without a membership', () => {
 });
 
 describe('the bare address when it cannot decide', () => {
+  test('keeps the error in place while it asks less and less often, and opens Home once Cloud answers', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const fake = installSettingsApi({ workspaces: [ACME], brains: [] });
+    installed = fake;
+    const recover = fake.failEvery('workspaces.list', { status: 503 });
+    const reads = () => fake.requests.filter(({ operation }) => operation === 'workspaces.list');
+    const router = arriveAtTheBareAddress();
+    const heading = browser.getByRole('heading', { name: "Your workspaces couldn't be loaded." });
+    await expect.element(heading).toBeVisible();
+    const message = heading.element();
+    const passSeconds = async (count: number) => {
+      for (let second = 0; second < count; second++)
+        await act(() => vi.advanceTimersByTimeAsync(1_000));
+    };
+    await passSeconds(60);
+    expect(heading.element()).toBe(message);
+    expect(reads().length).toBeGreaterThan(4);
+    expect(reads().length).toBeLessThan(9);
+    recover();
+    await passSeconds(46);
+    await expect
+      .element(browser.getByRole('main').getByRole('button', { name: /New brain/ }))
+      .toBeVisible();
+    expect(router.state.location.href).toBe('/acme');
+  });
+
   test('a failed workspaces read shows the failure page, and Try again lands', async () => {
     installed = installSettingsApi({ workspaces: [ACME] });
     installed.failNext('workspaces.list', { status: 403 });

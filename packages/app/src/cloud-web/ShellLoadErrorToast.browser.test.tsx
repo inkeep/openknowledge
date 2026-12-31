@@ -9,6 +9,9 @@ import { expectToastExpiresIn } from '@/components/ui/base-toast.test-helper';
 import { Input } from '@/components/ui/input';
 import { ShellSidebar, ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import { expectNoticeSurvivesSwipes } from '@/components/ui/toast-swipe.test-helper';
+import { queryClient } from '@/lib/data/query-client';
+import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { settingsKeys } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { toast } from '@/lib/toast';
 import { colorContrastOf } from '../../tests/foundation/color-contrast.test-helper';
@@ -292,7 +295,7 @@ test.each([
       },
       undefined,
       (api) => {
-        recover = api.failEvery(read, { status: 503 });
+        recover = api.failEvery(read, { status: 503, retryAfterSeconds: 61 });
       },
     );
     renderWithI18n(<BaseToaster />);
@@ -317,5 +320,72 @@ test.each([
     await expect
       .element(sidebar.getByRole('button', { name: 'Workspace: Acme. Switch workspace' }))
       .toBeVisible();
+  },
+);
+
+test.each([{ status: 503, retryAfterSeconds: 2 }, { status: 503 }, { status: 403 }])(
+  'the workspace list retries temporary failures only (%j)',
+  async (failure) => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    onTestFinished(cleanupCloudWeb);
+    const { fake } = renderCloudWebAt(
+      '/acme',
+      { workspaces: [{ workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' }] },
+      undefined,
+      (api) => {
+        api.failNext('workspaces.list', failure);
+        if (failure.status === 503) api.failNext('workspaces.list', failure);
+      },
+    );
+    renderWithI18n(<BaseToaster />);
+    const notice = page.getByRole('dialog', { name: WORKSPACES_MESSAGE });
+    await expect.element(notice).toBeVisible();
+    const reads = () => fake.requests.filter(({ operation }) => operation === 'workspaces.list');
+    if (failure.status === 403) {
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(reads()).toHaveLength(1);
+      return;
+    }
+    const home = page.getByRole('main');
+    const heading = home.getByRole('heading', { name: "Your workspaces couldn't be loaded." });
+    const retry = home.getByRole('button', { name: 'Try again' });
+    await expect.element(retry).toBeVisible();
+    const message = heading.element();
+    const button = retry.element();
+    fake.failNext('workspaces.list', { status: 503 });
+    fake.failNext('workspaces.list', { status: 503, retryAfterSeconds: 12 });
+    const held = fake.hold('workspaces.list');
+    onTestFinished(held.release);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(reads()).toHaveLength(3);
+    expect(heading.element()).toBe(message);
+    expect(retry.element()).toBe(button);
+    held.release();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    const queryKey = settingsKeys(SETTINGS_API_ACCOUNT.id).workspaces();
+    await expect.poll(() => queryClient.isFetching({ queryKey })).toBe(0);
+    expect(reads()).toHaveLength(3);
+    const next = fake.hold('workspaces.list');
+    onTestFinished(next.release);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(reads()).toHaveLength(4);
+    expect(heading.element()).toBe(message);
+    expect(retry.element()).toBe(button);
+    const releasedAt = Date.now();
+    next.release();
+    await expect.poll(() => queryClient.isFetching({ queryKey })).toBe(0);
+    await act(() => vi.advanceTimersByTimeAsync(releasedAt + 11_999 - Date.now()));
+    expect(reads()).toHaveLength(4);
+    await act(() => vi.advanceTimersByTimeAsync(7_001));
+    expect(reads()).toHaveLength(5);
+    await expect
+      .element(page.getByRole('button', { name: 'Workspace: Acme. Switch workspace' }))
+      .toBeVisible();
+    await expect.element(notice).not.toBeInTheDocument();
   },
 );

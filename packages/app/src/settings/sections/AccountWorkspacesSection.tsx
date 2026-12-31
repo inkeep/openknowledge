@@ -91,6 +91,7 @@ export function AccountWorkspacesSection({ host, scope, left }: AccountWorkspace
       <ShellLoadError
         message={t`Couldn't load workspaces.`}
         guidance={workspaceListGuidance(workspaces.error)}
+        onFocusedRetryLeave={() => list.current?.focus()}
         onRetry={() => void workspaces.refetch()}
       />
     ) : (

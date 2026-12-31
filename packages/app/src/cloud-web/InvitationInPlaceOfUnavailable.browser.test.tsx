@@ -898,6 +898,45 @@ test('a declined invitation leaves the shared invitation list at once, even whil
   );
 });
 
+test('a name being typed on an invitation stays through refused reads of the workspaces and when they come, and Join saves it', async () => {
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { fake } = renderCloudWebAt(
+    '/northwind/handbook/',
+    { workspaces: [ACME], brains: [], invitationsForYou: [INVITATION_TO_NORTHWIND] },
+    undefined,
+    (api) => {
+      for (let refused = 0; refused < 3; refused++)
+        api.failNext('workspaces.list', { status: 503 });
+    },
+  );
+  const name = page.getByRole('textbox', { name: 'Your name' });
+  await expect.element(name).toBeVisible();
+  const reads = () => fake.requests.filter(({ operation }) => operation === 'workspaces.list');
+  const before = reads().length;
+  const held = fake.hold('workspaces.list');
+  onTestFinished(held.release);
+  await name.fill('Gra');
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(reads()).toHaveLength(before + 1);
+  expect(name.element()).toHaveValue('Gra');
+  held.release();
+  await act(() => vi.advanceTimersByTimeAsync(1_500));
+  const queryKey = settingsKeys(SETTINGS_API_ACCOUNT.id).workspaces();
+  await expect.poll(() => queryClient.isFetching({ queryKey })).toBe(0);
+  await expect.element(name).toBeVisible();
+  expect(name.element()).toHaveValue('Gra');
+  await act(() => vi.advanceTimersByTimeAsync(13_000));
+  await expect.poll(() => queryClient.getQueryState(queryKey)?.status).toBe('success');
+  await userEvent.keyboard('ce');
+  await page.getByRole('button', { name: 'Join Northwind' }).click();
+  await expect.poll(() => fake.account?.name).toBe('Grace');
+});
+
 test('a person with no workspace yet is asked for a name and the newsletter, and Join saves the name, joins, then subscribes', async () => {
   const { fake } = await openInvitedWorkspace({
     workspaces: [],

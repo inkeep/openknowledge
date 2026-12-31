@@ -41,7 +41,7 @@ import {
   type SignedInProfile,
 } from '@/lib/data/clients/web-clients';
 import { endAccountSession } from '@/lib/data/end-account-session';
-import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
+import { accountQueryPrefix, queryClient, recoverRead } from '@/lib/data/query-client';
 import { type SessionAnswerAtSignOut, SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { readAgain } from '@/lib/data/read-again';
 import { isTransientFailure, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
@@ -59,6 +59,7 @@ import {
   sharedFilesReadOptions,
   workspaceBrainsReadOptions,
   workspaceListReadOptions,
+  workspaceListRecovery,
   workspaceUsageReadOptions,
 } from '@/lib/data/settings-reads';
 import type { CloudBrainScope, SettingsWriteHost } from '@/lib/data/settings-write';
@@ -679,6 +680,15 @@ export function shellQueries(accountId: string) {
     fileInvitationsForYou: () => fileInvitationsForYouReadOptions({ accountApi }, { accountId }),
     companyWorkspaces: () => companyWorkspacesReadOptions({ accountApi }, { accountId }),
   };
+}
+
+export function useWorkspaceListRecovery(accountId: string | null, error: Error | null) {
+  useEffect(() => {
+    if (accountId === null || error === null) return;
+    const { queryKey } = shellQueries(accountId).workspaces();
+    const recovery = workspaceListRecovery({ accountApi: shellAccountApi(accountId) }, accountId);
+    return recoverRead(queryKey, error, recovery);
+  }, [accountId, error]);
 }
 
 export function followCloudConnectionInQueries(): void {

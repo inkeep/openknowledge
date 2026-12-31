@@ -57,7 +57,7 @@ import {
   useGuestWorkspaces,
   useSharedFiles,
 } from './shared-files';
-import { shellQueries, useSignedInAccount } from './shell-data';
+import { shellQueries, useSignedInAccount, useWorkspaceListRecovery } from './shell-data';
 import { deriveShellListLoad } from './shell-list-load-state';
 import { shellWorkspaces } from './shell-lists';
 import { workspaceHomePath } from './shell-paths';
@@ -232,6 +232,7 @@ function SignedInSidebar({
   const queries = shellQueries(accountId);
   const workspacesRead = queries.workspaces();
   const workspacesQuery = useQuery(workspacesRead);
+  useWorkspaceListRecovery(accountId, workspacesQuery.error);
   const joining = useWorkspacesBeingJoined(accountId, workspacesRead.queryKey);
   const workspacesGuidance = useWorkspaceListGuidance(workspacesRead.queryKey, workspacesQuery);
   const workspacesLoad = deriveShellListLoad(workspacesQuery);

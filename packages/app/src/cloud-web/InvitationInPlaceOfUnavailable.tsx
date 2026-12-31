@@ -18,6 +18,7 @@ import {
   type BrainOffer,
   type InvitationActionFailure,
   type InvitationAnswers,
+  type InvitationPerson,
   pageFailure,
   personAskedAbout,
 } from '@/components/invitation/invitation-data';
@@ -538,11 +539,21 @@ function WorkspaceInvitationScreen({
   const account = useSignedInAccount();
   const workspaces = useQuery(shellQueries(accountId).workspaces());
   const [reload, setReload] = useState<InvitationReload | null>(answeredReload);
+  const [settledPerson, setSettledPerson] = useState<InvitationPerson | null>();
   if (
     account.data === undefined ||
     (workspaces.status === 'pending' && workspaces.fetchStatus === 'fetching')
   )
     return null;
+  const person =
+    settledPerson === undefined
+      ? personAskedAbout({
+          member: invitation.member,
+          workspaceCount: workspaces.data?.items.length ?? 0,
+          name: account.data.name,
+        })
+      : settledPerson;
+  if (settledPerson === undefined) setSettledPerson(person);
   const api = shellAccountApi(accountId);
   const answers: InvitationAnswers = {
     accept: async () => {
@@ -582,11 +593,7 @@ function WorkspaceInvitationScreen({
           },
           account: { id: accountId, email: account.data.email, image: account.data.image },
           detail: invitation,
-          person: personAskedAbout({
-            member: invitation.member,
-            workspaceCount: workspaces.data?.items.length ?? 0,
-            name: account.data.name,
-          }),
+          person,
         }}
         navigation={{
           assign: (href) => {

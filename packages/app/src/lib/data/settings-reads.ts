@@ -164,6 +164,16 @@ export async function readWorkspaces(clients: AccountClients, signal?: AbortSign
   };
 }
 
+export function workspaceListRecovery(clients: AccountClients, accountId: string) {
+  return queryOptions({
+    queryKey: [...settingsKeys(accountId).workspaces(), 'recovery'],
+    queryFn: ({ signal }) => readWorkspaces(clients, signal),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function workspaceListReadOptions(
   clients: AccountClients,
   scope: Pick<SettingsLayerScope<'workspace'>, 'accountId'>,
