@@ -6,6 +6,7 @@ import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { bindSystemChannel } from '@/lib/system-channel-liveness';
 import { fileEntryToTreePath } from './file-tree-adapter';
 import { FileTreeListingController } from './file-tree-listing-controller';
 import type { DirectoryPageRequest } from './file-tree-listing-source';
@@ -1105,13 +1106,14 @@ describe('the tree over the files listing', () => {
   function tree(
     answer: (asked: Asked) => Response | Promise<Response>,
     pageSize = 50,
-    { sort = DEFAULT_DIRECTORY_SORT, retainedEntryBudget = 1_000 } = {},
+    { sort = DEFAULT_DIRECTORY_SORT, retainedEntryBudget = 1_000, folderLookahead = 0 } = {},
   ) {
     const { asked, listing } = served(answer);
     const controller = new FileTreeListingController({
       source: listing,
       pageSize,
       retainedEntryBudget,
+      folderLookahead,
       isRelaunchInFlight: () => false,
     });
     controller.configure({
@@ -2460,12 +2462,75 @@ describe('the tree over the files listing', () => {
   });
 
   test.each([
-    { when: 'while connecting', sent: false, reread: false, reads: 1 },
-    { when: 'after dispatch', sent: true, reread: false, reads: 2 },
-    { when: 'alongside an explicit reread', sent: false, reread: true, reads: 2 },
+    { news: 'before it goes out', sent: false, failed: false },
+    { news: 'while it is on its way', sent: true, failed: false },
+    { news: 'after it has failed', sent: true, failed: true },
+  ])(
+    'a first listing that fails is asked for again when news of a change comes $news',
+    async ({ sent, failed }) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const failing = Promise.withResolvers<void>();
+      const { asked, controller, shown } = tree(async () => {
+        if (asked.length > 1) return page([documentItem('new.md'), documentItem('top.md')]);
+        await failing.promise;
+        return apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault');
+      });
+      onTestFinished(() => controller.dispose());
+      if (sent) await settle();
+      if (failed) {
+        failing.resolve();
+        await settle();
+      }
+      controller.handleFilesChanged(['']);
+      failing.resolve();
+      await settle();
+
+      expect(shown()).toEqual(['new.md', 'top.md']);
+      expect(controller.getSnapshot().error).toBeNull();
+      expect(asked).toHaveLength(2);
+    },
+  );
+
+  test('a first listing that failed is not asked for again at a change in another folder', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { asked, controller } = tree(() => apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault'));
+    onTestFinished(() => controller.dispose());
+    await settle();
+    controller.handleFilesChanged(['docs']);
+    await settle();
+
+    expect(asked).toHaveLength(1);
+  });
+
+  test('a first listing lost with the connection waits for the reconnect, also when news of a change comes', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { asked, controller, shown } = tree(() => {
+      if (asked.length === 1) throw new TypeError('Failed to fetch');
+      return page([documentItem('top.md')]);
+    });
+    onTestFinished(() => {
+      controller.dispose();
+      vi.useRealTimers();
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(shown()).toEqual(['top.md']);
+  });
+
+  test.each([
+    { when: 'while connecting', sent: false, besides: null, reads: 1 },
+    { when: 'after dispatch', sent: true, besides: null, reads: 2 },
+    { when: 'alongside an explicit reread', sent: false, besides: 'reread', reads: 2 },
+    { when: 'after dispatch, ahead of a refused check,', sent: true, besides: 'check', reads: 3 },
   ])(
     'a scoped root change $when shows the new page without redundant reads',
-    async ({ sent, reread, reads }) => {
+    async ({ sent, besides, reads }) => {
       const paused = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const loaded = Promise.withResolvers<void>();
@@ -2474,7 +2539,8 @@ describe('the tree over the files listing', () => {
         paused.resolve();
         return release.promise;
       };
-      const { asked, client } = served(async () => {
+      const { asked, client } = served(async ({ query }) => {
+        if (query.get('limit') === '1') return apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS');
         const snapshot = page(files, { folderRevision: String(files.length) });
         if (sent) await hold();
         return snapshot;
@@ -2509,8 +2575,9 @@ describe('the tree over the files listing', () => {
       await paused.promise;
       expect(asked).toHaveLength(sent ? 1 : 0);
       files.push(documentItem('new.md'));
-      const requested = reread ? controller.reread('') : undefined;
+      const requested = besides === 'reread' ? controller.reread('') : undefined;
       controller.handleFilesChanged(['']);
+      if (besides === 'check') await controller.recover();
       release.resolve();
       await loaded.promise;
       await requested;
@@ -2591,6 +2658,138 @@ describe('the tree over the files listing', () => {
     await settle();
 
     expect(shown()).toEqual(['new.md', 'top.md']);
+  });
+
+  test.each([
+    { by: 'the next return to the window', channel: 'opens meanwhile', openAtStart: false },
+    { by: 'the next return to the window', channel: 'was open before', openAtStart: true },
+    { by: 'a search in Files', channel: 'was open before', openAtStart: true },
+  ])(
+    'a refused check leaves the first list of the top folder alone and sets off no other reads, and $by brings what it missed, when the change channel $channel',
+    async ({ by, openAtStart }) => {
+      vi.useFakeTimers();
+      let isOpen = openAtStart;
+      const channel = bindSystemChannel(() => isOpen);
+      const listing = Promise.withResolvers<void>();
+      const files = [folderItem('docs'), documentItem('top.md')];
+      let refusing = true;
+      const { asked, controller, shown } = tree(
+        async (next) => {
+          const inDocs = requestName(next) === 'docs';
+          const answer = page(inDocs ? [documentItem('docs/plan.md')] : files, {
+            folderRevision: String(files.length),
+          });
+          if (asked.length === 1) await listing.promise;
+          else if (refusing) return apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS');
+          return answer;
+        },
+        50,
+        { folderLookahead: 16 },
+      );
+      onTestFinished(() => {
+        controller.dispose();
+        channel.release();
+        vi.useRealTimers();
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      files.push(documentItem('new.md'));
+      if (!openAtStart) {
+        isOpen = true;
+        channel.live();
+      }
+      await controller.recover();
+      listing.resolve();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(shown()).toEqual(['docs/', 'top.md']);
+      expect(controller.getSnapshot()).toMatchObject({ loading: false, error: null });
+      expect(asked.map(({ query }) => query.get('limit'))).toEqual(['50', '1']);
+
+      refusing = false;
+      if (by === 'a search in Files') controller.setSearchActive(true);
+      else controller.handleResume();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(shown()).toEqual(expect.arrayContaining(['docs/', 'new.md', 'top.md']));
+    },
+  );
+
+  test.each([
+    { why: 'it went out after the news of a change', checks: [], again: false },
+    { why: 'its last check was answered', checks: ['refused', 'answered'], again: false },
+    { why: 'its last check was refused', checks: ['answered', 'refused'], again: true },
+  ])(
+    'the next return to the window checks a first list of the top folder again: $again, when $why',
+    async ({ checks, again }) => {
+      vi.useFakeTimers();
+      const channel = bindSystemChannel(() => true);
+      const listing = Promise.withResolvers<void>();
+      const { asked, controller, shown } = tree(async () => {
+        const check = checks[asked.length - 2];
+        if (asked.length === 1) await listing.promise;
+        return check === 'refused'
+          ? apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS')
+          : page([documentItem('top.md')], { folderRevision: 'r1' });
+      });
+      onTestFinished(() => {
+        controller.dispose();
+        channel.release();
+        vi.useRealTimers();
+      });
+      if (checks.length === 0) controller.handleFilesChanged(['']);
+      await vi.advanceTimersByTimeAsync(0);
+      for (const _ of checks) await controller.recover();
+      listing.resolve();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(shown()).toEqual(['top.md']);
+      expect(asked).toHaveLength(1 + checks.length);
+      controller.handleResume();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked.length > 1 + checks.length).toBe(again);
+    },
+  );
+
+  test('a first list of the top folder that fails is asked for again when a check was refused meanwhile', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listing = Promise.withResolvers<void>();
+    const { asked, controller, shown } = tree(async () => {
+      const refused = asked.length <= 2;
+      if (asked.length === 1) await listing.promise;
+      return refused
+        ? apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault')
+        : page([documentItem('top.md')]);
+    });
+    onTestFinished(() => controller.dispose());
+    await settle();
+    await controller.recover();
+    expect(asked).toHaveLength(2);
+    listing.resolve();
+    await settle();
+
+    expect(shown()).toEqual(['top.md']);
+  });
+
+  test('a refused check brings a second listing of a folder whose first is on its way', async () => {
+    const listing = Promise.withResolvers<void>();
+    const files = [documentItem('docs/plan.md')];
+    const { asked, controller, shown } = tree(async (next) => {
+      if (requestName(next) === 'check') return apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS');
+      if (requestName(next) !== 'docs') return page([folderItem('docs')]);
+      const answer = page(files);
+      await listing.promise;
+      return answer;
+    });
+    onTestFinished(() => controller.dispose());
+    await settle();
+    controller.observeExpandedFolderPaths(['docs/']);
+    await settle();
+    files.push(documentItem('docs/new.md'));
+    await controller.recover();
+    expect(asked.map(requestName)).toContain('check');
+    listing.resolve();
+    await settle();
+
+    expect(shown()).toEqual(['docs/', 'docs/new.md', 'docs/plan.md']);
   });
 
   test('a folder that two checks for changes find unchanged while its first listing is on its way is listed once', async () => {

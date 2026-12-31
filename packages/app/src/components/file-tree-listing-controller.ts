@@ -114,7 +114,7 @@ interface InflightRequest {
   readonly kind: 'first' | 'more' | 'refresh';
   readonly controller: AbortController;
   rerun: boolean;
-  changePending?: boolean;
+  change?: 'announced' | 'covered-if-answered' | 'unchecked';
   confirmedFolders?: Set<string>;
   probedRevision?: string | null;
   probedStamp?: FetchStamp;
@@ -519,6 +519,8 @@ export class FileTreeListingController {
     this.#markMayHaveChildren(dirs);
     this.#invalidate(this.#signaledDirectories(dirs), 'change');
     this.#syncVisibleDirectories();
+    for (const { path, request, title } of this.#failedReads)
+      if (request === 'window' && title !== null && dirs.includes(path)) void this.#askAgain(path);
   }
 
   observeRelaunch(inFlight: boolean): void {
@@ -593,7 +595,7 @@ export class FileTreeListingController {
     }
     this.#endFailedRead('', 'check');
     if (result.kind !== 'revisions') {
-      this.#invalidate(loaded);
+      this.#invalidate(loaded, 'refused-check');
       this.#syncVisibleDirectories('in-tree');
       this.#askFailedReadsAgain();
       return;
@@ -612,6 +614,7 @@ export class FileTreeListingController {
             inflight.rerun = true;
           inflight.probedRevision = probed;
           inflight.probedStamp = stamp;
+          if (inflight.change === 'unchecked') inflight.change = 'covered-if-answered';
         }
         continue;
       }
@@ -1219,7 +1222,7 @@ export class FileTreeListingController {
           ...(cursor === undefined && folderId === undefined && request?.kind === 'first'
             ? {
                 onDispatch: () => {
-                  request.changePending = false;
+                  if (request.change !== undefined) request.change = 'covered-if-answered';
                 },
               }
             : {}),
@@ -1350,7 +1353,10 @@ export class FileTreeListingController {
         result.page.revision !== request.probedRevision;
       const sortChanged = requestedSortKey !== directorySortSpecKey(this.#sort);
       if (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path))) continue;
-      const outdated = request.rerun || request.changePending || probeMismatch || sortChanged;
+      const changeUnread =
+        request.change === 'announced' ||
+        (request.change !== undefined && result.kind === 'failed');
+      const outdated = request.rerun || changeUnread || probeMismatch || sortChanged;
       const askedAgainLater = result.kind === 'failed' && this.#waitsOutRefusal(path);
       const wanted = sortChanged || this.#isVisible(path) || this.#awaitsReread(path);
       if (outdated && wanted && result.kind !== 'missing' && !askedAgainLater) continue;
@@ -1360,12 +1366,14 @@ export class FileTreeListingController {
       )
         continue;
       const confirmedByProbe = request.probedRevision !== undefined && result.kind === 'window';
+      const unchecked = request.change === 'unchecked';
+      const confirmedBy = confirmedByProbe ? (request.probedStamp ?? stamp) : stamp;
       this.#applyWindow(
         path,
         result,
-        confirmedByProbe ? (request.probedStamp ?? stamp) : stamp,
+        unchecked ? undefined : confirmedBy,
         request.confirmedFolders,
-        outdated,
+        outdated || unchecked,
       );
       if (result.kind !== 'failed') this.#settleRereads(path, windowPass);
       if (omitsConfirmedChildFolder(path, result, request.confirmedFolders)) {
@@ -1379,7 +1387,7 @@ export class FileTreeListingController {
   #applyWindow(
     path: string,
     result: WindowResult,
-    stamp: FetchStamp,
+    stamp: FetchStamp | undefined,
     confirmedFolders: ReadonlySet<string> | undefined,
     stale: boolean,
   ): void {
@@ -1456,7 +1464,7 @@ export class FileTreeListingController {
         void this.#loadWindow(child, 'first');
       }
     }
-    if (this.#isVisible(path)) this.#prefetchChildFolders(path);
+    if (!stale && this.#isVisible(path)) this.#prefetchChildFolders(path);
   }
 
   #publishLoading(): void {
@@ -1784,13 +1792,18 @@ export class FileTreeListingController {
     if (changed) this.#commit(next);
   }
 
-  #invalidate(paths: readonly string[], reason: 'change' | 'refresh' = 'refresh'): void {
+  #invalidate(
+    paths: readonly string[],
+    reason: 'change' | 'refused-check' | 'refresh' = 'refresh',
+  ): void {
     for (const path of paths) {
       const meta = this.#directory(path);
       const inflight = this.#inflight.get(path);
       if (inflight !== undefined && inflight.kind !== 'more') {
-        if (reason === 'change') inflight.changePending = true;
-        else inflight.rerun = true;
+        if (reason === 'change') inflight.change = 'announced';
+        else if (reason !== 'refused-check' || path !== '' || inflight.kind !== 'first')
+          inflight.rerun = true;
+        else if (inflight.change !== 'announced') inflight.change = 'unchecked';
         continue;
       }
       if (meta === undefined) continue;
