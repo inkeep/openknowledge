@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOCAL_DEVICE_SKILLS_PATH } from '@inkeep/openknowledge-core/local-api';
+import {
+  LOCAL_DEVICE_DETECTED_SKILLS_PATH,
+  LOCAL_DEVICE_SKILLS_PATH,
+  type LocalListPage,
+} from '@inkeep/openknowledge-core/local-api';
 import type { BrainSkill, BrainSkillsListSuccess } from '@inkeep/openknowledge-core/public-api';
 import { expect, test, vi } from 'vitest';
 import { createDeviceSkillsApi } from './device-skills-api.ts';
+import { MACHINE_STORE_BACKED_OPERATIONS_WITH_SKILL_STORES } from './local-server-api/machine-services.ts';
+import { buildProcedureRig } from './local-server-api/procedure-rig.test-helper.ts';
 import { readonlySkill, skillCopyFixture } from './skill-copy-fixture.test-helper.ts';
 
 vi.mock(import('node:fs'), async (importOriginal) => {
@@ -32,20 +38,33 @@ function skillReads(home: string) {
     .sort();
 }
 
-function installWriterPlugin(home: string) {
-  const installPath = join(home, '.claude/plugins/cache/team/eng/1.0.0');
-  mkdirSync(join(installPath, '.claude-plugin'), { recursive: true });
-  writeFileSync(
-    join(installPath, '.claude-plugin/plugin.json'),
-    JSON.stringify({ name: 'eng', version: '1.0.0' }),
-  );
+function installPlugins(home: string, installPaths: Readonly<Record<string, string>>) {
+  const installed = Object.entries(installPaths);
+  for (const [name, installPath] of installed) {
+    mkdirSync(join(installPath, '.claude-plugin'), { recursive: true });
+    writeFileSync(
+      join(installPath, '.claude-plugin/plugin.json'),
+      JSON.stringify({ name, version: '1.0.0' }),
+    );
+  }
+  mkdirSync(join(home, '.claude/plugins'), { recursive: true });
   writeFileSync(
     join(home, '.claude/plugins/installed_plugins.json'),
     JSON.stringify({
       version: 2,
-      plugins: { 'eng@team': [{ scope: 'user', installPath, version: '1.0.0' }] },
+      plugins: Object.fromEntries(
+        installed.map(([name, installPath]) => [
+          `${name}@team`,
+          [{ scope: 'user', installPath, version: '1.0.0' }],
+        ]),
+      ),
     }),
   );
+}
+
+function installWriterPlugin(home: string) {
+  const installPath = join(home, '.claude/plugins/cache/team/eng/1.0.0');
+  installPlugins(home, { eng: installPath });
   return readonlySkill(installPath, 'skills', 'writer', 'Upstream.');
 }
 
@@ -168,3 +187,99 @@ test.each([
     expect(await writer.json()).toMatchObject({ origin: { source: upstream }, modified: true });
   },
 );
+
+function detectedSkills(home: string) {
+  const { handle } = createDeviceSkillsApi({ home });
+  return async (suffix: string) => {
+    const response = await handle(
+      new Request(`https://local.example${LOCAL_DEVICE_DETECTED_SKILLS_PATH}${suffix}`),
+    );
+    assert.ok(response);
+    return response;
+  };
+}
+
+test('detected skills with long paths page through to the end on the cursors the list issues', async () => {
+  const home = skillCopyFixture();
+  const cache = join(home, '.claude/plugins/cache', 'long-marketplace-'.repeat(10));
+  const eng = join(cache, '日本語');
+  const ops = join(cache, '漢字');
+  installPlugins(home, { eng, ops });
+  const paths = [
+    readonlySkill(eng, 'skills', 'alpha'),
+    readonlySkill(eng, 'skills', 'writer', 'From eng.'),
+    readonlySkill(ops, 'skills', 'writer', 'From ops.'),
+  ];
+  const get = detectedSkills(home);
+  let cursor = '';
+  for (const path of paths) {
+    const response = await get(`?limit=1&includeTotalCount=true${cursor}`);
+    expect(response.status).toBe(200);
+    const page: LocalListPage<{ path: string }> = await response.json();
+    expect(page).toMatchObject({ items: [{ path }], totalCount: 3 });
+    cursor = page.nextCursor === null ? '' : `&cursor=${encodeURIComponent(page.nextCursor)}`;
+  }
+  expect(cursor).toBe('');
+});
+
+test('a detected skill cursor from a release before scoped cursors resumes after its path', async () => {
+  const home = skillCopyFixture();
+  const eng = join(home, 'eng');
+  const ops = join(home, 'ops-with-a-long-path-'.repeat(8));
+  installPlugins(home, { eng, ops });
+  const alpha = readonlySkill(eng, 'skills', 'alpha');
+  const beta = readonlySkill(ops, 'skills', 'beta');
+  const gamma = readonlySkill(ops, 'skills', 'gamma');
+  const get = detectedSkills(home);
+
+  const released = Buffer.from(JSON.stringify(alpha)).toString('base64url');
+  const second = await get(`?limit=1&includeTotalCount=true&cursor=${released}`);
+  expect(second.status).toBe(200);
+  const page: LocalListPage<{ path: string }> = await second.json();
+  expect(page).toMatchObject({ items: [{ path: beta }], totalCount: 3 });
+  assert.ok(page.nextCursor);
+
+  const third = await get(`?limit=1&cursor=${encodeURIComponent(page.nextCursor)}`);
+  expect(await third.json()).toMatchObject({ items: [{ path: gamma }], nextCursor: null });
+});
+
+async function globalSkillCursor(home: string) {
+  for (const name of ['release-checkers', 'zeta']) readonlySkill(home, '.agents/skills', name);
+  const page: BrainSkillsListSuccess = await (await deviceSkills(home)('?limit=1')).json();
+  return page.nextCursor;
+}
+
+async function projectDetectedSkillCursor(home: string) {
+  const listed = ['x', 'y'].map((name) => ({
+    name,
+    description: null,
+    path: join(home, 'project/.claude/skills', name),
+    hosts: ['claude'],
+    filePaths: ['SKILL.md'],
+    plugin: null,
+    outsideBrain: true,
+  }));
+  const { app } = buildProcedureRig({
+    contentDir: home,
+    skills: { detected: async () => listed },
+    storeBackedOperations: MACHINE_STORE_BACKED_OPERATIONS_WITH_SKILL_STORES,
+  });
+  const response = await app.fetch(
+    new Request('http://127.0.0.1/v1/local/detected-skills?limit=1'),
+  );
+  const page: LocalListPage<{ path: string }> = await response.json();
+  return page.nextCursor;
+}
+
+test.for([
+  ['the Global skill list', globalSkillCursor],
+  ["a project's detected skill list", projectDetectedSkillCursor],
+] as const)("the device's detected skill list refuses a cursor from %s", async ([, issue]) => {
+  const home = skillCopyFixture();
+  const cursor = await issue(home);
+  assert.ok(cursor);
+
+  const response = await detectedSkills(home)(`?cursor=${encodeURIComponent(cursor)}`);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: 'BAD_REQUEST' });
+});

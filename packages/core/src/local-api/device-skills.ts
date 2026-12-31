@@ -357,7 +357,7 @@ const listLocalDeviceDetectedSkills = procedure(
     operationId: 'local_device_detectedSkills_list',
     summary: 'List skills the device host detects outside Global',
     description:
-      "Lists the user-level skills a person's agents have on this computer that are not Global skills, mostly from agent plugins, reading the home folder each time. Pass back `nextCursor` as `cursor`; a malformed `cursor` answers `400`. `outsideBrain` is always true.",
+      "Lists the user-level skills a person's agents have on this computer that are not Global skills, mostly from agent plugins, reading the home folder each time. Pass back `nextCursor` as `cursor`; a malformed `cursor` answers `400`. Removing a skill between pages can leave out others with a similar path, so list again after a change. `outsideBrain` is always true.",
     tags,
   },
   {

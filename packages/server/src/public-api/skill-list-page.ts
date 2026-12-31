@@ -1,6 +1,6 @@
-import { encodeLocalListCursor, readLocalListCursor } from '@inkeep/openknowledge-core/local-api';
-import { PAGE_CURSOR_MAX_LENGTH } from '@inkeep/openknowledge-core/public-api';
+import { readLocalListCursor } from '@inkeep/openknowledge-core/local-api';
 import { z } from 'zod';
+import { keyedCursor } from '../bounded-list-cursor.ts';
 import { operationProblem } from '../brain-operation-error.ts';
 import { CURSOR_DIGEST_PATTERN, cursorDigest } from '../cursor-digest.ts';
 
@@ -24,22 +24,6 @@ export interface SkillNamePage {
 
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function skillCursor(brain: string, name: string): string {
-  const whole = encodeLocalListCursor([brain, name] satisfies SkillPosition);
-  if (whole.length <= PAGE_CURSOR_MAX_LENGTH) return whole;
-  const digest = cursorDigest(name);
-  const codePoints = Array.from(name);
-  const prefixed = (length: number) =>
-    encodeLocalListCursor([
-      brain,
-      codePoints.slice(0, length).join(''),
-      digest,
-    ] satisfies SkillPosition);
-  let length = codePoints.length - 1;
-  while (length > 1 && prefixed(length).length > PAGE_CURSOR_MAX_LENGTH) length -= 1;
-  return prefixed(length);
 }
 
 function namesAfter(sorted: readonly string[], position: SkillPosition): readonly string[] {
@@ -67,7 +51,7 @@ export function skillNamePage(
   return {
     names: page,
     nextCursor:
-      remaining.length > page.length && last !== undefined ? skillCursor(brain, last) : null,
+      remaining.length > page.length && last !== undefined ? keyedCursor([brain], last) : null,
     totalCount: sorted.length,
   };
 }

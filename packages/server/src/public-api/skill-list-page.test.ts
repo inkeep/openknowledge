@@ -74,16 +74,31 @@ describe('the brain skill list pages', () => {
     ]);
   });
 
+  test('walk very long ASCII and non-BMP names with bounded cursors', () => {
+    const emoji = (tail: string) => `${'🚀'.repeat(200)}${tail}`;
+    const veryLong = (tail: string) => `${'a'.repeat(3_500)}${tail}`;
+    const names = [veryLong('1'), veryLong('2'), emoji('a'), emoji('b')];
+    expect(walk('brain-1', () => names, 1)).toEqual([
+      [veryLong('1')],
+      [veryLong('2')],
+      [emoji('a')],
+      [emoji('b')],
+    ]);
+  });
+
   test('leave out the names starting with the carried part of a long name removed between pages, and repeat none', () => {
     const long = (tail: string) => `${'x'.repeat(240)}${tail}`;
-    const first = skillNamePage('brain-1', [long('a'), long('b'), long('c'), 'zz'], { limit: 2 });
-    expect(first.names).toEqual([long('a'), long('b')]);
+    const partlyAlike = `${'x'.repeat(80)}z`;
+    const names = ['aa', long('a'), long('b'), long('c'), partlyAlike, 'zz'];
+    const first = skillNamePage('brain-1', names, { limit: 3 });
+    expect(first.names).toEqual(['aa', long('a'), long('b')]);
     expect(
-      skillNamePage('brain-1', [long('a'), long('c'), 'zz'], {
-        cursor: first.nextCursor ?? undefined,
-        limit: 50,
-      }).names,
-    ).toEqual(['zz']);
+      skillNamePage(
+        'brain-1',
+        names.filter((name) => name !== long('b')),
+        { cursor: first.nextCursor ?? undefined, limit: 50 },
+      ).names,
+    ).toEqual([partlyAlike, 'zz']);
   });
 
   test('refuse a cursor issued for another brain, and one this list never issued, with 400', () => {

@@ -21,7 +21,6 @@ import {
   type LocalEndpointHandlerOutputs,
   type LocalEndpointInputs,
   localEndpointContract,
-  localListPage,
   readLocalListCursor,
 } from '@inkeep/openknowledge-core/local-api';
 import {
@@ -1627,22 +1626,27 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         ),
       },
       detectedSkills: {
-        list: deviceApi.detectedSkills.list.handler(({ input, errors }) => {
-          const read = readLocalListCursor(input.cursor, z.string());
-          if (read.kind === 'malformed')
-            throw errors.BAD_REQUEST({
-              message: 'This cursor is not a nextCursor from the detected skill list.',
-            });
-          const all = detected();
-          return {
-            ...localListPage(
-              all,
-              { after: read.after, limit: input.limit },
-              { position: ({ path }) => path, compare: (a, b) => (a < b ? -1 : a > b ? 1 : 0) },
-            ),
-            ...(input.includeTotalCount ? { totalCount: all.length } : {}),
-          };
-        }),
+        list: deviceApi.detectedSkills.list.handler(({ input, errors }) =>
+          runOperation(errors, async () => {
+            const byPath = new Map(detected().map((skill) => [skill.path, skill]));
+            const paths = [...byPath.keys()];
+            const releasedCursor = readLocalListCursor(input.cursor, z.string());
+            const releasedAfter = releasedCursor.kind === 'read' ? releasedCursor.after : undefined;
+            const { names, nextCursor } =
+              releasedAfter === undefined
+                ? skillNamePage('device-detected', paths, input)
+                : skillNamePage(
+                    'device-detected',
+                    paths.filter((path) => path > releasedAfter),
+                    { limit: input.limit },
+                  );
+            return {
+              items: names.flatMap((path) => byPath.get(path) ?? []),
+              nextCursor,
+              ...(input.includeTotalCount ? { totalCount: byPath.size } : {}),
+            };
+          }),
+        ),
         files: {
           get: deviceApi.detectedSkills.files.get.handler(({ input, errors }) =>
             runOperation(errors, async () => {

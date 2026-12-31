@@ -66,7 +66,7 @@ export function readKeyedListCursor<Lead extends readonly LeadValue[]>(
   };
 }
 
-function keyedCursor(lead: readonly LeadValue[], key: string): string {
+export function keyedCursor(lead: readonly LeadValue[], key: string): string {
   const whole = encodeLocalListCursor([...lead, key]);
   if (whole.length <= PAGE_CURSOR_MAX_LENGTH) return whole;
   const digest = cursorDigest(key);
