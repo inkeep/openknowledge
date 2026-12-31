@@ -959,8 +959,7 @@ test('names the server refused are asked for again when the arrow keys reach the
   await open('#/Overview.md', 'Overview.md');
   await toggleFolderByCaret('Archive');
   await expect.element(treeRow('Note-00.md')).toBeVisible();
-  const scroller = await treeScroller();
-  scroller.scrollTop = scroller.scrollHeight;
+  await scrollTreeBy(10_000);
   await expect.element(page.getByText('The next page is sealed.').first()).toBeVisible();
   await treeRow('Note-199.md').click();
   await pageIsOpen('Archive/Note-199.md');
@@ -974,7 +973,7 @@ test('names the server refused are asked for again when the arrow keys reach the
   }
   expect(asked).toBe(askedByScrolling);
 
-  scroller.scrollTop = 0;
+  await scrollTreeBy(-10_000);
   await treeRow('Note-00.md').click();
   await pageIsOpen('Archive/Note-00.md');
   await page.getByRole('button', { name: 'Overview.md', exact: true }).click();

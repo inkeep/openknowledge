@@ -60,8 +60,8 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
   {
     name: 'a code block begun in a point and taken back leaves the cursor behind its backticks',
     page: '- Above\n\nblue plum\n',
-    caretBefore: 'blue',
-    keys: '{ArrowLeft}{Enter}```{Enter}{Backspace}x',
+    caretBefore: 'Above',
+    keys: '{End}{Enter}```{Enter}{Backspace}x',
     becomes: '- Above\n- \\`\\`\\`x\n\nblue plum\n',
   },
   {
@@ -316,8 +316,8 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
 
 test('a code block begun on a line and taken back leaves the cursor behind its backticks', async () => {
   const editor = openPage('Above\n\nblue plum\n');
-  editor.commands.setTextSelection(textPosition(editor, 'blue'));
-  await userEvent.keyboard('{ArrowLeft}{Enter}```{Enter}');
+  editor.commands.setTextSelection(textPosition(editor, 'Above'));
+  await userEvent.keyboard('{End}{Enter}```{Enter}');
   expect(editor.isActive('codeBlock')).toBe(true);
   await userEvent.keyboard('{Backspace}x');
   expect(markdown.serialize(editor.getJSON())).toBe('Above\n\n\\`\\`\\`x\n\nblue plum\n');
