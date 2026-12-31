@@ -1786,6 +1786,44 @@ describe('createAssetWriter', () => {
     ]);
   });
 
+  test('a dropped file truncated before or during staging is refused as a file that could not be read and cleaned up', async () => {
+    const shrankWarning = [{ operation: 'stage', cause: 'source-changed' }, expect.any(String)];
+    const largeJson = Buffer.from(JSON.stringify({ data: 'a'.repeat(1024 * 1024) }));
+    const source = droppedFile('data.json', largeJson);
+    const base = createAssetPublisher();
+
+    const result = await writer({
+      publish(request) {
+        if (request.source.kind !== 'file') throw new Error('expected a file');
+        const handle = request.source.handle;
+        const read = handle.createReadStream.bind(handle);
+        handle.createReadStream = (options) => {
+          const stream = read(options);
+          stream.once('data', () => {
+            writeFileSync(source, '{"done":true}');
+          });
+          return stream;
+        };
+        return base.publish(request);
+      },
+    }).write(BRAIN, dropRequest(source, 'data.json'));
+
+    expect(result).toEqual({ ok: false, reason: 'unreadable' });
+    expect(log.warn.mock.calls).toEqual([shrankWarning]);
+    expect(readdirSync(join(folder, 'notes'))).toEqual([]);
+    expect(handoffs).toEqual([]);
+
+    const shrunk = droppedFile('shrunk.json', Buffer.from('{"status":"before"}'));
+    const shrunkResult = await writer(
+      changingSourceBeforeCopy(() => truncateSync(shrunk, 4)),
+    ).write(BRAIN, dropRequest(shrunk, 'shrunk.json'));
+
+    expect(shrunkResult).toEqual({ ok: false, reason: 'unreadable' });
+    expect(log.warn.mock.calls).toEqual([shrankWarning, shrankWarning]);
+    expect(readdirSync(join(folder, 'notes'))).toEqual([]);
+    expect(handoffs).toEqual([]);
+  });
+
   test('a dropped file swapped for other bytes after the checks still copies the file that was checked', async () => {
     const source = droppedFile('photo.jpg', JPEG);
     const swap = join(root, 'swap.md');

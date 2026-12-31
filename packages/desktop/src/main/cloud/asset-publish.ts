@@ -85,7 +85,11 @@ interface PublishedAssetFile {
   readonly inode: FileId;
 }
 
-export type AssetPublishRefusal = 'path-escape' | 'folder-missing' | 'names-exhausted';
+export type AssetPublishRefusal =
+  | 'path-escape'
+  | 'folder-missing'
+  | 'names-exhausted'
+  | 'unreadable';
 
 export type AssetPublishResult =
   | (PublishedAssetFile & { readonly kind: 'published'; readonly fallback: boolean })
@@ -265,13 +269,21 @@ export function createAssetPublisher(deps: AssetPublisherDeps = {}): AssetPublis
       }
       const dirAbs = dirname(stagingAbs);
 
-      let staged: StagedFile;
+      let staged: StagedFile | 'source-changed';
       try {
         tracedMkdirSync(dirAbs, { recursive: true });
         staged = await stage(request.source, stagingAbs, keepDownloadMark, syncFile);
       } catch (err) {
         unlinkStaging(stagingAbs);
         return diskRefusal('stage', err);
+      }
+      if (staged === 'source-changed') {
+        unlinkStaging(stagingAbs);
+        log.warn(
+          { operation: 'stage', cause: 'source-changed' },
+          'a dropped file shrank before it was fully copied',
+        );
+        return { kind: 'refused', reason: 'unreadable' };
       }
       try {
         return await publishStaged(
@@ -354,7 +366,7 @@ async function stage(
   stagingAbs: string,
   keepDownloadMark: (source: AssetPublishSource, stagingAbs: string) => Promise<void>,
   syncFile: (abs: string) => Promise<void>,
-): Promise<StagedFile> {
+): Promise<StagedFile | 'source-changed'> {
   const hash = createHash('sha256');
   await pipeline(
     sourceBytes(source),
@@ -369,6 +381,7 @@ async function stage(
   await keepDownloadMark(source, stagingAbs);
   await syncFile(stagingAbs);
   const info = await lstat(stagingAbs, { bigint: true });
+  if (source.kind === 'file' && info.size !== BigInt(source.size)) return 'source-changed';
   return {
     abs: stagingAbs,
     sha256: hash.digest('hex'),

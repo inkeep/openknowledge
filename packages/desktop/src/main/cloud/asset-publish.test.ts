@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
+  type BigIntStats,
   existsSync,
+  fstatSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -14,9 +16,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { type FileHandle, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { ATOMIC_TEMP_PATH_RE } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createAssetPublisher } from './asset-publish.ts';
@@ -445,8 +447,12 @@ describe('createAssetPublisher', () => {
     const fileHandle = Object.getPrototypeOf(probe) as { sync(): Promise<void> };
     await probe.close();
     const realSync = fileHandle.sync;
+    const synced: string[] = [];
+    const statId = (stats: BigIntStats) =>
+      `${stats.isFile() ? 'file' : 'directory'}:${stats.dev}:${stats.ino}`;
     const flushes: string[] = [];
-    const spy = vi.spyOn(fileHandle, 'sync').mockImplementation(function (this: unknown) {
+    const spy = vi.spyOn(fileHandle, 'sync').mockImplementation(function (this: FileHandle) {
+      synced.push(statId(fstatSync(this.fd, { bigint: true })));
       flushes.push(existsSync(target) ? 'after the name landed' : 'before the name landed');
       return realSync.call(this);
     });
@@ -460,6 +466,9 @@ describe('createAssetPublisher', () => {
 
       expect(result).toMatchObject({ kind: 'published', relPath: 'nested/deeper/photo.png' });
       expect(readFileSync(target)).toEqual(PNG);
+      const fileId = statId(statSync(target, { bigint: true }));
+      const dirId = statId(statSync(dirname(target), { bigint: true }));
+      expect(synced).toEqual(process.platform === 'win32' ? [fileId] : [fileId, dirId]);
       expect(flushes).toEqual(
         process.platform === 'win32'
           ? ['before the name landed']

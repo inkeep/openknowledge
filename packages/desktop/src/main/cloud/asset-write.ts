@@ -205,6 +205,7 @@ const PUBLISH_REFUSALS = {
   'path-escape': { ok: false, reason: 'path-escape' },
   'folder-missing': { ok: false, reason: 'folder-missing' },
   'names-exhausted': { ok: false, reason: 'name-refused', nameReason: 'collision-exhausted' },
+  unreadable: { ok: false, reason: 'unreadable' },
   disk: { ok: false, reason: 'disk' },
 } as const satisfies Record<AssetPublishRefusal | 'disk', CloudAssetWriteResult>;
 
