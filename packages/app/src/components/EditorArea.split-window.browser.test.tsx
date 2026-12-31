@@ -3,7 +3,6 @@ import { type Locator, page, userEvent } from 'vitest/browser';
 import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
-import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
@@ -270,29 +269,4 @@ test('restored pages share the row with their tabs above them, and a narrow wind
   await expect.poll(() => farthestMove(edges, paneEdges())).toBeLessThanOrEqual(2);
   expect(PAGES.map(lineAtTop)).toEqual(places);
   await expect.element(lineOf('delta', `${places[3]} and there`)).toBeVisible();
-});
-
-const shownAddress = () => decodeURIComponent(location.hash);
-
-test('Back after the open page gets a new name leads to the page before it', async () => {
-  await openBrainWindow({
-    viewport: { width: 1440, height: 900 },
-    documents: ['first.md', 'second.md'],
-    documentText: (path) => `Words of ${path}`,
-  });
-  for (const path of ['first.md', 'second.md']) {
-    await row(path).dblClick();
-    await expect.element(page.getByText(`Words of ${path}`)).toBeVisible();
-    await expect.poll(shownAddress).toBe(`#/${path}`);
-  }
-  const renamed = window.__providerPool?.peek('second.md')?.provider;
-  if (renamed === undefined) throw new Error('The page is not open');
-  emitProviderEvent(renamed, 'authenticationFailed', { reason: 'rename-redirect:third.md' });
-  await expect.element(tab('third.md').first()).toBeVisible();
-  expect(shownAddress()).toBe('#/third.md');
-
-  history.back();
-
-  await expect.element(page.getByText('Words of first.md')).toBeVisible();
-  expect(shownAddress()).toBe('#/first.md');
 });

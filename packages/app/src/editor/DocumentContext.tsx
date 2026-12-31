@@ -137,6 +137,7 @@ import {
   createClientRemovalReconciler,
   type LocalRemovalReconciliation,
   type LocalRenameReconciliation,
+  type RenamedTabRouteWrite,
   type SidebarActivationKind,
 } from './client-removal-reconciliation';
 import { commitFocusedDiagramEdit } from './components/focused-diagram-edit';
@@ -408,8 +409,7 @@ interface CloseTabsOptions {
   force?: boolean;
 }
 
-type RouteWrite = 'push' | 'replace';
-type RemappedTabRouteWrite = RouteWrite | 'replace-or-keep';
+type RemappedTabRouteWrite = RenamedTabRouteWrite | 'replace-or-keep';
 
 interface RemapTabOptions {
   openRoute?: string;
@@ -552,7 +552,7 @@ function resolvedTargetForTabId(
 function remappedTabHashWrite(
   routeWrite: RemappedTabRouteWrite,
   routeFollowsMovedTab: boolean,
-): RouteWrite | 'keep' {
+): RenamedTabRouteWrite | 'keep' {
   switch (routeWrite) {
     case 'push':
       return 'push';
@@ -1065,7 +1065,7 @@ export function DocumentProvider({
   function syncPoolToWorkspace(
     nextWorkspace: EditorWorkspaceState,
     updateHash = false,
-    hashWrite: RouteWrite = 'push',
+    hashWrite: RenamedTabRouteWrite = 'push',
   ) {
     const p = collabUrl === null ? null : currentPool();
     publishOpenPaths(documentPathsForTabs(flattenWorkspaceTabs(nextWorkspace)));
@@ -1250,7 +1250,7 @@ export function DocumentProvider({
   function commitWorkspace(
     nextWorkspace: EditorWorkspaceState,
     updateHash = false,
-    hashWrite: RouteWrite = 'push',
+    hashWrite: RenamedTabRouteWrite = 'push',
     activation: SidebarActivationKind | 'visit' = 'deliberate',
     fileTreeOpen?: { row: HTMLElement; documentPath: string; tabId: string },
   ) {
@@ -1595,6 +1595,7 @@ export function DocumentProvider({
     renamed: readonly RenamedDocMapping[],
     renamedFolders: readonly { fromPath: string; toPath: string }[],
     renamedAssets: readonly { fromPath: string; toPath: string }[],
+    routeWrite: RenamedTabRouteWrite,
     sidebarActivation: SidebarActivationKind,
   ) {
     markTabSessionClosedDuringRestore();
@@ -1606,10 +1607,12 @@ export function DocumentProvider({
         remapOpenTabs(order, renamed, renamedFolders, renamedAssets),
       );
     }
+    const focusedTabId = focusedPane(workspaceRef.current).activeTabId;
+    const focusedTabRenamed = focusedTabId !== null && renameTabId(focusedTabId) !== focusedTabId;
     commitTabRemap(
       renameTabId,
       { preservePreview: renamedFolders.length > 0, sidebarActivation },
-      'replace',
+      focusedTabRenamed ? routeWrite : 'push',
     );
   }
 
@@ -1978,8 +1981,8 @@ export function DocumentProvider({
         p.open(documentPath);
         p.setActive(documentPath);
       },
-      remapTabs: ({ renamed, renamedFolders, renamedAssets, sidebarActivation }) =>
-        remapTabsForRename(renamed, renamedFolders, renamedAssets, sidebarActivation),
+      remapTabs: ({ renamed, renamedFolders, renamedAssets, routeWrite, sidebarActivation }) =>
+        remapTabsForRename(renamed, renamedFolders, renamedAssets, routeWrite, sidebarActivation),
       closeTabs: (tabIds) => closeTabsAcrossPanes(tabIds, { force: true }),
       currentTabMountKey: (tabId) => keyedRef.current.mountKeys.get(tabId),
       arrivedChangeActivation,

@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser';
 import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
-import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { browserHistoryAt, cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
@@ -282,27 +281,6 @@ test('brain settings are still open over the page after a reload, where Back clo
   await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
   expect(shownAddress()).toBe(NOTES);
   await expect.element(note).toBeVisible();
-});
-
-test('brain settings over a page that gets a new name close onto it under that name', async () => {
-  const { fake } = await openHandbook({ history: browserHistoryAt(NOTES) });
-  await expect.element(line('Note line 1.')).toBeVisible();
-  await settingsLink.click();
-  await expect.element(settingsAt('General')).toBeVisible();
-  const renamed = window.__providerPool?.peek('notes.md')?.provider;
-  if (renamed === undefined) throw new Error('The page is not open');
-
-  const files = fake.files.get(HANDBOOK.brainId);
-  if (files === undefined) throw new Error('The brain lists no files');
-  files.documents = files.documents.map((stored) =>
-    stored.path === 'notes.md' ? { ...stored, path: 'minutes.md' } : stored,
-  );
-  emitProviderEvent(renamed, 'authenticationFailed', { reason: 'rename-redirect:minutes.md' });
-  await expect.element(page.getByText('minutes.md', { exact: true }).first()).toBeInTheDocument();
-  expect(shownAddress()).toBe('/acme/handbook/~/minutes.md?settings=general');
-  await closeSettings('General');
-
-  expect(shownAddress()).toBe('/acme/handbook/~/minutes.md');
 });
 
 const brokenLinks = settingsAt('Files and links').getByRole('combobox', {

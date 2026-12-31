@@ -12,7 +12,7 @@ import { getVisibleEditorForDoc, subscribeEditorRegistry } from '@/editor/active
 import { FULL_PAGE_CM_HOST_SELECTORS } from '@/editor/document-scrollports';
 import { runScrollNavigation } from '@/editor/scroll-restore-coordination';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import { currentRoute, subscribeAddress } from '@/lib/app-route';
+import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { hashFromDocPath, isSameHash, navigateToHash } from '@/lib/doc-hash';
 import { toast } from '@/lib/toast';
 import type { PropertyPlace } from './property-address';
@@ -152,7 +152,7 @@ export function revealComment(input: CommentRevealInput): void {
     settled = true;
     if (landedAt === null) input.onGiveUp?.();
     unsubscribe();
-    unsubscribeAddress();
+    unsubscribeRoute();
     unsubscribeSelection?.();
     window.clearInterval(ticker);
     window.clearTimeout(deadline);
@@ -164,7 +164,7 @@ export function revealComment(input: CommentRevealInput): void {
     if (Date.now() - landedAt >= SETTLE_MS) stop();
   };
   const route = currentRoute();
-  const unsubscribeAddress = subscribeAddress(() => {
+  const unsubscribeRoute = subscribeRoute(() => {
     if (!isSameHash(currentRoute(), route)) stop();
   });
   const unsubscribe = subscribeEditorRegistry(tick);
