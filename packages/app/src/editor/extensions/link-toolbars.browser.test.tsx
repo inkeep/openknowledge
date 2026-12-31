@@ -1015,15 +1015,13 @@ test('Copy link in the open wiki link toolbar follows Undo of an edit', async ()
   );
 
   await page.getByText('Orders', { exact: true }).click();
-  useControlledTime();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('combobox', { name: /^Page/ }).fill('Tickets');
-  await advanceTime(HOVER_CLOSE_DELAY);
-  vi.useRealTimers();
   await userEvent.keyboard('{Enter}');
   expect(saved()).toBe('Order [[Tickets]] today.\n');
-  await expect.element(page.getByRole('dialog', { name: /Tickets$/ })).toBeVisible();
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await page.elementLocator(editor.view.dom).getByText('Tickets', { exact: true }).click();
+  await expect.element(page.getByRole('dialog', { name: /Tickets$/ })).toBeVisible();
   await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
   expect(saved()).toBe(original);
   await page.getByRole('button', { name: 'Copy link' }).click();

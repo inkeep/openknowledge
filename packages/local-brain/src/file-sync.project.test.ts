@@ -1395,6 +1395,36 @@ async function noteWhileNewFilesComeIn(
   return seen;
 }
 
+function keepReadingAttachments({
+  begin,
+  until,
+  signal,
+}: {
+  readonly begin?: () => void;
+  readonly until: () => boolean;
+  readonly signal: AbortSignal;
+}): void {
+  const { reconcile } = LocalAssetLane.prototype;
+  vi.spyOn(LocalAssetLane.prototype, 'reconcile').mockImplementationOnce(async function (
+    this: LocalAssetLane,
+    skip,
+    scope,
+    betweenFolders,
+  ) {
+    let foldersReached = 0;
+    return reconcile.call(this, skip, scope, async () => {
+      await betweenFolders?.();
+      foldersReached += 1;
+      if (foldersReached === 1) return;
+      if (foldersReached === 2) begin?.();
+      while (!until() && !signal.aborted) {
+        await setImmediate();
+        await betweenFolders?.();
+      }
+    });
+  });
+}
+
 const FOLDER_IN_THE_MIDDLE = Object.fromEntries([
   ['a-note.md', '# Note\n'],
   ...Array.from({ length: 20 }, (_, i) => [`m/folder-${i}/page.md`, `# Page ${i}\n`]),
@@ -1680,23 +1710,12 @@ describe.each([
     await f.runtime.files.reconcile();
     const ended: string[] = [];
     let saving: ReturnType<typeof agentSaves> | undefined;
-    const reconcile = LocalAssetLane.prototype.reconcile;
-    vi.spyOn(LocalAssetLane.prototype, 'reconcile').mockImplementationOnce(async function (
-      this: LocalAssetLane,
-      skip,
-      scope,
-      betweenFolders,
-    ) {
-      let foldersReached = 0;
-      return reconcile.call(this, skip, scope, async () => {
-        await betweenFolders?.();
-        if (++foldersReached === 1) return;
-        saving ??= agentSaves(f, note, text).finally(() => ended.push('save'));
-        while (ended.length === 0 && !signal.aborted) {
-          await setImmediate();
-          await betweenFolders?.();
-        }
-      });
+    keepReadingAttachments({
+      begin: () => {
+        saving = agentSaves(f, note, text).finally(() => ended.push('save'));
+      },
+      until: () => ended.length > 0,
+      signal,
     });
 
     await f.runtime.files.reconcile().finally(() => ended.push('pass'));
@@ -1788,7 +1807,9 @@ test.each(['renamed', 'deleted'] as const)(
   },
 );
 
-test('a request is answered during a pass once its own changes are on disk, while somebody else keeps typing', async () => {
+test('a request is answered during a pass once its own changes are on disk, while somebody else keeps typing', async ({
+  signal,
+}) => {
   const f = await openFolder(FOLDER_IN_THE_MIDDLE);
   const text = '# Note\n\nSaved by an agent.\n';
   const ended: string[] = [];
@@ -1797,12 +1818,12 @@ test('a request is answered during a pass once its own changes are on disk, whil
   let typing: Promise<void> | undefined;
   onceTheWalkReaches(f, {
     m: () => {
+      keepReadingAttachments({ until: () => ended.length > 0, signal });
       asking = (async () => {
         await f.writeThroughApp(storedDocumentPath('a-note.md'), text);
         const reached = await f.runtime.files.committedReachesDisk(30_000);
-        ended.push('request');
         return { reached, fileWhenAnswered: await f.read('a-note.md') };
-      })();
+      })().finally(() => ended.push('request'));
       typing = (async () => {
         for (let key = 0; isPassing; key++) {
           await f.writeThroughApp(storedDocumentPath('m/folder-3/page.md'), `# Page\n\n${key}\n`);

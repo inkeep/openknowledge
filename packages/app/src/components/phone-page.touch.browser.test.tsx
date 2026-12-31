@@ -222,6 +222,9 @@ test('on a phone with two panes, plus twice still opens two empty pages', async 
 
   await page.viewport(PHONE.width, PHONE.height);
   await expect.element(page.getByRole('combobox', { name: 'Editor pane' })).toBeVisible();
+  await expect
+    .element(page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }))
+    .toBeVisible();
   await tap(newTab);
   await expect.element(emptyPage).toBeVisible();
   expect(tabs(), 'two pages and one empty page').toHaveLength(3);
