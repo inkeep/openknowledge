@@ -20,13 +20,20 @@ import type { AgentsDockOrder } from './terminal-dock-memory';
 import type { TerminalShutdownSession } from './terminal-manager';
 
 class TerminalTabSet {
-  readonly id = randomUUID();
-  readonly writers = new WeakSet<SendableWebContents>();
+  readonly restored = new Map<string, OkTerminalRestartSnapshot['tabs']>();
+  readonly submitted = new WeakMap<SendableWebContents, OkTerminalRestartSnapshot['tabs']>();
   readonly running = new Set<number>();
   readonly tabs: OkTerminalRestartSnapshot['tabs'];
 
   constructor(snapshot: OkTerminalRestartSnapshot) {
     this.tabs = snapshot.tabs;
+  }
+
+  tabsOf(writer: SendableWebContents, restoreId: string | undefined) {
+    return (
+      this.submitted.get(writer) ??
+      (restoreId === undefined ? undefined : this.restored.get(restoreId))
+    );
   }
 }
 
@@ -35,8 +42,10 @@ const savedTabSets = new WeakMap<OkTerminalRestartSnapshot, TerminalTabSet>();
 export function snapshotForRestore(snapshot: OkTerminalRestartSnapshot): OkTerminalRestartSnapshot {
   if (snapshot.tabs.length === 0) return snapshot;
   const group = savedTabSets.get(snapshot) ?? new TerminalTabSet(snapshot);
+  const restoreId = randomUUID();
+  group.restored.set(restoreId, snapshot.tabs);
   savedTabSets.set(snapshot, group);
-  return { ...snapshot, restoreId: group.id };
+  return { ...snapshot, restoreId };
 }
 
 interface CommitTerminalDockStateInput {
@@ -60,12 +69,11 @@ export function commitTerminalDockState({
   const retained = getTerminalDockState(current, stateKey);
   let group = savedTabSets.get(retained.terminalSnapshot);
   const submitted = update.terminalSnapshot;
+  const writerTabs = snapshotWriter && group?.tabsOf(snapshotWriter, submitted?.restoreId);
   const shared =
-    snapshotWriter &&
     submitted &&
-    group &&
-    (group.writers.has(snapshotWriter) || submitted.restoreId === group.id) &&
-    (isDeepStrictEqual(submitted.tabs, group.tabs) ||
+    writerTabs &&
+    (isDeepStrictEqual(submitted.tabs, writerTabs) ||
       isDeepStrictEqual(submitted.tabs, retained.terminalSnapshot.tabs));
   const next = setTerminalDockState(current, stateKey, {
     ...retained,
@@ -86,7 +94,7 @@ export function commitTerminalDockState({
   const { terminalSnapshot } = getTerminalDockState(state, stateKey);
   if (snapshotWriter && submitted) {
     if (!shared || !group) group = new TerminalTabSet(terminalSnapshot);
-    group.writers.add(snapshotWriter);
+    group.submitted.set(snapshotWriter, submitted.tabs);
   }
   if (group) savedTabSets.set(terminalSnapshot, group);
   return { state, result: { ok: true } };
@@ -113,7 +121,7 @@ export function rememberAgentsOrder(
 export type TerminalTabShutdownState = Pick<
   TerminalShutdownSession,
   'initialCwd' | 'cwd' | 'programRunning'
->;
+> & { readonly submittedCwd?: string };
 
 export function shutdownStateByStateKey(
   sessions: readonly TerminalShutdownSession[],
@@ -123,9 +131,11 @@ export function shutdownStateByStateKey(
   for (const { owner, scope, ordinal, initialCwd, cwd, programRunning } of sessions) {
     if (scope === null) continue;
     const { terminalSnapshot } = getTerminalDockState(current, scope);
-    if (!savedTabSets.get(terminalSnapshot)?.writers.has(owner)) continue;
+    const submitted = savedTabSets.get(terminalSnapshot)?.submitted.get(owner);
+    if (!submitted) continue;
+    const submittedCwd = submitted.find((tab) => tab.ordinal === ordinal)?.cwd;
     const byOrdinal = byStateKey.get(scope) ?? new Map<number, TerminalTabShutdownState>();
-    byOrdinal.set(ordinal, { initialCwd, cwd, programRunning });
+    byOrdinal.set(ordinal, { initialCwd, cwd, programRunning, submittedCwd });
     byStateKey.set(scope, byOrdinal);
   }
   return byStateKey;
@@ -175,7 +185,7 @@ export function commitTerminalShutdownState({
               : launch;
           const keepFolder =
             ended.cwd === null ||
-            (original && tab.cwd !== original.cwd && stayedInFolder(ended.initialCwd, ended.cwd));
+            (tab.cwd !== ended.submittedCwd && stayedInFolder(ended.initialCwd, ended.cwd));
           return {
             ...rest,
             ...(keepFolder ? {} : { cwd: ended.cwd }),

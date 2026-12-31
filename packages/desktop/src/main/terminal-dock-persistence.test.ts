@@ -1,8 +1,13 @@
+import type {
+  OkTerminalRestartSnapshot,
+  OkTerminalRestartTab,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, test, vi } from 'vitest';
 import {
   type AppState,
   emptyState,
   getTerminalDockState,
+  normalizeTerminalRestartSnapshot,
   parseAppState,
   setTerminalDockState,
 } from './state-store';
@@ -198,6 +203,57 @@ describe('shutdownStateByStateKey', () => {
     programRunning: owner === second ? true : null,
   });
 
+  function restorableTerminal(tab: Pick<OkTerminalRestartTab, 'cwd' | 'launch'>) {
+    let current = setTerminalDockState(emptyState(), project, {
+      terminalVisible: true,
+      agentPanelVisible: false,
+      terminalSnapshot: {
+        tabs: [
+          { ordinal: 1, customLabel: null, ...tab },
+          { ordinal: 2, customLabel: null },
+        ],
+        activeOrdinal: 1,
+      },
+    });
+    const saved = () => getTerminalDockState(current, project).terminalSnapshot;
+    const restore = () => {
+      const owner = { send() {} };
+      const snapshot = snapshotForRestore(saved());
+      const save = (edit: Partial<OkTerminalRestartSnapshot> = {}) => {
+        const { restoreId, ...submitted } = { ...snapshot, ...edit };
+        const committed = commitTerminalDockState({
+          current,
+          stateKey: project,
+          update: {
+            terminalSnapshot: { ...normalizeTerminalRestartSnapshot(submitted), restoreId },
+          },
+          snapshotWriter: owner,
+          save: () => true,
+        });
+        expect(committed.result.ok).toBe(true);
+        current = committed.state;
+      };
+      const close = (initialCwd: string, cwd: string, programRunning: boolean | null = null) => {
+        const byOrdinal = shutdownStateByStateKey(
+          [{ owner, scope: project, ordinal: 1, initialCwd, cwd, programRunning }],
+          current,
+        ).get(project);
+        if (!byOrdinal?.has(1)) throw new Error('restored owner lost write access');
+        const closed = commitTerminalShutdownState({
+          current,
+          stateKey: project,
+          byOrdinal,
+          save: () => true,
+        });
+        expect(closed.result.ok).toBe(true);
+        current = closed.state;
+      };
+      save();
+      return { tabs: snapshot.tabs, save, close };
+    };
+    return { saved, restore };
+  }
+
   test('accepts only the current writer for each brain, independent of the order of shutdown reports', () => {
     let state = submit(emptyState(), project, first, 'Old');
     state = submit(state, other, first, 'Separate');
@@ -254,26 +310,19 @@ describe('shutdownStateByStateKey', () => {
     ).toBe(false);
   });
 
-  test('a shell starting in the project instead of a missing folder replaces the obsolete folder', () => {
-    const current = commitTerminalDockState({
-      current: emptyState(),
-      stateKey: project,
-      update: {
-        terminalSnapshot: {
-          tabs: [{ ordinal: 1, customLabel: null, cwd: '/gone' }],
-          activeOrdinal: 1,
-        },
-      },
-      snapshotWriter: first,
-      save: () => true,
-    }).state;
-    const { state } = commitTerminalShutdownState({
-      current,
-      stateKey: project,
-      byOrdinal: new Map([[1, { initialCwd: project, cwd: project, programRunning: null }]]),
-      save: () => true,
-    });
-    expect(getTerminalDockState(state, project).terminalSnapshot.tabs[0].cwd).toBe(project);
+  test.each([
+    ['was never left', []],
+    ['was left and returned to', ['/elsewhere', '/gone']],
+  ])('a shell starting in the project replaces a missing folder that %s', (_label, visited) => {
+    const terminal = restorableTerminal({ cwd: '/gone' });
+    let folder = '/gone';
+    for (const next of visited) {
+      terminal.restore().close(folder, next);
+      folder = next;
+    }
+    expect(terminal.saved().tabs[0].cwd).toBe('/gone');
+    terminal.restore().close(project, project);
+    expect(terminal.saved().tabs[0].cwd).toBe(project);
   });
 
   test('restoring identical tabs keeps both writers eligible until a different tab set is saved', () => {
@@ -311,6 +360,67 @@ describe('shutdownStateByStateKey', () => {
 
     const replaced = submit(afterClose, project, first, 'Changed');
     expect(shutdownStateByStateKey([report(second, project)], replaced).size).toBe(0);
+  });
+
+  test.each([
+    ['returns to the original folder', '/a', 'closes last'],
+    [
+      'returns to the original folder after the unchanged sibling closes first',
+      '/a',
+      'closes first',
+    ],
+    [
+      'returns to the original folder before the sibling selects another tab',
+      '/a',
+      'selects another tab',
+    ],
+    [
+      'returns to the original folder before the sibling saves after a reload',
+      '/a',
+      'saves after a reload',
+    ],
+    ['moves to a third folder', '/c', 'closes last'],
+  ])(
+    'a sibling that stayed put does not overwrite a window that %s',
+    (_label, destination, sibling) => {
+      const terminal = restorableTerminal({ cwd: '/a' });
+      terminal.restore().close('/a', '/b');
+
+      const mover = terminal.restore();
+      const stayer = terminal.restore();
+      expect(stayer.tabs[0].cwd).toBe('/b');
+      if (sibling === 'closes first') stayer.close('/b', '/b');
+      mover.close('/b', destination);
+      expect(terminal.saved().tabs[0].cwd).toBe(destination);
+      terminal.restore();
+      if (sibling === 'selects another tab') {
+        stayer.save({ activeOrdinal: 2 });
+        expect(terminal.saved().activeOrdinal).toBe(2);
+      }
+      if (sibling === 'saves after a reload') stayer.save({ restoreId: undefined });
+      expect(terminal.saved().tabs[0].cwd).toBe(destination);
+      if (sibling !== 'closes first') stayer.close('/b', '/b');
+      expect(terminal.saved().tabs[0].cwd).toBe(destination);
+    },
+  );
+
+  test('dismissing Run Again is saved even when another window was restored without it', () => {
+    const launch = { kind: 'cli', cli: 'claude' } as const;
+    const terminal = restorableTerminal({ cwd: project, launch });
+    const idle = terminal.restore();
+    const running = terminal.restore();
+    idle.close(project, project, false);
+    expect(terminal.restore().tabs[0]).not.toHaveProperty('launch');
+    running.close(project, project, true);
+
+    const dismissing = terminal.restore();
+    expect(dismissing.tabs[0].launch).toEqual(launch);
+    dismissing.save({
+      tabs: dismissing.tabs.map(({ launch: _dismissed, ...tab }) => tab),
+    });
+    expect(terminal.saved().tabs[0]).not.toHaveProperty('launch');
+    dismissing.close(project, project);
+    expect(terminal.saved().tabs[0]).not.toHaveProperty('launch');
   });
 
   test.each([true, false])(
