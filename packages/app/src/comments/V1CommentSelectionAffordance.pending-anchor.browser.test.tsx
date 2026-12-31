@@ -179,6 +179,7 @@ test('setting aside an unreadable selection draft returns focus to its composer,
   editor.view.focus();
   const modifier = isMacOS() ? 'Meta' : 'Control';
   await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
+  await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
   const action = await screen.findByRole('button', { name: 'Set draft aside' });
   act(() => action.focus());
   await userEvent.keyboard('{Enter}');

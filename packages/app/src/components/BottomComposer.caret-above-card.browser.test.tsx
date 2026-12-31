@@ -5,6 +5,7 @@ import { publishedAskComposerHeightPx } from '@/editor/ask-composer-inset';
 import { CARET_REVEAL_GAP_PX } from '@/editor/caret-reveal';
 import { FULL_PAGE_CM_HOST_SELECTORS, SCROLL_PIN_SLACK_PX } from '@/editor/document-scrollports';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
+import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { type EditorModeValue, persistMode } from '@/editor/use-editor-mode';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
@@ -352,6 +353,7 @@ async function openFile(surface: Surface): Promise<void> {
 
 describe('the line you are on stays above Ask AI as its box grows and as it opens again', () => {
   test('in Markdown, visual and source, where the end key and a drag respect it too', async () => {
+    layOutEveryBlock();
     const { visual, source } = SURFACES;
     await openWindow('wysiwyg', [visual.file]);
     await openFile(visual);

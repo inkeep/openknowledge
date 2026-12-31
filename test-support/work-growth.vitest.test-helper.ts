@@ -1,5 +1,5 @@
 import type { Session } from 'node:inspector/promises';
-import { expect, onTestFinished } from 'vitest';
+import { expect, onTestFailed, onTestFinished } from 'vitest';
 
 interface WorkSample<T> {
   work: number;
@@ -38,15 +38,13 @@ function cpuMicrosOver(read: () => unknown, reads: number): number {
   return user + system;
 }
 
-function medianCpuMicros(read: () => unknown): number {
-  const shortestSample = threadClockStepMicros() * clockStepsPerSample;
-  for (let reads = 1; ; reads *= 2) {
-    if (cpuMicrosOver(read, reads) < shortestSample) continue;
-    const samples = Array.from({ length: 5 }, () => cpuMicrosOver(read, reads)).sort(
-      (a, b) => a - b,
-    );
-    if (samples[2] >= shortestSample) return samples[2] / reads;
-  }
+function readsForSample(read: () => unknown, reads: number, shortestSample: number): number {
+  while (cpuMicrosOver(read, reads) < shortestSample) reads *= 2;
+  return reads;
+}
+
+function medianOfFive(values: number[]): number {
+  return values.sort((a, b) => a - b)[2];
 }
 
 export function cpuTimeGrowth(
@@ -54,11 +52,32 @@ export function cpuTimeGrowth(
   readLarge: () => unknown,
   readsPerSmallSample: number,
 ): number {
-  const smallWork =
-    medianCpuMicros(() => {
-      for (let i = 0; i < readsPerSmallSample; i++) readSmall();
-    }) / readsPerSmallSample;
-  return medianCpuMicros(readLarge) / smallWork;
+  let shortestSample = threadClockStepMicros() * clockStepsPerSample;
+  let smallReads = readsForSample(readSmall, readsPerSmallSample, shortestSample);
+  let largeReads = readsForSample(readLarge, 1, shortestSample);
+  for (;;) {
+    const pairs = Array.from({ length: 5 }, () => ({
+      small: cpuMicrosOver(readSmall, smallReads),
+      large: cpuMicrosOver(readLarge, largeReads),
+    }));
+    shortestSample = Math.max(shortestSample, threadClockStepMicros() * clockStepsPerSample);
+    const small = pairs.map((pair) => pair.small);
+    const large = pairs.map((pair) => pair.large);
+    const shortSmall = small.includes(0) || medianOfFive(small) < shortestSample;
+    const shortLarge = large.includes(0) || medianOfFive(large) < shortestSample;
+    if (!shortSmall && !shortLarge) {
+      onTestFailed(() => {
+        process.stderr.write(
+          `CPU growth (µs) ${JSON.stringify({ smallReads, largeReads, shortestSample, pairs })}\n`,
+        );
+      });
+      return medianOfFive(
+        pairs.map((pair) => (pair.large / pair.small) * (smallReads / largeReads)),
+      );
+    }
+    if (shortSmall) smallReads = readsForSample(readSmall, smallReads * 2, shortestSample);
+    if (shortLarge) largeReads = readsForSample(readLarge, largeReads * 2, shortestSample);
+  }
 }
 
 const originalArrayIncludes = Array.prototype.includes;

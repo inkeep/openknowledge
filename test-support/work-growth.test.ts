@@ -64,6 +64,59 @@ test('a slow first read cannot hide quadratic growth on a coarse thread clock', 
   expect(growth).toBeGreaterThan(step ** 1.5);
 });
 
+function growthAcrossCostChange(power: number, before: number, after: number, changeAt: number) {
+  let micros = 0;
+  const wholeTicks = threadClockInWholeTicks(() => ({ user: ++micros, system: 0 }), 1);
+  const clock = vi.spyOn(process, 'threadCpuUsage').mockImplementation(wholeTicks);
+  onTestFinished(() => clock.mockRestore());
+
+  let visited = 0;
+  const scan = (size: number) => {
+    micros += (visited < changeAt ? before : after) * size ** power;
+    visited += size;
+  };
+  return cpuTimeGrowth(
+    () => scan(1),
+    () => scan(4),
+    4,
+  );
+}
+
+test.each([24, 28])('linear growth survives a slowdown after %i input elements', (changeAt) => {
+  expect(growthAcrossCostChange(1, 100, 400, changeAt)).toBeLessThan(8);
+});
+
+test.each([24, 28])(
+  'a speedup after %i input elements cannot hide quadratic growth',
+  (changeAt) => {
+    expect(growthAcrossCostChange(2, 400, 100, changeAt)).toBeGreaterThan(8);
+  },
+);
+
+test('quadratic growth stays visible when the clock turns coarse after the samples are sized', () => {
+  const smallRead = 400;
+  let micros = 3000;
+  const samplesAreSized = micros + 4 * smallRead + 16 * smallRead;
+  const readThreadClock = () => ({ user: ++micros, system: 0 });
+  const fine = threadClockInWholeTicks(readThreadClock, 1);
+  const coarse = threadClockInWholeTicks(readThreadClock, schedulerTickMicros);
+  const clock = vi
+    .spyOn(process, 'threadCpuUsage')
+    .mockImplementation((previous) => (micros < samplesAreSized ? fine : coarse)(previous));
+  onTestFinished(() => clock.mockRestore());
+
+  const scan = (size: number) => {
+    micros += smallRead * size ** 2;
+  };
+  const growth = cpuTimeGrowth(
+    () => scan(1),
+    () => scan(4),
+    4,
+  );
+
+  expect(growth).toBeGreaterThan(8);
+});
+
 test('visited elements count each list search and set insertion, then stop when the read ends', async () => {
   const labels = ['a', 'b', 'c'];
   const { includes } = Array.prototype;

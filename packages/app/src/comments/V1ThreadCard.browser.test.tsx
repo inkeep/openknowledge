@@ -361,7 +361,10 @@ async function renderUnreadableDraft(
     docId: thread.documentId,
   });
   renderThreadCard(true, thread, undefined, active);
-  if (kind === 'edit') await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  if (kind === 'edit') {
+    await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    await expect.element(page.getByRole('textbox', { name: 'Edit message' })).toHaveFocus();
+  }
   return screen.findByRole('button', { name: 'Set draft aside' });
 }
 

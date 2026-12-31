@@ -351,7 +351,7 @@ test('a page that has followed an edit elsewhere is not taken back to the footno
   expect(pane().scrollTop).toBe(0);
 });
 
-function onlyScrollendTells(): void {
+function onlyScrollendTells(afterStart?: (target: Element) => void): void {
   const { scrollIntoView, scrollTo } = Element.prototype;
   const spies = [
     vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
@@ -359,12 +359,14 @@ function onlyScrollendTells(): void {
       ...args
     ) {
       scrollIntoView.apply(this, args);
+      afterStart?.(this);
     }),
     vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(function (
       this: Element,
       ...args: unknown[]
     ) {
       Reflect.apply(scrollTo, this, args);
+      afterStart?.(this);
     }),
   ];
   onTestFinished(() => {
@@ -438,22 +440,19 @@ test.each([
 );
 
 test('told by scrollend only, a correction that is cut short is taken up again', async () => {
-  onlyScrollendTells();
   await openPage(NO_DIAGRAM);
+  const scroller = pane();
+  const definition = inPane('#fn-1');
   const stops: number[] = [];
-  pane().addEventListener(
-    'scroll',
-    () => {
-      const { scrollTop } = pane();
-      if (stops.length === 2 || scrollTop < (stops.at(-1) ?? 0) + 40) return;
-      stops.push(scrollTop);
-      pane().scrollTo({ top: scrollTop + 1, behavior: 'instant' });
-    },
-    { signal: watching.signal },
-  );
+  onlyScrollendTells((target) => {
+    if (stops.length === 2 || (target !== definition && target !== scroller)) return;
+    scroller.scrollBy({ top: 40, behavior: 'instant' });
+    stops.push(scroller.scrollTop);
+  });
   await references.first().click();
   await restsOnFootnote(true);
   expect(stops).toHaveLength(2);
+  expect(restedOnFootnote.slice(0, 2)).toEqual([false, false]);
 });
 
 test('told by scrollend only, a page already at the footnote does not go back to it after a later scroll', async () => {

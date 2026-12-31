@@ -8,6 +8,7 @@ import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import { requestTerminalLaunch } from './handoff/terminal-launch-events';
 import { openPaneDocument, openPaneWindow, paneButton } from './pane-window.test-helper';
+import { versionAnswers } from './side-panel-window.test-helper';
 
 type Part =
   | 'FileTree'
@@ -212,9 +213,15 @@ function brokenPlace(title: string): Locator {
 }
 
 async function openWindowWithEveryRegion(): Promise<HTMLElement> {
+  const note = 'note.md';
+  const history = versionAnswers(note, []);
   await openBrainWindow({
     viewport: { width: 1800, height: 900 },
-    documents: ['note.md'],
+    documents: [note],
+    answerRequest: (url, { method = 'GET' }, files) =>
+      method === 'GET' && url.pathname.endsWith(`/documents/${files.idAt(note)}/versions`)
+        ? history.answerRequest(url)
+        : undefined,
     threads: [chat('weekly', 'Weekly notes'), chat('launch', 'Launch plan')],
   });
   await openPaneDocument();
@@ -338,6 +345,8 @@ test('when a part of the window breaks, the page being edited and an unsent chat
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: 'Timeline', exact: true })).toBeVisible();
   await expect.element(failure("Couldn't display this panel")).not.toBeInTheDocument();
+  const timeline = page.getByRole('tabpanel', { name: 'Timeline', exact: true });
+  await expect.element(timeline.getByText('No history yet', { exact: true })).toBeVisible();
 });
 
 test.for<{
