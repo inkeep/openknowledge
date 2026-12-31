@@ -79,8 +79,14 @@ export function createSlideAssetReader(records: AssetRecords, store: AssetStore)
   let cacheBytes = 0;
   const load = async (record: ResolvedAsset['record'], key: string): Promise<string> => {
     const read = await store.get(assetStoredLeafOf(record));
-    if (!read.ok && read.reason === 'storage-error') throw new Error('Slide asset storage failed');
-    if (!read.ok || read.byteLength !== record.byteLength) throw imageUnavailable();
+    if (!read.ok) {
+      if (read.reason === 'storage-error') throw new Error('Slide asset storage failed');
+      throw imageUnavailable();
+    }
+    if (read.byteLength !== record.byteLength) {
+      await read.stream.cancel().catch(() => undefined);
+      throw imageUnavailable();
+    }
     const drained = await drainAsset(read.stream, record.byteLength).catch((error: unknown) => {
       if (error instanceof AssetReadEndedEarlyError) return undefined;
       throw error;

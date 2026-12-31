@@ -74,3 +74,69 @@ test('a slide image that shrinks while it is read is refused as an unavailable i
     diagnostic: { code: 'asset', clearedBy: 'image' },
   });
 });
+
+class StoreRecordingOpenedStreams extends LocalAssetStore {
+  readonly opened: ReadableStream<Uint8Array>[] = [];
+  override async get(path: string, options?: AssetGetOptions): Promise<AssetGetResult> {
+    const result = await super.get(path, options);
+    if (result.ok) this.opened.push(result.stream);
+    return result;
+  }
+}
+
+test('a slide image whose size already changed before opening is refused and its stream is cancelled', async ({
+  onTestFinished,
+}) => {
+  const contentDir = createTempDirFactory(onTestFinished)('ok-slide-changed-before-open-');
+  const db = openNodeSqliteDb(':memory:');
+  onTestFinished(() => db.close());
+  await applyLocalBrainMigrations(db);
+  const registry = await createSqliteDocRegistry({
+    db,
+    brainId: randomUUID(),
+    trashLifetimeMs: CLOUD_TRASH_LIFETIME_MS,
+  });
+  const created = await registry.createAsset({
+    folder: '',
+    filename: 'diagram.png',
+    ext: '.png',
+    sha256: createHash('sha256').update(imageBytes).digest('hex'),
+    byteLength: imageBytes.byteLength,
+    contentType: 'image/png',
+    uploadedBy: 'tester',
+    uploadedVia: 'slide-assets-test',
+    now: new Date(10),
+  });
+  if (!created.ok) throw new Error(`asset setup failed: ${created.reason}`);
+  const storedPath = join(contentDir, assetStoredLeafOf(created.record));
+  mkdirSync(dirname(storedPath), { recursive: true });
+  writeFileSync(storedPath, imageBytes);
+  truncateSync(storedPath, shortenedSize);
+  const store = new StoreRecordingOpenedStreams({
+    contentDir,
+    uploadStagingDir: contentDir,
+  });
+
+  const read = createSlideAssetReader(registry, store)('![Diagram](./diagram.png)', 'deck');
+  const refusal = await read.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  const streamsEnded = await Promise.all(
+    store.opened.map(async (stream) => {
+      const reader = stream.getReader();
+      try {
+        return (await reader.read()).done;
+      } finally {
+        await reader.cancel();
+      }
+    }),
+  );
+
+  expect(refusal).toBeInstanceOf(SlidePreviewError);
+  expect(refusal).toMatchObject({
+    message: 'Slide image unavailable',
+    diagnostic: { code: 'asset', clearedBy: 'image' },
+  });
+  expect(streamsEnded).toEqual([true]);
+});
