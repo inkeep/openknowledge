@@ -18,7 +18,8 @@ overrides:
   '@cloudflare/workers-types': 5.20261128.1
   workerd: 1.20261117.1
   '@esbuild-kit/core-utils@3.3.2>esbuild': 0.25.12
-  glob@13: 14.0.9
+  glob@13: ~15.0.17
+  glob@14: ~15.0.17
   minimatch@10: ~11.0.28
   minimatch@11: ~11.0.28
   pptxgenjs@4.0.1>image-size: 2.0.3
@@ -85,7 +86,7 @@ overrides:
   undici@7: ~7.30.5
   undici@8: ~8.14.1
   vue@3: ~3.5.47
-  ws@8: ~8.23.2
+  ws@8: ~8.23.4
   '@codemirror/state': 6.7.6
   '@codemirror/view': 6.44.3
   '@floating-ui/core': 1.8.0
@@ -623,7 +624,7 @@ importers:
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=2f3593a157acc395c360d1d7daf73483b62fb7ee9c04278eebd9699f012a752a)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=42fec82a2039c64429c02413f771a471d7212f0f2c0d621f22d3b0639f12efce))(y-protocols@1.0.7(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9))
       '@tiptap/extension-drag-handle':
         specifier: 3.30.5
-        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(dd575501c4a089a59585e208e16020a8)
+        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(c0a25773eb1ca44b4a46b08084a5a96a)
       '@tiptap/extension-file-handler':
         specifier: 3.30.5
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5))(@tiptap/extension-text-style@3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)))(@tiptap/pm@3.30.5)
@@ -914,7 +915,7 @@ importers:
         specifier: ^5.0.0
         version: 5.3.0
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       y-protocols:
         specifier: ^1.0.7
@@ -1008,7 +1009,7 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       yaml:
         specifier: ^2.7.1
@@ -1319,7 +1320,7 @@ importers:
         specifier: ^10.3.1
         version: 10.3.1
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       yjs:
         specifier: ^13.6.30
@@ -1413,7 +1414,7 @@ importers:
         specifier: 11.0.5
         version: 11.0.5
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       yaml:
         specifier: ^2.8.3
@@ -1603,7 +1604,7 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       y-protocols:
         specifier: ^1.0.7
@@ -1731,7 +1732,7 @@ importers:
         specifier: ~7.30.5
         version: 7.30.5
       ws:
-        specifier: ~8.23.2
+        specifier: ~8.23.4
         version: 8.23.4
       y-protocols:
         specifier: ^1.0.7
@@ -11193,7 +11194,7 @@ packages:
       '@effect/platform-node': ~4.2.0
       effect: ~4.2.0
       vite: ^7.0.0 || ^8.0.0
-      ws: ~8.23.2
+      ws: ~8.23.4
     peerDependenciesMeta:
       '@alchemy.run/frontend-frameworks':
         optional: true
@@ -13431,9 +13432,9 @@ packages:
     resolution: {integrity: sha512-XxwI8EOhVQgWp6iDL+3b0r86f4d6AX6zSU55HfB4ydCEuXLXc5FcYeOu+nnGftS4TEju/11rt4KJPTMgbfmv4A==}
     engines: {node: '>=10.13.0'}
 
-  glob@14.0.9:
-    resolution: {integrity: sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==}
-    engines: {node: 18 || 20 || >=22}
+  glob@15.0.17:
+    resolution: {integrity: sha512-ZClFXPgIQl/n2mIs2fLmWdbzqW73zXTxz3woo0+UkRHC+eN3HqP/y52rWgDtjjXdTJr/lG8gbExvZBAQKWvLHw==}
+    engines: {node: 20 || >=22}
 
   global-agent@3.0.0:
     resolution: {integrity: sha512-PT6XReJ+D07JvGoxQMkT6qji/jVNfX/h364XHZOWeRzy64sSFr+xJ5OX7LI3b4MPQzdL4H8Y8M0xzPpsVMwA8Q==}
@@ -14446,10 +14447,6 @@ packages:
   lowlight@3.3.0:
     resolution: {integrity: sha512-0JNhgFoPvP6U6lE/UdVsSq99tn6DhjjpAj5MxG49ewd2mOBVtwWYIT8ClyABhq198aXXODMU6Ox8DrGy/CpTZQ==}
 
-  lru-cache@11.5.2:
-    resolution: {integrity: sha512-4pfM1Ff0x50o0tQwb5ucw/RzNyD0/YJME6IVcStalZuMWxdt3sR3huStTtxz4PUmvZfRguvDejasvQ2kifR11g==}
-    engines: {node: 20 || >=22}
-
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
@@ -14849,10 +14846,6 @@ packages:
 
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
-
-  minipass@7.1.3:
-    resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
-    engines: {node: '>=16 || 14 >=14.17'}
 
   mkdirp-classic@0.5.3:
     resolution: {integrity: sha512-gKLcREMhtuZRwRAfqP3RFW+TK4JqApVBtOIftVgjuABpAtpxhPGaDcfvbhNvD0B8iD1oUr/txX35NjcaY6Ns/A==}
@@ -15558,9 +15551,9 @@ packages:
   path-parse@1.0.7:
     resolution: {integrity: sha512-LDJzPVEEEPR+y48z93A0Ed0yXb8pAByGWo/k5YYdYgpY2/2EsOsksJrq7lOHxryrVOn1ejG6oAp8ahvOIQD8sw==}
 
-  path-scurry@3.0.0:
-    resolution: {integrity: sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==}
-    engines: {node: 18 || 20 || >=22}
+  path-scurry@4.1.6:
+    resolution: {integrity: sha512-s/ShmLvkGuw2IJ86bTLN+/CdttmMGWtmRjpgeaWCgisossA+iAxvIGuwaQvmTjNap7GXDgoN6Dan+X9G7z8I1g==}
+    engines: {node: 20 || >=22}
 
   path-to-regexp@6.3.0:
     resolution: {integrity: sha512-Yhpw4T9C6hPpgPeA28us07OJeqZ5EzQTkbfwuhsUg0c237RomFoETJgmp2sa3F/41gfLE6G5cqcYwznmeEeOlQ==}
@@ -19221,7 +19214,7 @@ snapshots:
 
   '@electron/asar@4.3.4':
     dependencies:
-      glob: 14.0.9
+      glob: 15.0.17
       minimatch: 11.0.28
 
   '@electron/fuses@1.8.0':
@@ -20390,7 +20383,7 @@ snapshots:
 
   '@joshwooding/vite-plugin-react-docgen-typescript@0.7.0(typescript@6.0.3)(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1))':
     dependencies:
-      glob: 14.0.9
+      glob: 15.0.17
       react-docgen-typescript: 2.4.0(typescript@6.0.3)
       vite: 8.3.8(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.51.0)(tsx@4.23.0)(yaml@2.9.1)
     optionalDependencies:
@@ -24664,7 +24657,7 @@ snapshots:
     dependencies:
       '@sentry/core': 11.11.0
       dotenv: 17.4.2
-      glob: 14.0.9
+      glob: 15.0.17
       magic-string: 1.4.5
       oxc-parser: 0.152.0
       sentry: 0.45.0
@@ -25899,7 +25892,7 @@ snapshots:
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)
 
-  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(dd575501c4a089a59585e208e16020a8)':
+  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(c0a25773eb1ca44b4a46b08084a5a96a)':
     dependencies:
       '@floating-ui/dom': 1.8.0
       '@tiptap/core': 3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)
@@ -29883,11 +29876,10 @@ snapshots:
     dependencies:
       is-glob: 4.0.3
 
-  glob@14.0.9:
+  glob@15.0.17:
     dependencies:
       minimatch: 11.0.28
-      minipass: 7.1.3
-      path-scurry: 3.0.0
+      path-scurry: 4.1.6
 
   global-agent@3.0.0:
     dependencies:
@@ -30957,8 +30949,6 @@ snapshots:
       devlop: 1.1.0
       highlight.js: 11.13.0
 
-  lru-cache@11.5.2: {}
-
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
@@ -31768,8 +31758,6 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minipass@7.1.3: {}
-
   mkdirp-classic@0.5.3:
     optional: true
 
@@ -32553,10 +32541,7 @@ snapshots:
 
   path-parse@1.0.7: {}
 
-  path-scurry@3.0.0:
-    dependencies:
-      lru-cache: 11.5.2
-      minipass: 7.1.3
+  path-scurry@4.1.6: {}
 
   path-to-regexp@6.3.0: {}
 
@@ -33240,7 +33225,7 @@ snapshots:
       css-tree: 3.2.1
       debounce: 2.2.0
       esbuild: 0.28.1
-      glob: 14.0.9
+      glob: 15.0.17
       jiti: 2.6.1
       log-symbols: 7.0.1
       marked: 15.0.12
