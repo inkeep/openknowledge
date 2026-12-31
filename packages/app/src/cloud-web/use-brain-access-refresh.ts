@@ -23,7 +23,7 @@ export function useBrainAccessRefresh(): void {
       await Promise.all([entry, principalRead]);
     });
     const onOnline = () => {
-      void recheckBrainAccess();
+      void recheckBrainAccess('reconnected');
     };
     window.addEventListener('online', onOnline);
     const stopReturns = subscribeToReturn(() => {

@@ -12,6 +12,7 @@ import { notFound, redirect } from '@tanstack/react-router';
 import { rewriteEntry, routeOfBrainAddress } from '@/lib/app-route';
 import { startArrivalServerRead } from '@/lib/arrival-server-read';
 import { noteBrainAccessChecked } from '@/lib/brain-admission';
+import { RETRY_WITH_BACKOFF } from '@/lib/brain-admission-state';
 import { getBrowserBrainId, isDesktopPage } from '@/lib/brain-capabilities';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { getBrainScope } from '@/lib/brain-scope';
@@ -610,6 +611,14 @@ async function accountKnownOrAnswered(checking: Promise<BrainAccessClassificatio
   }
 }
 
+function behindSavedPage(access: BrainAccessClassification): BrainAccessClassification {
+  if (access.kind !== 'unavailable' && access.kind !== 'offline') return access;
+  const lasts = access.retry?.kind === 'none' && !access.cloudFailed;
+  if (lasts) return access;
+  const retry = access.retry?.kind === 'after' ? access.retry : RETRY_WITH_BACKOFF;
+  return { ...access, kind: 'unavailable', retry };
+}
+
 export async function checkBrainEntry(entry: BrainEntry): Promise<BrainEntryCheck> {
   const { brainPath, preload, hash, signal } = entry;
   if (isCloudBrainPath(brainPath)) throw notFound();
@@ -629,18 +638,27 @@ export async function checkBrainEntry(entry: BrainEntry): Promise<BrainEntryChec
     if (drawing) await accountKnownOrAnswered(checking);
     if (signal.aborted) return NO_ENTRY_CHECK;
     const saved = drawing ? savedBrainAt(brainPath) : null;
-    if (saved !== null && (await Promise.race([checking, Promise.resolve(null)])) === null) {
-      noteBrainAccessChecked(brainPath, 'awaiting');
-      return { access: saved, answered: parked.answered };
+    if (saved !== null) {
+      const settled = await Promise.race([checking, Promise.resolve(null)]);
+      if (settled === null) {
+        noteBrainAccessChecked(brainPath, 'awaiting');
+        return { access: saved, answered: parked.answered };
+      }
+      if (settled.kind === 'offline') {
+        noteBrainAccessChecked(brainPath, 'failed', RETRY_WITH_BACKOFF);
+        return { access: saved, answered: null };
+      }
     }
   }
   const cancelled = Promise.withResolvers<null>();
   const onAbort = () => cancelled.resolve(null);
   signal.addEventListener('abort', onAbort, { once: true });
-  const access = await Promise.race([checking, cancelled.promise]).finally(() =>
+  const checked = await Promise.race([checking, cancelled.promise]).finally(() =>
     signal.removeEventListener('abort', onAbort),
   );
-  if (access === null || signal.aborted) return NO_ENTRY_CHECK;
+  if (checked === null || signal.aborted) return NO_ENTRY_CHECK;
+  const access =
+    presentedBrainAccessAt(brainPath)?.kind === 'saved' ? behindSavedPage(checked) : checked;
   noteBrainAccessChecked(
     brainPath,
     accessPresentation(access).answer === 'definitive' && access.kind !== 'setting-up'

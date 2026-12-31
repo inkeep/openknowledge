@@ -19,7 +19,10 @@ import {
   registerBrainScopeReset,
   subscribeBrainScope,
 } from './brain-scope';
-import { brainSessionCollaborationAllowed } from './brain-session-ended';
+import {
+  brainSessionCollaborationAllowed,
+  registerBrainSessionRestore,
+} from './brain-session-ended';
 import {
   probeBrainSession,
   type SocketEvents,
@@ -98,9 +101,16 @@ export function releaseBrainAdmission(): void {
   admit({ kind: 'release' }, 'on-change');
 }
 
+function resumeAutomaticRecheck(): void {
+  if (failedHere() && automaticRecheck === null) armAutomaticRecheck();
+}
+
 export function registerBrainAccessRecheck(next: () => Promise<void>): () => void {
   recheck = next;
+  resumeAutomaticRecheck();
+  const stopResuming = registerBrainSessionRestore(resumeAutomaticRecheck);
   return () => {
+    stopResuming();
     if (recheck === next) recheck = null;
   };
 }
@@ -130,8 +140,9 @@ function recheckAfter(earlier: Promise<void>): Promise<void> {
 }
 
 export function recheckBrainAccess(
-  trigger: 'immediate' | 'passive' | 'authorization-changed' = 'immediate',
+  trigger: 'immediate' | 'passive' | 'reconnected' | 'authorization-changed' = 'immediate',
 ): Promise<void> {
+  if (trigger === 'reconnected') admit({ kind: 'reconnected' }, 'on-change');
   if (trigger === 'authorization-changed' && checking !== null) return recheckAfter(checking);
   if (checking !== null) return checking;
   if (

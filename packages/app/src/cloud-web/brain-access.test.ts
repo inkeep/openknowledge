@@ -389,28 +389,48 @@ describe('brain access classification', () => {
     {
       name: 'a 503 that names a delay',
       answer: () => withRetryAfter(error(503), '7'),
-      retry: { kind: 'after', ms: 7_000 },
+      access: { retry: { kind: 'after', ms: 7_000 }, cloudFailed: true },
     },
-    { name: 'a 503 that names none', answer: () => error(503), retry: { kind: 'none' } },
+    {
+      name: 'a 503 that names none',
+      answer: () => error(503),
+      access: { retry: { kind: 'none' }, cloudFailed: true },
+    },
     {
       name: 'a gateway timeout that names none',
       answer: () => new Response('upstream timed out', { status: 504 }),
-      retry: { kind: 'none' },
+      access: { retry: { kind: 'none' }, cloudFailed: true },
+    },
+    {
+      name: 'the sign-in page of a network',
+      answer: () => new Response('<h1>Network sign in</h1>'),
+      access: { retry: { kind: 'none' }, cloudFailed: true },
+    },
+    {
+      name: 'an answer it cannot read',
+      answer: () => Response.json({ ...brain, createdAt: 42 }),
+      access: { retry: { kind: 'none' } },
+    },
+    {
+      name: 'a request Cloud does not accept',
+      answer: () =>
+        Response.json({ code: 'BAD_REQUEST', message: 'Not accepted' }, { status: 400 }),
+      access: { retry: { kind: 'none' } },
     },
     {
       name: 'no answer at all',
       answer: () => {
         throw new TypeError('Failed to fetch');
       },
-      retry: { kind: 'backoff' },
+      access: { retry: { kind: 'backoff' } },
     },
-  ])('carries the retry the server gave for $name', async ({ answer, retry }) => {
+  ])('tells who failed, and the retry the server gave, for $name', async ({ answer, access }) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const { api } = client(answer);
       expect(await readBrainAccess(api, input, new AbortController().signal)).toEqual({
         kind: 'unavailable',
-        retry,
+        ...access,
       });
     } finally {
       vi.restoreAllMocks();

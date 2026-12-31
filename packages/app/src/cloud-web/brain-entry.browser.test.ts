@@ -717,7 +717,7 @@ function holdBrainReads(): () => void {
   return holdReads((url) => !isAccountRead(url));
 }
 
-test('offline brain entry answers offline without drawing the saved brain, then reaches the existing cached bootstrap without claiming membership or file access', async () => {
+test('without a connection a brain opened before is drawn from what it saved, then reaches the cached bootstrap without claiming membership or file access', async () => {
   const brain = brainOpenedBefore();
   switchBrainScope({ brainPath: '/team/project' });
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
@@ -726,7 +726,7 @@ test('offline brain entry answers offline without drawing the saved brain, then 
   };
   answer = offline;
   vi.stubGlobal('fetch', offline);
-  expect(await entry()).toEqual({ access: { kind: 'offline' }, answered: null });
+  expect(await entry()).toMatchObject({ access: { kind: 'saved', brain }, answered: null });
   const route = offlineRouteEntry('/team/project', brain.account.server);
   expect(route).toMatchObject({ brain, name: 'Saved project' });
   if (route !== null) enterBrain(route);

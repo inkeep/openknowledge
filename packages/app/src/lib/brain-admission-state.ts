@@ -39,6 +39,7 @@ export type BrainAdmissionEvent =
       readonly outcome: AccessCheckOutcome;
       readonly retry?: AccessRetry;
     }
+  | { readonly kind: 'reconnected' }
   | { readonly kind: 'scope-reset'; readonly brainPath: string | null };
 
 export const INITIAL_BRAIN_ADMISSION: BrainAdmission = {
@@ -87,6 +88,8 @@ export function transitionBrainAdmission(
             failedChecks: 0,
             failedRetry: RETRY_WITH_BACKOFF,
           };
+    case 'reconnected':
+      return admission.failedChecks === 0 ? admission : { ...admission, failedChecks: 0 };
     case 'scope-reset': {
       const confirmedBrain =
         admission.confirmedBrain === event.brainPath ? admission.confirmedBrain : null;

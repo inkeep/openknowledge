@@ -49,6 +49,11 @@ describe('transitionBrainAdmission', () => {
     },
     {
       from: heldAfterFailures,
+      event: { kind: 'reconnected' },
+      to: { ...heldAfterFailures, failedChecks: 0 },
+    },
+    {
+      from: heldAfterFailures,
       event: { kind: 'scope-reset', brainPath: '/acme/roadmap' },
       to: { ...heldAfterFailures, collaboration: 'admitted' },
     },

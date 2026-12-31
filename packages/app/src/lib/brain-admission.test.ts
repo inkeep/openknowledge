@@ -14,7 +14,11 @@ import {
 } from './brain-admission';
 import { RETRY_WITH_BACKOFF } from './brain-admission-state';
 import { switchBrainScope } from './brain-scope';
-import { reportBrainAccountChanged } from './brain-session-ended';
+import {
+  beginBrainSessionSignOut,
+  cancelBrainSessionSignOut,
+  reportBrainAccountChanged,
+} from './brain-session-ended';
 import { bindCollaborationIdentity } from './collaboration-identity';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
@@ -350,6 +354,55 @@ test('a check that fails before entering the brain still pauses sync once the sa
   pauseBrainAdmission();
   expect(brainSyncPausedForAccess()).toBe(true);
   await vi.advanceTimersByTimeAsync(2_000);
+  expect(recheck).toHaveBeenCalledOnce();
+});
+
+test('a check that failed long before the page was up is made again once the page is up', async () => {
+  vi.useFakeTimers();
+  cleanup.push(() => vi.useRealTimers());
+  const recheck = vi.fn(async () => noteBrainAccessChecked('/team/project', 'confirmed'));
+  noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
+  await vi.advanceTimersByTimeAsync(60_000);
+  fixture(recheck);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(recheck).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(recheck).toHaveBeenCalledOnce();
+});
+
+test('once the connection is back, a check that fails is made again soon, however many failed before', async () => {
+  vi.useFakeTimers();
+  cleanup.push(() => vi.useRealTimers());
+  const recheck = vi.fn(async () => {
+    noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
+  });
+  fixture(recheck);
+  holdBrainAdmission();
+  await vi.advanceTimersByTimeAsync(60_000);
+  recheck.mockClear();
+  await recheckBrainAccess('reconnected');
+  expect(recheck).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(recheck).toHaveBeenCalledTimes(2);
+  expect(brainSyncPausedForAccess()).toBe(true);
+});
+
+test('a brain whose check came due during a sign-out that failed is checked again on its own', async () => {
+  vi.useFakeTimers();
+  cleanup.push(() => vi.useRealTimers());
+  const recheck = vi.fn(async () => {
+    noteBrainAccessChecked('/team/project', 'failed', RETRY_WITH_BACKOFF);
+  });
+  fixture(recheck);
+  holdBrainAdmission();
+  await vi.advanceTimersByTimeAsync(0);
+  recheck.mockClear();
+  expect(beginBrainSessionSignOut()).toBe(true);
+  cleanup.push(cancelBrainSessionSignOut);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(recheck).not.toHaveBeenCalled();
+  cancelBrainSessionSignOut();
+  await vi.advanceTimersByTimeAsync(4_000);
   expect(recheck).toHaveBeenCalledOnce();
 });
 

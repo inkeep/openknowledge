@@ -60,6 +60,7 @@ export type BrainAccessClassification =
 export interface AccessUnread {
   readonly retry: AccessRetry;
   readonly beingApplied?: true;
+  readonly cloudFailed?: true;
 }
 
 export interface SavedBrainAccess {
@@ -121,9 +122,12 @@ function accessRetryOf(error: unknown): AccessRetry {
 }
 
 export function accessUnread(error: unknown): AccessUnread {
+  const { cause, source, status } = classifyPublicApiError(error);
+  const cloudFailed = source === 'gateway' || (status !== undefined && status >= 500);
   return {
     retry: accessRetryOf(error),
-    ...(classifyPublicApiError(error).cause === 'MEMBERSHIP_PENDING' && { beingApplied: true }),
+    ...(cause === 'MEMBERSHIP_PENDING' && { beingApplied: true }),
+    ...(cloudFailed && { cloudFailed: true }),
   };
 }
 

@@ -1,3 +1,4 @@
+import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import {
   brainCapabilities,
   can,
@@ -28,7 +29,7 @@ import {
   test,
   vi,
 } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import {
   BannerToaster,
   closeBannerToasts,
@@ -54,14 +55,17 @@ import {
   brainPrincipalInReadOnlyWorkspace,
   brainPrincipalOverStorageLimit,
 } from '@/lib/brain-role-principal.test-helper';
-import { setBrainDataPath, switchBrainScope } from '@/lib/brain-scope';
+import { enterBrain, setBrainDataPath, switchBrainScope } from '@/lib/brain-scope';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { cloudWorkspaceListAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { saveOfflineBootstrap } from '@/lib/offline-bootstrap';
+import { rememberRouteBrain } from '@/lib/offline-routes';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability';
+import { cloudAccountRef } from '@/lib/storage-scope';
 import type { StorageLimitedAction, StorageRefusedLimit } from '@/lib/workspace-storage-refusal';
 import { Route as productionBrainRoute } from '@/routes/$workspace/$brain/route';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
@@ -70,13 +74,20 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { BrainAccessBoundary } from './BrainAccessBoundary';
 import { checkBrainEntry } from './brain-entry';
 import { markPageAsCloudWeb } from './cloud-web-shell.test-helper';
-import { useRouteFileAccess } from './file-access';
+import { presentedBrainAccessAt, useRouteFileAccess } from './file-access';
 import type { ShellRouterContext } from './router-context';
-import { installShellClients } from './shell-data';
+import { followCloudConnectionInQueries, installShellClients } from './shell-data';
 import { shellBrainPath } from './shell-paths';
 import { useBrainAccessRefresh } from './use-brain-access-refresh';
 
-vi.mock('@/App', () => ({ BrainProviders: () => <output>Project content</output> }));
+vi.mock('@/App', () => ({
+  BrainProviders: () => (
+    <>
+      <output>Project content</output>
+      <textarea aria-label="Page" />
+    </>
+  ),
+}));
 
 const brainId = '11111111-2222-4333-8444-555555555555';
 const member = {
@@ -113,6 +124,9 @@ let fileReads: number;
 let fileNames: string[];
 let brainReads: number;
 let brainAnswer: Principal | Response;
+let connected: boolean;
+let askedInVain: number;
+let memberReadAnswer: (() => Response) | undefined;
 let bootstrapDelay: Promise<void> | undefined;
 let principalDelay: Promise<void> | undefined;
 let principalReads: number;
@@ -220,6 +234,9 @@ beforeEach(() => {
   fileNames = [];
   brainReads = 0;
   brainAnswer = brainPrincipalFor('editor', 'reader');
+  connected = true;
+  askedInVain = 0;
+  memberReadAnswer = undefined;
   bootstrapDelay = undefined;
   principalDelay = undefined;
   principalReads = 0;
@@ -228,6 +245,10 @@ beforeEach(() => {
   resetPageAccountForTests();
   switchBrainScope({ brainPath: '/team/project' });
   routePublicApiRequests(window, async (_scope, input) => {
+    if (!connected) {
+      askedInVain++;
+      throw new TypeError('Failed to fetch');
+    }
     const url = new URL(input, location.origin);
     if (url.pathname === '/v1/me')
       return signedIn
@@ -292,6 +313,7 @@ beforeEach(() => {
       });
     }
     brainReads++;
+    if (memberReadAnswer) return memberReadAnswer();
     return status === 200
       ? Response.json({
           ...memberAnswer(canEdit ? 'editor' : 'viewer'),
@@ -413,6 +435,175 @@ test('the compiled brain route resumes collaboration after an unchanged access r
   act(() => holdBrainAdmission());
   await waitFor(() => expect(brainAdmissionAllowed()).toBe(true));
   expect(screen.getByText('Project content')).toBeTruthy();
+});
+function openedBeforeOnThisDevice(): void {
+  const savedId = parseCloudBrainId(brainId);
+  if (savedId === undefined) throw new Error('the project id is not a Cloud brain id');
+  const saved = {
+    host: 'cloud',
+    account: cloudAccountRef('reader'),
+    workspaceId: member.workspaceId,
+    brainId: savedId,
+  } as const;
+  enterBrain({ brain: saved, name: member.name });
+  saveOfflineBootstrap(
+    { projectId: brainId, projectName: member.name },
+    brainPrincipalFor('editor', 'reader'),
+  );
+  rememberRouteBrain('/team/project', saved);
+  switchBrainScope({ brainPath: '/team/project' });
+}
+describe('a page opened without a connection', () => {
+  let networkJoined: boolean;
+  const writing = () => page.getByRole('textbox', { name: 'Page' });
+  const answeredAs = () => presentedBrainAccessAt('/team/project')?.kind;
+
+  beforeEach(() => {
+    openedBeforeOnThisDevice();
+    connected = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => networkJoined);
+    networkJoined = false;
+    window.dispatchEvent(new Event('offline'));
+    followCloudConnectionInQueries();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    joinNetwork();
+    vi.useRealTimers();
+  });
+
+  function joinNetwork(): void {
+    networkJoined = true;
+    window.dispatchEvent(new Event('online'));
+  }
+  function connectionReturns(): void {
+    connected = true;
+    joinNetwork();
+  }
+
+  async function theCheckItStarted(): Promise<void> {
+    let ended = false;
+    void recheckBrainAccess().finally(() => {
+      ended = true;
+    });
+    await vi.waitFor(() => expect(ended).toBe(true), { timeout: 10_000 });
+  }
+
+  async function connectsWithoutAnotherEvent(): Promise<void> {
+    await vi.waitFor(
+      async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(answeredAs()).toBe('member');
+      },
+      { timeout: 10_000 },
+    );
+    expect(brainAdmissionAllowed()).toBe(true);
+  }
+
+  test('lets someone type on when the connection comes back', async () => {
+    openCompiledBrain();
+    await writing().click();
+    await userEvent.keyboard('Typed without a connection');
+
+    connectionReturns();
+    await vi.waitFor(() => expect(answeredAs()).toBe('member'));
+    await userEvent.keyboard(' and with one');
+
+    await expect.element(writing()).toHaveValue('Typed without a connection and with one');
+  });
+
+  test('connects when the connection came back before the page was up', async () => {
+    await checkBrainEntry({
+      brainPath: '/team/project',
+      preload: false,
+      hash: '/shared.md',
+      signal: new AbortController().signal,
+    });
+    connectionReturns();
+    openCompiledBrain();
+    await expect.element(writing()).toBeVisible();
+
+    await connectsWithoutAnotherEvent();
+  });
+
+  test.each(['cannot be reached yet', 'first answers with an error'])(
+    'stays, and connects by itself, when the network is back and Cloud %s',
+    async (trouble) => {
+      openCompiledBrain();
+      await writing().click();
+      await userEvent.keyboard('Typed without a connection');
+      askedInVain = 0;
+      status = 500;
+      if (trouble === 'cannot be reached yet') joinNetwork();
+      else connectionReturns();
+      await theCheckItStarted();
+      expect(askedInVain + brainReads).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await userEvent.keyboard(' and in between');
+      status = 200;
+      connected = true;
+
+      await connectsWithoutAnotherEvent();
+      await expect.element(writing()).toHaveValue('Typed without a connection and in between');
+    },
+  );
+
+  test('connects by itself once the sign-in page of a network no longer answers for Cloud', async () => {
+    openCompiledBrain();
+    await writing().click();
+    await userEvent.keyboard('Typed without a connection');
+    memberReadAnswer = () => new Response('<h1>Network sign in</h1>');
+    connectionReturns();
+    await theCheckItStarted();
+    expect(brainReads).toBe(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    memberReadAnswer = undefined;
+
+    await connectsWithoutAnotherEvent();
+    await expect.element(writing()).toHaveValue('Typed without a connection');
+  });
+
+  test('keeps the page and waits to be asked again after an answer of Cloud that it cannot read', async () => {
+    openCompiledBrain();
+    await writing().click();
+    await userEvent.keyboard('Typed without a connection');
+    memberReadAnswer = () => Response.json({ ...memberAnswer('editor'), createdAt: 42 });
+    connectionReturns();
+    await theCheckItStarted();
+    expect(brainReads).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(brainReads).toBe(1);
+    await expect.element(writing()).toHaveValue('Typed without a connection');
+
+    memberReadAnswer = undefined;
+    await recheckBrainAccess();
+    await vi.waitFor(() => expect(answeredAs()).toBe('member'));
+  });
+
+  test('connects within seconds when Cloud can be reached just after the network is back, however long it was gone', async () => {
+    openCompiledBrain();
+    await expect.element(writing()).toBeVisible();
+    await vi.advanceTimersByTimeAsync(50_000);
+    askedInVain = 0;
+    joinNetwork();
+    await vi.waitFor(() => expect(askedInVain).toBeGreaterThan(0));
+    await vi.advanceTimersByTimeAsync(1_000);
+    connected = true;
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => expect(answeredAs()).toBe('member'));
+  });
+
+  test('connects when the browser never says that the network is back', async () => {
+    openCompiledBrain();
+    await expect.element(writing()).toBeVisible();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(answeredAs()).toBe('saved');
+    networkJoined = true;
+    connected = true;
+
+    await connectsWithoutAnotherEvent();
+  });
 });
 describe('a brain that Cloud is too busy to open', () => {
   const notice = () => page.getByText("Can't reach the cloud. Retrying automatically.");
