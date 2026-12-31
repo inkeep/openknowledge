@@ -1222,6 +1222,24 @@ describe('text copied in the Markdown view', () => {
     expect(editor.state.doc.childCount).toBe(1);
   });
 
+  test.each([
+    ['See @ now.', '[[ -f beds ]]'],
+    ['See @ now.', 'echo "$bed$row"'],
+    ['See @ now.', '<!-- dig -->'],
+    ['See @ now.', 'dig<br>water'],
+    ['See @ now.', '`dig`'],
+    ['See @ now.', '[dig](beds.md)'],
+    ['See beds==1 or @ now.', 'rows==2'],
+  ])(
+    'in "%s", the line of code %s reads the same when the page is opened again',
+    async (sentence, code) => {
+      const saved = await pasteInto(sentence, copyFrom(`~~~\n‸${code}‸\n~~~`));
+
+      const reopened = await mountClipboardEditor(saved);
+      expect(reopened.state.doc.textContent).toBe(sentence.replace('@', () => code));
+    },
+  );
+
   test('lines of a code block are a code block of their own on an empty line', async () => {
     expect(await pasteInto('@', copyFrom(FENCE))).toBe('```\n# Beds\n  - beans\n```\n');
   });

@@ -874,7 +874,7 @@ test.each([
 );
 
 const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
-const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
+const NOTE_BYTES = /hidden.note|%%|<!--|&lt;!--|&#x3C;!--/;
 
 test('a component is copied without the empty image that holds the cursor beside it, and pictures behind it stay themselves', async () => {
   const pictures = '![One](one.png) and ![Two](two.png)';
@@ -951,6 +951,11 @@ describe('a private note in copied text', () => {
   const FORMS = [
     ['a %%…%% note', 'Prose before %%hidden note%% and after.', 'Prose before  and after.'],
     ['an HTML comment', 'Prose before <!-- hidden note --> and after.', 'Prose before  and after.'],
+    [
+      'a note with a link',
+      'Prose before %%See [R&amp;D \\#1](hidden-note.md "hidden note")%% and after.',
+      'Prose before  and after.',
+    ],
     ['a %% block', 'Visible paragraph.\n\n%%\n\nhidden note\n\n%%', 'Visible paragraph.'],
     ['nothing but a note', '%%hidden note%%', ''],
     ['nothing but code in a note', CODE_IN_NOTE, ''],

@@ -1032,14 +1032,48 @@ function insertLineOfCode(view: EditorView, line: string): boolean {
   return true;
 }
 
+const SIGNS_IN_CODE = /([{`$[]+|%%|==|<)/;
+
+function readsAsItself(line: ProseMirrorNode): boolean {
+  const mdManager = getEditorContentMarkdownManager();
+  const written = mdManager.serialize({ type: 'doc', content: [line.toJSON()] });
+  const { content = [] } = mdManager.parseWithFallback(written);
+  const words = content.flatMap((block) => block.content ?? []).map(({ text = '' }) => text);
+  const onOneLine = (text: string) => text.replaceAll('\n', '');
+  return onOneLine(words.join('')) === onOneLine(line.textContent);
+}
+
+export function codeAsWords(
+  { content, type }: ProseMirrorNode,
+  $from: ResolvedPos,
+  $to = $from,
+): Fragment {
+  const before = $from.parent.content.cut(0, $from.parentOffset);
+  const after = $to.parent.content.cut($to.parentOffset);
+  const line = $from.parent.copy(before.append(content).append(after));
+  if (line.type.spec.code || readsAsItself(line)) return content;
+  const { schema } = type;
+  const escaped = schema.marks.escapeMark.create();
+  const words = content.content.flatMap(({ marks, text = '' }) =>
+    text
+      .split(SIGNS_IN_CODE)
+      .flatMap((run, i) =>
+        run ? [schema.text(run, i % 2 ? escaped.addToSet(marks) : marks)] : [],
+      ),
+  );
+  return words.length > 2 * MAX_PASTE_ESCAPES ? content : Fragment.fromArray(words);
+}
+
 function joinCopiedCode(view: EditorView, slice: Slice): boolean {
   const code = codeOfOneBlock(slice);
   if (!code) return false;
   letGoOfNextLine(view);
   if (!leavesText(view.state)) return false;
+  const { selection, tr } = view.state;
+  const words = codeAsWords(code, selection.$from, selection.$to);
   view.dispatch(
-    view.state.tr
-      .replaceSelection(new Slice(code.content, 0, 0))
+    tr
+      .replaceSelection(new Slice(words, 0, 0))
       .setMeta(PREVENT_AUTOLINK_META, true)
       .scrollIntoView(),
   );

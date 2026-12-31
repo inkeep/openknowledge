@@ -1,3 +1,4 @@
+import { findCommentThreadRanges, setCommentThreadMark } from '@inkeep/openknowledge-core';
 import { history, undo } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -376,6 +377,37 @@ test.each<[string, (editor: Editor) => void, Place, string]>([
   dragText(editor, 'this', editor, place);
 
   expect(saved(editor)).toBe(expected);
+});
+
+test('code dragged into a sentence stays these words, with the comment on them', async () => {
+  const code = 'dig<br>water';
+  const editor = await mountClipboardEditor(`\`\`\`\n${code} \n\`\`\`\n\nLast part.`);
+  const from = textPosition(editor, code);
+  select(editor, 'g<br');
+  setCommentThreadMark('thread-1')(editor.state, editor.view.dispatch);
+  editor.commands.setTextSelection({ from, to: from + code.length });
+
+  dragText(editor, 'di', editor, before('part'));
+
+  expect(saved(editor)).toBe('```\n \n```\n\nLast dig\\<br>waterpart.\n');
+  const comments = findCommentThreadRanges(editor.state.doc);
+  expect(comments.map(({ from, to }) => editor.state.doc.textBetween(from, to)).join('')).toBe(
+    'g<br',
+  );
+});
+
+test('code dragged into another code block goes in where one drops it, as it is', async () => {
+  const code = 'echo "$bed$row"';
+  const editor = await mountClipboardEditor(
+    `\`\`\`\n${code} more\n\`\`\`\n\n\`\`\`\nif true; then ; fi\n\`\`\`\n`,
+  );
+  select(editor, code);
+
+  dragText(editor, 'echo', editor, before('; fi'));
+
+  expect(saved(editor)).toBe(
+    `\`\`\`\n more\n\`\`\`\n\n\`\`\`\nif true; then ${code}; fi\n\`\`\`\n`,
+  );
 });
 
 test('code dragged onto an empty line stays code', async () => {

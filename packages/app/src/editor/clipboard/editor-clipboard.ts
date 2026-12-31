@@ -8,6 +8,7 @@ import { sliceContainsClipboardOmitted, standsInOmitted } from './comment-scrub.
 import { createCopyCutHandler } from './handle-copy.ts';
 import {
   canLinkSelection,
+  codeAsWords,
   createHandleDrop,
   createHandlePaste,
   type LinkToOwnPage,
@@ -95,9 +96,9 @@ function carryCodeAsWords(view: EditorView, event: DragEvent): void {
   const code = dragging && codeOfOneBlock(dragging.slice);
   const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
   if (!code || !hit) return;
-  const { parent } = view.state.doc.resolve(hit.pos);
-  if (!parent.inlineContent || parent.content.size === 0) return;
-  view.dragging = { ...dragging, slice: new Slice(code.content, 0, 0) };
+  const $point = view.state.doc.resolve(hit.pos);
+  if (!$point.parent.inlineContent || $point.parent.content.size === 0) return;
+  view.dragging = { ...dragging, slice: new Slice(codeAsWords(code, $point), 0, 0) };
 }
 
 function hasDifferentLinkTarget(slice: Slice, pasteHref: string): boolean {

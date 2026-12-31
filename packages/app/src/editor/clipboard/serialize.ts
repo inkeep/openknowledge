@@ -3,7 +3,7 @@ import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidel
 import { type MarkdownManager, withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { markdownToHtml } from '@inkeep/openknowledge-core/markdown/mdast-to-html';
 import { findParentNodeClosestToPos, type JSONContent } from '@tiptap/core';
-import type { Node, ResolvedPos, Schema, Slice } from '@tiptap/pm/model';
+import type { Mark, Node, ResolvedPos, Schema, Slice } from '@tiptap/pm/model';
 import { DOMSerializer, Fragment, Slice as SliceCtor } from '@tiptap/pm/model';
 import type { EditorState, Selection } from '@tiptap/pm/state';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
@@ -27,6 +27,7 @@ import {
   stripClipboardOmittedFromNode,
 } from './comment-scrub.ts';
 import { componentsAsWords } from './components-as-words.ts';
+import { singleCodeLine } from './html-flavor.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
 import { hasEnoughSigns } from './is-markdown.ts';
@@ -74,15 +75,31 @@ function readsAsWritten(text: string, mdManager: MarkdownManager): boolean {
   return block?.content?.map((piece) => piece.text).join('') === text;
 }
 
+function lineIn({ content }: Slice): Fragment {
+  const [block] = content.childCount === 1 ? content.content : [];
+  return block?.type.name === 'paragraph' ? block.content : content;
+}
+
+function wordsAtCutAddress(selected: Slice, mdManager: MarkdownManager): string | undefined {
+  const pieces = lineIn(selected).content;
+  const isPlain = pieces.every(
+    ({ isText, marks }) =>
+      isText && marks.every((mark) => isBareAddress(mark) || UNSEEN_MARKS.includes(mark.type.name)),
+  );
+  const text = pieces.map((piece) => piece.text).join('');
+  if (!isPlain || /[\t\n]/.test(text)) return undefined;
+  const [line, ...lines] = mdManager.parseWithFallback(text).content ?? [];
+  const [words, ...others] = (line?.type === 'paragraph' && line.content) || [];
+  const readsAsWords = words?.text === text.trim() && !words.marks?.length;
+  return readsAsWords && lines.length + others.length === 0 ? text : undefined;
+}
+
 function selectedCommand(
-  { content }: Slice,
+  selected: Slice,
   markdown: string,
   mdManager: MarkdownManager,
 ): string | undefined {
-  const line =
-    content.childCount === 1 && content.firstChild?.type.name === 'paragraph'
-      ? content.firstChild.content
-      : content;
+  const line = lineIn(selected);
   const pieces = line.content.filter(
     (piece) =>
       (piece !== line.firstChild && piece !== line.lastChild) ||
@@ -145,6 +162,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       const plain =
         rawSlice === slice &&
         ((isWithinLine && selectedCommand(selected, markdown, deps.mdManager)) ||
+          (isWithinLine && cutsAddress(selection) && wordsAtCutAddress(selected, deps.mdManager)) ||
           plainParagraphText(selected));
       if (plain) {
         const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
@@ -284,23 +302,27 @@ function isBlockJsxComponent(node: Node): boolean {
   return node.type.name === 'jsxComponent';
 }
 
+function isBareAddress({ type, attrs }: Mark): boolean {
+  return type.name === 'link' && attrs.linkStyle === GFM_AUTOLINK_STYLE;
+}
+
 function cutsThroughGfmAutolink($pos: ResolvedPos): boolean {
   const { nodeBefore, nodeAfter } = $pos;
   return (
     nodeBefore !== null &&
     nodeAfter !== null &&
-    nodeBefore.marks.some(
-      (mark) =>
-        mark.type.name === 'link' &&
-        mark.attrs.linkStyle === GFM_AUTOLINK_STYLE &&
-        mark.isInSet(nodeAfter.marks),
-    )
+    nodeBefore.marks.some((mark) => isBareAddress(mark) && mark.isInSet(nodeAfter.marks))
   );
 }
 
-function isPartOfGfmAutolink({ $from, $to }: TextSelection): boolean {
+function cutsAddress({ $from, $to }: Selection): boolean {
+  return cutsThroughGfmAutolink($from) || cutsThroughGfmAutolink($to);
+}
+
+function isPartOfGfmAutolink(selection: TextSelection): boolean {
+  const { $from, $to } = selection;
   const isInOneText = $from.sameParent($to) && $from.index() === $to.indexAfter() - 1;
-  return isInOneText && (cutsThroughGfmAutolink($from) || cutsThroughGfmAutolink($to));
+  return isInOneText && cutsAddress(selection);
 }
 
 export function projectComponentCopySlice(selection: Selection): Slice | undefined {
@@ -310,12 +332,7 @@ export function projectComponentCopySlice(selection: Selection): Slice | undefin
   const component = findParentNodeClosestToPos($from, isBlockJsxComponent);
   if (!component || component.start !== findParentNodeClosestToPos($to, isBlockJsxComponent)?.start)
     return undefined;
-  if (
-    isCodeTextblock($from.parent) ||
-    isCodeTextblock($to.parent) ||
-    cutsThroughGfmAutolink($from) ||
-    cutsThroughGfmAutolink($to)
-  )
+  if (isCodeTextblock($from.parent) || isCodeTextblock($to.parent) || cutsAddress(selection))
     return undefined;
 
   const slice = component.node.slice($from.pos - component.start, $to.pos - component.start, true);
@@ -405,6 +422,12 @@ export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): 
       if (items) return SliceCtor.maxOpen(Fragment.from(items));
     } else if (first.type.name === 'commentBlock') {
       if (!isPieceOfNote(first, $from, $to, depth)) break;
+    } else if (first.type.name === 'codeBlock') {
+      if (!singleCodeLine(first.textContent)) {
+        const { language } = first.attrs;
+        content = Fragment.from(first.type.create({ language }, first.content));
+        break;
+      }
     } else if (STRIPPABLE_WRAPPER_TYPES.has(first.type.name)) {
       if (selectionCoversAllTextOf($from, $to, depth)) break;
     } else if (!TABLE_WRAPPER_TYPES.has(first.type.name) && !first.isTextblock) {

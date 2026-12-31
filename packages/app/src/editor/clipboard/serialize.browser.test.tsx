@@ -279,6 +279,79 @@ test.each([
   expect(plain).toBe(text);
 });
 
+test.each([
+  {
+    line: 'Ticket https://tracker.example/ABC-18 due',
+    from: 'ABC-18',
+    to: 'due',
+    words: 'ABC-18 due',
+    spelling: '[ABC-18](https://tracker.example/ABC-18) due',
+  },
+  {
+    line: '- Mail robin@work.example today',
+    from: 'Mail',
+    to: 'robin',
+    words: 'Mail robin',
+    spelling: 'Mail [robin](mailto:robin@work.example)',
+  },
+])(
+  'copies "$words" out of "$line" as it stands, with the Markdown "$spelling" beside it',
+  async ({ line, from, to, words, spelling }) => {
+    const editor = await mountClipboardEditor(`${line}\n`);
+    selectForClipboard(editor, { from, to, text: words });
+    const clipboardData = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboardData);
+
+    expect(clipboardData.getData('text/plain')).toBe(words);
+    expect(clipboardData.getData(OK_INTERNAL_CLIPBOARD_MIME)).toBe(spelling);
+  },
+);
+
+test.each([
+  {
+    what: 'signs that mean something in Markdown',
+    page: 'See https://example.com/ABC-18 \\_\\_init\\_\\_.py',
+    from: 'ABC-18',
+    to: '.py',
+    text: 'ABC-18 __init__.py',
+    copied: '[ABC-18](https://example.com/ABC-18) \\_\\_init\\_\\_.py\n',
+  },
+  {
+    what: 'bold words',
+    page: 'See https://example.com/ABC-18 **due**',
+    from: 'ABC-18',
+    to: 'due',
+    text: 'ABC-18 due',
+    copied: '[ABC-18](https://example.com/ABC-18) **due**\n',
+  },
+  {
+    what: 'the next line',
+    page: 'See https://example.com/ABC-18\ndue',
+    from: 'ABC-18',
+    to: 'due',
+    text: 'ABC-18\ndue',
+    copied: '[ABC-18](https://example.com/ABC-18)\ndue\n',
+  },
+  {
+    what: 'the next paragraph',
+    page: 'See https://example.com/ABC-18 due\n\nToday',
+    from: 'ABC-18',
+    to: 'Today',
+    text: 'ABC-18 due\n\nToday',
+    copied: '[ABC-18](https://example.com/ABC-18) due\n\nToday\n',
+  },
+])(
+  'copies a part of an address with $what as Markdown',
+  async ({ page, from, to, text, copied }) => {
+    const editor = await mountClipboardEditor(`${page}\n`);
+    selectForClipboard(editor, { from, to, text });
+    const clipboardData = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboardData);
+
+    expect(clipboardData.getData('text/plain')).toBe(copied);
+  },
+);
+
 test('cuts only the selected callout text and removes that range', async () => {
   const editor = await mountClipboardEditor(gfmCallout);
   selectForClipboard(editor, shortSelection);

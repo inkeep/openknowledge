@@ -57,6 +57,34 @@ test('a word cut out of a note goes into a code block', async () => {
   expect(saved(page)).toContain('```\nfresh./deploy.sh\n```');
 });
 
+test('lines of code cut out of a note stay a code block, on the page and in another note', async () => {
+  const code = 'def total(items):\n    # add_all up\n    yield 2';
+  const page = await mountClipboardEditor(
+    `%%\nKept.\n\n\`\`\`python title="Not marked"\n${code} * 3\n\`\`\`\n%%\n\nEnd.\n\n%%\nAnother.\n%%`,
+  );
+
+  const clipboard = take(page, 'cut', 'def', 'yield 2');
+  for (const words of ['End.', 'Another.']) {
+    page.commands.setTextSelection(textPosition(page, words) + words.length);
+    page.commands.splitBlock();
+    dispatchClipboardEvent(page, 'paste', clipboard);
+  }
+
+  const block = `\`\`\`python\n${code}\n\`\`\``;
+  const cut = '%%\nKept.\n\n```python title="Not marked"\n * 3\n```\n%%';
+  expect(saved(page)).toBe(`${cut}\n\nEnd.\n\n${block}\n\n%%\nAnother.\n\n${block}\n%%\n`);
+});
+
+test('a line of code marked with its line end in a note goes into a sentence as words', async () => {
+  const page = await mountClipboardEditor('%%\nKept.\n\n```\nnpm test\nls\n```\n%%\n\nRun it now.');
+
+  const clipboard = take(page, 'copy', 'npm test\n');
+  select(page, 'it');
+  dispatchClipboardEvent(page, 'paste', clipboard);
+
+  expect(saved(page)).toContain('\n\nRun npm test now.\n');
+});
+
 test.each([
   ['all of a note', 'Buy fresh bread.\n\nAsk Ana.', 'Buy', 'Ana.'],
   ['all of a note but its last sign', 'Buy fresh bread.\n\nAsk Ana.', 'Buy', 'Ana'],

@@ -202,7 +202,18 @@ export function walkLiveDomToInlineStyledFragment(
 
 function isLeftOut(live: Element): boolean {
   const classes = live.getAttribute('class')?.split(' ') ?? [];
-  return live.getAttribute(OPT_OUT_ATTR) === 'true' || classes.includes(CARET_SPACER_CLASS);
+  return (
+    live.getAttribute(OPT_OUT_ATTR) === 'true' ||
+    classes.includes(CARET_SPACER_CLASS) ||
+    isMarkAroundLeftOut(live)
+  );
+}
+
+function isMarkAroundLeftOut(live: Element): boolean {
+  const { childNodes, children } = live;
+  const isMark = live.matches('[data-link], [data-escape-mark], [data-source-literal]');
+  const holdsOnlyElements = children.length > 0 && children.length === childNodes.length;
+  return isMark && holdsOnlyElements && [...children].every(isLeftOut);
 }
 
 function cloneAndStyle(live: Element, env: WalkerEnv): Element {
