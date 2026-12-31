@@ -22,15 +22,15 @@ In the Markdown editor, `Cmd+L` adds the selection to the chat draft (`Cmd+Shift
 
 ## Open with AI
 
-In a local brain, right-click a page, folder or empty space in the file tree and choose **Open with AI** to send a prompt naming that item to an agent:
+In a local brain, right-click a page, folder or empty space in the file tree and choose **Open with AI** to start an agent in that brain. For a page, the prompt names it.
 
 | Option | What happens |
 | --- | --- |
 | **In app** | Opens a new chat in the **Agents** panel. |
-| **Terminal** | Launches the agent's CLI in the built-in terminal. |
+| **Terminal** | Launches the agent's CLI in the desktop app's built-in terminal. |
 | **External apps** | Opens Claude Desktop, ChatGPT Desktop or Cursor Desktop with the prompt and brain name. |
 
-If an agent is missing, choose **Configure agents** and check it under **Chat in OpenKnowledge** in **Settings > Agent connections**.
+If an agent is missing in the desktop app, choose **Configure agents** and check it under **Chat in OpenKnowledge** in **Settings > Agent connections**.
 
 ## Attach files and context
 
@@ -50,7 +50,7 @@ If an agent is missing, choose **Configure agents** and check it under **Chat in
 - When you close every window that has a chat open, its agent works on for at least 10 minutes. After that it is stopped, and the chat says so. On Windows and Linux, closing the app's last window quits the app and stops the agent at once, unless you turn on the [tray icon](/docs/reference/configuration#menu-bar-or-tray-icon).
 - Use **Chat width** beside **Chat history** to switch between **Comfortable**, **Wide** (default) and **Full**.
 - While an agent works, tool calls and thinking group into a collapsible summary line above the final reply.
-- Messages sent while an agent is working queue above the input and run next, or send mid-turn with **Steer now** / **Send now**. With some agents the button is **Stop and send**, which stops the current run first.
+- Messages sent while an agent is working queue above the input and run next. To send one mid-turn, click the lightning bolt: **Steer now** beside the input or **Send now** beside a queued message. With some agents it is **Stop and send**, which stops the current run first.
 - If an agent can't start, your question stays in its chat when you reload, marked **Your message wasn't sent.** Click **Edit and send again** below it to send it in that chat once the agent is ready, or in a new chat with any agent. A closed chat can only send it to a new one. Only the app or browser you asked in shows it, and a chat without a brain loses it when you reload. If the connection breaks before the agent confirms it, the question may be gone after you reload, because the agent may have it. Check the chat, or **Chat history** for a new one, before you ask again. Check the agent's work first, too, if the chat says that its history wasn't fully saved.
 - If an agent stops in the middle of a request, or needs a sign-in there, check what it has already done. **Edit and resend** brings the request back into the input, and sending it starts the agent again. After the sign-in, **Try again** sends a request that the agent hadn't begun, except in an ACP v2 chat.
 - Hover over a finished reply and click **Copy reply** to copy it as Markdown, or select text in a reply and choose **Add to chat** to quote it.
@@ -90,7 +90,7 @@ Change the answer under **Brain settings > Folder sync > Agent config files**. I
 
 ## Permissions and defaults
 
-Click the model picker below the chat input to choose your **Agent**, **Model**, **Reasoning effort**, **Speed**, **Mode**, or **Larger context window** (for new chats). Choices carry over to future chats with that agent while signed in (including modes that bypass approvals); use **Reset to `<agent>`'s defaults** to clear them.
+Click the model picker below the chat input to choose your **Agent** and the settings it offers, such as **Model**, **Reasoning effort**, **Speed**, **Mode** or **Larger context window** (for new chats). Choices carry over to future chats with that agent while signed in (including modes that bypass approvals); use **Reset to `<agent>`'s defaults** to clear them.
 
 Agents such as Claude Code and Codex are installed with npm. If npm on your computer is set to wait before installing new versions (`min-release-age`), their newest models may only appear after that wait, and the model list says so. If npm is set to a fixed date instead (`before`), newer models stay out until you change it.
 

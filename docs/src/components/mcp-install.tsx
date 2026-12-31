@@ -17,7 +17,7 @@ export function mcpInstallMarkdown(editor: string, api: McpInstallMarkdownApi): 
   return [
     `There are two ways to connect ${editor}, depending on how you run OpenKnowledge:`,
     '',
-    `- **Desktop app** (macOS, Windows, Linux). On first launch, look for ${editor} in the list of detected tools. Check the MCP server option to connect them. It starts unchecked. To reopen setup, choose **File → Set up OpenKnowledge integrations…**.`,
+    `- **Desktop app** (macOS, Windows, Linux). On first launch, look for ${editor} in the list of detected tools. Check the MCP server option to connect them. It starts unchecked. To connect ${editor} later, open **Settings → Agent connections**, make sure **Global MCP server** is checked for ${editor}, and save.`,
     `- **Web app / terminal** (any platform, including Intel Macs — see the ${api.link('web app guide', api.url(WEB_APP_GUIDE_HREF))}). Install the \`openknowledge\` skill for ${editor} from ${api.link('inkeep/openknowledge-plugins', SKILLS_REPO_URL)}: it teaches the agent to list brains with \`openknowledge brains\` and read and write them with \`openknowledge exec\`. To connect over MCP as well, add an MCP server to ${editor} that runs \`openknowledge mcp\`.`,
   ].join('\n');
 }
@@ -41,8 +41,8 @@ export function McpInstall({ editor, children }: { editor: string; children?: Re
         <li>
           <strong>Desktop app</strong> (macOS, Windows, Linux). On first launch, look for {editor}{' '}
           in the list of detected tools. Check the MCP server option to connect them. It starts
-          unchecked. To reopen setup, choose{' '}
-          <strong>File → Set up OpenKnowledge integrations…</strong>.
+          unchecked. To connect {editor} later, open <strong>Settings → Agent connections</strong>,
+          make sure <strong>Global MCP server</strong> is checked for {editor}, and save.
         </li>
         <li>
           <strong>Web app / terminal</strong> (any platform, including Intel Macs — see the{' '}

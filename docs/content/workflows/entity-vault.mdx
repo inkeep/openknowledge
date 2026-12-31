@@ -90,15 +90,12 @@ links. Preserve existing timeline entries and append a bullet in this format.
 
 ## Interop with Garry Tan's `gbrain`
 
-Replace `~/your-ok-vault` with your folder. Run the import once, then create embeddings. After later commits, run the sync command.
+[Install and set up `gbrain`](https://github.com/garrytan/gbrain#quickstart) first. Keep your folder in Git and commit your pages, because `gbrain` syncs only committed changes. Replace `~/your-ok-vault` with your folder. After later commits, run the last command again.
 
 ```bash
-gbrain import ~/your-ok-vault --no-embed
-gbrain embed --stale
-gbrain sync --repo ~/your-ok-vault
+gbrain sources add my-vault --path ~/your-ok-vault
+gbrain sync --source my-vault && gbrain embed --stale --source my-vault
 ```
-
-If you skipped embeddings during sync, run `gbrain embed --stale` again.
 
 ## Cadence
 

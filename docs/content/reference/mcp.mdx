@@ -30,7 +30,8 @@ Use the listing even if the tool description names a brain. The description can 
 | [Read, write or move files](#files-in-cloud-brains) | `exec` |
 | [Find pages](#search-answers) or [check backlinks](#link-reads) | `search`, `links` |
 | [Edit frontmatter](#change-page-properties) or [discuss a page](#comments) | `properties`, `comments` |
-| Upload or download a file in a [cloud brain](#upload-and-read-files-in-cloud-brains) or in [one on this computer](#upload-files-to-a-brain-kept-on-this-computer) | `upload`, `read_asset` |
+| Upload a file to a [cloud brain](#upload-and-read-files-in-cloud-brains) or to [one on this computer](#upload-files-to-a-brain-kept-on-this-computer) | `upload` |
+| [Download a file from a cloud brain](#read-an-asset) | `read_asset` |
 | [Restore a version](#version-history) or [recover a deletion](#trash) | `versions`, `trash` |
 | [Manage skills](#manage-skills) or [change settings](#brain-settings) | `skills`, `settings` |
 | [Create, sync or delete a brain](#manage-a-brain) | `brains` |
@@ -225,7 +226,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 
 ### Move or delete files
 
-Use [`links`](#link-reads) to check references first. Moving a page, folder or asset updates links where possible. Check `wrote` for rewritten pages and `warnings` for pages that couldn't be updated. If the new path contains `#`, `|`, `[` or `]`, some links, such as embeds and wiki links in headings, stay as written and aren't listed. Search for the old name to find them. Check relative links inside non-Markdown text documents yourself.
+Use [`links`](#link-reads) to check references first. Moving a page, folder or asset updates links where possible. Check `wrote` for rewritten pages and `warnings` for pages that couldn't be updated. If the new path contains `#`, `[` or `]`, some links, such as embeds and wiki links in headings, stay as written and aren't listed. Search for the old name to find them. Check relative links inside non-Markdown text documents yourself.
 
 - Above 5,000 candidate documents or 32 MiB of text, a page move can succeed without updating links. For `move_links_not_rewritten`, search for the old names and folder path.
 - An asset move above the limits can fail with `exec-budget-exceeded`. The 32 MiB limit applies per batch of up to 200 search terms.
@@ -336,7 +337,7 @@ Before moving or deleting a page, use `links` to find pages that refer to it.
 | `list_orphans` | Pages with no incoming links, no outgoing links or neither. Set `mode` to `incoming`, `outgoing` or `both` (the default). |
 | `list_hubs` | The most linked targets, including folders and missing pages. |
 
-Use full brain-relative paths with extensions. The index can lag by about 30 seconds. It excludes system documents and cloud skills such as `.claude/skills/pdf/SKILL.md`. Check logs before fixing broken links. Historical entries can refer to pages that no longer exist.
+Use full brain-relative paths with extensions. The index can lag by about 30 seconds. It excludes system documents and links from a cloud skill's `SKILL.md`, such as `.claude/skills/pdf/SKILL.md`. Check logs before fixing broken links. Historical entries can refer to pages that no longer exist.
 
 `list_backlinks` names up to 20 unindexed documents. If `unindexedDocumentCount` is higher, search page text with `grep` too. For `omittedAssetCount`, reduce `limit` and restart without a cursor.
 
@@ -394,7 +395,7 @@ Use `skills` to manage [skills in a brain](../features/skills/cloud-brains.mdx).
 
 For source operations, use Skills Studio or the [CLI](./cli.mdx). Hosted MCP can't reach GitHub or skills.sh. On supported local connections, `import` adds a skill, `get_upstream` checks for changes and `reimport` fetches the latest files.
 
-Reimporting can overwrite local edits and moves files removed upstream to the trash. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. It refuses to update the listed copy when it is over [512 files or 16 MiB](../features/skills/cloud-brains.mdx#companion-files), or another copy when its upstream files exceed those limits. Delete files until it fits, or use `revert`. A source over the [lower limits for text](../features/skills/cloud-brains.mdx#companion-files) is refused too, and only a smaller source helps then. Neither reimporting nor reverting changes links from other agents' skill folders.
+Reimporting can overwrite local edits and moves files removed upstream to the trash. It keeps files you added yourself: if one is in the way of a file from the source, reimport stops and names it so you can move it. A name alone selects the listed copy. Pass `folderId` to update another. In another copy, or when OpenKnowledge can't tell which files came from the source, reimport can replace yours and leaves files removed upstream in place. It refuses to update the listed copy when it is over [512 files or 16 MiB](../features/skills/cloud-brains.mdx#companion-files), or another copy when its upstream files exceed those limits. Delete files until it fits, or use `revert`. A source over the [lower limits for text](../features/skills/cloud-brains.mdx#companion-files) is refused too, and only a smaller source helps then. Neither reimporting nor reverting changes links from other agents' skill folders.
 
 ## Brain settings
 
@@ -425,7 +426,7 @@ Send files up to 4 MiB inline with `upload`. Omit `path` and `op`. Pass `name`, 
 
 ## Upload and read files in cloud brains
 
-Use `upload` to add a file. You need edit access. OpenKnowledge makes eligible UTF-8 Markdown and text files up to 512 KiB editable. Larger files, invalid UTF-8, images and PDFs stay read-only assets. See [Page limits](../cloud/storage-and-limits.mdx#page-size-limits) for details.
+Use `upload` to add a file. You need edit access. OpenKnowledge makes eligible UTF-8 Markdown and text files up to 512 KiB editable. Larger files, invalid UTF-8, images and PDFs become assets. See [Page limits](../cloud/storage-and-limits.mdx#page-size-limits) for details.
 
 Choose the first method available to your client.
 
@@ -459,7 +460,7 @@ After completion, check the returned `asset.path` or `document.path` for the act
 
 For `uploadStatus: "uploading"`, call `get` with `uploadId`. If you repeat `create` after a timeout, use the same target and file, then call `get` to check which parts arrived.
 
-Part tokens last up to 15 minutes. OpenKnowledge discards an agent upload once 30 minutes pass without a new part.
+Part tokens last up to 15 minutes. OpenKnowledge discards an agent upload once 30 minutes pass without a new part. Part upload HTTP responses return uppercase error codes, such as `CONCURRENT_OPERATION`.
 
 | Problem | Action |
 | --- | --- |
@@ -627,7 +628,7 @@ Call `shared_with_me` with `list_my_shared` and no brain. Match the shared link'
 | Read by path | Use `lookup` or `lookup_content` with the full `path`. |
 | Read headings | Use `list_headings` with `documentId`. On `listing-changed`, restart without `cursor`. |
 | Edit | Use `write_content` or `find_replace_content` with `documentId`. Send the current `etag` as `ifMatch`. Prefer a targeted edit. A whole Markdown replacement, or a find-and-replace or Undo that removes all original text except whitespace, ends other sessions’ earlier Undo steps. |
-| Undo | Use `undo` with `documentId` and the edit's `sessionId`. Set `steps` to undo more than the last step. |
+| Undo | Use `undo` with `documentId` and the edit's `sessionId`. Set `steps` to undo more of the edits that returned the same `sessionId`. To keep your edits in one session, send a stable [`openknowledge-session-id`](#agent-identity-on-v1-writes). |
 
 Guest Viewers can read shared pages and [embedded files](#read-an-asset). Editing requires `can_edit`.
 
@@ -635,8 +636,8 @@ Guest Viewers can read shared pages and [embedded files](#read-an-asset). Editin
 
 **Anyone with the public address can read a published page.** Only brain Owners can publish or unpublish it.
 
-1. Use `publish` with `lookup_document` to find the `documentId`. Check `list_pages` for a live version. Republishing through MCP replaces the app's link card and displays Mermaid diagrams as code.
-2. Call `publish_page` with the document ID and a UUID as `op.idempotencyKey`. Keep the returned snapshot `id` and `pageId`.
+1. Use `publish` with `lookup_document` to get the page's `id`. Check `list_pages` for a live version. Republishing through MCP replaces the app's link card and displays Mermaid diagrams as code.
+2. Call `publish_page` with that `id` as `documentId` and a UUID as `op.idempotencyKey`. Keep the returned snapshot `id` and `pageId`.
 3. Pass the snapshot ID to `get_snapshot`. While the status is `queued` or `building`, publishing continues. For `failed`, check `errorCode`. For `ready`, call `get_page` to get the public `url`.
 
 If another build is running, wait and retry with the same key. If you lose the key, check `lastSnapshotId` in `list_pages` before publishing again. A new publish needs a new key.
@@ -707,9 +708,9 @@ After expiry or `412 precondition-failed`, read the latest version. If the chang
 
 When `exec` returns a `page_save_held` warning, the brain kept the change, including a move. The file save is unconfirmed. Don't repeat the command. Each warning lists the affected pages for one cause. Tell the user what the warning says.
 
-For a document edit or undo, read `outcome`, `saved` and `nextStep` together. HTTP `200` can still mean the edit hasn't reached the file. When `saved` is false, the brain can already contain the change.
+For a document edit or undo in a local brain, read `outcome`, `saved` and `nextStep` together. Cloud brains leave them out. HTTP `200` can still mean the edit hasn't reached the file. When `saved` is false, the brain can already contain the change.
 
-The table uses `/v1` and hosted document operation names. The in-app agent protocol uses hyphens instead of underscores, such as `both-kept` and `re-read`.
+The table uses the `/v1` names. The in-app agent protocol uses hyphens instead of underscores, such as `both-kept` and `re-read`.
 
 | Outcome | Saved | Next step |
 | --- | --- | --- |
@@ -744,7 +745,7 @@ For `retry`, correct the request or wait as directed. For `re_read`, read the cu
 
 If another app has a file open, OpenKnowledge retries the save. A conflicting file, link or folder at the destination can require someone to move or rename it first. Preserve both copies and follow `detail`. For a local brain, see [External file conflicts](/docs/features/timeline-and-recovery#external-file-conflicts) and [Pages waiting for their files](/docs/features/timeline-and-recovery#pages-waiting-for-their-files).
 
-While a Git operation runs, the edit can reach the brain before the file. If [folder sync is paused on another branch](/docs/app/folder-sync#git-branches), `exec` reads show the checked-out branch. Don't use them to verify the edit. Tell the user which branch to restore or select. No MCP tool changes the synced branch.
+While a Git operation runs, the edit can reach the brain before the file. If [folder sync is paused on another branch](/docs/app/folder-sync#git-branches), `exec` still shows the brain's copy, so it can't confirm that the file was saved. Tell the user which branch to restore or select. No MCP tool changes the synced branch.
 
 ### Agent identity on `/v1` writes
 

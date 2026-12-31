@@ -15,7 +15,7 @@ The dock groups skills by source or plugin. Each row shows which AI tools' folde
 | Install a skill from skills.sh | [**Explore skills**](./find-and-install.mdx), then **Add to brain** |
 | Make a skill available in `.agents/skills` | **Move to .agents**. A link stays at its old location. |
 | See why an agent can't load a skill | Hover over **Not on MCP**. |
-| Delete a brain skill | **Delete**. The folder in `.agents/skills` and links to it go to the trash. A separate copy in another tool's folder stays. |
+| Delete a brain skill | **Delete**. The folder in `.agents/skills` goes to the trash, and links to it are removed. A separate copy in another tool's folder stays. |
 
 ### Symlinks and copies
 
@@ -43,7 +43,7 @@ If the file changed elsewhere, copy your edits before choosing **Discard edits a
 
 Two actions permanently remove files.
 
-- **Delete** removes the global skill, its copies and links in your AI tools' folders.
+- **Delete** removes the copy you choose, with identical copies and links in your AI tools' folders. Copies that differ stay.
 - **Resolve** keeps the copy you select and removes every other copy.
 
 Both leave alone a copy whose `SKILL.md` leads outside the skill's folder or your home folder. The app doesn't list such a copy.
@@ -67,7 +67,7 @@ The list fits about 1 KB. If a skill is missing, ask the agent to check `skills`
 
 ### Hosts
 
-Hosted MCP offers skills through tools. Clients such as Claude Desktop use the same list and read steps above. Agents see changes on the next read, though companion files can take a few seconds to update.
+Hosted MCP offers skills through tools. Clients such as Claude Desktop use the same list and read steps above. Agents can take a few seconds to see a change.
 
 ### Companion files
 
@@ -85,9 +85,9 @@ Any folder containing an exact `SKILL.md` can hold companion files. Agents disco
 
 ### Links from skills
 
-The graph, **Links** tab and [MCP link results](../../reference/mcp.mdx#link-reads) omit outgoing links in files such as `.claude/skills/pdf/SKILL.md` under a root dot folder. A page linked only there can appear as an orphan.
+The graph, **Links** tab and [MCP link results](../../reference/mcp.mdx#link-reads) omit outgoing links in a skill's `SKILL.md` under a root dot folder, such as `.claude/skills/pdf/SKILL.md`. A page linked only there can appear as an orphan.
 
-Read the skill's files or use `grep` to check those links. Links to its `references/` pages still work.
+Read that file or use `grep` to check those links. Links to and from its `references/` pages still work.
 
 ### Skills agents can't load
 
@@ -107,7 +107,7 @@ Imports reserve names starting with `openknowledge` or `open-knowledge`. For the
 
 ## OpenKnowledge's own skill
 
-Install the [built-in `openknowledge` skill](./built-in-skills.mdx#the-discovery-skill) in your AI tools through **Agent connections**. If a brain already contains a copy, Skills Studio opens it read-only. **Remove** deletes the copy you opened in one history entry. Copies in the brain's other folders stay.
+Install the [built-in `openknowledge` skill](./built-in-skills.mdx#the-discovery-skill) in your AI tools through **Agent connections**. If a brain already contains a copy, Skills Studio opens it read-only. **Remove** moves the copy you opened to the trash. Copies in the brain's other folders stay.
 
 Without a synced folder, desktop chats use a temporary copy of the brain's skills. The app refreshes it when a chat starts, so a change may appear one chat later. These chats use the current bundled `openknowledge` skill.
 

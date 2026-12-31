@@ -50,11 +50,11 @@ The CLI uses your operating system's keychain. Run `openknowledge logout` to end
 
 ## Choose a brain
 
-Run `openknowledge brains`. Copy the `scope/name` of the brain you want and pass it as `--brain`. Inside a synced folder or a terminal opened for that brain, most commands can infer the brain.
+Run `openknowledge brains`. Copy the `scope/name` of the brain you want and pass it as `--brain`. Inside the brain's folder, or in the app's terminal for a cloud brain without a folder, most commands can infer the brain.
 
 ## Main commands
 
-Replace `example-workspace/example-brain` with the name you copied. Use paths relative to the brain for `exec` and `open`. For `upload`, use a file on your computer.
+Replace `example-workspace/example-brain` with the name you copied. Use paths relative to the brain for `exec` and `open`. `upload` sends a file on your computer to a cloud brain.
 
 ```sh
 openknowledge exec --brain example-workspace/example-brain 'ls'

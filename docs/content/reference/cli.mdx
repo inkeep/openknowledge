@@ -96,7 +96,7 @@ The desktop app's account takes precedence over a terminal sign-in. The npm CLI'
 Most commands use the first match:
 
 1. `--brain`, with a `name` or `qualifiedName` from `openknowledge brains`, such as `acme/notes` for a workspace brain or `this-device/notes` for a local one. Display names don't work.
-2. The brain of a terminal the app opened. Terminals on **Home** have none.
+2. The brain of a terminal the app opened for a cloud brain without a folder. Terminals on **Home** have none.
 3. The brain synced to or imported at the current folder. Put `--cwd <directory>` before the command to start somewhere else. Inside a local brain that `openknowledge brains` reports as unavailable, a synced folder around it isn't used, so pass `--brain`.
 
 `--workdir` or `-w` selects a directory inside the brain. If a name is ambiguous, pass a qualified name. `shared_with_me` and `read_asset --documentId` need the exact brain ID. `folder-sync` uses its [own lookup](#check-status).
@@ -131,7 +131,7 @@ If you move, rename or remove the folder while the server runs, it stops with st
 
 ### Open a brain on another machine [#open-over-ssh]
 
-Over SSH, `openknowledge` starts a server in the current folder and prints its address, such as `http://127.0.0.1:42179`. Only that machine can reach the address. On your own computer, forward the port:
+In a local brain over SSH, `openknowledge` starts a server in the current folder and prints its address, such as `http://127.0.0.1:42179`. Only that machine can reach the address. On your own computer, forward the port:
 
 ```bash
 ssh -L 42179:localhost:42179 <machine>
@@ -174,10 +174,10 @@ openknowledge links list_backlinks --brain acme/wiki --op.path notes/plan.md
 | `search` | Pass the text with `--query`. |
 | `links` | `list_backlinks`, `list_forward`, `list_dead`, `list_orphans` or `list_hubs`. See [link reads](./mcp.mdx#link-reads). |
 | `properties` | Pass `--documentId`. To add a tag, use `--listChanges '{"tags":{"add":["q3"]}}'`. |
-| `comments` | `list` and `create` take `--op.documentId` or `--op.path`. Thread operations take `--op.threadId`. Commenting needs Editor access to the brain. |
+| `comments` | `list` and `create` take `--op.documentId` or `--op.path`. `create` also needs `--op.body` and `--op.visibility`, `shared` or `private`. Thread operations take `--op.threadId`. Commenting needs Editor access to the brain. |
 | `settings` | Read [brain settings](./configuration.mdx#brain-settings) with `get`, or change one with `settings update --op.set.validation.links off`. |
 
-Put every `exec` option before the shell command, and quote the command as one argument so the brain expands globs, `~` and variables. Use `--` before an argument that starts with a hyphen. If you name a binary file directly, `exec` downloads it to a temporary folder and prints the path.
+Put every `exec` option before the shell command, and quote the command as one argument so the brain expands globs, `~` and variables. Use `--` before an argument that starts with a hyphen. In a cloud brain, `exec` downloads a binary file you name directly to a temporary folder and prints the path.
 
 To pass text from a file or a pipe to the command, add `-i`. Without it, `exec` doesn't read that text, so `cat > notes/plan.md` saves an empty page.
 
@@ -187,7 +187,7 @@ openknowledge exec -i --brain acme/wiki 'cat > notes/plan.md' < plan.md
 
 ## History and trash
 
-Run `versions lookup_document --op.path notes/plan.md` to get a page's `id`, then pass it as `--op.documentId` to `versions list_document`, `get_document` or `restore_document`. For files, use `list_asset`, `get_asset` or `restore_asset` with `--op.assetId`.
+Run `versions lookup_document --op.path notes/plan.md` to get a page's `id`, then pass it as `--op.documentId` to `versions list_document`. For `get_document` or `restore_document`, add a `version` from that list as `--op.version`. For files in a cloud brain, use `list_asset`, `get_asset` and `restore_asset` the same way with `--op.assetId`. `restore_asset` also needs the file's current `etag`, double quotes included, as `--op.ifMatch`.
 
 `trash list` returns entries in `items`. Pass an entry's `id` as `--op.entryId` to `trash get`, `trash restore` or `trash delete`. **Delete is permanent.** [Trash](./mcp.mdx#trash) keeps items for seven days in the cloud or 30 days locally.
 
@@ -207,7 +207,7 @@ openknowledge upload ./diagram.png --brain acme/wiki --parent notes/plan.md --js
 | `--placement` | `configured_attachments` for the attachment folder, or `parent_dir` to save beside the parent page. |
 | `--replace <assetId> --if-match <etag>` | Replace an unchanged file in place and keep its links. |
 
-Files can be up to [5 GiB](../cloud/storage-and-limits.mdx#brain-storage-limit). UTF-8 Markdown and text up to 512 KiB become editable pages, and anything else becomes a read-only file. With `--json`, `kind` says which. To replace the file later, keep `asset.id` and `storedEtag`, or `id` and `etag` for an inline import.
+Files can be up to [5 GiB](../cloud/storage-and-limits.mdx#brain-storage-limit). UTF-8 Markdown and text up to 512 KiB become editable pages, and anything else becomes an asset. With `--json`, `kind` says which. To replace the file later, keep `asset.id` and `storedEtag`, or `id` and `etag` for an inline import.
 
 Wait for local writes to finish first: a change detected during upload exits `75`.
 
@@ -219,7 +219,7 @@ Wait for local writes to finish first: a change detected during upload exits `75
 
 | Command | What to pass |
 | --- | --- |
-| `brains get` | Add `--op.includeUsage` to see storage use and limits. |
+| `brains get` | For a cloud brain, add `--op.includeUsage` to see storage use and limits. |
 | `brains create_local` | See [Set up a local brain](#set-up-a-brain). |
 | `brains leave` | The brain ID. This cancels any pending invitation you have that includes the brain, even if it also offers the workspace or other brains. Members keep workspace access. Guests lose it when nothing else there is shared with them. If you lose the reply, check `brains get_my_access --brain <brainId>`. A `404` doesn't prove you left. A second call can remove a new role. To prevent that, read the `etag` from `get_my_access` before you first leave, and pass it as `--op.ifMatch` on every call. |
 | `brains delete` | Pass a name, qualified name or ID as `--brain`. For a cloud brain, use the ID, since another brain can take over a name, and pass the workspace ID you reviewed as `--op.expectedWorkspaceId`, so nothing is deleted while the brain is in another workspace. Local deletion is permanent. Cloud deletion stops folder sync here first and keeps the folder unless you pass `--op.moveFolderToTrash`. |
@@ -244,7 +244,7 @@ You can't edit an invitation. To change one, cancel it with `delete` and create 
 
 ### Share a document
 
-`share lookup_document --op.path <full path>` returns the page's ID, which survives renames. Owners and Editors can share.
+`share lookup_document --op.path <full path>` returns the page's ID, which survives renames. Owners and Editors can share, but Guest Editors can't.
 
 - `share list` shows everyone with access. Read every page of results.
 - `share add` gives Viewer access to workspace members, existing recipients and Guests who accepted an invitation in this brain. For anyone else it returns `invitation-required` and changes nothing; [invite them by email](/docs/teams/share-a-page) instead.
@@ -262,7 +262,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 ## Skills
 
 - `skills installed` lists skills across your agents. `skills list` lists a brain's skills.
-- `skills import <source>` installs a skill from skills.sh or GitHub. In a local brain, or with `--scope global` to install it on this computer, it also takes a Git URL or a local path. `get_upstream` checks it for changes, `reimport` refreshes it and `revert` restores a previous version.
+- `skills import <source>` installs a skill from a skills.sh URL or a GitHub `owner/repo`. In a local brain, or with `--scope global` to install it on this computer, it also takes a Git URL or a local path. `get_upstream` checks it for changes, `reimport` refreshes it and `revert` restores a previous version.
 - `skills replace` writes `SKILL.md`; add `--op.createOnly` to avoid overwriting. `skills update` edits an existing skill.
 - `skill_registry` searches public skills with `search`, `discover`, `list` and `get`. Hosted MCP doesn't offer it.
 
@@ -346,7 +346,7 @@ Each local folder brain has a server. The desktop app manages them through a bac
 | `openknowledge ps` | List the background process, synced folders, servers, MCP connections and chats. Add `--json` for one object. |
 | `openknowledge stop <brain>` | Stop a server the background process manages. The next agent request can restart it. Pass its `qualifiedName` or alias. |
 | `openknowledge stop all` | Stop every local server this edition manages. |
-| `openknowledge start-at-login` | Choose `off`, `background` or `app`. `status` shows [what starts at login](./configuration.mdx#start-at-login). |
+| `openknowledge start-at-login` | Needs the desktop app. Choose `off`, `background` or `app`. `status` shows [what starts at login](./configuration.mdx#start-at-login). |
 | `openknowledge rotate-token` | Replace and print the token agents use to connect by URL. |
 
 For a server you started with `openknowledge start`, press `Ctrl+C` in its terminal. `ps` lists it under its own heading until it has ended. In `--json` its entry in `localBrains` has `managed: false`<PublicOnly>, as does a server that another edition runs, such as OpenKnowledge Beta</PublicOnly>. `running` in that JSON is about the background process alone. If `ps` can't check a server, `notice` says which.
@@ -392,7 +392,7 @@ After a crash, the next server normally recovers on its own. If the ownership re
 
 ### Collect diagnostics
 
-`openknowledge bug-report` saves a redacted ZIP under `~/.openknowledge/bug-reports/` on Stable, or the same folder in your edition's home, with recent app and server logs, lock diagnostics and system details. `--no-reveal` skips opening the folder. `openknowledge diagnose bundle` collects one brain's server state, shows what the ZIP will hold and asks before it writes it. `--yes` skips the question. If nobody can answer, the command writes nothing and exits `1`.
+`openknowledge bug-report` saves a redacted ZIP under `~/.openknowledge/bug-reports/` on Stable, or the same folder in your edition's home, with recent logs and system details. Run it in a local brain's folder to add that brain's server logs and lock diagnostics. `--no-reveal` skips opening the folder. `openknowledge diagnose bundle` collects one brain's server state, shows what the ZIP will hold and asks before it writes it. `--yes` skips the question. If nobody can answer, the command writes nothing and exits `1`.
 
 `bug_report` sends a report to OpenKnowledge and prints its `reference`. Use `--approval asked` only after the person approves the summary, details and every attachment, or `--approval standing` with prior permission for this kind of report. If delivery is uncertain, don't send it again.
 
@@ -416,7 +416,7 @@ OpenKnowledge detects Codex, Cursor, Claude Code, Copilot, Pi, OpenCode, Gemini 
 
 | Command | Default output | With `--json` |
 | --- | --- | --- |
-| `exec` | Shell output on stdout. Errors, write summaries and warnings on stderr. | Full result, including `wrote`, `unchanged` and each written page's `url` |
+| `exec` | Shell output on stdout. Errors, write summaries and warnings on stderr. | Full result, including `wrote`, `unchanged` and, in a cloud brain, each written page's `url` |
 | Generated commands | YAML | JSON result or an `error` object |
 | `upload` | Saved path | Upload result. Errors include `code`, `message` and `retryable`. |
 
@@ -428,7 +428,7 @@ If `exec` reports `api-blocked` with HTTP 403, a proxy or firewall may have answ
 
 ### Before repeating a write
 
-Save the idempotency key the CLI prints on stderr. To recover a lost reply, retry in the same session with the same key and arguments, including the original `ifMatch`.
+If the CLI prints an idempotency key on stderr, save it. To recover a lost reply, retry in the same session with the same key and arguments, including the original `ifMatch`.
 
 | Operation | Check before retrying |
 | --- | --- |
@@ -506,7 +506,7 @@ Exit `1` means something is unresolved. If another edition serves a folder, stop
 
 Cleanup stops at a symbolic link to editor or launch settings, at any link at the Pi bridge file, and at a linked folder that leads outside the brain. Replace each with a regular file or folder, or remove an obsolete link, and leave its target alone. If cleanup reports `Expected a folder at <path>`, make sure no server uses the folder, then move that file or link away. `.openknowledge` and `.openknowledge/local` must be real folders.
 
-With `--yes --json`, check `failed[]` for errors, `blocked[]` for steps that depend on them and `skipped[]` for what was kept. **Retry all unfinished folders in one command**, repeating `--brain-path` for each. If you leave one out, Stable can delete the records it needs in `~/.openknowledge/pi-trust/` to restore that folder's [Pi trust](./what-openknowledge-writes.mdx#pi-folder-trust). Once every folder succeeds, retry without folder paths to finish global cleanup. After `Expected a symbolic link at <path>`, check what is at that path and back it up before retrying: a new run can remove a regular folder there.
+With `--yes --json`, `failed[]` lists every unfinished step, `blocked[]` the ones waiting on another failure and `skipped[]` what was kept. **Retry all unfinished folders in one command**, repeating `--brain-path` for each. If you leave one out, Stable can delete the records it needs in `~/.openknowledge/pi-trust/` to restore that folder's [Pi trust](./what-openknowledge-writes.mdx#pi-folder-trust). Once every folder succeeds, retry without folder paths to finish global cleanup. After `Expected a symbolic link at <path>`, check what is at that path and back it up before retrying: a new run can remove a regular folder there.
 
 ### Remove the program
 

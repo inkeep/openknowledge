@@ -63,7 +63,7 @@ Use `ls` to list names in a folder, then `cat` to read selected pages. `grep` re
 <Tab>
 
 ```txt
-exec("grep -rIn 'token refresh' architecture/")
+exec("grep -rIn 'token refresh' architecture")
 architecture/auth.md:42:  the token refresh flow re-issues a short-lived token
 architecture/sessions.md:88:  a token refresh extends the session silently
 ```
@@ -91,7 +91,7 @@ architecture/sessions.md:88:  a token refresh extends the session silently
 
 | Tool | Use it to |
 | --- | --- |
-| `search` | Rank pages, folders and files by relevance. |
+| `search` | Rank pages and files by relevance. |
 | `exec` | List files, read a page or find matching lines. |
 | [`links`](./mcp.mdx#link-reads) | Follow links and backlinks or find missing pages. |
 
@@ -99,12 +99,12 @@ architecture/sessions.md:88:  a token refresh extends the session silently
 
 When an agent writes a Markdown page with `exec`, the result can include warnings and broken links.
 
-<Tabs groupId="exec-write" aria-label="Append to a file" items={['OpenKnowledge · exec', 'Raw shell · cat >>']}>
+<Tabs groupId="exec-write" aria-label="Append to a file" items={['OpenKnowledge · exec', 'Raw shell · echo >>']}>
 
 <Tab>
 
 ```txt
-exec("cat >> architecture/auth.md")
+exec("echo '[OAuth](oauth-v2.md)' >> architecture/auth.md")
 written.
 ```
 
@@ -119,7 +119,7 @@ links  1 broken: oauth-v2.md → not found
 <Tab>
 
 ```txt
-$ cat >> architecture/auth.md
+$ echo '[OAuth](oauth-v2.md)' >> architecture/auth.md
 bytes appended. silence.
 ```
 

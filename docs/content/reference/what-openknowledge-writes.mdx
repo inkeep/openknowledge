@@ -117,7 +117,7 @@ When you click **Finish setup** with the [Skill](../features/skills/index.mdx) c
 
 The Skill follows `XDG_CONFIG_HOME` for OpenCode and `PI_CODING_AGENT_DIR` for Pi only when OpenKnowledge starts with them, such as from a terminal. For Claude Code it always goes to `~/.claude/skills/`. Setup creates a folder that is missing. Claude Code doesn't read that folder when you set `CLAUDE_CONFIG_DIR`. Running `openknowledge start` installs no global skills.
 
-To remove the copies this app installed, reopen **File > Set up OpenKnowledge integrations…**. Uncheck the Skill and any other options you don't want to enable, then click **Finish setup**. Edited copies and copies you or another edition installed stay in place.
+To remove the copies this app installed, open a brain and choose **File > Set up OpenKnowledge integrations…**. Uncheck the Skill and any other options you don't want to enable, then click **Finish setup**. Edited copies and copies you or another edition installed stay in place.
 
 ### Setting up a brain [#setting-up-a-project]
 
@@ -186,7 +186,7 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 | `run/agent-ca-<pid>.pem` | Public certificates for agents when your computer trusts extra roots. The process removes its file on exit. Later writes clean up complete or partial copies whose process ID is no longer in use. |
 | `daemon/` | Folder sync records. |
 | `threads/` | In-app agent conversations. |
-| `agents/` | Agent settings and command shortcuts. |
+| `agents/` | Command shortcuts and the cached agent catalog. |
 | `agent-sessions/workspaces/` | Chat and terminal working folders, temporary skills, a copy of the discovery skill for chats in a brain's folder, launch logs and a fingerprint of each brain's agent config files (in a Cloud brain, leaving out those Cloud never syncs), used to name the ones that changed since the last chat. |
 | `agent-host/after-update.json` | Brains whose stopped chats continue after an update relaunch. Removed once they start. |
 | `uploads/`, `attachment-staging/` | Local copies of files attached to chats. Attaching a file doesn't upload it to a cloud brain. |
@@ -387,10 +387,10 @@ Cursor records each trusted folder in `~/.cursor/projects/<name>/.workspace-trus
 | --- | --- |
 | Shell changes on macOS or Linux | Decline terminal setup or remove the command in **Agent connections**. |
 | Committing local settings | Add `.openknowledge/` to `.git/info/exclude` before tracking it. |
-| Shell changes and `.claude/launch.json` cleanup | Set `OPENKNOWLEDGE_RECLAIM_DISABLE=1`. This also disables desktop setup and **Agent connections**. |
+| Shell changes and `.claude/launch.json` cleanup | Set `OPENKNOWLEDGE_RECLAIM_DISABLE=1` before the app, its background process or `openknowledge start` runs. This also disables desktop setup and **Connect outside apps** in **Agent connections**. |
 | Desktop diagnostic recording | Turn off **Record diagnostics on this computer** in **Settings > Diagnostics**. |
 | Terminal server logs | Set `diagnostics.record` to `false` in `settings.yml` before starting the server. |
-| Detailed browser recording | Turn off **Record detailed diagnostics** under **Settings > You > Diagnostics**. |
+| Detailed browser recording | In the hosted web app, turn off **Record detailed diagnostics** under **Settings > You > Diagnostics**. |
 
 Turning off detailed recording deletes it. Signing out clears it too. The browser can still send [crash notices](#browser-crashes).
 
@@ -439,7 +439,7 @@ Local diagnostic files stay on this computer unless you share them. If you enabl
 
 ### Detailed diagnostics in the browser
 
-OpenKnowledge records up to 30 minutes of activity in this browser by default. Open **Settings > You > Diagnostics** to manage the recording.
+While you're signed in, the hosted web app records up to 30 minutes of activity in this browser by default. Open **Settings > You > Diagnostics** to manage the recording.
 
 - Turn off **Record detailed diagnostics** to stop recording and delete existing entries for all accounts and brains in this browser.
 - Choose **Clear** to delete existing entries and keep recording.
@@ -500,7 +500,7 @@ Running `openknowledge diagnose bundle` also creates a local archive. Inspect it
 
 ### Web reports and feedback
 
-A [bug report](../help/troubleshooting.mdx#report-a-bug) from the browser includes recent errors and warnings, the app version, browser name and major version, operating system family, available trace IDs and selected attachments. On OpenKnowledge Cloud, it also includes an **Automatic screenshot** of the page, uploaded images included. The screenshot isn't redacted, so remove it if it shows private information.
+A [bug report](../help/troubleshooting.mdx#report-a-bug) from the hosted web app includes recent errors and warnings, the app version, browser name and major version, operating system family, available trace IDs and selected attachments. On OpenKnowledge Cloud, it also includes an **Automatic screenshot** of the page, uploaded images included. The screenshot isn't redacted, so remove it if it shows private information.
 
 **Record screen** adds a timed log of shortcuts, navigation keys, copy and paste actions, click locations and control types. The log skips password fields and counts typed characters without saving them. The video can still show visible text. The log covers only the OpenKnowledge tab, even if you record another tab or window. Turning off detailed diagnostics doesn't disable this log.
 
@@ -510,7 +510,7 @@ In the signed-in web app, recordings also include frame timings. Chrome and Edge
 
 If sending fails, the report you download includes your description, recent errors, request details and any attached logs. It leaves out screenshots, images and video.
 
-**Help > Send feedback** sends your response, app version, platform and up to three unredacted images to OpenKnowledge. Check the email field before sending. The form uses your signed-in address when available.
+**Send feedback**, in the desktop **Help** menu or under **Resources** in a browser, sends your response, app version, platform and up to three unredacted images to OpenKnowledge. Check the email field before sending. The form uses your signed-in address when available.
 
 Uninstall feedback is optional. Skipping it sends nothing. If you share an email address with a report or feedback, OpenKnowledge can email you when a fix ships.
 
@@ -518,7 +518,7 @@ Uninstall feedback is optional. Skipping it sends nothing. If you share an email
 
 <Cards>
   <Card title="Configuration" href="/docs/reference/configuration">
-    Every config key and environment variable, including the telemetry settings referenced here.
+    Config keys and environment variables, including the telemetry settings referenced here.
   </Card>
   <Card title="CLI" href="/docs/reference/cli">
     Install the CLI, set up a brain, run `openknowledge start`, and the commands behind these writes.

@@ -8,8 +8,8 @@ icon: LuCpu
 
 Install [LM Studio](https://lmstudio.ai) and start it once.
 
-- **Desktop app.** In OpenKnowledge, choose **File > Set up OpenKnowledge integrations…**, check **Add the OpenKnowledge MCP server** to connect every detected tool, and click **Finish setup**. If LM Studio isn't among the tools shown there, use the manual setup.
-- **Manual setup.** In LM Studio, open the **Program** tab in the right sidebar, click **Install > Edit mcp.json**, add the `openknowledge` entry under `mcpServers` and save:
+- **Desktop app.** In OpenKnowledge, open a brain and choose **File > Set up OpenKnowledge integrations…**, check **Add the OpenKnowledge MCP server** to connect every detected tool, and click **Finish setup**. If LM Studio isn't among the tools shown there, use the manual setup.
+- **Manual setup.** In LM Studio, open **Integrations** (the hammer icon) in the right sidebar, click **Install > Edit mcp.json**, add the `openknowledge` entry under `mcpServers` and save:
 
 ```json
 {
@@ -22,7 +22,7 @@ Install [LM Studio](https://lmstudio.ai) and start it once.
 }
 ```
 
-Then turn on the `openknowledge` server in LM Studio's **Program** tab. If LM Studio can't find `openknowledge`, set `command` to the full path from `which openknowledge`, or `where.exe openknowledge.cmd` on Windows. If that fails, see [An AI tool can't start the `openknowledge` command](/docs/help/troubleshooting#ai-tool-cannot-start-command).
+Then turn on **mcp/openknowledge** in **Integrations**. If LM Studio can't find `openknowledge`, set `command` to the full path from `which openknowledge`, or `where.exe openknowledge.cmd` on Windows. If that fails, see [An AI tool can't start the `openknowledge` command](/docs/help/troubleshooting#ai-tool-cannot-start-command).
 
 ## Verify
 
@@ -32,7 +32,7 @@ Load a model that supports tool calls with a context window large enough for the
 
 LM Studio should call the OpenKnowledge `brains` tool over MCP and list every brain you can open.
 
-- **The model answers without calling a tool.** Load a tool-capable model and confirm the server is turned on in the **Program** tab.
+- **The model answers without calling a tool.** Load a tool-capable model and confirm the server is turned on in **Integrations**.
 - **A call fails with a context-length error.** Reload the model with a larger context window or choose a larger model.
 
 See [LM Studio's MCP guide](https://lmstudio.ai/docs/app/mcp), the [MCP reference](/docs/reference/mcp), [Installation details](/docs/reference/what-openknowledge-writes#ai-tool-settings) and [Troubleshooting](/docs/help/troubleshooting).

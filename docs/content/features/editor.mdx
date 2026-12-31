@@ -12,7 +12,7 @@ On Windows and Linux, use `Ctrl` for `Cmd` and `Alt` for `Option` unless noted o
 
 OpenKnowledge opens pages in a rich visual editor by default, except [Slidev decks](../plugins/slidev.mdx#mark-a-document-as-a-deck), which always open as Markdown. Select text to format it, or switch to **Markdown editor** (`Cmd+Option+M`) to edit the Markdown source directly while keeping your place. Press `Cmd+Option+E` to jump to the Markdown for the current block.
 
-If you paste a draft with YAML frontmatter into **New file** while the page is being created, that page opens in the Markdown editor so you can keep editing the properties and body together. This doesn’t change your editor preference.
+If you paste a draft with YAML frontmatter into the **New file** dialog while the page is being created, that page opens in the Markdown editor so you can keep editing the properties and body together. This doesn’t change your editor preference.
 
 The Markdown editor isn't available while you're [offline](../cloud/offline-editing-and-recovery.mdx); edit in the visual editor until you reconnect. A Slidev deck stays editable if you opened it before you went offline.
 
@@ -77,7 +77,7 @@ In a comment inside a line of text, and in a `%%note%%` of plain text on a line 
 
 ### Find, replace and @ mentions
 
-- **Find and replace:** Press `Cmd+F` to find (`Cmd+G` / `Cmd+Shift+G` for next/previous) and `Cmd+Option+F` (`Ctrl+H` on Windows/Linux) to replace. Replace steps over page links, tags, mentions and line breaks made with `Shift+Enter`, and over words that run across the edge of a link, hidden comment or commented passage.
+- **Find and replace:** Press `Cmd+F` to find (`Cmd+G` / `Cmd+Shift+G` for next/previous) and `Cmd+Option+F` (`Ctrl+H` on Windows/Linux) to replace. Replace steps over wiki links, tags, mentions and line breaks made with `Shift+Enter`, and over words that run across the edge of a link, hidden comment or commented passage.
 - **Mermaid diagrams:** Find highlights visible labels and chart values. While editing a label, press `Cmd+F` (`Ctrl+F` on Windows/Linux) to search the diagram, then `Escape` to return to the label. Replace skips diagram text. Replace labels in the **Markdown editor**. For a calculated value, such as a pie chart percentage, edit the numbers that produce it.
 - **`@` menu:** Type `@` to link a page or file, mention a teammate in a cloud brain, or type `@today` to insert today's date (`YYYY-MM-DD`).
 
@@ -93,7 +93,7 @@ Click **Properties** (or **Add properties**) at the top of a page to manage YAML
 
 ## File tree [#file-sidebar]
 
-Press `Cmd+Option+S` to toggle the file tree. Right-click a folder or empty space to create, duplicate, rename or delete files and folders. While searching files, press `Shift+F10` or the Menu key to open the menu of the highlighted result.
+Press `Cmd+Option+S` to toggle the file tree. Right-click a folder or empty space to create files and folders. Right-click an item to duplicate, rename or delete it. While searching files, press `Shift+F10` or the Menu key to open the menu of the highlighted result.
 
 Cut, Copy and Duplicate use the files and folders you select. If you haven't selected anything yourself, they use the focused row. Use `Ctrl` instead of `Cmd` on Windows and Linux.
 
@@ -116,7 +116,7 @@ Cloud brains keep trashed items for **7 days**; local brains keep them for **30 
 
 ## Command palette
 
-Press `Cmd+P` (or `Cmd+K` when not editing a link) to search files, page contents, commands and settings.
+Press `Cmd+P` to search files, page contents, commands and settings. `Cmd+K` works too, unless you're editing a link or have text selected in the visual editor.
 
 In the current brain, type the beginnings of words in any order. For **Workspaces and members**, try `mem work`, and add a folder name to narrow the results. You can also type only the full initials, `wam` (three letters or more). You can use the same shortcuts when you type `[[` to [link a page](./links.mdx).
 
@@ -127,19 +127,19 @@ Use the arrow keys to choose a matching name while search checks page contents. 
 | `tag:frontend` | Pages tagged `#frontend` or a child tag |
 | `@sam` | Pages mentioning a person |
 | `comment:budget` | Open and resolved comments in the current brain |
-| `in:` | Filter to a specific brain (remove the badge to search across the workspace) |
+| `in:` | In a cloud workspace, a specific brain (remove the badge to search across the workspace) |
 
 ## Tabs, split panes and layout
 
 - **Preview tabs:** Single-clicking a file or following an agent opens a preview tab that the next page replaces. Double-click or pin a tab to keep it open (or disable preview tabs in **Settings > Appearance and editing**).
 - **Split panes:** Drag a tab to the left or right edge of the editor to view pages side by side. In the visual editor, drag a block by its handle or drag selected text into the other page to copy it. A footnote mark is copied without its note. Dragging a block within a page moves it, as does `Cmd+Shift+↑` / `Cmd+Shift+↓` for the block you are writing in or have selected by its handle, or for all the blocks your selection covers.
-- **Tab shortcuts:** `Cmd+1`–`9` (jump to tab). In the desktop app also `Cmd+T` (new tab), `Ctrl+Tab` / `Ctrl+Shift+Tab` (next/previous tab) and `Cmd+Shift+T` (reopen closed tab), which a browser keeps for its own tabs.
+- **Tab shortcuts:** `Cmd+1`–`8` (jump to tab) and `Cmd+9` (last tab). In the desktop app also `Cmd+T` (new tab), `Ctrl+Tab` / `Ctrl+Shift+Tab` (next/previous tab) and `Cmd+Shift+T` (reopen closed tab), which a browser keeps for its own tabs.
 - **Back to writing.** Switch tabs with a click, or with a tab shortcut while writing or reading a page, to keep typing where you left off. If the text around the cursor changed, the cursor was out of sight when you left or text is selected, `Space` scrolls the page. Click in the text to resume editing.
 - **Panels:** Press `Cmd+Option+B` for the document panel (**Outline**, **Links**, **Graph**, **Timeline**, **Comments**). Drag the tab strip of **Editor**, **Agents** or **Terminal** to dock or swap panels.
 
 ## Built-in terminal
 
-In the desktop app, press `Cmd+J` (or click **Terminal** in the header) to open a shell running in the brain's folder (or your home directory for a cloud brain with no synced folder). On Windows and Linux, press `` Ctrl+` `` (the key left of `1`) to hide it while you type in it, because the shell receives `Ctrl+J`. Hiding the terminal keeps running commands alive, and the `openknowledge` CLI automatically targets the open brain.
+In the desktop app, press `Cmd+J` (or click **Terminal** in the header) to open a shell running in the brain's folder (or your home directory for a cloud brain with no synced folder). On Windows and Linux, press `` Ctrl+` `` (the key left of `1`) to hide it while you type in it, because the shell receives `Ctrl+J`. Hiding the terminal keeps running commands alive. The `openknowledge` CLI there targets the open brain; if the brain has a folder, stay inside it or pass `--brain`.
 
 ## Open a single file
 

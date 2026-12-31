@@ -11,14 +11,17 @@ You paste meeting transcripts into Claude Code most days, and every time you exp
 
 ## Write it
 
-In Skills Studio, at the bottom of the file sidebar, click **New skill** and name it `meeting-notes`. Your agent reads the **description** to decide when to use the skill, so say when it applies. Then write the steps the way you'd explain them to a new teammate:
+In Skills Studio, at the bottom of the file sidebar, click **New skill**. In the dialog, enter a name and description, then click **Create**. If a new skill opens instead, set both in its **Properties**.
+
+Name it `meeting-notes`. Your agent reads the description to decide when to use the skill, so say when it applies:
+
+```text
+Use when I paste a meeting transcript. Capture decisions, action items, and the person responsible for each one.
+```
+
+Then write the steps the way you'd explain them to a new teammate:
 
 ```markdown
----
-name: meeting-notes
-description: Use when I paste a meeting transcript. Capture decisions, action items, and the person responsible for each one.
----
-
 # Meeting notes
 
 1. Pull out the decisions and the action items.

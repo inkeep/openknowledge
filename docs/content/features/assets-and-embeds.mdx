@@ -13,7 +13,7 @@ Drag or paste an asset onto a page in the visual editor. In the Markdown editor,
 - In block settings for a Markdown image or a `![[…]]` embed, type part of the filename or its full initials (three letters or more). For example, `liw` finds `lake-in-winter.png`.
 - **Folders:** Drop a folder into the file tree to import its files and subfolders. Cloud brains accept up to 100 files or 500 MiB per drop. Use [Folder sync](../app/folder-sync.mdx) to upload larger folders.
 - **Markdown files:** Dropping a `.md` or `.mdx` file into the file tree creates a document; dropping it onto an open document also inserts a link to it.
-- **Duplicates and security:** Identical assets are reused; different assets with the same name get numbered (like `photo-1.png`). Credential files such as `.env` and SSH keys are blocked from uploading.
+- **Duplicates and security:** An asset with the same name and contents as one in the folder is reused; different assets with the same name get numbered (like `photo-1.png`). Credential files such as `.env` and SSH keys are blocked from uploading.
 
 In a local brain, dropped or pasted assets can be up to 20 MiB each (assets already in the folder have no limit). Cloud brains use [cloud storage limits](../cloud/storage-and-limits.mdx#brain-storage-limit).
 
@@ -53,7 +53,7 @@ Moving a document leaves its attachment folder in place and keeps links working 
 
 ## Embeds [#live-html-embeds]
 
-- **Web pages:** Type `/embed` and choose **Embed**, paste an `http://` or `https://` URL, and drag the handles to resize. Sites that block iframe embedding appear blank.
+- **Web pages:** Type `/embed` and choose **Embed**, paste an `http://` or `https://` URL, and drag the handles to resize. Sites that block iframe embedding won't load.
 - **Live HTML:** Type `/embed` to pick an HTML starter template or write an `html preview` code fence. Previews run in a sandbox and can use theme variables like `var(--foreground)`. To interact by keyboard, Tab to **Use preview** and press `Enter`; if a preview is stopped for stealing focus or hanging, review the code and choose **Run preview**. In a cloud brain, OpenKnowledge may limit which external hosts a live HTML preview or HTML page can load resources from.
 
 ## Diagrams
