@@ -365,12 +365,15 @@ export class FolderLifecycle {
       const fold = cloudNameFold(path);
       return !this.#cloud.has(fold) && surveyedNow(fold);
     });
-    const left = unread.filter(surveyedNow);
+    const left = new Set(unread.filter(surveyedNow));
+    for (const dir of unsurveyed) {
+      if (unread.some((parent) => isWithin(dir, parent))) left.add(dir);
+    }
     custody.atomically(() => {
       for (const path of localOnly) custody.folders.keepLocalUnlessKnown(workspaceId, path);
-      if (left.length === 0) custody.safetyFor(workspaceId).settleFolderBaseline();
+      if (left.size === 0) custody.safetyFor(workspaceId).settleFolderBaseline();
     });
-    this.#unsurveyed = left;
+    this.#unsurveyed = [...left];
     this.#walked = null;
   }
 

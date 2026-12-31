@@ -520,6 +520,30 @@ describe('which folders a computer makes and removes in the cloud', () => {
     expect(deleted).toEqual([['synced']]);
   });
 
+  test('an unread parent keeps an unsurveyed child pending without holding back new siblings', async () => {
+    local('parent/child/old');
+    withDatabase(join(base, 'custody.db'), (db) =>
+      db.exec('UPDATE binding_safety SET folder_baseline_owed = 1'),
+    );
+    lifecycle = open();
+    for (const blocked of ['parent/child', 'parent']) {
+      const walk = await walkFolder(root, nameRouter, scope, async (dir) => {
+        if (dir === join(root, blocked))
+          throw Object.assign(new Error('refused'), { code: 'EACCES' });
+        return readdir(dir, { withFileTypes: true });
+      });
+      lifecycle.noteWalk(walk, null);
+      await lifecycle.reconcile([], new Set());
+    }
+    expect(custody.safetyFor(WORKSPACE).folderBaselineOwed()).toBe(true);
+
+    local('parent/new');
+    await pass();
+    expect(created).toEqual([['parent', 'parent/new']]);
+    expect(records()).toMatchObject({ 'parent/child': null, 'parent/child/old': null });
+    expect(custody.safetyFor(WORKSPACE).folderBaselineOwed()).toBe(false);
+  });
+
   test('a folder that cannot be read holds back only the empty folders inside it', async () => {
     local('old', 'locked/inside');
     withDatabase(join(base, 'custody.db'), (db) =>
