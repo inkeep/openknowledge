@@ -9,6 +9,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { MermaidDocEditor } from '@/components/MermaidDocEditor';
 import { getDiagramFind } from '@/editor/active-editor';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import {
@@ -252,6 +253,43 @@ test('dragging an editable diagram background follows the pointer without draggi
   await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeVisible();
   expect(editor.state.doc.eq(original)).toBe(true);
 });
+
+const VENN = fence('venn-beta\n  set Frontend\n  set Backend');
+
+function readable(viewport: HTMLElement) {
+  viewport.classList.add(DOCUMENT_SCROLL_HOST_CLASS);
+  viewport.tabIndex = -1;
+}
+
+test.each([
+  ['click', 'the text'],
+  ['dblClick', 'the text'],
+  ['click', 'a list beside the page'],
+] as const)(
+  'a %s on a diagram whose labels have no field takes the keys from %s to the page',
+  async (press, from) => {
+    const { editor, viewport } = await renderDiagramPage(
+      `Monday coverage.\n\n${VENN}\n\nReview Friday.`,
+    );
+    readable(viewport);
+    await waitForCamera(editor);
+    if (from === 'the text') {
+      await page.getByText('Review Friday.', { exact: true }).click();
+      await expect.element(editor.view.dom).toHaveFocus();
+    } else {
+      const row = document.body.appendChild(document.createElement('button'));
+      onTestFinished(() => row.remove());
+      row.focus();
+    }
+    const original = editor.state.doc;
+
+    await page.getByText('Frontend', { exact: true }).first()[press]();
+    await expect.element(viewport).toHaveFocus();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Trains');
+
+    expect(editor.state.doc.eq(original)).toBe(true);
+  },
+);
 
 const EDIT_WAIT = { timeout: 10_000 };
 
@@ -899,6 +937,34 @@ describe('a label edited in the diagram', () => {
     await userEvent.keyboard('dock{Enter}');
     await expect.poll(() => saved(editor)).toContain('Guide->>Reader: Signal from the dock');
   });
+
+  test.each([
+    ['beside its drawing', 0],
+    ['on another diagram', 1],
+  ])(
+    'a label that cannot be left empty keeps the keyboard after a click %s',
+    async (_where, at) => {
+      const { editor, viewport } = await renderDiagramPage(
+        `${fence('flowchart LR\nA[Trail] --> B[Camp]')}\n\n${VENN}`,
+      );
+      readable(viewport);
+      const drawings = () => [...editor.view.dom.querySelectorAll('.mw-svg-host > svg')];
+      await expect
+        .poll(() => drawings().filter((svg) => getComputedStyle(svg).transform !== 'none').length)
+        .toBe(2);
+      await openLabel(label('Trail'));
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}{Enter}');
+      await expect.poll(statusText).toContain("can't be empty");
+      const drawing = editor.view.dom.querySelectorAll('.mw-svg-host')[at];
+      drawing.scrollIntoView();
+      const { left, top } = drawing.getBoundingClientRect();
+      await commands.mouse([{ to: { x: left + 12, y: top + 12 } }, 'down', 'up']);
+
+      await userEvent.keyboard('Forest{Enter}');
+
+      await expect.poll(() => saved(editor), EDIT_WAIT).toContain('A[Forest] --> B[Camp]');
+    },
+  );
 
   function holdPauses() {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

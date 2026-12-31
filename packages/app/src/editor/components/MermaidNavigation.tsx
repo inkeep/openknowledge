@@ -5,6 +5,7 @@ import { Hand, Maximize2, Minus, Plus, Scan } from 'lucide-react';
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
+import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '@/editor/document-scrollports';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { cn } from '@/lib/utils';
 
@@ -204,6 +205,10 @@ export function MermaidNavigation({
         if (active && e.altKey && e.target.closest('[data-mw-entity]'))
           host.focus({ preventScroll: true });
         if (e.altKey || e.target.closest('[data-mw-entity]')) return;
+        const { activeElement } = host.ownerDocument;
+        const isFieldOpen = activeElement?.matches(':read-write') && !activeElement.contains(host);
+        if (!isFieldOpen && !host.contains(activeElement))
+          focusPageForReading(host.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR));
         e.preventDefault();
         drag.current = { from: e, moved: false };
       }
