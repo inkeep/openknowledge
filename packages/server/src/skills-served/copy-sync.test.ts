@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
-import { skillFileDigest } from '@inkeep/openknowledge-core';
+import { SKILL_SERVE_MAX_FILES, skillFileDigest } from '@inkeep/openknowledge-core';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { expect, test, vi } from 'vitest';
@@ -32,6 +32,7 @@ async function setup(
     command: string,
     bash: Bash,
     expectedHeads: Parameters<SkillCopyConversionDeps['run']>[2],
+    expectedFolders: Parameters<SkillCopyConversionDeps['run']>[3],
   ) => Promise<ExecCallOutcome>,
   onRead?: (name: DocumentPath) => void,
   guardWrites = false,
@@ -121,10 +122,10 @@ async function setup(
               },
             }),
       },
-      run: async (command, _summary, expectedHeads) => {
+      run: async (command, _summary, expectedHeads, expectedFolders) => {
         guard();
         return execute
-          ? execute(command, bash, expectedHeads)
+          ? execute(command, bash, expectedHeads, expectedFolders)
           : { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
       },
     });
@@ -490,6 +491,7 @@ test('the one-time pass turns each recorded copy that matches its source into a 
 
 test('the pass links a copy to its source by a relative path in one guarded command', async () => {
   const commands: string[] = [];
+  const guards: Parameters<SkillCopyConversionDeps['run']>[3][] = [];
   const conversion = { done: false, finished: 0 };
   const harness = await setup(
     {
@@ -497,7 +499,8 @@ test('the pass links a copy to its source by a relative path in one guarded comm
       '.claude/skills/pdf/SKILL.md': skillMd('# Same'),
     },
     [{ skillName: 'pdf', copyPath: '.claude/skills/pdf', syncedHash: 'recorded' }],
-    async (command) => {
+    async (command, _bash, _heads, folders) => {
+      guards.push(folders);
       commands.push(command);
       return successfulExec;
     },
@@ -508,6 +511,12 @@ test('the pass links a copy to its source by a relative path in one guarded comm
   );
   try {
     await harness.sync.settled();
+    expect(guards).toEqual([
+      expect.arrayContaining([
+        { path: '.agents/skills/pdf', files: ['SKILL.md'] },
+        { path: '.claude/skills/pdf', files: ['SKILL.md'] },
+      ]),
+    ]);
     expect(commands).toEqual([
       "set -e\nrm -rf '.claude/skills/pdf'\nln -s '../../.agents/skills/pdf' '.claude/skills/pdf'",
     ]);
@@ -600,6 +609,66 @@ test('a brain whose pass finished runs no copy sync and records no copies', asyn
     expect(commands).toEqual([]);
     expect(await harness.read('.cursor/skills/pdf/SKILL.md')).toBe(stale);
     expect([...harness.rows.keys()]).toEqual(['.cursor/skills/pdf']);
+  } finally {
+    await harness.sync.close();
+  }
+});
+
+test('a skill folder over the file limit is never read, and one exactly at the limit still becomes a link', async () => {
+  const input: Record<string, string> = {};
+  const assets: Record<string, Uint8Array> = {};
+  const addFolder = (folder: string, name: string, entries: number) => {
+    input[`${folder}/SKILL.md`] = skillMd('# Same', name);
+    for (let i = 0; i < entries - 2; i++) input[`${folder}/ref-${i}.md`] = `doc ${i}\n`;
+    assets[`${folder}/extra.png`] = new Uint8Array([1]);
+  };
+  for (const root of ['.agents/skills', '.claude/skills']) {
+    addFolder(`${root}/over`, 'over', SKILL_SERVE_MAX_FILES + 1);
+    addFolder(`${root}/full`, 'full', SKILL_SERVE_MAX_FILES);
+  }
+  const documentsIn = (folder: string) =>
+    Object.keys(input)
+      .filter((path) => path.startsWith(`${folder}/`))
+      .map((path) => path.slice(folder.length + 1))
+      .sort();
+  const reads: string[] = [];
+  const commands: string[] = [];
+  const guards: Parameters<SkillCopyConversionDeps['run']>[3][] = [];
+  const conversion = { done: false, finished: 0 };
+  const harness = await setup(
+    input,
+    [
+      { skillName: 'over', copyPath: '.claude/skills/over', syncedHash: 'recorded' },
+      { skillName: 'full', copyPath: '.claude/skills/full', syncedHash: 'recorded' },
+    ],
+    async (command, _bash, _heads, folders) => {
+      commands.push(command);
+      guards.push(folders);
+      return successfulExec;
+    },
+    (path) => reads.push(path),
+    false,
+    assets,
+    conversion,
+  );
+  try {
+    await harness.sync.settled();
+    expect(reads.filter((path) => path.includes('/over/'))).toEqual([]);
+    expect([...new Set(reads)].sort()).toEqual(
+      Object.keys(input)
+        .filter((path) => path.includes('/full/'))
+        .sort(),
+    );
+    expect(commands).toEqual([
+      "set -e\nrm -rf '.claude/skills/full'\nln -s '../../.agents/skills/full' '.claude/skills/full'",
+    ]);
+    expect(guards).toEqual([
+      expect.arrayContaining([
+        { path: '.agents/skills/full', files: documentsIn('.agents/skills/full') },
+        { path: '.claude/skills/full', files: documentsIn('.claude/skills/full') },
+      ]),
+    ]);
+    expect(conversion).toEqual({ done: true, finished: 1 });
   } finally {
     await harness.sync.close();
   }

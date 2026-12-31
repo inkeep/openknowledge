@@ -107,9 +107,10 @@ async function* readFolders(
   for (const [name, folders] of byName) {
     const states: FolderState[] = [];
     for (const folder of folders) {
+      if (folder.files.length + folder.assets.length > SKILL_SERVE_MAX_FILES) continue;
       const files = new Map<string, string>();
       const heads = new Map<DocumentPath, StoredHeadVersion>();
-      let readable = folder.files.length + folder.assets.length <= SKILL_SERVE_MAX_FILES;
+      let readable = true;
       let totalBytes = folder.assets.reduce((total, asset) => total + asset.byteLength, 0);
       for (const path of folder.files) {
         const head = await deps.readStoredHead(path);
