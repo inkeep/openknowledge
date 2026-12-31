@@ -795,14 +795,14 @@ test.each(['ArrowRight', 'ArrowDown', 'ArrowLeft'])(
   async (key) => {
     const forward = key !== 'ArrowLeft';
     const blocks = [picture, callout(picture), closedAccordion, paragraph('Visible')];
-    const editor = await openBlocks(...(forward ? blocks : blocks.toReversed()));
-    const { doc } = editor.state;
-    editor.commands.setNodeSelection(
-      forward ? 0 : doc.content.size - doc.child(doc.childCount - 1).nodeSize,
+    const editor = await openBlocks(
+      ...(forward ? blocks : [...blocks.toReversed(), paragraph('Below')]),
     );
+    const above = forward ? [] : editor.state.doc.children.slice(0, 3);
+    editor.commands.setNodeSelection(above.reduce((size, { nodeSize }) => size + nodeSize, 0));
     await userEvent.keyboard(`{${key}}X`);
     const texts = ['', 'X', '', 'hidden', 'Visible'];
-    expect(textsOf(editor)).toEqual(forward ? texts : texts.toReversed());
+    expect(textsOf(editor)).toEqual(forward ? texts : [...texts.toReversed(), 'Below']);
   },
 );
 

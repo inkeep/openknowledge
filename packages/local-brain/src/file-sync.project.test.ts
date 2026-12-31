@@ -1675,7 +1675,7 @@ describe.each([
     expect(f.errors).toEqual([]);
   });
 
-  test('has them while the pass reads attachments', async () => {
+  test('has them while the pass reads attachments', async ({ signal }) => {
     const f = await openFolder(FOLDER_IN_THE_MIDDLE);
     await f.runtime.files.reconcile();
     const ended: string[] = [];
@@ -1683,10 +1683,20 @@ describe.each([
     const reconcile = LocalAssetLane.prototype.reconcile;
     vi.spyOn(LocalAssetLane.prototype, 'reconcile').mockImplementationOnce(async function (
       this: LocalAssetLane,
-      ...args
+      skip,
+      scope,
+      betweenFolders,
     ) {
-      saving = agentSaves(f, note, text).finally(() => ended.push('save'));
-      return reconcile.apply(this, args);
+      let foldersReached = 0;
+      return reconcile.call(this, skip, scope, async () => {
+        await betweenFolders?.();
+        if (++foldersReached === 1) return;
+        saving ??= agentSaves(f, note, text).finally(() => ended.push('save'));
+        while (ended.length === 0 && !signal.aborted) {
+          await setImmediate();
+          await betweenFolders?.();
+        }
+      });
     });
 
     await f.runtime.files.reconcile().finally(() => ended.push('pass'));
