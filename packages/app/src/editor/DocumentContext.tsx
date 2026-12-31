@@ -84,7 +84,6 @@ import {
   hashFromFolderPath,
   hashFromSkillFile,
   hashFromSkillPreview,
-  hashNamesDocument,
   isSameHash,
   navigateToHash,
   pageNameFromHash,
@@ -144,7 +143,7 @@ import {
 import { commitFocusedDiagramEdit } from './components/focused-diagram-edit';
 import { createConflictHeldRemoval, reconnectHeldDocument } from './conflict-held-removal';
 import type { DocumentIndex } from './document-index';
-import { captureRenameSnapshots, subscribePoolEviction } from './editor-cache';
+import { captureRenameSnapshots, carryReadingPlace, subscribePoolEviction } from './editor-cache';
 import {
   type EditorPaneId,
   type EditorPaneState,
@@ -224,9 +223,7 @@ import {
   cancelOpenPageRename,
   clearRenameFocusIdentity,
   isExplicitRenameOf,
-  moveCreatedFileFocus,
   pageHasKeyboard,
-  takeWaitingFocusAlong,
 } from './rename-focus-intent';
 import { type CollaborationError, syncPromise } from './sync-promise';
 import { tabSessionId } from './tab-identity';
@@ -1672,25 +1669,6 @@ export function DocumentProvider({
     syncedPageExtensionsRef.current = listing.pageExtensions;
   }
 
-  function movedTabOfOpeningLink(
-    remap: (tabId: string) => string | null,
-    remapped: EditorWorkspaceState,
-    route: string,
-  ): RemapTabOptions['activateTab'] | null {
-    const linked = openingTabIdRef.current;
-    const linkedPath = linked === null ? null : documentPathForTabId(linked);
-    if (
-      linked === null ||
-      linkedPath === null ||
-      linked === focusedPane(workspaceRef.current).activeTabId ||
-      !hashNamesDocument(route, linkedPath)
-    )
-      return null;
-    const tabId = remap(linked);
-    const pane = tabId === null || tabId === linked ? null : findPaneOwningTab(remapped, tabId);
-    return tabId === null || pane === null ? null : { paneId: pane.id, tabId };
-  }
-
   function commitTabRemap(
     remap: (tabId: string) => string | null,
     options: RemapTabOptions | undefined,
@@ -1700,17 +1678,11 @@ export function DocumentProvider({
     const previousFocusedTabId = focusedPane(workspaceRef.current).activeTabId;
     const route = currentRoute();
     const movedTabId = previousFocusedTabId === null ? null : remap(previousFocusedTabId);
-    const previousFocusedPath =
-      previousFocusedTabId === null ? null : documentPathForTabId(previousFocusedTabId);
     const routeAddressedFocusedTab =
       previousFocusedTabId !== null &&
       route !== '' &&
       (addressFollowsTab(previousFocusedTabId, route, studioPathsRef.current) ||
-        tabIdFromHash(route, currentDocumentIndex()) === previousFocusedTabId ||
-        (previousFocusedPath !== null && hashNamesDocument(route, previousFocusedPath)));
-    const movedPath = movedTabId === null ? null : documentPathForTabId(movedTabId);
-    if (previousFocusedPath !== null && movedPath !== null && movedPath !== previousFocusedPath)
-      takeWaitingFocusAlong(previousFocusedPath, movedPath);
+        tabIdFromHash(route, currentDocumentIndex()) === previousFocusedTabId);
     const movedKeys = new Map<string, string>();
     for (const [address, key] of keysRef.current) {
       const next = remap(address);
@@ -1741,11 +1713,8 @@ export function DocumentProvider({
       remap,
       preservePreview: options?.preservePreview,
     }).workspace;
+    const activateTab = options?.activateTab;
     const openRoute = options?.openRoute;
-    const linkedTab =
-      openRoute === undefined ? movedTabOfOpeningLink(remap, remappedWorkspace, route) : null;
-    if (linkedTab) openingTabIdRef.current = linkedTab.tabId;
-    const activateTab = options?.activateTab ?? linkedTab;
     let nextWorkspace = remappedWorkspace;
     if (openRoute !== undefined) {
       nextWorkspace = transitionEditorWorkspace(remappedWorkspace, {
@@ -1763,23 +1732,19 @@ export function DocumentProvider({
       }).workspace;
     }
     const nextFocusedTabId = focusedPane(nextWorkspace).activeTabId;
-    const hashWrite =
-      linkedTab !== null
-        ? 'replace'
-        : remappedTabHashWrite(
-            routeWrite,
-            routeAddressedFocusedTab &&
-              (movedTabId === nextFocusedTabId ||
-                (routeWrite === 'replace-or-keep' && movedTabId === null)),
-          );
+    const hashWrite = remappedTabHashWrite(
+      routeWrite,
+      routeAddressedFocusedTab &&
+        (movedTabId === nextFocusedTabId ||
+          (routeWrite === 'replace-or-keep' && movedTabId === null)),
+    );
     if (hashWrite === 'keep')
       commitWorkspace(nextWorkspace, false, 'push', options?.sidebarActivation);
     else
       recordAutomaticDocumentSelection(() =>
         commitWorkspace(
           nextWorkspace,
-          linkedTab !== null ||
-            (previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId),
+          previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId,
           hashWrite,
           options?.sidebarActivation,
         ),
@@ -1844,27 +1809,21 @@ export function DocumentProvider({
     }
   }
 
-  function beginFollowedRenameFocus(fromPath: string, toPath: string): number | null {
-    if (fromPath === providerPathForPane(focusedPane(workspaceRef.current)))
-      return beginDomOwnedRenameFocus(fromPath, toPath);
-    moveCreatedFileFocus(fromPath, toPath);
-    return null;
-  }
-
   function carryListedEdits(pool: ProviderPool, listed: readonly ListedEditCarry[]) {
     void (async () => {
       let carries = listed;
       while (carries.length > 0) {
-        for (const { key, documentPath } of carries) {
-          carryingTabKeysRef.current.add(key);
-          beginFollowingRename(documentPath);
-        }
+        for (const { key } of carries) carryingTabKeysRef.current.add(key);
         const carriedFocus = new Map<string, number | null>();
         const takeCursorAlong = ({ documentPath: fromPath, to }: ListedEditCarry) => {
           const toPath = documentPathForTabId(to);
           if (toPath === null) return;
+          if (fromPath !== providerPathForPane(focusedPane(workspaceRef.current))) {
+            carryReadingPlace({ fromPath, toPath });
+            return;
+          }
           captureRenameSnapshots([{ fromPath, toPath }]);
-          carriedFocus.set(fromPath, beginFollowedRenameFocus(fromPath, toPath));
+          carriedFocus.set(fromPath, beginDomOwnedRenameFocus(fromPath, toPath));
         };
         const settled = await Promise.all(
           carries.map((carry) =>
@@ -1882,15 +1841,12 @@ export function DocumentProvider({
                       message: String(error instanceof Error ? error.message : error),
                     }),
                   );
-                  return pool.peek(carry.documentPath) === null ? carry : null;
+                  return null;
                 },
               ),
           ),
         );
-        for (const { key, documentPath } of carries) {
-          carryingTabKeysRef.current.delete(key);
-          endFollowingRename(documentPath);
-        }
+        for (const { key } of carries) carryingTabKeysRef.current.delete(key);
         if (pool.isDisposed) return;
         const carried = settled.filter(
           (carry): carry is ListedEditCarry =>
@@ -1991,27 +1947,10 @@ export function DocumentProvider({
     }
   }
 
-  function followListOnceClosed(fromDocumentPath: string, toDocumentPath: string) {
-    const from = docTabId(fromDocumentPath);
-    const key = keysRef.current.get(from);
-    const to = key === undefined ? undefined : listingRef.current?.byKey.get(key);
-    if (to !== docTabId(toDocumentPath)) return;
-    if (collabUrl === null) return;
-    if (!currentPool().hasClosedForRenameTo(fromDocumentPath, toDocumentPath)) return;
-    remapTabIds((tab) => (tab === from ? to : tab), {
-      preservePreview: true,
-      routeWrite: 'replace-or-keep',
-      sidebarActivation: arrivedChangeActivation(),
-    });
-  }
-
   function createRemovalReconciler() {
     return createClientRemovalReconciler({
       captureRenameSnapshots,
-      beginAuthRenameFocus: (fromDocumentPath, toDocumentPath) => {
-        queueMicrotask(() => followListOnceClosed(fromDocumentPath, toDocumentPath));
-        return beginFollowedRenameFocus(fromDocumentPath, toDocumentPath);
-      },
+      beginAuthRenameFocus: beginDomOwnedRenameFocus,
       cancelRenameFocus: cancelOpenPageRename,
       getActivePoolPath: () => (collabUrl === null ? null : currentPool().getActivePath()),
       focusedPaneShows: (documentPaths) => {
@@ -2023,8 +1962,9 @@ export function DocumentProvider({
         if (collabUrl !== null)
           await currentPool().closeAndClearPersistence(documentPath, false, reason);
       },
-      renameAndClear: async (...move) => {
-        if (collabUrl !== null) await currentPool().renameAndClearPersistence(...move);
+      renameAndClear: async (fromDocumentPath, toDocumentPath) => {
+        if (collabUrl !== null)
+          await currentPool().renameAndClearPersistence(fromDocumentPath, toDocumentPath);
       },
       renamePendingDraft: async (fromDocumentPath, toDocumentPath, retarget) => {
         if (collabUrl === null) retarget();
@@ -2033,10 +1973,10 @@ export function DocumentProvider({
       discardPendingDraft: async (documentPath) => {
         if (collabUrl !== null) await currentPool().discardPendingDraft(documentPath);
       },
-      openAndActivate: (documentPath, documentId) => {
+      openAndActivate: (documentPath) => {
         if (collabUrl === null) return;
         const p = currentPool();
-        p.open(documentPath, false, documentId);
+        p.open(documentPath);
         p.setActive(documentPath);
       },
       remapTabs: ({ renamed, renamedFolders, renamedAssets, routeWrite, sidebarActivation }) =>
@@ -2102,13 +2042,11 @@ export function DocumentProvider({
     const listing = listingRef.current;
     if (listing === undefined || !keysRef.current.has(address)) return false;
     const typedInto = pool.documentIdTypedInto(documentPath);
-    const isConfirmed = !unconfirmedTabsRef.current.has(address);
     if (document.visibilityState === 'hidden' || pageListRefreshPending())
-      return isConfirmed || typedInto !== null;
-    const shownKey = isConfirmed ? keysRef.current.get(address) : undefined;
-    const key = typedInto === null ? shownKey : tabItemKey(address, typedInto);
-    const to = key === undefined ? undefined : listing.byKey.get(key);
-    if (key === undefined || to === undefined || to === address) return false;
+      return !unconfirmedTabsRef.current.has(address) || typedInto !== null;
+    const key = typedInto === null ? null : tabItemKey(address, typedInto);
+    const to = key === null ? undefined : listing.byKey.get(key);
+    if (key === null || to === undefined || to === address) return false;
     unconfirmedTabsRef.current.delete(address);
     keysRef.current = new Map(keysRef.current).set(address, key);
     carryListedEdits(pool, [{ address, key, documentPath, to }]);
@@ -2145,9 +2083,6 @@ export function DocumentProvider({
           await requireRemovalReconciler(removalReconcilerRef.current).reconcileAuthRename({
             fromDocumentPath,
             toDocumentPath,
-            documentId:
-              p.localDocumentId(fromDocumentPath) ??
-              listedDocumentId(keyedRef.current.items, fromDocumentPath),
             announce,
           });
         } catch (err) {
@@ -2163,7 +2098,7 @@ export function DocumentProvider({
           );
           emitDocumentsChanged(['files']);
         }
-        endFollowingRename(fromDocumentPath);
+        endFollowingRename();
         console.info(
           JSON.stringify({
             event: 'removal.cleanup',
@@ -3157,13 +3092,8 @@ export function DocumentProvider({
             continue;
           }
           const documentPath = documentPathForTabId(address);
-          const takesTypingAlong =
-            documentPath !== null &&
-            pageHasKeyboard(documentPath) &&
-            next !== undefined &&
-            !tabItems.byAddress.has(address);
           if (
-            (!saved || takesTypingAlong) &&
+            !saved &&
             pool !== null &&
             documentPath !== null &&
             pool.canFollowListedChange(documentPath)
@@ -3186,7 +3116,6 @@ export function DocumentProvider({
               return { address, key, documentPath, to: next };
             };
             if (
-              !saved &&
               !tabItems.byAddress.has(address) &&
               (localId === null || tabItemKey(address, localId) === key) &&
               pool.waitForRedirect(documentPath, () => {
@@ -3214,15 +3143,6 @@ export function DocumentProvider({
               awaitingRedirect.add(documentPath);
               continue;
             }
-          }
-          if (
-            next !== undefined &&
-            documentPath !== null &&
-            pool?.isRenamePending(documentPath) &&
-            !pool.hasClosedForRenameTo(documentPath, documentPathForTabId(next))
-          ) {
-            awaitingRedirect.add(documentPath);
-            continue;
           }
           if (newListing) changes.set(address, next ?? null);
         }

@@ -4,7 +4,6 @@ import type { HeldInput } from './rename-focus-held-input';
 import type { SelectionPlace } from './ysync-positions';
 
 export interface FullPageCmCommands {
-  pageId(view: EditorView): string | null;
   replayHeldInput(view: EditorView, input: readonly HeldInput[]): void;
   selectionPlace(view: EditorView): SelectionPlace | null;
   positionsAt(

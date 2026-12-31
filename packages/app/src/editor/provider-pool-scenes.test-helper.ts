@@ -104,7 +104,7 @@ export function reconciler(pool: ProviderPool) {
     focusedPaneShows: () => true,
     hasPooledDocument: (name) => pool.has(name),
     closeAndClear: (name, reason) => pool.closeAndClearPersistence(name, false, reason),
-    renameAndClear: (...move) => pool.renameAndClearPersistence(...move),
+    renameAndClear: (from, to) => pool.renameAndClearPersistence(from, to),
     renamePendingDraft: (from, to, retarget) => pool.renamePendingDraft(from, to, retarget),
     discardPendingDraft: (name) => pool.discardPendingDraft(name),
     openAndActivate: (name) => {

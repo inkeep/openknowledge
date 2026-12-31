@@ -7,29 +7,32 @@ import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { currentRoute, subscribeAddress } from './app-route';
 import { assetFileName } from './asset-file-name';
 import { registerBrainScopeReset } from './brain-scope';
-import { hashNamesDocument } from './doc-hash';
+import { hashFromDocOrArtifactName, isSameHash } from './doc-hash';
 
 export const FOLLOWED_RENAME_TOAST_ID = 'followed-rename';
 
-const followedPages = new Set<string>();
+let heldAddress: string | null = null;
 
 export function beginFollowingRename(fromDocumentPath: string): void {
-  followedPages.add(fromDocumentPath);
+  heldAddress = hashFromDocOrArtifactName(fromDocumentPath);
   watchNavigationWhileHolding();
 }
 
-export function endFollowingRename(fromDocumentPath: string): void {
-  forgetUnlessShown([fromDocumentPath]);
+export function endFollowingRename(): void {
+  forgetWhenAddressChanged();
 }
 
 export function holdsAddressOfFollowedRename(route: string): boolean {
-  return [...followedPages].some((documentPath) => hashNamesDocument(route, documentPath));
+  return heldAddress !== null && isSameHash(route, heldAddress);
 }
 
-function forgetUnlessShown(documentPaths: Iterable<string>): void {
-  for (const documentPath of documentPaths)
-    if (!hashNamesDocument(currentRoute(), documentPath)) followedPages.delete(documentPath);
+function forget(): void {
+  heldAddress = null;
   watchNavigationWhileHolding();
+}
+
+function forgetWhenAddressChanged(): void {
+  if (heldAddress !== null && !isSameHash(currentRoute(), heldAddress)) forget();
 }
 
 export interface AwaitedListedAddress {
@@ -108,14 +111,14 @@ export function removedElsewhereNotice(documentPath: string) {
 }
 
 function forgetOnNavigation(): void {
-  forgetUnlessShown(followedPages);
+  forgetWhenAddressChanged();
   forgetAwaitedListedAddress();
 }
 
 let stopWatchingNavigation: (() => void) | null = null;
 
 function watchNavigationWhileHolding(): void {
-  if (followedPages.size === 0 && awaitedListedAddress === null) {
+  if (heldAddress === null && awaitedListedAddress === null) {
     stopWatchingNavigation?.();
     stopWatchingNavigation = null;
     return;
@@ -124,6 +127,6 @@ function watchNavigationWhileHolding(): void {
 }
 
 registerBrainScopeReset(() => {
-  followedPages.clear();
+  forget();
   forgetAwaitedListedAddress();
 });

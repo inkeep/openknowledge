@@ -40,7 +40,7 @@ import {
   isReadOnlyDocumentProvider,
   isReceivingReadOnlyDocumentUpdate,
 } from './read-only-document';
-import { claimRenameFocus, finishRenameFocus, waitingSelection } from './rename-focus-intent';
+import { claimRenameFocus, finishRenameFocus } from './rename-focus-intent';
 
 const editorCtorStartTimes = new WeakMap<object, number>();
 
@@ -112,7 +112,7 @@ import {
   isUserIntentOrigin,
 } from './extensions/autonomous-fragment-edit.ts';
 import { createBareHtmlImageDecoration } from './extensions/bare-html-image-decoration';
-import { documentLineageId, setEditorDocument, setEditorPath } from './extensions/doc-context.ts';
+import { setEditorDocument, setEditorPath } from './extensions/doc-context.ts';
 import { setEditorSingleFileMode, setEditorSourceMode } from './extensions/editor-mode-context.ts';
 import { FrozenTableHeaders } from './extensions/frozen-table-headers.ts';
 import { LineNavigation } from './extensions/line-navigation.ts';
@@ -1088,9 +1088,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       if (fired || editor.isDestroyed) return;
       if (!getEditorView(editor)) return;
       fired = true;
-      const pageId = documentLineageId(provider.document);
-      const selection =
-        waitingSelection(documentPath, pageId) ?? peekRenameSnapshot(documentPath)?.selection;
+      const selection = peekRenameSnapshot(documentPath)?.selection ?? null;
       if (selection) {
         try {
           const docSize = editor.state.doc.content.size;
@@ -1135,7 +1133,6 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
           view.dom,
           renameFocusSettled,
           () => view.focus(),
-          pageId,
         );
       }
     };
@@ -1173,13 +1170,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       view.dom,
       renameFocusSettled,
       () => view.focus(),
-      documentLineageId(provider.document),
     );
     finishRenameFocus(mountToken, view.dom);
   }, [
     editor,
     documentPath,
-    provider,
     canClaimRenameFocus,
     renameFocusSettled,
     mountToken,

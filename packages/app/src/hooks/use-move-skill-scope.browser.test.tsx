@@ -414,11 +414,11 @@ test.for([
   },
 );
 
-test('a renamed skill whose old copy cannot be cleared keeps its tab, under the new name', async () => {
-  const { read, cleared, after } = await holdRenameOfOpenSkill();
+test('a renamed skill whose old copy cannot be cleared does not leave its old tab open', async () => {
+  const { read, cleared } = await holdRenameOfOpenSkill();
 
   await act(async () => cleared.reject(new Error('the old copy is in use')));
-  await waitFor(() => expect(read().documents.openTabs).toEqual([docTabId(after.path)]));
+  await waitFor(() => expect(read().documents.openTabs).toEqual([]));
 });
 
 test('a confirmed Global move follows its only open companion to the Brain skill', () =>

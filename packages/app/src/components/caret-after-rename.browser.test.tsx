@@ -4,12 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BRAIN_SERVER } from '@/cloud-web/desktop-window/brain-server-stand-in.test-helper';
 import { getEditorForDoc } from '@/editor/active-editor';
-import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documents-events';
-import {
-  documentItem,
-  filesListedAt,
-  isFileListRequest,
-} from '@/test-utils/file-items.test-helper';
+import { subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import { eventually } from './file-tree-window.test-helper';
@@ -26,7 +21,6 @@ vi.mock('@/editor/recovered-edits', async (importOriginal) => {
 
 const ABOVE = 'Somebody else types here. ';
 const BELOW = 'Somebody else adds this.';
-const STORED_COPY_READ_LIMIT_MS = 10_000;
 const LINE_END = isMacOS() ? '{Meta>}{ArrowRight}{/Meta}' : '{End}';
 
 const EDITORS = [
@@ -37,7 +31,6 @@ const EDITORS = [
 
 type OpenEditor = (typeof EDITORS)[number];
 type OpenedWindow = Awaited<ReturnType<typeof openBrainWindow>>;
-type ListedItem = ReturnType<typeof documentItem>;
 
 const surface = ({ name }: OpenEditor) => page.getByRole('textbox', { name });
 
@@ -52,34 +45,15 @@ function holdSafetyCopies(): void {
   Object.assign(safetyCopies, { canBeSaved: promise, letThemBeSaved: resolve });
 }
 
-async function holdStoredCopy(path: string): Promise<() => void> {
-  const persistence = await vi.waitFor(
-    () => {
-      const opened = window.__providerPool?.peek(path);
-      if (opened?.kind !== 'active' || opened.persistence === null)
-        throw new Error('The open page keeps no copy on this device');
-      return opened.persistence;
-    },
-    { timeout: STORED_COPY_READ_LIMIT_MS },
-  );
-  const { promise, resolve } = Promise.withResolvers<void>();
-  onTestFinished(() => resolve());
-  const clear = persistence.clearData.bind(persistence);
-  vi.spyOn(persistence, 'clearData').mockImplementation((...rows) =>
-    promise.then(() => clear(...rows)),
-  );
-  return resolve;
-}
-
 async function openAtTheMiddle(
   editor: OpenEditor,
-  answers: Pick<Parameters<typeof openBrainWindow>[0], 'answerRequest' | 'documentOpened'> = {},
+  answerRequest?: Parameters<typeof openBrainWindow>[0]['answerRequest'],
 ): Promise<OpenedWindow> {
   const opened = await openBrainWindow({
     viewport: { width: 1440, height: 900 },
     documents: [editor.from],
     documentText: () => 'First paragraph.\n\nMiddle paragraph.\n\nLast paragraph.',
-    ...answers,
+    answerRequest,
   });
   opened.served.stampsLineage = true;
   await page.getByRole('treeitem', { name: editor.from, exact: true }).dblClick();
@@ -162,63 +136,6 @@ function shownLines(editor: OpenEditor): string[] {
     (line) => line.trim() !== '',
   );
 }
-
-test.each(EDITORS)(
-  'words typed in the $kind stay out of another page that has taken the new name meanwhile',
-  async (editor) => {
-    const otherPage = Promise.withResolvers<void>();
-    onTestFinished(() => otherPage.resolve());
-    let listedBetweenTheRenames: ListedItem[] | null = null;
-    const opened = await openAtTheMiddle(editor, {
-      documentOpened: (path) => (path === editor.to ? otherPage.promise : undefined),
-      answerRequest: (url) =>
-        listedBetweenTheRenames !== null && isFileListRequest(url)
-          ? Response.json(filesListedAt(listedBetweenTheRenames, url))
-          : undefined,
-    });
-    const { files, served } = opened;
-    const ask = (path: string, body: object) =>
-      files.answer(new URL(`${BRAIN_SERVER}/v1/brains/local/documents${path}`), {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-    renameElsewhere(opened, editor);
-    const id = files.idAt(editor.to);
-    listedBetweenTheRenames = [documentItem(editor.to, { id })];
-    ask(`/${id}/move`, { path: editor.to.replace('renamed', 'final') });
-    ask('', { path: editor.to, content: 'Another page.' });
-
-    const connection = () => window.__providerPool?.peek(editor.to)?.provider;
-    const refused = await vi.waitFor(() => connection() ?? Promise.reject(new Error('not asked')));
-    refused.permissionDeniedHandler('doc-lineage-mismatch');
-    await eventually(() => [undefined, refused].includes(connection())).toBe(false);
-    await userEvent.keyboard(' one');
-    otherPage.resolve();
-    await expect.element(surface(editor).getByText('Another page.')).toBeVisible();
-    await userEvent.keyboard(' two');
-    listedBetweenTheRenames = null;
-    emitDocumentsChanged(['files']);
-    await expect.element(surface(editor).getByText('Middle paragraph. one two')).toBeVisible();
-    await userEvent.keyboard(' three');
-
-    await eventually(() => shownLines(editor)).toContain('Middle paragraph. one two three');
-    const other = served.documents.get(files.idAt(editor.to) ?? '');
-    expect(other?.getText('source').toString()).toBe('Another page.');
-  },
-);
-
-test.each(EDITORS)(
-  'typing goes on in the $kind at once when the page is renamed, though its old copy cannot be deleted yet',
-  async (editor) => {
-    const opened = await openAtTheMiddle(editor);
-    await holdStoredCopy(editor.from);
-
-    await typeOnAfter(editor, () => renameElsewhere(opened, editor));
-
-    expect(window.__providerPool?.isRenamePending(editor.from)).toBe(true);
-    await eventually(() => shownLines(editor)).toContain('Middle paragraph. two');
-  },
-);
 
 test.each(EDITORS)(
   'the $kind keeps the caret where somebody types when the page is renamed and has new text above',
@@ -309,15 +226,13 @@ test.each(
   'the $kind keeps the caret where somebody types on while the rename they asked for is on its way, when its $first comes first',
   async ({ first, ...editor }) => {
     const answer = Promise.withResolvers<void>();
-    const opened = await openAtTheMiddle(editor, {
-      answerRequest(url, init, files) {
-        if (!url.pathname.endsWith('/move')) return undefined;
-        return answer.promise.then(() => {
-          const moved = files.answer(url, init);
-          if (moved === undefined) throw new Error('the server did not move the page');
-          return moved;
-        });
-      },
+    const opened = await openAtTheMiddle(editor, (url, init, files) => {
+      if (!url.pathname.endsWith('/move')) return undefined;
+      return answer.promise.then(() => {
+        const moved = files.answer(url, init);
+        if (moved === undefined) throw new Error('the server did not move the page');
+        return moved;
+      });
     });
     const finished = Promise.withResolvers<void>();
     onTestFinished(

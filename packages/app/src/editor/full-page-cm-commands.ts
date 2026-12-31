@@ -8,7 +8,6 @@ import {
   sourceUndoManager,
 } from '@/components/text-source-collab';
 import { jsonFormattingEdits } from '@/lib/format-json';
-import { documentLineageId } from './extensions/doc-context';
 import type { FullPageCmCommands } from './full-page-cm-views';
 import { markSearchHit } from './plugins/landing-flash-source';
 import { type HeldInput, keyboardEventFor, pasteEventFor } from './rename-focus-held-input';
@@ -68,10 +67,6 @@ function formatJson(view: EditorView): 'formatted' | 'invalid' {
 }
 
 export const fullPageCmCommands: FullPageCmCommands = {
-  pageId(view) {
-    const document = sourceUndoManager(view)?.doc;
-    return document === undefined ? null : documentLineageId(document);
-  },
   replayHeldInput,
   selectionPlace: sourceSelectionPlace,
   positionsAt: sourcePositionsAt,

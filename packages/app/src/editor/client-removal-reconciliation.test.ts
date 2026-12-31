@@ -49,7 +49,6 @@ function createPorts(
     deferredClears?: boolean;
     focusedPath?: string;
     clearRejects?: boolean;
-    moveFailsOnceClosed?: boolean;
     deletedStateHandled?: boolean;
     pendingSkillWrite?: string;
     skillMarks?: 'module';
@@ -122,12 +121,6 @@ function createPorts(
     announceFollowedRename: (fromDocumentPath, toDocumentPath) =>
       log.push(`announce:${fromDocumentPath}>${toDocumentPath}`),
     navigateHome: () => log.push('navigate:home'),
-    ...(options.moveFailsOnceClosed && {
-      renameAndClear: async (_from: string, _to: string, beforeSourceCloses?: () => void) => {
-        beforeSourceCloses?.();
-        throw new Error('the copy cannot be read');
-      },
-    }),
     ...(options.deletedStateHandled === undefined
       ? {}
       : {
@@ -221,22 +214,6 @@ describe('ClientRemovalReconciler', () => {
       }),
     ).rejects.toThrow('clear failed');
     expect(focusOperations).toEqual(['begin:old>new', 'cancel:1']);
-  });
-
-  test('a page that had closed before its move failed opens under its new name with the cursor', async () => {
-    const { reconciler, log, focusOperations } = createPorts({
-      activePoolPath: 'a',
-      moveFailsOnceClosed: true,
-    });
-    await expect(
-      reconciler.reconcileAuthRename({
-        fromDocumentPath: 'a',
-        toDocumentPath: 'b',
-        announce: false,
-      }),
-    ).rejects.toThrow('the copy cannot be read');
-    expect(log).toEqual(['capture:a>b', 'open:b', 'remap:a>b', 'navigate:b']);
-    expect(focusOperations).toEqual(['begin:a>b']);
   });
 
   test('captures local rename before clears and remaps after every clear settles', async () => {

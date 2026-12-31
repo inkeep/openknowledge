@@ -16,6 +16,7 @@ const startUrl = window.location.href;
 
 afterEach(() => {
   pushHashWithoutNavigation('#/elsewhere.md', 'permanent');
+  endFollowingRename();
   window.history.replaceState(null, '', startUrl);
 });
 
@@ -27,7 +28,6 @@ test('while a rename is being followed, the address of the file it left keeps wh
   showing('notes/roadmap.mdx');
   beginFollowingRename('notes/roadmap.mdx');
   expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx')).toBe(true);
-  expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx#goals')).toBe(true);
   expect(holdsAddressOfFollowedRename('#/notes/roadmap.md')).toBe(false);
   expect(holdsAddressOfFollowedRename('#/notes/roadmap')).toBe(false);
 });
@@ -35,7 +35,7 @@ test('while a rename is being followed, the address of the file it left keeps wh
 test('the old address stays held after the follow ends, until the address moves on', () => {
   showing('notes/roadmap.mdx');
   beginFollowingRename('notes/roadmap.mdx');
-  endFollowingRename('notes/roadmap.mdx');
+  endFollowingRename();
   expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx')).toBe(true);
   pushHashWithoutNavigation('#/archive/roadmap.mdx', 'permanent');
   expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx')).toBe(false);
@@ -44,17 +44,8 @@ test('the old address stays held after the follow ends, until the address moves 
 test('a follow that ends away from the old address is forgotten', () => {
   showing('other.md');
   beginFollowingRename('notes/roadmap.mdx');
-  endFollowingRename('notes/roadmap.mdx');
+  endFollowingRename();
   expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx')).toBe(false);
-});
-
-test('a page behind that is renamed with the one on the screen takes nothing from its address', () => {
-  showing('notes/roadmap.mdx');
-  beginFollowingRename('notes/roadmap.mdx');
-  beginFollowingRename('notes/plan.md');
-  endFollowingRename('notes/plan.md');
-  expect(holdsAddressOfFollowedRename('#/notes/roadmap.mdx')).toBe(true);
-  expect(holdsAddressOfFollowedRename('#/notes/plan.md')).toBe(false);
 });
 
 test('going to another page forgets the follow, so coming back is checked against the page list', () => {

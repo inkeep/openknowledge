@@ -157,7 +157,7 @@ export type RenameSelectionJSON = (
 ) & { place?: SelectionPlace };
 
 export interface RenameSnapshot {
-  html: string | null;
+  html: string;
   scrollTop: number;
   selection: RenameSelectionJSON | null;
 }
@@ -172,7 +172,7 @@ export function storeRenameSnapshot(toDocumentPath: string, snapshot: RenameSnap
   renameSnapshotStore.set(toDocumentPath, snapshot);
   mark('ok/cache/snapshot-stored', {
     toDocumentPath,
-    htmlBytes: snapshot.html?.length ?? 0,
+    htmlBytes: snapshot.html.length,
     hasScroll: snapshot.scrollTop > 0,
     hasSelection: snapshot.selection !== null,
   });
@@ -247,16 +247,15 @@ function captureSelection(editor: Editor): RenameSelectionJSON | null {
   }
 }
 
-function isOnScreen(editor: Editor): boolean {
-  const view = getTiptapEditorView(editor);
-  return view?.dom.checkVisibility({ visibilityProperty: true }) === true;
+export function carryReadingPlace({ fromPath, toPath }: RenamedDocMapping): void {
+  const readingPlace = getDocScrollState(fromPath);
+  if (readingPlace === undefined) forgetDocScrollState(toPath);
+  else rememberDocScrollState(toPath, readingPlace);
 }
 
 export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): void {
   for (const renamedDoc of renamed) {
-    const readingPlace = getDocScrollState(renamedDoc.fromPath);
-    if (readingPlace === undefined) forgetDocScrollState(renamedDoc.toPath);
-    else rememberDocScrollState(renamedDoc.toPath, readingPlace);
+    carryReadingPlace(renamedDoc);
     try {
       const cachedEntry = peekTiptap(renamedDoc.fromPath);
       if (cachedEntry && !cachedEntry.editor.isDestroyed) {
@@ -274,9 +273,7 @@ export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): v
           continue;
         }
         storeRenameSnapshot(renamedDoc.toPath, {
-          html: isOnScreen(cachedEntry.editor)
-            ? pageHtml(cachedEntry.editor, renamedDoc.fromPath)
-            : null,
+          html: pageHtml(cachedEntry.editor, renamedDoc.fromPath),
           scrollTop: readOwnScrollTop(cachedEntry.editor),
           selection: captureSelection(cachedEntry.editor),
         });

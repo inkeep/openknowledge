@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { type ReactNode, useLayoutEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -204,14 +204,11 @@ describe('captureRenameSnapshots — inline images', () => {
     const toPath = 'archive/today.md';
     const ydoc = new Y.Doc();
     ydoc.getText('source').insert(0, `Before ![Plan](${written}) after`);
-    const container = document.body.appendChild(document.createElement('div'));
-    onTestFinished(() => container.remove());
     mountTiptapEditor({
       documentPath: fromPath,
-      container,
-      factory: (element) => ({
+      container: document.createElement('div'),
+      factory: () => ({
         editor: new Editor({
-          element,
           extensions: [StarterKit, ImageInlineZoom.configure({ inline: true })],
           content: {
             type: 'doc',

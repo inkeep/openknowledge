@@ -541,31 +541,6 @@ test.each([
   },
 );
 
-test.each([
-  { view: 'visual', replaces: 'nothing', left: ['Tea', 'Honey'] },
-  { view: 'Markdown', replaces: 'the marked word', left: ['Tea', '', ''] },
-])(
-  'typing on in the $view view after a text file with a marked word became a page replaces $replaces',
-  async ({ view, left }) => {
-    if (view === 'Markdown') localStorage.setItem('ok-editor-mode-v1', 'source');
-    onTestFinished(() => localStorage.removeItem('ok-editor-mode-v1'));
-    await openFilesWindow({ documents: ['source.py'], documentText: () => 'Tea\n\nHoney' });
-    await row('source.py').click();
-    await page.getByText('Honey', { exact: true }).dblClick();
-    await eventually(() => document.getSelection()?.toString()).toBe('Honey');
-    await nameFromTheAppMenu('source.py', 'Ideas.md');
-
-    await userEvent.keyboard('{Enter}');
-    await eventually(pageWithTheCursor).toBe('Ideas.md');
-    await userEvent.keyboard('sugar');
-
-    const lines = () =>
-      Array.from(document.activeElement?.children ?? [], ({ textContent }) => textContent ?? '');
-    await eventually(() => lines().join('')).toContain('sugar');
-    expect(lines().map((line) => line.replace('sugar', ''))).toEqual(left);
-  },
-);
-
 test('a click into the page while its rename is on its way puts what was typed there first', async () => {
   const answer = held();
   await openFilesWindow({ documents: ['source.md'], changes: { rename: answer.answer } });

@@ -20,7 +20,6 @@ import {
   test,
   vi,
 } from 'vitest';
-import * as Y from 'yjs';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { loadOmnibarRecents } from '@/components/command-palette-recents';
 import { trackTrash } from '@/components/file-tree-pending-removals';
@@ -53,7 +52,6 @@ import { useWithholdEditorMenu } from '@/lib/view-menu-state-store';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { writeRowsAsAnotherTab } from './another-tab-copy.test-helper';
 import { trackDiagramCanvas } from './components/focused-diagram-edit';
 import {
   assetTabId,
@@ -133,7 +131,6 @@ const {
 } = await import('./rename-focus-intent');
 const { isPageTakingTyping } = await import('./page-taking-typing');
 const { MAX_POOL } = await import('./provider-pool');
-const { StoredCopyChangedError } = await import('./client-persistence');
 
 function listDocuments(documents: readonly string[]): void {
   const paths = new Set(documents.map(storedDocumentPath));
@@ -1782,38 +1779,32 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     },
   );
 
-  function listPages(
-    { result }: Awaited<ReturnType<typeof renderTabs>>,
-    names: Readonly<Partial<Record<string, string>>>,
-  ) {
-    const rows = Object.entries(names).map(([documentPath, docId]) => ({
-      kind: 'document' as const,
-      documentPath,
-      docId,
-      path: documentPath,
-    }));
-    const index = documentIndexOf(
-      new Set(Object.keys(names).map((name) => storedDocumentPath(name))),
-      true,
-      listedTabItems(rows),
-    );
-    const sync = () =>
-      act(() =>
-        result.current.syncOpenTabsWithKnownTargets({
-          pages: new Set(Object.keys(names)),
-          folderPaths: new Set(),
-          assetPaths: new Set(),
-          index,
-        }),
-      );
-    sync();
-    return { syncAgain: sync };
-  }
-
   async function listDraftPage() {
-    const tabs = await renderTabs();
-    const { result } = tabs;
-    const list = (names: Parameters<typeof listPages>[1]) => listPages(tabs, names);
+    const { result } = await renderTabs();
+    const list = (names: Readonly<Partial<Record<string, string>>>) => {
+      const rows = Object.entries(names).map(([documentPath, docId]) => ({
+        kind: 'document' as const,
+        documentPath,
+        docId,
+        path: documentPath,
+      }));
+      const index = documentIndexOf(
+        new Set(Object.keys(names).map((name) => storedDocumentPath(name))),
+        true,
+        listedTabItems(rows),
+      );
+      const sync = () =>
+        act(() =>
+          result.current.syncOpenTabsWithKnownTargets({
+            pages: new Set(Object.keys(names)),
+            folderPaths: new Set(),
+            assetPaths: new Set(),
+            index,
+          }),
+        );
+      sync();
+      return { syncAgain: sync };
+    };
     const clickDraft = (from: string) =>
       act(() =>
         result.current.openTarget(
@@ -1960,18 +1951,6 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     },
   );
 
-  test('a click opens the page that has the name now when the last list knows only that the other one was renamed', async () => {
-    const { result, list, clickDraft } = await listDraftPage();
-    const reading = beginPageListRefresh();
-    clickDraft('Files');
-    list({ 'proposal.md': 'old' });
-    endPageListRefresh(reading);
-    const provider = result.current.activeProvider;
-    act(() => provider?.permissionDeniedHandler('doc-lineage-mismatch'));
-    await waitFor(() => expect(result.current.activeProvider ?? provider).not.toBe(provider));
-    expect(result.current.openTabs).toEqual(['draft.md']);
-  });
-
   test.for([
     { change: 'the rename', listed: { 'draft.md': 'old' } },
     { change: 'another page took the name', listed: { 'proposal.md': 'old' } },
@@ -2009,240 +1988,6 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     list(REPLACED);
     expect(result.current.openTabs).toEqual(['proposal.md']);
   });
-
-  test('a tab activated while the list joins a server redirect keeps typing', async () => {
-    const { result, list, clickDraft, serverOpens } = await listDraftPage();
-    clickDraft('Files');
-    serverOpens('old');
-    act(() => result.current.pinTab('draft.md'));
-    act(() => result.current.openDocument('notes.md'));
-    const behind = result.current.providerPool?.peek('draft.md')?.provider;
-    act(() => behind?.permissionDeniedHandler('rename-redirect:proposal.md'));
-    list(REPLACED);
-    act(() => result.current.activateTab('draft.md'));
-    openPageOnScreen('draft.md').view.focus();
-    await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-    await userEvent.keyboard('noon');
-    expect(openPageOnScreen('proposal.md').getText()).toBe('noon');
-  });
-
-  test('a second redirect before the page reopens keeps the cursor and the letters waiting for it', async () => {
-    const { result, clickDraft, serverOpens, serverMovesDraft } = await listDraftPage();
-    clickDraft('Files');
-    serverOpens('old');
-    const provider = result.current.activeProvider;
-    if (!provider) throw new Error('Expected an open page');
-    const editor = openPageOnScreen('draft.md');
-    editor.commands.setContent('<p>A plan</p>');
-    editor.commands.setTextSelection(3);
-    editor.view.focus();
-    mountTiptapEditor({
-      documentPath: 'draft.md',
-      container: document.createElement('div'),
-      factory: () => ({
-        editor,
-        ydoc: provider.document,
-        ytext: provider.document.getText('source'),
-        provider,
-      }),
-    });
-    onTestFinished(() => {
-      __resetCacheForTests();
-      __resetRenameSnapshotStore();
-    });
-
-    serverMovesDraft();
-    await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-    await userEvent.keyboard('new ');
-    act(() => result.current.activeProvider?.permissionDeniedHandler('rename-redirect:final.md'));
-    await waitFor(() => expect(result.current.activePath).toBe('final.md'));
-
-    expect.soft(peekRenameSnapshot('final.md')?.selection).toMatchObject({ anchor: 3, head: 3 });
-    expect(openPageOnScreen('final.md').getText()).toBe('new ');
-  });
-
-  test.for([
-    { name: 'is free', listed: { 'final.md': 'old' }, answer: 'rename-redirect:final.md' },
-    {
-      name: 'belongs to another page now',
-      listed: { 'final.md': 'old', 'proposal.md': 'new' },
-      answer: 'doc-lineage-mismatch',
-    },
-  ])(
-    'a list that arrives while the server closes a page renamed twice leaves the cursor with the page when the name in between $name',
-    async ({ listed, answer }) => {
-      const { result, list, clickDraft, serverOpens, serverMovesDraft } = await listDraftPage();
-      clickDraft('Files');
-      serverOpens('old');
-      openPageOnScreen('draft.md').view.focus();
-      const pool = result.current.providerPool;
-      if (!pool) throw new Error('Expected an open page');
-      const listing = vi.fn(() => list(listed));
-      onTestFinished(
-        pool.onEvict((path) => {
-          if (path === 'draft.md') queueMicrotask(listing);
-        }),
-      );
-
-      serverMovesDraft();
-      await waitFor(() => expect(listing).toHaveBeenCalled());
-      await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-      await userEvent.keyboard('no');
-      act(() => result.current.activeProvider?.permissionDeniedHandler(answer));
-      await waitFor(() => expect(result.current.activePath).toBe('final.md'));
-      await userEvent.keyboard('on');
-      expect(openPageOnScreen('final.md').getText()).toBe('noon');
-    },
-  );
-
-  test.for([
-    { when: 'before that page opens', known: { 'final.md': 'old', 'proposal.md': 'new' } },
-    { when: 'once it is open', known: { 'proposal.md': 'old' } },
-  ])(
-    'letters typed under a name that another page has taken reach their own page when the list says so $when',
-    async ({ when, known }) => {
-      const { result, list, clickDraft, serverOpens, serverMovesDraft } = await listDraftPage();
-      clickDraft('Files');
-      serverOpens('old');
-      openPageOnScreen('draft.md', 'old').view.focus();
-      serverMovesDraft();
-      await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-      await userEvent.keyboard('no');
-      list(known);
-      if (when === 'once it is open') {
-        const refused = result.current.activeProvider;
-        act(() => refused?.permissionDeniedHandler('doc-lineage-mismatch'));
-        const opened = await waitFor(() => {
-          const { activeProvider } = result.current;
-          if (activeProvider === null || activeProvider === refused)
-            throw new Error('Not open yet');
-          return activeProvider;
-        });
-        act(() => {
-          opened.document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'new');
-          opened.synced = true;
-        });
-        expect(openPageOnScreen('proposal.md', 'new').getText()).toBe('');
-        list({ 'final.md': 'old', 'proposal.md': 'new' });
-      }
-      await waitFor(() => expect(result.current.activePath).toBe('final.md'));
-      await userEvent.keyboard('on');
-      expect(openPageOnScreen('final.md', 'old').getText()).toBe('noon');
-    },
-  );
-
-  async function openDraftOfLastVisit() {
-    const key = tabItemKey('draft.md', 'old');
-    window.localStorage.setItem(
-      TAB_SESSION_NAME,
-      JSON.stringify({
-        ...persistedTabSession([key], [], key, null),
-        tabAddresses: { [key]: 'draft.md' },
-      }),
-    );
-    const tabs = await renderTabs();
-    const pool = tabs.result.current.providerPool;
-    if (!pool) throw new Error('Expected an open page');
-    pool.setExpectedServerInstanceId('server');
-    const { persistence, provider } = await waitFor(() => {
-      const entry = pool.peek('draft.md');
-      if (entry?.kind !== 'active' || !entry.persistence) throw new Error('No copy is kept yet');
-      return { persistence: entry.persistence, provider: entry.provider };
-    });
-    await persistence.whenSynced;
-    provider.document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'old');
-    return { tabs, result: tabs.result, persistence };
-  }
-
-  test('a page of the last visit that nobody types in has its new name as soon as the first list is there', async () => {
-    const { tabs, result } = await openDraftOfLastVisit();
-    listPages(tabs, { 'proposal.md': 'old' });
-    expect(result.current.activePath).toBe('proposal.md');
-    expect(result.current.activeProvider).not.toBeNull();
-  });
-
-  test('a page of the last visit opens under its new name when its copy changes while it moves and then cannot be read', async () => {
-    const { tabs, result, persistence } = await openDraftOfLastVisit();
-    openPageOnScreen('draft.md', 'old').view.focus();
-    const clear = persistence.clearData.bind(persistence);
-    const reading = vi.spyOn(indexedDB, 'databases');
-    const clearing = vi.spyOn(persistence, 'clearData').mockImplementationOnce(async (rows) => {
-      const elsewhere = new Y.Doc();
-      elsewhere.getText('source').insert(0, 'Another window');
-      const copy = (await indexedDB.databases()).find(({ name }) => name?.endsWith(':draft.md'));
-      if (copy?.name === undefined) throw new Error('No copy is kept');
-      await writeRowsAsAnotherTab(copy.name, [Y.encodeStateAsUpdate(elsewhere)]);
-      await clear(rows).finally(() =>
-        reading.mockRejectedValueOnce(new DOMException('Storage unavailable', 'UnknownError')),
-      );
-    });
-    onTestFinished(() => {
-      reading.mockRestore();
-      clearing.mockRestore();
-    });
-
-    listPages(tabs, { 'proposal.md': 'old' });
-    await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-    expect(result.current.activeProvider).not.toBeNull();
-    await expect(clearing.mock.results[0]?.value).rejects.toBeInstanceOf(StoredCopyChangedError);
-    expect(reading.mock.settledResults).toContainEqual(
-      expect.objectContaining({ type: 'rejected' }),
-    );
-  });
-
-  test('a page renamed elsewhere is back before its old copy is deleted, also when the list came before that', async () => {
-    const { tabs, result, persistence } = await openDraftOfLastVisit();
-    openPageOnScreen('draft.md', 'old').view.focus();
-    const deletion = Promise.withResolvers<void>();
-    const clear = persistence.clearData.bind(persistence);
-    const clearing = vi
-      .spyOn(persistence, 'clearData')
-      .mockImplementationOnce((rows) => deletion.promise.then(() => clear(rows)));
-    onTestFinished(() => {
-      deletion.resolve();
-      clearing.mockRestore();
-    });
-
-    act(() =>
-      result.current.activeProvider?.permissionDeniedHandler('rename-redirect:proposal.md'),
-    );
-    listPages(tabs, { 'proposal.md': 'old' });
-    await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-    expect(result.current.providerPool?.isRenamePending('draft.md')).toBe(true);
-    await userEvent.keyboard('noon');
-    expect(openPageOnScreen('proposal.md', 'old').getText()).toBe('noon');
-  });
-
-  test('a page behind that gets a new name just after the one in front leaves the cursor there', async () => {
-    const { result, clickDraft, serverOpens, serverMovesDraft } = await listDraftPage();
-    act(() => result.current.openDocument('notes.md'));
-    act(() => result.current.pinTab('notes.md'));
-    clickDraft('Files');
-    serverOpens('old');
-    openPageOnScreen('draft.md').view.focus();
-    const behind = result.current.providerPool?.peek('notes.md')?.provider;
-
-    serverMovesDraft();
-    await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-    act(() => behind?.permissionDeniedHandler('rename-redirect:minutes.md'));
-    await waitFor(() => expect(result.current.openTabs).toEqual(['minutes.md', 'proposal.md']));
-    await userEvent.keyboard('noon');
-    expect(openPageOnScreen('proposal.md').getText()).toBe('noon');
-  });
-
-  test.for(['after', 'before'])(
-    'a page in front keeps its ID when it follows a server redirect %s its words have loaded',
-    async (when) => {
-      const { result, clickDraft, serverOpens, serverMovesDraft } = await listDraftPage();
-      clickDraft('Files');
-      if (when === 'after') serverOpens('old');
-      serverMovesDraft();
-      await waitFor(() => expect(result.current.activePath).toBe('proposal.md'));
-
-      const token = await result.current.activeProvider?.getToken();
-      expect(JSON.parse(token ?? '{}')).toMatchObject({ expectedDocumentId: 'old' });
-    },
-  );
 
   test('a tab behind whose page the server has moved names that page when one goes to it', async () => {
     const { result, clickDraft, serverOpens } = await listDraftPage();
@@ -2335,57 +2080,49 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
   });
 
   test.for([
-    { page: 'in front', shown: 'on screen', way: 'the list', html: '<p>Words of old</p>' },
-    { page: 'in front', shown: 'not drawn yet', way: 'the server', html: null },
-    { page: 'in front', shown: 'in a pane out of sight', way: 'the list', html: null },
-    { page: 'behind', shown: 'hidden', way: 'the list', html: null },
-    { page: 'behind', shown: 'hidden', way: 'the server', html: null },
-  ])(
-    'a page $page, $shown, keeps its cursor when $way gives it a new name, and only one on screen has a picture meanwhile',
-    async ({ page, shown, way, html }) => {
-      const { result, list, clickDraft, serverOpens } = await listDraftPage();
-      clickDraft('Files');
-      serverOpens('old');
-      const provider = result.current.activeProvider;
-      if (provider === null) throw new Error('Expected an open page');
-      onTestFinished(() => {
-        __resetCacheForTests();
-        __resetRenameSnapshotStore();
-      });
-      const container = document.createElement('div');
-      container.hidden = shown === 'hidden';
-      if (shown === 'in a pane out of sight') container.style.visibility = 'hidden';
-      if (shown !== 'not drawn yet') document.body.append(container);
-      onTestFinished(() => container.remove());
-      const { editor } = mountTiptapEditor({
-        documentPath: 'draft.md',
-        container,
-        factory: (element) => ({
-          editor: new Editor({ element, extensions: [StarterKit], content: '<p>Words of old</p>' }),
-          ydoc: provider.document,
-          ytext: provider.document.getText('source'),
-          provider,
-        }),
-      });
-      editor.commands.setTextSelection(6);
-      const readingPlace = { offset: 300, mode: 'wysiwyg', fraction: 0.1 } as const;
-      rememberDocScrollState('draft.md', readingPlace);
-      onTestFinished(() => forgetDocScrollState('proposal.md'));
-      if (page === 'behind') {
-        act(() => result.current.pinTab('draft.md'));
-        act(() => result.current.openDocument('notes.md'));
-      }
-
-      if (way === 'the list') list({ ...REPLACED, 'notes.md': 'notes' });
-      else act(() => provider.permissionDeniedHandler('rename-redirect:proposal.md'));
-      await waitFor(() => expect(result.current.openTabs[0]).toBe('proposal.md'));
-      expect(peekRenameSnapshot('proposal.md')).toMatchObject({
-        html,
+    {
+      page: 'in front keeps its cursor and goes on showing what one saw',
+      behind: false,
+      taken: {
+        html: '<p>Words of old</p>',
         selection: { type: 'text', anchor: 6, head: 6 },
-      });
-      expect(getDocScrollState('proposal.md')).toEqual(readingPlace);
+      },
     },
-  );
+    { page: 'behind has no picture that would swallow a click', behind: true, taken: null },
+  ])('a page $page when the list gives it a new name', async ({ behind, taken }) => {
+    const { result, list, clickDraft, serverOpens } = await listDraftPage();
+    clickDraft('Files');
+    serverOpens('old');
+    const provider = result.current.activeProvider;
+    if (provider === null) throw new Error('Expected an open page');
+    onTestFinished(() => {
+      __resetCacheForTests();
+      __resetRenameSnapshotStore();
+    });
+    const { editor } = mountTiptapEditor({
+      documentPath: 'draft.md',
+      container: document.createElement('div'),
+      factory: () => ({
+        editor: new Editor({ extensions: [StarterKit], content: '<p>Words of old</p>' }),
+        ydoc: provider.document,
+        ytext: provider.document.getText('source'),
+        provider,
+      }),
+    });
+    editor.commands.setTextSelection(6);
+    const readingPlace = { offset: 300, mode: 'wysiwyg', fraction: 0.1 } as const;
+    rememberDocScrollState('draft.md', readingPlace);
+    onTestFinished(() => forgetDocScrollState('proposal.md'));
+    if (behind) {
+      act(() => result.current.pinTab('draft.md'));
+      act(() => result.current.openDocument('notes.md'));
+    }
+
+    list({ ...REPLACED, 'notes.md': 'notes' });
+    await waitFor(() => expect(result.current.openTabs[0]).toBe('proposal.md'));
+    expect(peekRenameSnapshot('proposal.md')).toEqual(taken && expect.objectContaining(taken));
+    expect(getDocScrollState('proposal.md')).toEqual(readingPlace);
+  });
 
   test.for(['before', 'after'])(
     'what somebody types while the list gives an open page its new name goes on in that page when the cursor came into it %s the list',
@@ -2395,17 +2132,9 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
       serverOpens('old');
       const { view } = openPageOnScreen('draft.md');
       if (when === 'before') view.focus();
-      else {
-        view.dom.blur();
-        const read = indexedDB.databases.bind(indexedDB);
-        const storage = vi.spyOn(indexedDB, 'databases').mockImplementationOnce(async () => {
-          const names = await read();
-          view.focus();
-          return names;
-        });
-        onTestFinished(() => storage.mockRestore());
-      }
+      else view.dom.blur();
       list(REPLACED);
+      view.focus();
       await waitFor(() => expect(getRenameFocusTarget()).toBe('proposal.md'));
       await userEvent.keyboard('noon');
 
@@ -2601,50 +2330,6 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     expect(window.__providerPool?.peek('plan.md')).toBeNull();
     expect(window.__providerPool?.peek('roadmap.md')).not.toBeNull();
   });
-
-  test.each(['the first list', 'the server redirect'])(
-    'typing continues on a restored page when %s gives it a new name',
-    async (answer) => {
-      const key = tabItemKey('draft.md', 'old');
-      window.localStorage.setItem(
-        TAB_SESSION_NAME,
-        JSON.stringify({
-          ...persistedTabSession([key], [], key, null),
-          tabAddresses: { [key]: 'draft.md' },
-        }),
-      );
-      const { result } = await renderTabs();
-      const provider = result.current.activeProvider;
-      if (!provider) throw new Error('Expected the saved page to open');
-      provider.document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'old');
-      const editor = openPageOnScreen('draft.md');
-      const moved = 'proposal.md';
-      if (answer === 'the first list') {
-        editor.view.focus();
-        act(() =>
-          result.current.syncOpenTabsWithKnownTargets({
-            pages: new Set([moved]),
-            folderPaths: new Set(),
-            assetPaths: new Set(),
-            index: documentIndexOf(
-              new Set([storedDocumentPath(moved)]),
-              true,
-              listedTabItems([
-                { kind: 'document', documentPath: moved, path: moved, docId: 'old' },
-              ]),
-            ),
-          }),
-        );
-      } else {
-        act(() => provider.permissionDeniedHandler(`rename-redirect:${moved}`));
-        editor.view.focus();
-      }
-
-      await waitFor(() => expect(result.current.openTabs).toEqual([moved]));
-      await userEvent.keyboard('noon');
-      expect(openPageOnScreen(moved).getText()).toBe('noon');
-    },
-  );
 
   test('the first listing waits for a background editor opened from the sidebar to receive its move redirect', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';

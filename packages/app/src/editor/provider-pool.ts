@@ -818,10 +818,7 @@ export class ProviderPool {
   private readonly bufferedUpdates = new Map<string, BufferedReplayUpdate>();
   private readonly copiesAwaitingPage = new Map<string, CopyAwaitingPage>();
   private readonly pendingClears = new Map<string, Promise<void>>();
-  private readonly pendingRenames = new Map<
-    string,
-    { readonly toDocumentPath: string; readonly work: Promise<void> }
-  >();
+  private readonly pendingRenames = new Map<string, Promise<void>>();
   private readonly pagesAwaitingCreate = new Map<string, AwaitingCreate>();
   private readonly namedWrites: ReturnType<typeof pendingDraftWrites>;
   private get unkeptNamedDrafts() {
@@ -4381,13 +4378,13 @@ export class ProviderPool {
   ): Promise<void> {
     if (fromDocumentPath === toDocumentPath) return Promise.resolve();
     const inFlight = this.pendingRenames.get(fromDocumentPath);
-    if (inFlight !== undefined) return inFlight.work;
+    if (inFlight !== undefined) return inFlight;
     const work = Promise.resolve().then(() =>
       this.executeRenameAndClearPersistence(fromDocumentPath, toDocumentPath, beforeSourceCloses),
     );
-    this.pendingRenames.set(fromDocumentPath, { toDocumentPath, work });
+    this.pendingRenames.set(fromDocumentPath, work);
     const finalize = () => {
-      if (this.pendingRenames.get(fromDocumentPath)?.work === work)
+      if (this.pendingRenames.get(fromDocumentPath) === work)
         this.pendingRenames.delete(fromDocumentPath);
     };
     void work.then(finalize, finalize);
@@ -4602,7 +4599,7 @@ export class ProviderPool {
     };
     while (true) {
       const rowsRead = await carry();
-      if (!sourceClosed && !this.disposed) beforeSourceCloses?.();
+      if (!sourceClosed) beforeSourceCloses?.();
       this.closingForRename.add(fromDocumentPath);
       const sourceCleared =
         rowsRead === 'overdue'
@@ -4614,12 +4611,11 @@ export class ProviderPool {
         await sourceCleared;
         break;
       } catch (error) {
-        if (error instanceof StoredCopyChangedError) continue;
-        lateSourceCopy =
-          error instanceof ClientPersistenceClearTimeoutError
-            ? error.clearing.then(() => null, readSourceCopy)
-            : readSourceCopy();
-        break;
+        if (error instanceof ClientPersistenceClearTimeoutError) {
+          lateSourceCopy = error.clearing.then(() => null, readSourceCopy);
+          break;
+        }
+        if (!(error instanceof StoredCopyChangedError)) throw error;
       }
     }
     if (lateSourceCopy !== undefined) {
@@ -4645,9 +4641,7 @@ export class ProviderPool {
         buffered.confirmedServerState = this.withDiskAck(confirmedServerState, fromDocumentPath);
         void this.settleSavedReplay(toDocumentPath);
       }
-      const arrived = pageAtDestination(replayLineageEpoch(published.fullState));
-      if (arrived?.localLoadedSnapshot) this.addCarriedEditsTo(arrived);
-      arrived?.replayQueuedEdits?.();
+      pageAtDestination(replayLineageEpoch(published.fullState))?.replayQueuedEdits?.();
     }
   }
 
@@ -5960,13 +5954,6 @@ export class ProviderPool {
 
   isRenamePending(documentPath: string): boolean {
     return this.pendingRenames.has(documentPath);
-  }
-
-  hasClosedForRenameTo(fromDocumentPath: string, toDocumentPath: string | null): boolean {
-    return (
-      this.pendingRenames.get(fromDocumentPath)?.toDocumentPath === toDocumentPath &&
-      !this.entries.has(fromDocumentPath)
-    );
   }
 
   peek(documentPath: string): PoolEntry | null {

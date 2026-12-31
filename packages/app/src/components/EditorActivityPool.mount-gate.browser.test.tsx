@@ -268,16 +268,15 @@ describe('what each entry of the pool mounts', () => {
   });
 
   test.each([
-    { view: 'visual', isSourceMode: false, html: '<p>What the page showed</p>' },
-    { view: 'visual', isSourceMode: false, html: null },
-    { view: 'Markdown', isSourceMode: true, html: '<p>What the page showed</p>' },
+    { view: 'visual', isSourceMode: false },
+    { view: 'Markdown', isSourceMode: true },
   ])(
-    'in the $view view renamed pages announce that they load, and only the focused one warns of lost typing (picture: $html)',
-    ({ isSourceMode, html }) => {
+    'in the $view view renamed pages announce that they load, and only the focused one warns of lost typing',
+    ({ isSourceMode }) => {
       for (const entry of poolEntries) {
         suspendedDocs.add(entry.documentPath);
         storeRenameSnapshot(entry.documentPath, {
-          html,
+          html: `<p>${entry.documentPath}</p>`,
           scrollTop: 0,
           selection: null,
         });

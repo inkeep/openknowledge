@@ -505,19 +505,6 @@ async function closedBeforeItsLinkWasSaved(
   return { page, before };
 }
 
-test('a rename finishing after the brain closes cannot take the cursor from the next brain', async () => {
-  const window = openWindow();
-  const page = pageOnServer();
-  await show(window, page);
-  const takeCursor = vi.fn();
-
-  const moving = window.renameAndClearPersistence(page.name, inArchive(page).name, takeCursor);
-  closeWindow(window);
-  await moving;
-
-  expect(takeCursor).not.toHaveBeenCalled();
-});
-
 test('a save confirmed under the latest name settles a closed page after two moves', async () => {
   const window = openWindow();
   const { page, before } = await closedBeforeItsLinkWasSaved(window);
@@ -932,57 +919,25 @@ test('a page whose redirects and move answer arrive together sends its unsent wo
   expect(await offeredFor(page)).toEqual([]);
 });
 
-async function refreshCopyOf(window: Window, { name }: Page) {
-  void window.cacheDocumentForOffline(name);
-  const { entry } = shownIn(window, name);
-  await entry.persistenceAttachTask;
-  expect(await entry.persistence?.whenSynced).toBe('loaded');
-}
+test('a page that moved to a name this device already holds opens there with its unsent words, and sends them once', async ({
+  signal,
+}) => {
+  const page = pageOnServer();
+  const moved = inArchive(page);
+  const window = openWindow();
+  const words = await show(window, page);
+  await leaveSavedCopyOf(moved);
+  type(words, ' draft', BOTH_VIEWS);
+  const written = surfacesOf(words);
+  const server = followRedirects(window);
 
-function browserRefusesToDeleteOnce({ name }: Page) {
-  let refused = clientPersistenceDbName(storedAs(name));
-  const remove = indexedDB.deleteDatabase.bind(indexedDB);
-  const deleting = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation((database) => {
-    if (database !== refused) return remove(database);
-    refused = undefined;
-    throw new DOMException('Internal error.', 'UnknownError');
-  });
-  onTestFinished(() => deleting.mockRestore());
-}
+  server.redirects(page, moved);
+  await server.followed();
 
-test.for([
-  { copy: 'holds a copy', prepare: async () => {} },
-  { copy: 'is refreshing its copy', prepare: refreshCopyOf },
-  {
-    copy: 'is refreshing its copy and at first cannot delete the old one',
-    prepare: async (window: Window, moved: Page, page: Page) => {
-      await refreshCopyOf(window, moved);
-      browserRefusesToDeleteOnce(page);
-    },
-  },
-])(
-  'a page that moved to a name under which this device $copy opens there with its unsent words, and sends them once',
-  async ({ prepare }, { signal }) => {
-    const page = pageOnServer();
-    const moved = inArchive(page);
-    const window = openWindow();
-    const words = await show(window, page);
-    await leaveSavedCopyOf(moved);
-    type(words, ' draft', BOTH_VIEWS);
-    const written = surfacesOf(words);
-    await prepare(window, moved, page);
-    const server = followRedirects(window);
-
-    server.redirects(page, moved);
-    await server.followed();
-
-    expect(window.documentPathsUncommitted()).toEqual([moved.name]);
-    expect(surfacesOf(await openWithoutServer(window, moved.name))).toEqual(written);
-    expect(await openMoved(window, moved, signal)).toEqual({ shown: written, onServer: written });
-    expect(await offeredFor(page)).toEqual([]);
-    expect(await readStoredDocument(storedAs(page.name))).toBeNull();
-  },
-);
+  expect(surfacesOf(await openWithoutServer(window, moved.name))).toEqual(written);
+  expect(await openMoved(window, moved, signal)).toEqual({ shown: written, onServer: written });
+  expect(await offeredFor(page)).toEqual([]);
+});
 
 test('unsent words that moved with a page are offered once when another page takes its new name before the server answers', async () => {
   const page = pageOnServer();

@@ -256,7 +256,6 @@ const { App } = await import('./App');
 const { FileTree } = await import('@/components/FileTree');
 await import('@/components/file-tree-listing-sources');
 const { installSettingsApi } = await import('@/lib/data/settings-api.test-helper');
-const { openPageOnScreen } = await import('@/test-utils/page-on-screen.test-helper');
 
 function shown(): ShownWindow {
   if (rendered === null) throw new Error('the window has not rendered');
@@ -420,16 +419,14 @@ afterEach(() => {
   return () => vi.unstubAllGlobals();
 });
 
-function saveOpenPageOfLastVisit(documentPath = OPEN_PAGE, documentId?: string): void {
-  const address = docTabId(documentPath);
-  const lastTab = documentId === undefined ? address : tabItemKey(address, documentId);
+function saveOpenPageOfLastVisit(): void {
+  const lastTab = docTabId(OPEN_PAGE);
   writeEditorTabSession(editorTabSessionItem(localBrainScope()), {
     updatedAt: null,
     focusedPaneId: 'pane-main',
     panes: [
       { id: 'pane-main', openTabs: [lastTab], pinnedTabIds: [], activeTabId: lastTab, size: 100 },
     ],
-    ...(documentId === undefined ? {} : { tabAddresses: { [lastTab]: address } }),
   });
 }
 
@@ -529,32 +526,6 @@ describe('the address of a page', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/notes/plan.mdx#goals'));
     expect(shown().activeTabId).toBe(docTabId(PLAN_MDX));
   });
-
-  test.for([
-    ['plan.md', 'archive/plan.md'],
-    [PLAN, 'archive/plan.md'],
-    [PLAN_MDX, 'notes/roadmap.mdx'],
-    [`${PLAN_MDX}#goals`, 'notes/roadmap.mdx'],
-  ] as const)(
-    'of the last visit keeps the page one types in on the screen while it follows it from %s to %s',
-    async ([address, moved]) => {
-      const opened = address.replace('#goals', '');
-      saveOpenPageOfLastVisit(opened, 'doc-plan');
-      showListing(listingOf([], { loading: true }));
-      goTo(`#/${address}`);
-      renderApp();
-      await waitFor(() => expect(shown().activeTabId).toBe(docTabId(opened)));
-      shownDocument().getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'doc-plan');
-      openPageOnScreen(opened).view.focus();
-
-      showListedDocuments({ [moved]: 'doc-plan' });
-
-      expect(shown().unresolvedAddress).toBeNull();
-      expect(shown().activeTarget).toMatchObject({ kind: 'doc', documentPath: opened });
-      await shows(moved);
-      expect(shown().unresolvedAddress).toBeNull();
-    },
-  );
 
   test('is not taken by a different page listed under the open page name with another extension', async () => {
     showListing(listingOf([PLAN], { docId: 'doc-plan' }));
