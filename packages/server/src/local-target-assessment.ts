@@ -246,7 +246,7 @@ function assessWikiFile(
   };
 }
 
-export function wikiFilePath(href: string): string | null {
+function wikiFilePath(href: string): string | null {
   return resolveAssetBrainPath(href, '', { literal: true });
 }
 

@@ -13,10 +13,6 @@ import type {
   TagsForNameSuccess,
   TagsListSuccess,
 } from '@inkeep/openknowledge-core/schemas/api';
-import {
-  isDerivedDocumentIndexClosedError,
-  isLocalTargetIndexNotReadyError,
-} from './derived-index-errors.ts';
 import { InvalidLinkQueryError, LinkIndexUnavailableError } from './link-graph-errors.ts';
 import {
   type BacklinkEntry,
@@ -28,8 +24,7 @@ import {
   parseSkillBundleDocAnyScope,
 } from './link-graph-index.ts';
 import type { NamePage } from './link-list-keyset.ts';
-import { toForwardLinkAssets } from './local-target-assessment.ts';
-import type { LocalTargetSourceAssessments } from './local-target-index.ts';
+import { type LocalTargetAssessment, toForwardLinkAssets } from './local-target-assessment.ts';
 import type { FrontmatterMetadata } from './page-identity.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
 import type { UnindexedDocuments } from './stored-link-graph.ts';
@@ -90,6 +85,11 @@ export interface LinkGraph {
   readonly nodes: GraphNode[];
   readonly links: { source: string; target: string }[];
   readonly truncated: boolean;
+}
+
+interface LocalTargetSourceAssessments {
+  source: string;
+  assessments: readonly LocalTargetAssessment[];
 }
 
 export interface LinkGraphIndexPort {
@@ -175,15 +175,7 @@ export function createLinkGraphReads(deps: LinkGraphReadDeps): LinkGraphReads {
 
   const fromIndex = async <T>(read: (index: LinkGraphIndexPort) => Promise<T>): Promise<T> => {
     if (!linkIndex) throw new LinkIndexUnavailableError('Link index is not configured.', false);
-    try {
-      return await read(linkIndex);
-    } catch (error) {
-      if (isDerivedDocumentIndexClosedError(error))
-        throw new LinkIndexUnavailableError('Link index is shutting down.', true, {
-          cause: error,
-        });
-      throw error;
-    }
+    return read(linkIndex);
   };
 
   const documentRows = (names: Iterable<string>) =>
@@ -270,17 +262,12 @@ export function createLinkGraphReads(deps: LinkGraphReadDeps): LinkGraphReads {
   };
 
   const forwardAssets = async (index: LinkGraphIndexPort, documentPath: string) => {
-    try {
-      const sources = await index.getLocalTargetAssessmentsForSources?.([documentPath]);
-      if (sources === undefined) return undefined;
-      return toForwardLinkAssets(
-        sources.flatMap((entry) => entry.assessments),
-        (path) => index.localTargetIdOf?.(path),
-      );
-    } catch (error) {
-      if (isLocalTargetIndexNotReadyError(error)) return undefined;
-      throw error;
-    }
+    const sources = await index.getLocalTargetAssessmentsForSources?.([documentPath]);
+    if (sources === undefined) return undefined;
+    return toForwardLinkAssets(
+      sources.flatMap((entry) => entry.assessments),
+      (path) => index.localTargetIdOf?.(path),
+    );
   };
 
   const documentRow = (name: string) => {

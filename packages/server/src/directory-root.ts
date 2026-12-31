@@ -1,13 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { errnoCode } from './http/handler-utils.ts';
-import { getLogger } from './logger.ts';
-
-const log = getLogger('directory-root');
-
-export function resolveNativePath(path: string): string {
-  return realpathSync.native(path);
-}
 
 export function resolveExistingNativeAncestor(path: string): {
   ancestor: string;
@@ -17,7 +10,7 @@ export function resolveExistingNativeAncestor(path: string): {
   const missingSegments: string[] = [];
   for (;;) {
     try {
-      return { ancestor: resolveNativePath(cursor), missingSegments };
+      return { ancestor: realpathSync.native(cursor), missingSegments };
     } catch (error) {
       const code = errnoCode(error);
       if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
@@ -26,23 +19,5 @@ export function resolveExistingNativeAncestor(path: string): {
       missingSegments.unshift(basename(cursor));
       cursor = parent;
     }
-  }
-}
-
-export function resolveDirectoryRoot(
-  directory: string,
-  site: {
-    root: 'content' | 'project';
-    component: 'local-target-index' | 'file-watcher';
-  },
-): string {
-  try {
-    return resolveNativePath(directory);
-  } catch (err) {
-    const code = errnoCode(err);
-    const fields = { path: directory, root: site.root, component: site.component, code };
-    if (code === 'ENOENT') log.debug(fields, 'directory root left unresolved');
-    else log.warn(fields, 'directory root left unresolved');
-    return directory;
   }
 }

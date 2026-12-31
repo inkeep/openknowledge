@@ -1,5 +1,13 @@
-import { createBasenameIndex, createTargetNamespace } from '@inkeep/openknowledge-core';
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  createBasenameIndex,
+  createTargetNamespace,
+  createWikiAssetResolver,
+} from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
+import { createContentFilter } from './content-filter.ts';
 import {
   assessLocalTargetOccurrences,
   assessLocalTargets,
@@ -10,6 +18,8 @@ import {
   toForwardLinkAssets,
 } from './local-target-assessment.ts';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
+import { createLocalWriteTargets } from './local-write-targets.ts';
+import { withLocalFileTargets } from './write-advisory-links.ts';
 
 function inventory(opts?: {
   docs?: Iterable<string>;
@@ -145,6 +155,7 @@ describe('document vs ordinary-file membership', () => {
       resolvedTarget: 'notes/guide.md',
       status: 'missing',
       reason: 'no_such_document',
+      fallbackTarget: null,
     });
   });
 
@@ -362,6 +373,39 @@ describe('scope: classification is total across every recognized form', () => {
     });
   });
 
+  test('wiki paths prefer exact folder case and accept a folded match, while Markdown requires exact folder case', () => {
+    const assess = (files: string[]) =>
+      assessLocalTargets(
+        'See ![[pics/deep/x.png]] and [[PICS/DEEP/X.PNG]].\n![x](pics/deep/x.png)',
+        'src',
+        {
+          ...inventory({ files }),
+          resolveWikiFile: createWikiAssetResolver(files),
+        },
+      );
+    expect(assess(['Pics/Deep/x.png']).map((a) => [a.status, a.resolvedTarget])).toEqual([
+      ['exact', 'Pics/Deep/x.png'],
+      ['exact', 'Pics/Deep/x.png'],
+      ['missing', 'pics/deep/x.png'],
+    ]);
+    expect(assess(['Pics/Deep/x.png', 'pics/deep/x.png']).map((a) => a.resolvedTarget)).toEqual([
+      'pics/deep/x.png',
+      'Pics/Deep/x.png',
+      'pics/deep/x.png',
+    ]);
+  });
+
+  test('relative wiki embeds prefer a root match and fall back to the source folder', () => {
+    const targets = (files: string[]) =>
+      assessLocalTargets('![[pics/x.png]] and ![[../maps/y.png]]', 'notes/draft', {
+        ...inventory({ files }),
+        resolveWikiFile: createWikiAssetResolver(files),
+      }).map((a) => a.resolvedTarget);
+    const relative = ['notes/Pics/x.png', 'maps/y.png'];
+    expect(targets(relative)).toEqual(['notes/Pics/x.png', 'maps/y.png']);
+    expect(targets([...relative, 'pics/x.png'])).toEqual(['pics/x.png', 'maps/y.png']);
+  });
+
   test('a wiki asset path resolves against the vault root, never the source folder', () => {
     const atRoot = assessLocalTargets(
       '[[assets/x.png]]',
@@ -412,26 +456,49 @@ describe('scope: classification is total across every recognized form', () => {
     });
   });
 
-  test('a dotted bare wiki name that names a document is assessed as a document link the surfaces leave to the graph', () => {
-    const docs = ['vault/acp.daemon'];
+  test('a dotted wiki name, bare or with a folder, that names a document is assessed as a document link the surfaces leave to the graph', () => {
+    const docs = ['vault/acp.daemon.md'];
     const resolveTolerant = createTolerantDocumentResolver(docs);
-    const rows = assessLocalTargets('[[acp.daemon]], ![[ACP.Daemon]] and [[gone.daemon]]', SOURCE, {
-      ...inventory({ docs }),
-      resolveTolerantDocument: (documentPath) => resolveTolerant(documentPath),
-    });
+    const rows = assessLocalTargets(
+      '[[acp.daemon]], ![[ACP.Daemon]], [[vault/acp.daemon]], [[gone.daemon]] and [[vault/gone.daemon]]',
+      SOURCE,
+      {
+        ...inventory({ docs }),
+        resolveTolerantDocument: (documentPath) => resolveTolerant(documentPath),
+      },
+    );
     expect(
       rows.map((r) => [
         r.occurrence.href,
         r.targetKind,
         r.status,
         r.reason,
+        r.resolvedTarget,
         r.fallbackTarget,
         isProjectableToLocalTargetSurfaces(r),
       ]),
     ).toEqual([
-      ['acp.daemon', 'document', 'fallback', 'no_such_document', 'vault/acp.daemon', false],
-      ['ACP.Daemon', 'document', 'fallback', 'no_such_document', 'vault/acp.daemon', false],
-      ['gone.daemon', 'file', 'missing', 'no_such_asset', null, true],
+      [
+        'acp.daemon',
+        'document',
+        'fallback',
+        'no_such_document',
+        'acp.daemon',
+        'vault/acp.daemon.md',
+        false,
+      ],
+      [
+        'ACP.Daemon',
+        'document',
+        'fallback',
+        'no_such_document',
+        'ACP.Daemon',
+        'vault/acp.daemon.md',
+        false,
+      ],
+      ['vault/acp.daemon', 'document', 'exact', null, 'vault/acp.daemon.md', null, false],
+      ['gone.daemon', 'file', 'missing', 'no_such_asset', 'gone.daemon', null, true],
+      ['vault/gone.daemon', 'file', 'missing', 'no_such_asset', 'vault/gone.daemon', null, true],
     ]);
   });
 
@@ -625,7 +692,7 @@ describe('percent-encoded targets are assessed against the decoded document', ()
 
   test('a wiki asset embed does not resolve to the decoded neighbour', () => {
     const a = assessOne('![[100%20done.png]]', inventory({ files: ['notes/100 done.png'] }));
-    expect(a).toMatchObject({ status: 'missing' });
+    expect(a).toMatchObject({ status: 'missing', resolvedTarget: '100%20done.png' });
   });
 });
 
@@ -741,6 +808,74 @@ describe('file targets that exist but are excluded by ignore rules (PRD-8896)', 
       status: 'missing',
       reason: 'excluded',
     });
+  });
+
+  const IGNORED_SOURCE = [
+    '[d](ignored/ig.png)',
+    '![e](ignored/ig.png)',
+    '[m](ignored/missing.png)',
+    '[m2](media/missing.png)',
+  ].join('\n');
+
+  function reasonsOf(markdown: string, files: Record<string, string>, ignore: string | undefined) {
+    using project = mkdtempDisposableSync(join(tmpdir(), 'ok-write-targets-'));
+    const contentDir = join(project.path, 'content');
+    mkdirSync(contentDir);
+    for (const [path, contents] of Object.entries(files)) {
+      const file = join(contentDir, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, contents);
+    }
+    if (ignore !== undefined) writeFileSync(join(project.path, '.gitignore'), ignore);
+    const contentFilter =
+      ignore === undefined
+        ? undefined
+        : createContentFilter({ projectDir: project.path, contentDir });
+    const local = createLocalWriteTargets({ contentDir, contentFilter });
+    return assessLocalTargets(markdown, 'src', withLocalFileTargets(inventory(), local)).map(
+      (a) => [a.resolvedTarget, a.status, a.reason],
+    );
+  }
+
+  test('a file on disk under a .gitignore rule reports excluded; missing files stay no_such_asset', () => {
+    expect(reasonsOf(IGNORED_SOURCE, { 'ignored/ig.png': 'png' }, 'ignored/\n')).toEqual([
+      ['ignored/ig.png', 'missing', 'excluded'],
+      ['ignored/ig.png', 'missing', 'excluded'],
+      ['ignored/missing.png', 'missing', 'no_such_asset'],
+      ['media/missing.png', 'missing', 'no_such_asset'],
+    ]);
+  });
+
+  test('without a content filter the probe is inert and the file stays no_such_asset', () => {
+    expect(reasonsOf('[d](ignored/ig.png)\n', {}, undefined)).toEqual([
+      ['ignored/ig.png', 'missing', 'no_such_asset'],
+    ]);
+  });
+
+  test('a built-in exclusion a "!" rule cannot lift stays no_such_asset (control)', () => {
+    expect(
+      reasonsOf(
+        '[n](node_modules/pkg/logo.png)\n[s](.env)\n',
+        { 'node_modules/pkg/logo.png': 'png', '.env': 'SECRET=1' },
+        '',
+      ),
+    ).toEqual([
+      ['node_modules/pkg/logo.png', 'missing', 'no_such_asset'],
+      ['.env', 'missing', 'no_such_asset'],
+    ]);
+  });
+
+  test('a file under a built-in skip folder resolves even when .gitignore also matches it', () => {
+    expect(
+      reasonsOf(
+        '[b](build/diagram.png)\n[o](output/chart.png)\n',
+        { 'build/diagram.png': 'png', 'output/chart.png': 'png' },
+        'build/\noutput/\n',
+      ),
+    ).toEqual([
+      ['build/diagram.png', 'exact', null],
+      ['output/chart.png', 'exact', null],
+    ]);
   });
 });
 
