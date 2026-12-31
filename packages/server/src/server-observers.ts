@@ -642,6 +642,29 @@ function keepUnprintedTrailingSpaces(base: string, previous: string, printed: st
   return result.join('\n');
 }
 
+const holdsText = (line: string): boolean => /[^\s>]/.test(line);
+
+function withoutUnwrittenBlanks(base: string, page: string, source: string): string {
+  const [before, now, written] = [base, page, source].map((text) =>
+    text.split('\n').filter(holdsText),
+  );
+  if (written.length !== before.length) return base;
+  const shift = now.length - before.length;
+  const goesOn = (line: string, at: number): boolean =>
+    [now[at], now[at + shift]].some((shown = '') => shown !== line && shown.startsWith(line));
+  let at = -1;
+  return base
+    .split('\n')
+    .map((line) => {
+      if (!holdsText(line)) return line;
+      at += 1;
+      const isUnwritten =
+        line.endsWith(' ') && written[at] === trimTrailingSpacesAndTabs(written[at]);
+      return isUnwritten && goesOn(line, at) ? trimTrailingSpacesAndTabs(line) : line;
+    })
+    .join('\n');
+}
+
 const collapseSpaces = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 const HARD_BREAK_SPACES_RE = /(?<=[^ \t\n]) {2,}(?=\r?\n[ \t>]*[^ \t\r\n>])/g;
@@ -1626,8 +1649,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                 stripFrontmatter(unmarked(preMergeBaseline)).body,
               );
           const boundarySpace = createMergeBoundarySpace(body);
-          const base = boundarySpace.project(mergeBase);
+          const source = boundarySpace.project(sourceText);
           const printed = boundarySpace.project(unmarked(md));
+          const projectedBase = boundarySpace.project(mergeBase);
+          const base = ytextInSync
+            ? withoutUnwrittenBlanks(projectedBase, printed, source)
+            : projectedBase;
           const pageText = ytextInSync
             ? printed
             : keepUnprintedTrailingSpaces(
@@ -1637,7 +1664,6 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               );
           const projectMerged = (merged: string): string =>
             byteOrderMark + boundarySpace.unproject(merged, sourceText);
-          const source = boundarySpace.project(sourceText);
           const mergeThreeWayFn = opts.mergeThreeWay ?? mergeThreeWay;
           let mergedText: string;
           let loss: BridgeMergeContentLossError | undefined;

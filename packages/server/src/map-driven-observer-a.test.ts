@@ -14,7 +14,7 @@ import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
 import { FILE_WATCHER_ORIGIN } from './external-change.ts';
-import { xmlTextContaining } from './fragment-text.test-helper.ts';
+import { plainText, xmlTextContaining } from './fragment-text.test-helper.ts';
 import { getLogger } from './logger.ts';
 import type { LossCaptureEventInput } from './loss-capture-model.ts';
 import { computeMapDrivenBodySplice } from './map-driven-splice.ts';
@@ -1187,22 +1187,77 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     cleanup();
   });
 
-  test('a space typed first at the end of a wrapped line stays on a page with a colored highlight', () => {
+  const colored = '<mark style="background: #FFF3A3A6;">early</mark>';
+
+  function atWrappedLineEnd(seed: string) {
     vi.stubEnv('NODE_ENV', 'production');
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
-    const colored = 'Leave <mark style="background: #FFF3A3A6;">early</mark>\n';
-    const { doc, xmlFragment, ytext, cleanup } = observed(
-      `Pack the tent\nand the map.\n\n${colored}`,
-    );
-    const text = xmlTextContaining(xmlFragment, 'Pack the tent');
-    const at = 'Pack the tent'.length;
+    const page = observed(seed);
+    const text = xmlTextContaining(page.xmlFragment, 'the tent');
+    return { ...page, text, at: plainText(text).indexOf('the tent') + 'the tent'.length };
+  }
+
+  test.each([
+    ['above a colored highlight', `Pack the tent\nand the map.\n\nLeave ${colored}\n`],
+    ['with a colored highlight', `Leave ${colored} with the tent\nand the map.\n`],
+    ['with a plain highlight', `Leave <mark>early</mark> with the tent\nand the map.\n`],
+    ['of a list item', `- Leave ${colored} with the tent\n  and the map.\n- Rope\n`],
+    ['of a quote', `> Leave ${colored} with the tent\n> and the map.\n`],
+    ['in a file from Windows', `Leave ${colored} with the tent\r\nand the map.\r\n`],
+    ['right below a heading', `## Packing\n- Leave ${colored} with the tent\n  and the map.\n`],
+    ['below a tight list', `Bags:\n- Rope\n\nLeave ${colored} with the tent\nand the map.\n`],
+  ])('a space typed first at the end of a wrapped line stays: %s', (_where, seed) => {
+    const { doc, ytext, text, at, cleanup } = atWrappedLineEnd(seed);
 
     for (const [typed, letter] of [...' first'].entries())
       doc.transact(() => text.insert(at + typed, letter), 'alice');
 
-    expect(ytext.toString()).toBe(`Pack the tent first\nand the map.\n\n${colored}`);
+    expect(ytext.toString()).toBe(seed.replace('the tent', 'the tent first'));
+    cleanup();
+  });
+
+  test('a space at the end of a wrapped line stays when a paragraph comes in above with the next letter', () => {
+    const seed = `Leave ${colored} with the tent\nand the map.\n`;
+    const { doc, xmlFragment, ytext, text, at, cleanup } = atWrappedLineEnd(seed);
+    const above = new Y.XmlElement('paragraph');
+    above.insert(0, [new Y.XmlText('Rope')]);
+
+    doc.transact(() => text.insert(at, ' '), 'alice');
+    doc.transact(() => {
+      text.insert(at + 1, 'f');
+      xmlFragment.insert(0, [above]);
+    }, 'peers');
+
+    expect(ytext.toString()).toBe(`Rope\n\n${seed.replace('the tent', 'the tent f')}`);
+    cleanup();
+  });
+
+  test('a space at the end of a wrapped line stays out of the file while somebody types elsewhere', () => {
+    const seed = `Leave ${colored} with the tent\nand the map.\n\nRope\n`;
+    const { doc, xmlFragment, ytext, text, at, cleanup } = atWrappedLineEnd(seed);
+    const below = xmlTextContaining(xmlFragment, 'Rope');
+
+    doc.transact(() => text.insert(at, ' '), 'alice');
+    doc.transact(() => below.insert(below.length, 's'), 'bob');
+
+    expect(plainText(text)).toContain('the tent \n');
+    expect(ytext.toString()).toBe(seed.replace('Rope', 'Ropes'));
+    cleanup();
+  });
+
+  test('a space that the file holds at the end of a wrapped line stays one space', () => {
+    const seed = `Leave ${colored} with the tent\nand the map.\n`;
+    const { doc, ytext, text, at, cleanup } = atWrappedLineEnd(seed);
+
+    for (const [typed, letter] of [...' f'].entries())
+      doc.transact(() => text.insert(at + typed, letter), 'alice');
+    doc.transact(() => text.delete(at + 1, 1), 'alice');
+    expect(ytext.toString()).toBe(seed.replace('the tent', 'the tent '));
+    doc.transact(() => text.insert(at + 1, 'n'), 'alice');
+
+    expect(ytext.toString()).toBe(seed.replace('the tent', 'the tent n'));
     cleanup();
   });
 
