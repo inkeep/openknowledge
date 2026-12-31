@@ -347,8 +347,9 @@ export function createNamespaceListingSource(
               : { folderPath: request.path }),
           ...filesOrderOf(request.sort),
         };
-        const read = () =>
-          connected.brains.files.list(
+        const read = () => {
+          request.onDispatch?.();
+          return connected.brains.files.list(
             {
               params: { brainId: id },
               query: {
@@ -360,6 +361,9 @@ export function createNamespaceListingSource(
             },
             { signal: request.signal },
           );
+        };
+        if (request.path === '' && request.cursor === undefined)
+          folders.root ??= { query, etag: undefined, revision: null };
         const answer = await (request.path === ''
           ? repeatedOnceAfterTemporaryFailure(read, request.signal)
           : read());
@@ -438,6 +442,7 @@ export function createNamespaceListingSource(
       const id = brainId();
       if (id === null) return brainIdUnknown();
       const folders = listedFolders(id);
+      const root = folders.root;
       const revisions = new Map<string, string | null>();
       const pathsByFolder = new Map<string, string[]>();
       const byFolder = (path: string, folderId: string) => {
@@ -466,9 +471,9 @@ export function createNamespaceListingSource(
       try {
         const connected = await api();
         if (connected === undefined) return { kind: 'unsupported' };
-        if (paths.includes('') && folders.root !== undefined) {
+        if (paths.includes('') && root !== undefined) {
           procedure = 'brains.files.list';
-          revisions.set('', await rootRevision(connected, id, folders.root, signal));
+          revisions.set('', await rootRevision(connected, id, root, signal));
         }
         procedure = 'brains.folders.revisions.get';
         const folderIds = [...pathsByFolder.keys()];

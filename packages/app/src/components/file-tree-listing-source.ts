@@ -15,6 +15,7 @@ export interface DirectoryPageRequest {
   limit: number;
   signal: AbortSignal;
   messages: DirectoryListingMessages;
+  onDispatch?: () => void;
 }
 
 export interface DirectoryPage {

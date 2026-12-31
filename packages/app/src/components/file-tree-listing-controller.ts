@@ -114,6 +114,7 @@ interface InflightRequest {
   readonly kind: 'first' | 'more' | 'refresh';
   readonly controller: AbortController;
   rerun: boolean;
+  changePending?: boolean;
   confirmedFolders?: Set<string>;
   probedRevision?: string | null;
   probedStamp?: FetchStamp;
@@ -516,7 +517,7 @@ export class FileTreeListingController {
     for (const path of this.#prefetched.values().map((entry) => entry.path))
       if (dirs.some((dir) => isAncestorOrSelf(path, dir))) this.#discardPrefetch(path);
     this.#markMayHaveChildren(dirs);
-    this.#invalidate(this.#signaledDirectories(dirs));
+    this.#invalidate(this.#signaledDirectories(dirs), 'change');
     this.#syncVisibleDirectories();
   }
 
@@ -1194,6 +1195,7 @@ export class FileTreeListingController {
     const pageSize = this.#options.pageSize;
     const folderId =
       this.#linkView(path) === undefined ? entryIdentity(this.#folders.get(path)).id : undefined;
+    const request = this.#inflight.get(path);
     const startedAt = this.#listingVersion;
     for (let restart = 0; restart <= MAX_STALE_RESTARTS; restart += 1) {
       const entries: FileEntry[] = [];
@@ -1214,6 +1216,13 @@ export class FileTreeListingController {
           signal,
           messages: this.#messages,
           ...(cursor === undefined ? {} : { cursor }),
+          ...(cursor === undefined && folderId === undefined && request?.kind === 'first'
+            ? {
+                onDispatch: () => {
+                  request.changePending = false;
+                },
+              }
+            : {}),
         });
         if (signal.aborted) return { kind: 'failed' };
         if (result.kind === 'stale') {
@@ -1341,7 +1350,7 @@ export class FileTreeListingController {
         result.page.revision !== request.probedRevision;
       const sortChanged = requestedSortKey !== directorySortSpecKey(this.#sort);
       if (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path))) continue;
-      const outdated = request.rerun || probeMismatch || sortChanged;
+      const outdated = request.rerun || request.changePending || probeMismatch || sortChanged;
       const askedAgainLater = result.kind === 'failed' && this.#waitsOutRefusal(path);
       const wanted = sortChanged || this.#isVisible(path) || this.#awaitsReread(path);
       if (outdated && wanted && result.kind !== 'missing' && !askedAgainLater) continue;
@@ -1775,12 +1784,13 @@ export class FileTreeListingController {
     if (changed) this.#commit(next);
   }
 
-  #invalidate(paths: readonly string[]): void {
+  #invalidate(paths: readonly string[], reason: 'change' | 'refresh' = 'refresh'): void {
     for (const path of paths) {
       const meta = this.#directory(path);
       const inflight = this.#inflight.get(path);
       if (inflight !== undefined && inflight.kind !== 'more') {
-        inflight.rerun = true;
+        if (reason === 'change') inflight.changePending = true;
+        else inflight.rerun = true;
         continue;
       }
       if (meta === undefined) continue;

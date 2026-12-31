@@ -92,6 +92,7 @@ function served(answer: (asked: Asked) => Response | Promise<Response>) {
   });
   return {
     asked,
+    client,
     listing: createNamespaceListingSource(
       async () => client,
       () => BRAIN_ID,
@@ -1009,6 +1010,16 @@ describe('files listing source recovery', () => {
     expect(rootOf(first)).toEqual(expect.any(String));
     expect(rootOf(second)).toEqual(expect.any(String));
     expect(rootOf(second)).not.toBe(rootOf(first));
+  });
+
+  test('root recovery while connecting leaves the unsent first read alone', async () => {
+    const { asked, listing } = served(() => page([documentItem('top.md')]));
+    const first = listing.listPage(request(''));
+    const check = listing.readRevisions([''], new AbortController().signal);
+
+    expect(await first).toMatchObject({ kind: 'page', page: { revision: 'r1' } });
+    expect(await check).toEqual({ kind: 'revisions', revisions: new Map() });
+    expect(asked.map(({ query }) => query.get('limit'))).toEqual(['50']);
   });
 
   test('a root never listed is left out and nothing is sent for it', async () => {
@@ -2427,6 +2438,160 @@ describe('the tree over the files listing', () => {
       expect(asked.filter(({ query }) => query.get('folderPath') === 'deep')).toHaveLength(2);
     },
   );
+
+  test('a change before the open folder is read by path is covered by its first listing', async () => {
+    const { asked, controller, shown } = tree(({ query }) =>
+      query.has('folderPath') || query.has('folderId')
+        ? page([documentItem('docs/new.md')])
+        : page([folderItem('docs')]),
+    );
+    onTestFinished(() => controller.dispose());
+    const ready = Promise.withResolvers<void>();
+    const unsubscribe = controller.subscribe(() => {
+      if (shown().includes('docs/new.md') && !controller.getSnapshot().loading) ready.resolve();
+    });
+    onTestFinished(unsubscribe);
+    controller.ensureDirectoriesLoaded(['docs']);
+    controller.handleFilesChanged(['', 'docs']);
+
+    await ready.promise;
+
+    expect(asked.map(({ query }) => query.get('folderPath'))).toEqual([null, 'docs']);
+  });
+
+  test.each([
+    { when: 'while connecting', sent: false, reread: false, reads: 1 },
+    { when: 'after dispatch', sent: true, reread: false, reads: 2 },
+    { when: 'alongside an explicit reread', sent: false, reread: true, reads: 2 },
+  ])(
+    'a scoped root change $when shows the new page without redundant reads',
+    async ({ sent, reread, reads }) => {
+      const paused = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const files = [documentItem('top.md')];
+      const hold = () => {
+        paused.resolve();
+        return release.promise;
+      };
+      const { asked, client } = served(async () => {
+        const snapshot = page(files, { folderRevision: String(files.length) });
+        if (sent) await hold();
+        return snapshot;
+      });
+      const controller = new FileTreeListingController({
+        source: createNamespaceListingSource(
+          async () => {
+            if (!sent) await hold();
+            return client;
+          },
+          () => BRAIN_ID,
+        ),
+        pageSize: 50,
+        retainedEntryBudget: 1_000,
+        isRelaunchInFlight: () => false,
+      });
+      controller.configure({
+        visibility: { showHiddenFiles: false },
+        sort: DEFAULT_DIRECTORY_SORT,
+        messages,
+      });
+      const unsubscribe = controller.subscribe(() => {
+        if (!controller.getSnapshot().loading) loaded.resolve();
+      });
+      onTestFinished(() => {
+        unsubscribe();
+        controller.dispose();
+        release.resolve();
+      });
+
+      controller.start();
+      await paused.promise;
+      expect(asked).toHaveLength(sent ? 1 : 0);
+      files.push(documentItem('new.md'));
+      const requested = reread ? controller.reread('') : undefined;
+      controller.handleFilesChanged(['']);
+      release.resolve();
+      await loaded.promise;
+      await requested;
+
+      expect(controller.getSnapshot().entries.map(fileEntryToTreePath).sort()).toEqual([
+        'new.md',
+        'top.md',
+      ]);
+      expect(asked).toHaveLength(reads);
+    },
+  );
+
+  test.each([
+    { when: 'before the first read', during: false, changed: false, limits: ['50'] },
+    { when: 'during an unchanged read', during: true, changed: false, limits: ['50', '1'] },
+    { when: 'after a new page arrives', during: true, changed: true, limits: ['50', '1', '50'] },
+  ])(
+    'root recovery $when shows the latest pages without redundant reads',
+    async ({ during, changed, limits }) => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const files = [documentItem('top.md')];
+      const { asked, controller, shown } = tree(async ({ query }) => {
+        const limit = Number(query.get('limit'));
+        const snapshot = page(files.slice(0, limit), {
+          folderRevision: String(files.length),
+          nextCursor: files.length > limit ? 'more' : null,
+        });
+        if (asked.length === 1) {
+          started.resolve();
+          await release.promise;
+        }
+        return snapshot;
+      });
+      const unsubscribe = controller.subscribe(() => {
+        if (!controller.getSnapshot().loading) loaded.resolve();
+      });
+      onTestFinished(() => {
+        unsubscribe();
+        controller.dispose();
+        release.resolve();
+      });
+
+      if (during) await started.promise;
+      if (changed) files.push(documentItem('new.md'));
+      await controller.recover();
+      release.resolve();
+      await loaded.promise;
+
+      expect(shown()).toEqual(changed ? ['new.md', 'top.md'] : ['top.md']);
+      expect(asked.map(({ query }) => query.get('limit'))).toEqual(limits);
+    },
+  );
+
+  test('a page added while the first listing is on its way is shown when that listing arrives before the check for changes', async () => {
+    const listing = Promise.withResolvers<void>();
+    const check = Promise.withResolvers<void>();
+    const files = [documentItem('top.md')];
+    const { asked, controller, shown } = tree(async ({ query }) => {
+      const answer = page(files, { folderRevision: String(files.length) });
+      if (asked.length === 1) await listing.promise;
+      else if (query.get('limit') === '1') await check.promise;
+      return answer;
+    });
+    onTestFinished(() => controller.dispose());
+    await settle();
+    files.push(documentItem('new.md'));
+    const checked = controller.recover();
+    await settle();
+    expect(asked.map(({ query }) => query.get('limit'))).toEqual(['50', '1']);
+
+    listing.resolve();
+    await settle();
+    expect(shown()).toEqual(['top.md']);
+    check.resolve();
+    await checked;
+    await settle();
+
+    expect(shown()).toEqual(['new.md', 'top.md']);
+  });
 
   test('a folder that two checks for changes find unchanged while its first listing is on its way is listed once', async () => {
     const listing = Promise.withResolvers<void>();
