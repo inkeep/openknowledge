@@ -261,6 +261,29 @@ describe('AcpTerminalSet', () => {
     expect(out.truncated).toBe(true);
     expect(out.output).not.toContain('�');
     expect([...out.output].every((ch) => ch === 'あ')).toBe(true);
+    expect(out.output).toBe('あ'.repeat(33));
+  });
+
+  test('retains zero bytes and reports truncated when outputByteLimit is 0 and output was produced', async () => {
+    const events: ThreadEvent[] = [];
+    const set = makeSet(events);
+    const { terminalId } = set.create({
+      ...node("process.stdout.write('hello world')"),
+      outputByteLimit: 0,
+    });
+    await set.waitForExit(terminalId);
+    const out = set.output(terminalId);
+    expect(out.output).toBe('');
+    expect(out.truncated).toBe(true);
+
+    const { terminalId: silentId } = set.create({
+      ...node(''),
+      outputByteLimit: 0,
+    });
+    await set.waitForExit(silentId);
+    const silent = set.output(silentId);
+    expect(silent.output).toBe('');
+    expect(silent.truncated).toBe(false);
   });
 
   test('kill terminates a long-running command; output stays readable', async () => {

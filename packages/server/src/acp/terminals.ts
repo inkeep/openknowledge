@@ -248,7 +248,7 @@ export class AcpTerminalSet {
       output: '',
       outputBytes: 0,
       byteLimit:
-        typeof rawLimit === 'number' && rawLimit > 0
+        typeof rawLimit === 'number' && rawLimit >= 0
           ? Math.floor(rawLimit)
           : DEFAULT_OUTPUT_BYTE_LIMIT,
       truncated: false,
