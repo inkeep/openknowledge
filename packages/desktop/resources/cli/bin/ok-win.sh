@@ -18,8 +18,8 @@ if [ ! -f "$exe" ] || [ ! -f "$cli" ]; then
     echo 'The OpenKnowledge-OSS installation is incomplete. Rebuild it from source.' >&2
     echo '{"error":"ok-bundle-missing","hint":"The OpenKnowledge-OSS installation is incomplete. Rebuild it from source."}' >&2
   else
-    echo 'OpenKnowledge has been removed. Reinstall from the OpenKnowledge installer.' >&2
-    echo '{"error":"ok-bundle-missing","hint":"OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config."}' >&2
+    echo 'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge installer.' >&2
+    echo '{"error":"ok-bundle-missing","hint":"OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it."}' >&2
   fi
   exit 69
 fi

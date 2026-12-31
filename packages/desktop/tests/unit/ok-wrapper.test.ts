@@ -21,11 +21,13 @@ describe.skipIf(process.platform === 'win32')('ok.sh wrapper', () => {
     expect(result.status).toBe(69);
     const lines = result.stderr.trimEnd().split('\n');
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe('OpenKnowledge has been removed. Reinstall from the OpenKnowledge DMG.');
+    expect(lines[0]).toBe(
+      'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge DMG.',
+    );
     const parsed = JSON.parse(lines[1] ?? '');
     expect(parsed).toEqual({
       error: 'ok-bundle-missing',
-      hint: 'OpenKnowledge app appears to have been removed. Reinstall from the DMG, or remove OpenKnowledge entries from your MCP config.',
+      hint: 'OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it.',
     });
   });
 
@@ -241,10 +243,12 @@ describe.skipIf(process.platform === 'win32')('ok-linux.sh wrapper', () => {
     expect(result.status).toBe(69);
     const lines = result.stderr.trimEnd().split('\n');
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe('OpenKnowledge has been removed. Reinstall the OpenKnowledge package.');
+    expect(lines[0]).toBe(
+      'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall the OpenKnowledge package.',
+    );
     expect(JSON.parse(lines[1] ?? '')).toEqual({
       error: 'ok-bundle-missing',
-      hint: 'OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config.',
+      hint: 'OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it.',
     });
   });
 

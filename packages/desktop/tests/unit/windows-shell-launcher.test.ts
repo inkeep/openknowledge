@@ -202,8 +202,8 @@ describe.runIf(process.platform !== 'win32')('Windows shell commands', () => {
         status: 69,
         stdout: Buffer.alloc(0),
         stderr:
-          'OpenKnowledge has been removed. Reinstall from the OpenKnowledge installer.\n' +
-          '{"error":"ok-bundle-missing","hint":"OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config."}\n',
+          'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge installer.\n' +
+          '{"error":"ok-bundle-missing","hint":"OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it."}\n',
       });
     });
   }

@@ -18,10 +18,10 @@ const WINDOWS = process.platform === 'win32';
 const makeTempDir = createTempDirFactory(afterAll);
 
 const EXPECTED_HUMAN_LINE =
-  'OpenKnowledge has been removed. Reinstall from the OpenKnowledge installer.';
+  'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge installer.';
 const EXPECTED_JSON = {
   error: 'ok-bundle-missing',
-  hint: 'OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config.',
+  hint: 'OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it.',
 };
 
 function stageOrphanedWrapper(sourceName: string, stagedName: string): string {

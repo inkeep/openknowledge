@@ -14,8 +14,8 @@ $cli = Join-Path $PSScriptRoot '..\dist\cli.mjs'
 if (-not $electron -or -not (Test-Path $cli)) {
   # Mirrors ok.sh / ok.cmd's ok-bundle-missing contract: two-line stderr
   # (human-readable + machine-readable JSON), exit 69 (EX_UNAVAILABLE).
-  [Console]::Error.WriteLine('OpenKnowledge has been removed. Reinstall from the OpenKnowledge installer.')
-  [Console]::Error.WriteLine('{"error":"ok-bundle-missing","hint":"OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config."}')
+  [Console]::Error.WriteLine('OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge installer.')
+  [Console]::Error.WriteLine('{"error":"ok-bundle-missing","hint":"OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it."}')
   exit 69
 }
 

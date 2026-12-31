@@ -75,7 +75,9 @@ describe.skipIf(process.platform === 'win32')('macOS and Linux command scripts',
       env: { HOME: home, PATH: '/missing' },
     });
     expect(result.status).toBe(69);
-    expect(result.stderr).toContain('Reinstall OpenKnowledge Cloud');
+    expect(result.stderr).toContain(
+      'OpenKnowledge Cloud is being updated or was removed. Try again in a minute. If that does not help, reinstall OpenKnowledge Cloud, then choose Add',
+    );
     expect(() => execFileSync('/bin/sh', ['-n', shim])).not.toThrow();
   });
   test('a missing artifact in a Stable bundle names the Stable app', () => {
@@ -93,7 +95,9 @@ describe.skipIf(process.platform === 'win32')('macOS and Linux command scripts',
       env: { HOME: home, PATH: '/missing' },
     });
     expect(result.status).toBe(69);
-    expect(result.stderr).toContain('Reinstall OpenKnowledge,');
+    expect(result.stderr).toContain(
+      'OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall OpenKnowledge, then choose Add',
+    );
     expect(result.stderr).not.toContain('Cloud');
   });
   test('the shim runs through the Dock-less server helper when the bundle ships one', () => {

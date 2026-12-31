@@ -40,6 +40,6 @@ rem mirroring ok.sh's ok-bundle-missing contract.
 rem Redirect FIRST: `echo text 1>&2` keeps the space before the redirect token
 rem as part of the echoed text, so every line would ship a trailing space and
 rem diverge byte-for-byte from ok.sh / ok.ps1's identical contract.
-1>&2 echo OpenKnowledge has been removed. Reinstall from the OpenKnowledge installer.
-1>&2 echo {"error":"ok-bundle-missing","hint":"OpenKnowledge app appears to have been removed. Reinstall it, or remove OpenKnowledge entries from your MCP config."}
+1>&2 echo OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge installer.
+1>&2 echo {"error":"ok-bundle-missing","hint":"OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it."}
 endlocal & exit /b 69

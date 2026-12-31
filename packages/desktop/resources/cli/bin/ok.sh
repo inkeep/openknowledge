@@ -29,8 +29,8 @@ ELECTRON="$CONTENTS/MacOS/$APP_NAME"
 CLI="$CONTENTS/Resources/cli/dist/cli.mjs"
 
 if [ ! -f "$CLI" ] || [ ! -x "$ELECTRON" ]; then
-  echo "OpenKnowledge has been removed. Reinstall from the OpenKnowledge DMG." >&2
-  echo '{"error":"ok-bundle-missing","hint":"OpenKnowledge app appears to have been removed. Reinstall from the DMG, or remove OpenKnowledge entries from your MCP config."}' >&2
+  echo "OpenKnowledge is being updated or was removed. Try again in a minute. If that does not help, reinstall it from the OpenKnowledge DMG." >&2
+  echo '{"error":"ok-bundle-missing","hint":"OpenKnowledge is being updated or was removed. Wait a minute and try again. If it is still missing then, ask the user to reinstall it."}' >&2
   exit 69
 fi
 
