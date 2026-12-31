@@ -728,6 +728,7 @@ describe('the words a copy gives to a box for one line', () => {
     ['part of a heading', '# Plan *one* here', 'one', 'here', 'one here'],
     ['part of a list item', '- Red\n- Call **Ada** now', 'Call', 'now', 'Call Ada now'],
     ['a whole to-do', '- [ ] Call **Ada**', 'Call', 'Ada', 'Call Ada'],
+    ['a command without the hidden note behind it', 'Run `ls`%%soon%%', 'ls', 'soon', 'ls'],
     ['part of a cell', '| A |\n| - |\n| Call **Ada** |', 'Call', 'Ada', 'Call Ada'],
     ['a link whose title has two lines', '[the plan](/a "one\ntwo")', 'the', 'plan', 'the plan'],
   ])('are those the page shows: %s', async (_what, page, first, last, shown) => {

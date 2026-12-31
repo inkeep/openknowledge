@@ -1354,3 +1354,161 @@ describe('text copied in the Markdown view', () => {
     return pageMarkdown.serialize((await pageAfterPaste(page, clipboard)).getJSON());
   }
 });
+
+async function copiedForAnotherBrowser(page: string, marked: string): Promise<DataTransfer> {
+  const sender = await mountClipboardEditor(page);
+  sender.view.focus();
+  const words = marked.trimStart();
+  const from = textPosition(sender, words);
+  sender.commands.setTextSelection({
+    from: from - (marked.length - words.length),
+    to: from + words.length,
+  });
+  const data = new DataTransfer();
+  dispatchClipboardEvent(sender, 'copy', data);
+  return clipboardWith({
+    'text/plain': data.getData('text/plain'),
+    'text/html': data.getData('text/html'),
+  });
+}
+
+test.each([
+  ['pnpm lint', 'pnpm lint'],
+  ['git diff', 'git diff'],
+  ['echo "a  b"', '`echo "a  b"`'],
+  ['**bold**', '`**bold**`'],
+  ['https://example.org/a', '`https://example.org/a`'],
+])('a command carried between browsers stays code in both views: %s', async (command, plain) => {
+  const transfer = await copiedForAnotherBrowser(`Use \`${command}\` here.`, command);
+  expect(transfer.getData('text/plain')).toBe(plain);
+  const { view, ytext } = openMarkdown('Run this.', { anchor: 4, head: 8 });
+  send(view, 'paste', transfer);
+  expect.soft(ytext.toString()).toBe(`Run \`${command}\`.`);
+  const page = await mountClipboardEditor('Run this.');
+  page.view.focus();
+  page.commands.setTextSelection({ from: 5, to: 9 });
+  dispatchClipboardEvent(page, 'paste', transfer);
+  expect(pageMarkdown.serialize(page.getJSON())).toBe(`Run \`${command}\`.\n`);
+});
+
+test('the blank marked in front of a command goes along to another browser', async () => {
+  const transfer = await copiedForAnotherBrowser('Use `git status` here.', ' git status');
+  expect(transfer.getData('text/plain')).toBe('git status');
+  const { view, ytext } = openMarkdown('Run now.', { anchor: 3 });
+  send(view, 'paste', transfer);
+  expect.soft(ytext.toString()).toBe('Run `git status` now.');
+  const page = await mountClipboardEditor('Run now.');
+  page.view.focus();
+  page.commands.setTextSelection(4);
+  dispatchClipboardEvent(page, 'paste', transfer);
+  expect(pageMarkdown.serialize(page.getJSON())).toBe('Run `git status` now.\n');
+});
+
+test.each(['- Use `git status` here.', '> Use `git status` here.'])(
+  'a command and the blank before it, copied in "%s", arrive in a line of a page in another browser',
+  async (page) => {
+    const transfer = await copiedForAnotherBrowser(page, ' git status');
+    const target = await mountClipboardEditor('Run\n');
+    target.view.focus();
+    target.commands.setTextSelection({ from: 1, to: 4 });
+    dispatchClipboardEvent(target, 'paste', transfer);
+    expect(pageMarkdown.serialize(target.getJSON())).toBe('`git status`\n');
+  },
+);
+
+test('a command pasted without formatting into the Markdown gets no backticks', async () => {
+  const sender = await mountClipboardEditor('Run `git status` here.');
+  sender.view.focus();
+  sender.commands.setTextSelection({ from: 5, to: 15 });
+  const data = new DataTransfer();
+  dispatchClipboardEvent(sender, 'copy', data);
+  const { view, ytext } = openMarkdown('', { anchor: 0 });
+  await userEvent.keyboard('{Shift>}');
+  send(view, 'paste', data);
+  await userEvent.keyboard('{/Shift}');
+  expect(ytext.toString()).toBe('git status');
+});
+
+const inCell = (command: string) => command.replace('|', '\\|');
+
+test.each(
+  ['cat file | sort', 'ls *.ts src/*.js | sort'].flatMap((command) => [
+    ['| A | B |\n| --- | --- |\n| old | Next |', command, `\`${inCell(command)}\``],
+    ['| A | B |\n| --- | --- |\n| `old` | Next |', command, inCell(command)],
+    ['Run `old` here.', command, command],
+    ['```sh\nold\n```', command, command],
+    ['Run `cat file`old`make` here.', command, ` \`${command}\` `],
+  ]),
+)('in %s the copied command %s fits the Markdown around it', async (source, command, expected) => {
+  const transfer = await copiedForAnotherBrowser(`Run \`${command}\` here.`, command);
+  const anchor = source.indexOf('old');
+  const { view, ytext } = openMarkdown(source, { anchor, head: anchor + 3 });
+  send(view, 'paste', transfer);
+  expect(ytext.toString()).toBe(source.replace('old', () => expected));
+});
+
+test.each([
+  [
+    'code and a sentence',
+    'ls *.ts src/*.js',
+    '```sh\nold\n```\n\nRun old here.',
+    '```sh\n`ls *.ts src/*.js`\n```\n\nRun `ls *.ts src/*.js` here.',
+  ],
+  [
+    'the code of a table and a script',
+    'cat a | sort',
+    '| A |\n| - |\n| `old` |\n\n```sh\nold\n```',
+    '| A |\n| - |\n| `cat a \\| sort` |\n\n```sh\ncat a | sort\n```',
+  ],
+  [
+    'a sentence and a table',
+    'cat a | sort',
+    'Run old here.\n\n| A | Who |\n| - | - |\n| old | Maya |',
+    'Run `cat a | sort` here.\n\n| A | Who |\n| - | - |\n| `cat a \\| sort` | Maya |',
+  ],
+])('pasted at two cursors, in %s, a command fits each place', async (...row) => {
+  const [_places, command, source, expected] = row;
+  const transfer = await copiedForAnotherBrowser(`Run \`${command}\` here.`, command);
+  const places = [...source.matchAll(/old/g)].map(({ index }) => index);
+  const { view, ytext } = openMarkdown(source, { anchor: 0 });
+  view.dispatch({
+    selection: EditorSelection.create(places.map((at) => EditorSelection.range(at, at + 3))),
+  });
+  send(view, 'paste', transfer);
+  expect(ytext.toString()).toBe(expected);
+});
+
+test.each([
+  ['the last line of a code block', '```sh\nold\n```\n\nNext', '```sh\ngit status\n```\n\nNext'],
+  ['a line above a heading', 'old\n## Next', '`git status`\n## Next'],
+])('a command pasted over %s with its line end leaves the line below alone', async (...row) => {
+  const [_line, source, expected] = row;
+  const transfer = await copiedForAnotherBrowser('Run `git status` here.', 'git status');
+  const anchor = source.indexOf('old');
+  const { view, ytext } = openMarkdown(source, { anchor, head: anchor + 'old\n'.length });
+  send(view, 'paste', transfer);
+  expect(ytext.toString()).toBe(expected);
+});
+
+test('the cursor behind a paste belongs to the pasted words, not to what follows', async () => {
+  const source = '```js\nprice = old + 5\n```';
+  const anchor = source.indexOf('old');
+  const { view } = openMarkdown(source, { anchor, head: anchor + 3 });
+  send(view, 'paste', clipboardWith({ 'text/plain': '10' }));
+  expect(view.state.sliceDoc(0, view.state.selection.main.head)).toBe('```js\nprice = 10');
+  expect(view.state.selection.main.assoc).toBe(-1);
+});
+
+test.each([
+  ['words of a line', 'old', 'cp *.ts src/*.js here\nnpm test\n```\n\nNext'],
+  ['a line and its line end', 'old here\n', 'cp *.ts src/*.js\nnpm test\n```\n\nNext'],
+  ['lines down to the next block', 'old here\nnpm test##', 'cp *.ts src/*.js\nNext\n```'],
+])('a command pasted over %s in a code block of the page', async (_what, marked, expected) => {
+  const command = 'cp *.ts src/*.js';
+  const transfer = await copiedForAnotherBrowser(`Run \`${command}\` here.`, command);
+  const page = await mountClipboardEditor('```sh\nold here\nnpm test\n```\n\nNext');
+  page.view.focus();
+  page.commands.setTextSelection({ from: 1, to: 1 + marked.length });
+  dispatchClipboardEvent(page, 'paste', transfer);
+  expect(pageMarkdown.serialize(page.getJSON())).toBe(`\`\`\`sh\n${expected}\n`);
+});

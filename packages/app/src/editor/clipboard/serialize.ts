@@ -29,6 +29,8 @@ import {
 import { componentsAsWords } from './components-as-words.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
+import { hasEnoughSigns } from './is-markdown.ts';
+import { detectLoneTrustedUrl } from './lone-url.ts';
 import {
   offerCopiedCells,
   offerCopiedMarkdown,
@@ -61,15 +63,49 @@ export function textOfParagraphs(lines: readonly string[]): string {
   return lines.map((line, i) => (i > 0 && (line || i === last) ? `\n${line}` : line)).join('\n');
 }
 
+const UNSEEN_MARKS = ['escapeMark', 'sourceLiteral', COMMENT_THREAD_MARK_NAME];
+
+function looksPlain({ marks }: Node): boolean {
+  return marks.every(({ type }) => UNSEEN_MARKS.includes(type.name));
+}
+
+function readsAsWritten(text: string, mdManager: MarkdownManager): boolean {
+  const [block] = mdManager.parseWithFallback(text).content ?? [];
+  return block?.content?.map((piece) => piece.text).join('') === text;
+}
+
+function selectedCommand(
+  { content }: Slice,
+  markdown: string,
+  mdManager: MarkdownManager,
+): string | undefined {
+  const line =
+    content.childCount === 1 && content.firstChild?.type.name === 'paragraph'
+      ? content.firstChild.content
+      : content;
+  const pieces = line.content.filter(
+    (piece) =>
+      (piece !== line.firstChild && piece !== line.lastChild) ||
+      !looksPlain(piece) ||
+      !/^\p{Zs}+$/u.test(piece.text ?? ''),
+  );
+  const isCommand = pieces.every(
+    ({ isText, marks }) =>
+      isText &&
+      marks.some(({ type }) => type.name === 'code') &&
+      marks.every(({ type }) => type.name === 'code' || UNSEEN_MARKS.includes(type.name)),
+  );
+  if (pieces.length === 0 || !isCommand) return undefined;
+  const text = pieces.map((piece) => piece.text).join('');
+  const isTakenForMore =
+    / {2}|[\t\n]|<[a-z/!?]|&#?\w+;/i.test(text) ||
+    hasEnoughSigns(text) ||
+    detectLoneTrustedUrl(text);
+  return isTakenForMore || !readsAsWritten(text, mdManager) ? markdown.trimEnd() : text;
+}
+
 function plainParagraphText({ content, openEnd }: Slice): string | undefined {
-  const plain = (node: Node) =>
-    node.isText &&
-    node.marks.every(
-      ({ type }) =>
-        type.name === 'escapeMark' ||
-        type.name === 'sourceLiteral' ||
-        type.name === COMMENT_THREAD_MARK_NAME,
-    );
+  const plain = (node: Node) => node.isText && looksPlain(node);
   if (content.content.every(plain)) return content.textBetween(0, content.size);
   const lines: string[] = [];
   for (const block of content.content) {
@@ -103,7 +139,13 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
     }
     const offer = (selected: Slice, retained: Slice) => {
       const markdown = sliceToMarkdown(selected, view.state.schema, deps.mdManager);
-      const plain = rawSlice === slice && plainParagraphText(selected);
+      const { selection } = view.state;
+      const isWithinLine =
+        selection instanceof TextSelection && selection.$from.sameParent(selection.$to);
+      const plain =
+        rawSlice === slice &&
+        ((isWithinLine && selectedCommand(selected, markdown, deps.mdManager)) ||
+          plainParagraphText(selected));
       if (plain) {
         const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
         const body = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');

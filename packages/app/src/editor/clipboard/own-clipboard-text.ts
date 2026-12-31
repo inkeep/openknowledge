@@ -1,3 +1,4 @@
+import { HTML_MAX_BYTES, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { type Fragment, type Schema, Slice } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
@@ -81,11 +82,31 @@ export function offerCopiedPlainText(plain: string, internal: string): string {
 }
 
 export const COPY_NAME_ATTRIBUTE = 'data-ok-copy';
-const OWN_MARK_RE = /<[^>]*\sdata-pm-slice="[^"]*"/;
+const OWN_MARK_RE = /(<[^>]*)\sdata-pm-slice="[^"]*"/;
 const COPY_NAME_RE = new RegExp(`<[^>]*\\s${COPY_NAME_ATTRIBUTE}="([^"]+)"`);
 
 const BLOCK = ':is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)';
 const LINE = `${BLOCK}:not(:has(${BLOCK}))`;
+
+export interface CopiedCommand {
+  readonly words: string;
+  readonly markdown: string;
+}
+
+export function copiedCommand(html: string, plain: string): CopiedCommand | undefined {
+  if (!plain || html.length > HTML_MAX_BYTES || !html.includes('<code') || !COPY_NAME_RE.test(html))
+    return;
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  const line = body.querySelector(':scope > p:only-child');
+  const words = line?.querySelector(':scope > code:only-child')?.textContent;
+  if (!line || !words || body.textContent.trim() !== words.trim()) return;
+  const written = mdastToMarkdown({
+    type: 'root',
+    children: [{ type: 'paragraph', children: [{ type: 'inlineCode', value: words }] }],
+  }).trimEnd();
+  if (![words, written].includes(plain.replace(/^&#x20;/, ''))) return;
+  return { words, markdown: line.textContent.replace(words, () => written).trimEnd() };
+}
 
 export function shownWordsOfCopy(clipboard: DataTransfer): string | undefined {
   const html = clipboard.getData('text/html');
@@ -109,7 +130,14 @@ export function offerCopiedCells(slice: Slice, state: EditorState): void {
 function nameCopiedHtml(clipboard: DataTransfer): string {
   const name = randomUUID();
   const html = clipboard.getData('text/html');
-  const named = html.replace(OWN_MARK_RE, `$& ${COPY_NAME_ATTRIBUTE}="${name}"`);
+  const bareCode =
+    clipboard.getData(OK_INTERNAL_CLIPBOARD_MIME) &&
+    !clipboard.getData('text/plain').startsWith('`') &&
+    /^<p\b[^>]*><code\b[^>]*>[^<]+<\/code><\/p>$/.test(html);
+  const named = html.replace(
+    OWN_MARK_RE,
+    `${bareCode ? '$1' : '$&'} ${COPY_NAME_ATTRIBUTE}="${name}"`,
+  );
   if (named !== html) clipboard.setData('text/html', named);
   return name;
 }

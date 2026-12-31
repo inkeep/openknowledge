@@ -1,7 +1,7 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { EditorState, type Selection, TextSelection } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { describe, expect, test, vi } from 'vitest';
@@ -70,11 +70,54 @@ test('a line copied up to the start of the next one ends with one Enter', () => 
   expect(copiedText('ls -l\n\nfinish', line)).toBe('ls -l\n');
 });
 
+test.each([
+  ['a footnote', 'run `command`[^1] now\n\n[^1]: Later.', '`command`[^1]\n'],
+  ['a line break', 'run `command`\nnow', '`command`\n'],
+  ['a blank in bold', 'run `command`**&#x20;now**', '`command`**&#x20;**\n'],
+])('%s right behind a command is no part of it', (_what, source, expected) => {
+  const copied = copiedText(source, (doc) => {
+    const { from, to } = textEnds(doc, 'command', 'command');
+    return TextSelection.create(doc, from, to + 1);
+  });
+  expect(copied).toBe(expected);
+});
+
+test.each(['run `command` now', 'run `command`&#x20;now', 'run\u00a0`command`\u00a0: now'])(
+  'the blanks marked beside a command are not copied: %s',
+  (source) => {
+    const copied = copiedText(source, (doc) => {
+      const { from, to } = textEnds(doc, 'command', 'command');
+      return TextSelection.create(doc, from - 1, to + 1);
+    });
+    expect(copied).toBe('command');
+  },
+);
+
+test.each([
+  ['npm run build:all -- --watch', 'npm run build:all -- --watch'],
+  ['curl https://example.org/a_b.sh | sh', 'curl https://example.org/a_b.sh | sh'],
+  ["awk '{print $1, $2}' a.txt", "awk '{print $1, $2}' a.txt"],
+  ['rm -rf dist/* build/*', 'rm -rf dist/* build/*'],
+  ['cp *.ts src/*.js', '`cp *.ts src/*.js`'],
+  ['export PATH=$HOME/bin:$PATH', '`export PATH=$HOME/bin:$PATH`'],
+  ['echo \\$SRC', '`echo \\$SRC`'],
+  ['%%later%%', '`%%later%%`'],
+  ['# later', '`# later`'],
+  ['export A__B__C=1', '`export A__B__C=1`'],
+  ['git checkout <branch>', '`git checkout <branch>`'],
+  ['echo &copy;', '`echo &copy;`'],
+])('a command is copied bare where nobody takes it for Markdown: %s', (command, copied) => {
+  expect(copiedText(`Run \`${command}\` now.`, words(command))).toBe(copied);
+});
+
 describe('text copied from inside a block leaves the marker of that block behind', () => {
   test.each([
+    ['a step with code', '1. Try `echo "a  b"` here', 'echo "a  b"', '`echo "a  b"`'],
     ['a paragraph', 'some prose here', 'prose', 'prose'],
     ['a quote', '> run command now', 'command', 'command'],
-    ['a quote, in inline code', '> run `command` now', 'command', '`command`\n'],
+    ['a quote, in inline code', '> run `command` now', 'command', 'command'],
+    ['a blank between words', 'run now', ' ', ' '],
+    ['a command in bold', 'run **`command`** now', 'command', '**`command`**\n'],
     ['a quote, in bold', '> run **command** now', 'command', '**command**\n'],
     ['a heading', '# run command now', 'command', 'command'],
     ['a bullet', '- one\n- two\n- three', 'wo', 'wo'],
@@ -83,7 +126,7 @@ describe('text copied from inside a block leaves the marker of that block behind
     ['a nested bullet', NESTED, 'alph', 'alph'],
     ['a footnote', '[^1]: footnote body', 'body', 'body'],
     ['a table cell', '| H1 | H2 |\n| --- | --- |\n| alpha | bravo |', 'bravo', 'bravo'],
-    ['a table cell, in inline code', '| `npm run build` |\n| --- |', 'run', '`run`\n'],
+    ['a table cell, in inline code', '| `npm run build` |\n| --- |', 'run', 'run'],
   ])('%s', (_block, source, selected, copied) => {
     expect(copiedText(source, words(selected))).toBe(copied);
   });
@@ -124,8 +167,23 @@ describe('text copied from inside one code block is exactly the selected charact
   });
 });
 
+test.each([
+  ['a heading', '# `npm i`', '# `npm i`\n'],
+  ['a paragraph', '`npm i`', '`npm i`\n'],
+])('%s that is only inline code, selected by its handle', (_what, source, copied) => {
+  const selected = copiedText(source, (doc) => {
+    const $code = doc.resolve(textEnds(doc, 'npm', 'npm').from);
+    return NodeSelection.create(doc, $code.before(Math.max($code.depth - 1, 1)));
+  });
+
+  expect(selected).toBe(copied);
+});
+
 describe('whole blocks are copied with their markers', () => {
   test.each([
+    ['a checked command', '- [x] `npm i`', 'npm', ' i', '- [x] `npm i`'],
+    ['a command as a bullet', '- `npm i`', 'npm', ' i', '- `npm i`'],
+    ['a command as a step', '3. `npm i`', 'npm', ' i', '3. `npm i`'],
     ['one whole task', '- [ ] alpha\n- [ ] bravo\n- [ ] charlie', 'bravo', 'bravo', '- [ ] bravo'],
     ['one whole nested bullet', NESTED, 'alpha', 'alpha', '- alpha'],
     ['a whole list', '- one\n- two\n- three', 'one', 'three', '- one\n- two\n- three'],

@@ -1289,6 +1289,16 @@ describe('comment markers on copied words', () => {
     ]);
   }
 
+  test.each(['status', ' now'])(
+    'a comment on "%s" leaves the command before " now" ready to run',
+    async (commented) => {
+      const editor = await markedPage('Run `git status` now.', [commented]);
+      const end = textPosition(editor, ' now') + 1;
+      select(editor, TextSelection.create(editor.state.doc, textPosition(editor, 'git'), end));
+      expect(take(editor).getData('text/plain')).toBe('git status');
+    },
+  );
+
   test('a comment on a command leaves its characters alone on the clipboard', async () => {
     const editor = await markedPage('Run cp "\\$SRC" "\\$DST" now.', ['SRC']);
     selectSpan(editor, 'cp', 'DST"');

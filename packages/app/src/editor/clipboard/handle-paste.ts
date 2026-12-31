@@ -77,6 +77,7 @@ import {
   isOnlyAddress,
 } from './lone-url.ts';
 import {
+  copiedCommand,
   isLastCopiedCells,
   isLastCopiedMarkdown,
   lastEditorCopy,
@@ -148,10 +149,10 @@ function handleDropOrPaste(
 
   const start = performance.now();
   const source = detectSource(dt);
-  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const privateMarkdown = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
   const publicText = withUnixLineEndings(dt.getData('text/plain'));
   const words = publicText || withUnixLineEndings(dt.getData(OK_INTERNAL_TEXT_MIME));
-  const plain = internal ? publicText : words;
+  const plain = privateMarkdown ? publicText : words;
   const html = htmlSayingMoreThanPlainText(dt);
 
   if (surface === 'drop' && view.dragging) {
@@ -161,6 +162,8 @@ function handleDropOrPaste(
   }
   const slice = surface === 'paste' ? parsed : undefined;
   const isFromEditor = /data-pm-slice/i.test(html);
+  const command = copiedCommand(html, plain);
+  const internal = privateMarkdown || command?.markdown;
   const copy =
     isFromEditor && surface === 'paste'
       ? lastEditorCopy(plain, html, view.state.schema)
@@ -207,7 +210,9 @@ function handleDropOrPaste(
   const isInCode = isCursorInCodeBlock(view) && !goesToPastedCells;
   if (isInCode || (vscodeData && inNote)) {
     const branch = isInCode ? 'codeblock' : 'note';
-    insertPlainText(view, words || dt.getData('text/uri-list'));
+    const lineEnd = command && isLineEndSelected(view.state) ? '\n' : '';
+    const code = command ? command.words + lineEnd : words;
+    insertPlainText(view, code || dt.getData('text/uri-list'));
     logSourceDetected({ view: 'wysiwyg', branch, source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch, source });
     return true;
@@ -276,7 +281,16 @@ function handleDropOrPaste(
   if (
     internal &&
     !isLiteralForCells &&
-    tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase, copiedSlice)
+    tryBranchMarkdown(
+      view,
+      internal,
+      deps,
+      'internal',
+      source,
+      command?.markdown ?? plain,
+      rebase,
+      copiedSlice,
+    )
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
@@ -1482,6 +1496,10 @@ function isPutApart({ selection: { empty, $from } }: EditorState, copied?: Slice
 }
 
 const LIST_MARKER_RE = /^\s*(?:[-*+]|\d+[.)]) /;
+
+function isLineEndSelected({ doc, selection: { from, to } }: EditorState): boolean {
+  return doc.textBetween(from, to, '\n').endsWith('\n');
+}
 
 function hasTableAround(position: ResolvedPos, innermost: number): boolean {
   for (let depth = innermost; depth > 0; depth--) {

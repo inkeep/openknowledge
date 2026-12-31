@@ -7,6 +7,8 @@ import {
   dispatchClipboardEvent,
   mountClipboardEditor,
 } from '@/editor/clipboard/clipboard-editor.test-helper';
+import { OK_INTERNAL_CLIPBOARD_MIME } from '@/editor/clipboard/comment-scrub';
+import { textPosition } from '@/editor/editor-rig.test-helper';
 import {
   __resetMentionDirectoryForTests,
   loadMentionNamingList,
@@ -345,6 +347,33 @@ test.each([
   const code = [...field.querySelectorAll('code')].map(({ textContent }) => textContent);
   expect(code.join('')).toBe(inCode);
 });
+
+test.each([
+  ['git status', 'the same browser'],
+  ['git status', 'another browser'],
+  ['cp *.ts src/*.js', 'another browser'],
+])(
+  'the command %s with the blank before it, copied in a page of %s, stays code in a comment',
+  async (command, browser) => {
+    const editor = await mountClipboardEditor(`Run \`${command}\` first.`);
+    editor.view.focus();
+    const from = textPosition(editor, command);
+    editor.commands.setTextSelection({ from: from - 1, to: from + command.length });
+    const clipboardData = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboardData);
+    if (browser === 'another browser') clipboardData.clearData(OK_INTERNAL_CLIPBOARD_MIME);
+    const onBody = vi.fn();
+    renderWithI18n(<UnsharedComment onBody={onBody} />);
+    const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await userEvent.keyboard('Run');
+
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+
+    expect(onBody).toHaveBeenLastCalledWith(`Run \`${command}\``);
+    expect(field.querySelector('code')?.textContent).toBe(command);
+  },
+);
 
 test('with Caps Lock on and nothing to redo, Redo keeps what was typed', async () => {
   renderWithI18n(<UnsharedComment />);

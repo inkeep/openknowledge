@@ -220,6 +220,7 @@ test.each([
   ['Pack **maps**.', 'a heading', '### Dates', 'Dates'],
   ['Pack [maps](https://example.org).', 'a heading', '### Dates', 'Dates'],
   ['Pack **maps**.', 'a line', 'Next dates', 'Next'],
+  ['`Pack maps`', 'a line', 'Next dates', 'Next'],
 ])('the line "%s" copied down to a heading stands alone before %s', async (...row) => {
   const [line, _before, target, words] = row;
   const { saved } = await pasted(

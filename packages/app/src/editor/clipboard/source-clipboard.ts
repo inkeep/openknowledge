@@ -44,7 +44,7 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
-import { isLastCopiedMarkdown, watchClipboardCopies } from './own-clipboard-text.ts';
+import { copiedCommand, isLastCopiedMarkdown, watchClipboardCopies } from './own-clipboard-text.ts';
 import { isPlainPaste } from './plain-paste-request';
 import { installShiftTracker } from './shift-tracker.ts';
 
@@ -197,8 +197,10 @@ function isInCell(
 function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
   const words = dt?.getData('text/plain') || dt?.getData(OK_INTERNAL_TEXT_MIME);
-  const isOwnCopy = dt?.types.includes(OK_INTERNAL_CLIPBOARD_MIME) ?? false;
-  if (!dt || !(words || isOwnCopy)) return false;
+  if (!dt) return false;
+  const command = copiedCommand(dt.getData('text/html'), words ?? '');
+  const isOwnCopy = dt.types.includes(OK_INTERNAL_CLIPBOARD_MIME) || command !== undefined;
+  if (!(words || isOwnCopy)) return false;
   const { state } = view;
   if (!isInCodeBlock(view) && !(isOwnCopy && isInsideCode(state, state.selection.main)))
     return false;
@@ -206,7 +208,9 @@ function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   if (isOneForEachCursor && isCopyOfMarkdownView(dt.getData('text/html'))) return false;
   if (refusedForLocalRenderUrl(event, dt)) return true;
   event.preventDefault();
-  if (words) insertMarkdown(view, words);
+  const isAllCode = state.selection.ranges.every((range) => isInsideCode(state, range));
+  const code = (isAllCode && command?.words) || words;
+  if (code) insertMarkdown(view, spelledForEachPlace(state, code, command !== undefined));
   logSourceDetected({ view: 'source', branch: 'codeblock', source: detectSource(dt) });
   return true;
 }
@@ -222,7 +226,8 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   const html = htmlSayingMoreThanPlainText(dt);
   const vscodeData = dt.getData('vscode-editor-data');
 
-  const written = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const command = apartFromCode(view, copiedCommand(html, plain)?.markdown);
+  const written = command || dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
   const literal = written ? '' : dt.getData(OK_INTERNAL_TEXT_MIME);
   const internal =
     written ||
@@ -237,7 +242,8 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
 
   if (internal) {
     event.preventDefault();
-    insertMarkdown(view, literal || fittedToLine(view, internal));
+    const fitted = literal || fittedToLine(view, internal);
+    insertMarkdown(view, command ? spelledForEachPlace(view.state, fitted, true) : fitted);
     logSourceDetected({ view: 'source', branch: 'internal', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'internal', source });
     return true;
@@ -498,8 +504,25 @@ const BLOCK_LINE_RE =
 
 const LINE_START_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
 
+function apartFromCode({ state }: PasteTarget, command = ''): string {
+  const { from, to } = state.selection.main;
+  const before = from > 0 && state.sliceDoc(from - 1, from) === '`' ? ' ' : '';
+  const after = state.sliceDoc(to, to + 1) === '`' ? ' ' : '';
+  return command && before + command + after;
+}
+
 function withEscapedBars(code: string): string {
   return code.replace(/(\\*)\|/g, (bar, slashes) => (slashes.length % 2 === 0 ? `\\${bar}` : bar));
+}
+
+type Pasted = string | ((range: SelectionRange) => string);
+
+function spelledForEachPlace(state: EditorState, code: string, isCommand: boolean): Pasted {
+  return (range) => {
+    const isOverLineEnd = !range.empty && state.sliceDoc(range.to - 1, range.to) === '\n';
+    const spelled = isInCell(state, range) ? withEscapedBars(code) : code;
+    return isCommand && isOverLineEnd ? `${spelled}\n` : spelled;
+  };
 }
 
 function isBehindWords({ doc, selection }: EditorState): boolean {
@@ -548,17 +571,23 @@ function separateUndoStep(field: HTMLTextAreaElement): void {
   field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
 }
 
-function insertMarkdown(view: PasteTarget, pasted: string): void {
+function insertMarkdown(view: PasteTarget, pasted: Pasted): void {
+  const textAt = (range: SelectionRange) => (typeof pasted === 'string' ? pasted : pasted(range));
   if ('field' in view) {
-    const { field } = view;
+    const { field, state } = view;
     separateUndoStep(field);
     // oxlint-disable-next-line typescript/no-deprecated -- insertText preserves the text field's native undo history
-    field.ownerDocument.execCommand('insertText', false, pasted);
+    field.ownerDocument.execCommand('insertText', false, textAt(state.selection.main));
     separateUndoStep(field);
     return;
   }
-  view.dispatch(view.state.replaceSelection(pasted.replace(/\r\n?/g, '\n')), {
-    userEvent: 'input.paste',
-    scrollIntoView: true,
+  const { state } = view;
+  const changes = state.changeByRange((range) => {
+    const insert = state.toText(textAt(range).replace(/\r\n?/g, '\n'));
+    return {
+      changes: { from: range.from, to: range.to, insert },
+      range: EditorSelection.cursor(range.from + insert.length, -1),
+    };
   });
+  view.dispatch(changes, { userEvent: 'input.paste', scrollIntoView: true });
 }

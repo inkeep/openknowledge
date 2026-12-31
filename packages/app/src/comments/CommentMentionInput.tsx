@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { copiedMarkdownWithoutNotes } from '@/editor/clipboard/comment-scrub';
 import { copiedWebLine, isBeforeFirstWord, withoutLineEnd } from '@/editor/clipboard/html-flavor';
+import { copiedCommand } from '@/editor/clipboard/own-clipboard-text';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { LinkEnd } from '@/editor/extensions/link-end';
 import { RedoKeys } from '@/editor/extensions/redo-keys';
@@ -341,7 +342,9 @@ export function CommentMentionInput({
         const data = event.clipboardData;
         if (!data) return false;
         const html = data.getData('text/html');
-        const plain = copiedMarkdownWithoutNotes(data);
+        const plain =
+          copiedCommand(html, data.getData('text/plain'))?.markdown ??
+          copiedMarkdownWithoutNotes(data);
         const pasted =
           copiedWebLine(html, plain) && !isBeforeFirstWord(view.state.selection.$to)
             ? withoutLineEnd(plain)
