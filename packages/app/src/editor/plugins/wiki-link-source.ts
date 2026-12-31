@@ -50,9 +50,9 @@ import {
   filterPages,
   headingPagePath,
   loadWikiLinkContext,
-  matchesWikiLinkName,
   pageItemsOf,
   type WikiLinkContext,
+  wikiLinkNameMatch,
 } from '../extensions/wiki-link-suggestion';
 import { frontmatterFenceLines } from '../frontmatter-fence-lines';
 import {
@@ -480,14 +480,12 @@ function pageOptions(
     ),
   );
   const first = filtered[0];
-  const offerTypedName = first
-    ? !matchesWikiLinkName(query, first)
-    : wikiLinkHoldsTarget(address.trim());
-  if (query && offerTypedName) {
-    const link = computeFallbackAttrs(query);
-    if (link) options.unshift(option(renderWikiLink(link), link, null));
-  }
-  return options;
+  const match = first && wikiLinkNameMatch(query, first);
+  const offerTypedName = first ? match !== 'word' : wikiLinkHoldsTarget(address.trim());
+  const link = query && offerTypedName ? computeFallbackAttrs(query) : null;
+  if (!link) return options;
+  const typedName = option(renderWikiLink(link), link, null);
+  return match === 'part' ? [...options, typedName] : [typedName, ...options];
 }
 
 const completeWikiLink = Prec.highest(

@@ -550,6 +550,8 @@ test.each([
   ['API', 'Annual Planning Index', '{Enter}', '[[API]]'],
   ['API', 'Annual Planning Index', '{ArrowDown}{Enter}', '[[Clients/Annual Planning Index.md]]'],
   ['api', 'Capital plan', '{Enter}', '[[api]]'],
+  ['plan', 'Projektplan', '{Enter}', '[[Clients/Projektplan.md]]'],
+  ['date', 'Status updates', '{ArrowDown}{Enter}', '[[date]]'],
   ['recepits', 'Receipts', '{Enter}', '[[recepits]]'],
   ['ann pla', 'Annual Planning Index', '{Enter}', '[[Clients/Annual Planning Index.md]]'],
   ['Annual Plan.md', 'Annual Plan', '{Enter}', '[[Clients/Annual Plan.md]]'],

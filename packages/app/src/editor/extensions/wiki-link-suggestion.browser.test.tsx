@@ -891,6 +891,7 @@ test.each([
 test.each([
   { query: 'API', path: 'Capital plan.pdf', target: 'API' },
   { query: 'API', path: 'Annual planning index.png', target: 'API' },
+  { query: 'plan.pdf', path: 'Projektplan.pdf', target: '/Projektplan.pdf' },
   { query: 'png', path: 'photos/lake.png', target: 'png' },
   { query: 'photos/lake.png', path: 'photos/lake.png', target: '/photos/lake.png' },
   { query: 'lake.pn', path: 'photos/lake.png', target: '/photos/lake.png' },

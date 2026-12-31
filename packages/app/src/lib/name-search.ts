@@ -93,6 +93,30 @@ export function nameWordMatcher(query: string) {
   return (entry: NamedEntry) => match(nameWords(entry, entry.bodyIndexed === false));
 }
 
+const LETTERS = /^[\p{L}\p{M}]+$/u;
+const SYLLABLES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const WITHOUT_SPACES =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+function standsIn(word: string, term: string) {
+  if (!LETTERS.test(term)) return false;
+  const { length } = Array.from(term);
+  if (length >= (SYLLABLES.test(term) ? 2 : 4)) return word.includes(term);
+  return length === 3 && word.endsWith(term);
+}
+
+export function nameHolds(query: string, entry: NamedEntry) {
+  const { name, folders } = nameWords(entry, entry.bodyIndexed === false);
+  const terms = words(query);
+  const isInName = (term: string) =>
+    name.some((word) => word.startsWith(term) || standsIn(word, term));
+  const beginsFolder = (term: string) => folders.some((word) => word.startsWith(term));
+  return (
+    (WITHOUT_SPACES.test(query) && standsIn(name.join(''), terms.join(''))) ||
+    (terms.some(isInName) && terms.every((term) => isInName(term) || beginsFolder(term)))
+  );
+}
+
 export function searchNames(
   corpus: BrainSearchCorpus,
   query: string,

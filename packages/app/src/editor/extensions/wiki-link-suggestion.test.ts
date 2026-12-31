@@ -28,6 +28,7 @@ import {
   type PageItem,
   type WikiLinkContext,
   wikiLinkMatcher,
+  wikiLinkNameMatch,
 } from './wiki-link-suggestion';
 
 const listBrainEntries = vi.hoisted(() =>
@@ -1036,6 +1037,33 @@ test.each([
 ])('initials keep the words after a dot in %s', (title, query) => {
   const page = { documentPath: `${title}.md`, title };
   expect(filterPages([page], query)).toEqual([page]);
+});
+
+test.each([
+  ['plan', 'Projektplan'],
+  ['liste', 'Einkaufslisten 2027'],
+  ['möte', 'Styrelsemöte'],
+  ['план', 'Техплан'],
+  ['회의', '주간회의'],
+  ['議事録', '定例会議事録'],
+  ['map', 'Roadmap'],
+  ['berlin liste', 'Einkaufsliste Berlin'],
+  ['plan/liste', 'Einkaufsliste'],
+])('a link typed as %s names the page %s', (query, title) => {
+  expect(wikiLinkNameMatch(query, { documentPath: `plan/${title}.md`, title })).toBe('part');
+});
+
+test.each([
+  ['an', 'Projektplan'],
+  ['회', '주간회의'],
+  ['api', 'Capital budget'],
+  ['1234', 'Ticket 11234'],
+  ['API', 'Annual Planning Index'],
+  ['plan paris', 'Berlin Projektplan'],
+  ['lan/liste', 'Einkaufsliste'],
+  ['to do', 'Photo Documentation'],
+])('a link typed as %s does not name the page %s', (query, title) => {
+  expect(wikiLinkNameMatch(query, { documentPath: `plan/${title}.md`, title })).toBeUndefined();
 });
 
 test('link suggestions keep the more relevant photo ahead of a page with the same prefix', () => {

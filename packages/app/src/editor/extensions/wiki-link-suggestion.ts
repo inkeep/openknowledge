@@ -32,7 +32,7 @@ import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
 import { type DocumentListing, fetchDocumentListShared } from '@/lib/documents-fetch';
 import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
-import { nameWordMatcher, searchNames } from '@/lib/name-search';
+import { nameHolds, nameWordMatcher, searchNames } from '@/lib/name-search';
 import { followsWordLetter } from '../find-replace/literal-matcher';
 import { getPageListCache } from '../page-list-cache';
 import { placeCaretOnLineBelowPicture } from '../selection/place-caret';
@@ -228,7 +228,7 @@ export function filterHeadings(headings: HeadingEntry[], anchorQuery: string): H
     .filter((heading) => !!heading);
 }
 
-export function matchesWikiLinkName(query: string, { documentPath: path, title, kind }: PageItem) {
+export function wikiLinkNameMatch(query: string, { documentPath: path, title, kind }: PageItem) {
   const { address } = splitAlias(query);
   const name = brainSearchBasename(path);
   const dot = address.lastIndexOf('.');
@@ -236,13 +236,16 @@ export function matchesWikiLinkName(query: string, { documentPath: path, title, 
   const extension = extensionOf(name);
   const typesExtension =
     dot > 0 && (typed === 'md' ? extension === typed : extension.startsWith(typed));
-  const match = nameWordMatcher(typesExtension ? address.slice(0, dot) : address)({
+  const words = typesExtension ? address.slice(0, dot) : address;
+  const entry = {
     path,
     name,
     title: title === path || title === wikiLinkStem(path) ? name : title,
     bodyIndexed: kind !== 'asset',
-  });
-  return match === 'whole' || match === 'prefix';
+  };
+  const match = nameWordMatcher(words)(entry);
+  if (match === 'whole' || match === 'prefix') return 'word';
+  return nameHolds(words, entry) ? 'part' : undefined;
 }
 
 export function buildSuggestionItems(
@@ -673,7 +676,7 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
         const last = items.at(-1);
         if ((first?.kind === 'page' || first?.kind === 'asset') && last?.kind === fallbackRow) {
           const page = first.kind === 'page' ? first : { ...first, documentPath: first.path };
-          if (!matchesWikiLinkName(query, page)) return { items, notice, initial: last };
+          if (!wikiLinkNameMatch(query, page)) return { items, notice, initial: last };
         }
         return { items, notice };
       },
