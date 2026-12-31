@@ -492,6 +492,46 @@ test('a click on a box leaves the caret where one is writing', async () => {
   );
 });
 
+function markWords(editor: Editor) {
+  const from = textPosition(editor, 'Market Square');
+  editor.commands.setTextSelection({ from, to: from + 'Market Square'.length });
+}
+
+test.each<[string, (editor: Editor) => void, Parameters<typeof userEvent.click>[1]?]>([
+  ['words', markWords],
+  [
+    'a line',
+    (editor) => editor.commands.setNodeSelection(textPosition(editor, 'Market Square') - 1),
+  ],
+  [
+    'table cells',
+    (editor) => {
+      const anchorCell = textPosition(editor, 'North') - 2;
+      editor.commands.setCellSelection({ anchorCell, headCell: textPosition(editor, 'South') - 2 });
+    },
+  ],
+  ['the whole page', (editor) => editor.commands.selectAll()],
+  ['words, with Shift held,', markWords, { modifiers: ['Shift'] }],
+])(
+  'ticking a to-do lets go of %s marked elsewhere and writes in that to-do',
+  async (_, mark, press) => {
+    const source =
+      '# Delivery\n\nMarket Square\n\n| North | South |\n| --- | --- |\n| Oak | Elm |\n\n## Time\n\n- [ ] Arrived\n- [ ] Sent\n';
+    const editor = openPage(source);
+    mark(editor);
+    expect(editor.state.selection.empty).toBe(false);
+    const box = page.getByRole('checkbox').first();
+
+    await userEvent.click(box, press);
+    await expect.element(box).toBeChecked();
+    await userEvent.keyboard('9 am ');
+
+    expect(markdown.serialize(editor.getJSON())).toBe(
+      source.replace('- [ ] Arrived', '- [x] 9 am Arrived'),
+    );
+  },
+);
+
 test('Tab moves between checkboxes even when the caret is on a different line', async () => {
   const editor = openPage('- [ ] Open gate\n- [ ] Feed birds');
   editor.commands.setTextSelection(textPosition(editor, 'Feed'));

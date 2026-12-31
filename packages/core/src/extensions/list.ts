@@ -17,7 +17,7 @@ import {
   Plugin,
   PluginKey,
   type Command as PmCommand,
-  type Selection,
+  Selection,
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
@@ -740,7 +740,13 @@ export const ListItemNode = Node.create<ListItemOptions>({
         });
 
         checkboxLabel.addEventListener('mousedown', (press) => {
-          if (editor.view.hasFocus()) press.preventDefault();
+          const { view } = editor;
+          if (!view.hasFocus()) return;
+          press.preventDefault();
+          const pos = getPos();
+          if (view.state.selection.empty || typeof pos !== 'number') return;
+          const inItem = Selection.findFrom(view.state.doc.resolve(pos + 1), 1, true);
+          if (inItem) view.dispatch(view.state.tr.setSelection(inItem));
         });
 
         checkboxLabel.appendChild(checkbox);
