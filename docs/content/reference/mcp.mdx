@@ -130,7 +130,7 @@ Authorize the hosted endpoint with OAuth. The client receives your current permi
 
 The endpoint accepts tokens issued for `/mcp` or `/v1`. An `/mcp` token can't call `/v1`. Supported scopes are `openid`, `profile`, `email` and `offline_access`. For `invalid_scope`, remove unsupported scopes or authorize the requested scopes. For `invalid_grant`, authorize again.
 
-An app that registers itself can leave out its name and links. If it sends them, OpenKnowledge keeps the values below and registers the app without the others. The registration response leaves out any name or link it didn't keep. When you approve an app without a name, it appears as **This app**. **Settings > Profile > Sessions** lists it as **Unnamed app** and labels every app that registers itself **Unverified**.
+An app that registers itself can leave out its name and links. If it sends them, OpenKnowledge keeps the values below and registers the app without the others. The registration response leaves out any name or link it didn't keep. When you approve an app without a name, it appears by its web host, as **An app on your computer**, or as **An app**. **Settings > Profile > Sessions** lists it as **Unnamed app** and labels every app that registers itself **Unverified**.
 
 | Field | Value kept |
 | --- | --- |
