@@ -1010,6 +1010,7 @@ function CommandPaletteBody({
         withinSearchTime((signal) =>
           fetchBrainSearchEntries(trimmedDeferredQuery, {
             signal: AbortSignal.any([signal, whileShown]),
+            beforeSend: () => dropped.signal.throwIfAborted(),
             observe: (response) => {
               retryAfter = retryAfterMs(response.headers.get('Retry-After'), Date.now());
             },

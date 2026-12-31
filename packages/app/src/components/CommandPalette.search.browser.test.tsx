@@ -60,6 +60,26 @@ const openTargetTransition = vi.fn();
 
 vi.mock(import('@/lib/page-polling'), { spy: true });
 
+const searchConnections = vi.hoisted(() => ({
+  held: undefined as PromiseWithResolvers<void>[] | undefined,
+}));
+
+vi.mock(import('@/lib/brain-api-support'), async (load) => {
+  const actual = await load();
+  return {
+    ...actual,
+    connectBrainApi: async (...call: Parameters<typeof actual.connectBrainApi>) => {
+      const [, options] = call;
+      if (options?.observe !== undefined && searchConnections.held !== undefined) {
+        const connection = Promise.withResolvers<void>();
+        searchConnections.held.push(connection);
+        await connection.promise;
+      }
+      return actual.connectBrainApi(...call);
+    },
+  };
+});
+
 vi.doMock('@/components/PageListContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PageListContext')>();
   return { ...actual, usePageList: () => listing };
@@ -534,6 +554,7 @@ async function typeTideWhileUnanswered(brainId: string = BRAIN_ID) {
     await userEvent.keyboard(letter);
     typed += letter;
     await expect.poll(() => marked()?.textContent?.toLowerCase()).toBe(typed);
+    if (typed === 'ti' && brainId !== 'local') await expect.poll(asked).toEqual(['t', 'ti']);
   }
   return { dialog, asked, answers };
 }
@@ -557,6 +578,39 @@ test.each([
     await expect.element(dialog.getByTestId('command-palette-nav-file-Inlet.md')).toBeVisible();
   },
 );
+
+test.each([
+  { dropped: 'was typed over', closes: false },
+  { dropped: 'belongs to a window that was closed', closes: true },
+])('a search that $dropped while it still connects is not sent', async ({ closes }) => {
+  const connections: PromiseWithResolvers<void>[] = [];
+  searchConnections.held = connections;
+  onTestFinished(() => {
+    searchConnections.held = undefined;
+    for (const connection of connections) connection.resolve();
+  });
+  const asked: string[] = [];
+  stubBrainSearch((_call, query) => {
+    asked.push(query);
+    return Response.json({ items: [inlet] });
+  });
+  const { rerender } = renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  const dialog = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await userEvent.fill(dialog.getByRole('combobox'), 't');
+  await expect.poll(() => connections.length).toBe(1);
+  if (closes) {
+    rerender(<CommandPalette open={false} onOpenChange={() => {}} />);
+    await expect.element(dialog).not.toBeInTheDocument();
+    rerender(<CommandPalette open onOpenChange={() => {}} />);
+  }
+  await userEvent.fill(dialog.getByRole('combobox'), 'tide');
+  await expect.poll(() => connections.length).toBe(2);
+
+  for (const connection of connections) connection.resolve();
+
+  await expect.element(dialog.getByTestId('command-palette-nav-file-Inlet.md')).toBeVisible();
+  expect(asked).toEqual(['tide']);
+});
 
 test('searches that are never answered hold the next one back no longer than their time limit', async () => {
   const { dialog, asked, answers } = await typeTideWhileUnanswered();

@@ -476,12 +476,16 @@ export async function fetchBrainSearchEntries(
     scopes?: readonly SearchScope[];
     ranking?: BrainSearchRanking;
     observe?: (response: Response) => void;
+    beforeSend?: () => void;
   } = {},
 ): Promise<BrainSearchFetchResult> {
   const request = brainSearchRequest(query, options.limit, options.ranking, options.scopes);
   if (!request.query) return { entries: [], pageFiles: [], rows: 0, truncated: false };
 
-  const project = await connectBrainApi('except-outputs', { observe: options.observe });
+  const project = await connectBrainApi('except-outputs', {
+    observe: options.observe,
+    beforeSend: options.beforeSend,
+  });
   const payload: unknown = await callBrainApi(SEARCH, project, (search, projectId) =>
     search({ brainId: projectId, ...request }, { signal: options.signal }),
   );
