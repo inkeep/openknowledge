@@ -68,7 +68,8 @@ export const codeLanguages: LanguageDescription[] = [
         import('@codemirror/language'),
         import('@codemirror/legacy-modes/mode/shell'),
       ]);
-      return new LanguageSupport(StreamLanguage.define(shell));
+      const { autocomplete: _wordList, ...languageData } = shell.languageData ?? {};
+      return new LanguageSupport(StreamLanguage.define({ ...shell, languageData }));
     },
   }),
   LanguageDescription.of({

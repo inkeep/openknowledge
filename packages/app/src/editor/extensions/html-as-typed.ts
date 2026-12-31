@@ -1,5 +1,12 @@
-import { html, htmlLanguage } from '@codemirror/lang-html';
-import { indentNodeProp, LanguageSupport, type TreeIndentContext } from '@codemirror/language';
+import type { CompletionSource } from '@codemirror/autocomplete';
+import { cssCompletionSource, cssLanguage } from '@codemirror/lang-css';
+import { htmlCompletionSource, htmlLanguage } from '@codemirror/lang-html';
+import {
+  indentNodeProp,
+  LanguageSupport,
+  syntaxTree,
+  type TreeIndentContext,
+} from '@codemirror/language';
 
 function listItemContentColumn(context: TreeIndentContext, pos: number): number | null {
   const lineStart = context.state.doc.lineAt(pos).from;
@@ -44,7 +51,17 @@ const htmlAsTyped = htmlLanguage.configure({
 
 export const htmlCodeBlock = new LanguageSupport(htmlAsTyped);
 
-export const htmlInMarkdown = new LanguageSupport(
-  htmlAsTyped.configure({ dialect: 'noMatch' }),
-  html({ autoCloseTags: false }).support,
-);
+function outsideCodeBlocks(source: CompletionSource): CompletionSource {
+  return (context) => {
+    const { state, pos } = context;
+    for (let { node } = syntaxTree(state).resolveInner(pos, -1); node.parent; node = node.parent) {
+      if (node.name === 'FencedCode') return null;
+    }
+    return source(context);
+  };
+}
+
+export const htmlInMarkdown = new LanguageSupport(htmlAsTyped.configure({ dialect: 'noMatch' }), [
+  htmlLanguage.data.of({ autocomplete: outsideCodeBlocks(htmlCompletionSource) }),
+  cssLanguage.data.of({ autocomplete: outsideCodeBlocks(cssCompletionSource) }),
+]);
