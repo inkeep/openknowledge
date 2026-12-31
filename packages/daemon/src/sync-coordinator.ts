@@ -8507,7 +8507,11 @@ export class SyncCoordinator {
         });
         return;
       case 'adopted': {
-        const conn = await this.#bind(documentPath, relPath);
+        const conn = await this.#bind(
+          documentPath,
+          relPath,
+          this.#savedCloudIdentity(key) ?? undefined,
+        );
         this.#register(resolution.docId, documentPath, relPath, conn);
         return;
       }
