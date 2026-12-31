@@ -131,6 +131,10 @@ function pairsAcross(part: ChangeObject<PMNode[]>, next: ChangeObject<PMNode[]> 
   return (part.removed && next.added) || (part.added && next.removed);
 }
 
+function isEmptyLine(block: PMNode): boolean {
+  return block.type.name === 'paragraph' && block.childCount === 0;
+}
+
 function sameItem(left: PMNode, right: PMNode): boolean {
   return left.attrs.checked === right.attrs.checked && left.content.eq(right.content);
 }
@@ -332,29 +336,81 @@ function readsAsOneList(above: PMNode, below: PMNode): boolean {
     : (above.attrs.bulletMarker ?? '-') === (below.attrs.bulletMarker ?? '-');
 }
 
+function withReplacedInPlace(
+  own: readonly PMNode[],
+  derived: readonly PMNode[],
+  pairs: ReadonlyMap<PMNode, PMNode>,
+): Map<PMNode, PMNode> {
+  const places = new Map(pairs);
+  let o = 0;
+  let replaced: PMNode[] = [];
+  const pairUntil = (end: number) => {
+    const isSameCount = replaced.length === end - o;
+    if (isSameCount) for (const [i, item] of replaced.entries()) places.set(item, own[o + i]);
+    replaced = [];
+    o = end + 1;
+  };
+  for (const item of derived) {
+    const partner = pairs.get(item);
+    if (partner) pairUntil(own.indexOf(partner, o));
+    else replaced.push(item);
+  }
+  pairUntil(own.length);
+  return places;
+}
+
+function withListsJoined(node: PMNode): PMNode {
+  if (node.isLeaf || node.isTextblock) return node;
+  const blocks: PMNode[] = [];
+  for (const block of node.children.map(withListsJoined)) {
+    const above = blocks.at(-1);
+    if (isEmptyLine(block)) continue;
+    if (above?.type.name === 'list' && readsAsOneList(above, block))
+      blocks.splice(-1, 1, above.copy(above.content.append(block.content)));
+    else blocks.push(block);
+  }
+  return node.copy(Fragment.from(blocks));
+}
+
+function wordingOf(item: PMNode): string {
+  const reading: unknown = JSON.parse(readingOf(withListsJoined(withoutEscapeMarks(item))));
+  return JSON.stringify(reading, (key, value) =>
+    key === 'spread' || key.startsWith('source') ? undefined : value,
+  );
+}
+
+function withoutLastEmptyLines(node: PMNode): PMNode {
+  const { lastChild, childCount, content } = node;
+  if (!lastChild || !['list', 'listItem'].includes(node.type.name)) return node;
+  if (childCount > 1 && isEmptyLine(lastChild))
+    return withoutLastEmptyLines(node.cut(0, content.size - lastChild.nodeSize));
+  const last = withoutLastEmptyLines(lastChild);
+  return last === lastChild ? node : node.copy(content.replaceChild(childCount - 1, last));
+}
+
+type Gaps = ReadonlyMap<PMNode, readonly PMNode[]>;
+
 function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
   const breaks = new Map<PMNode, readonly PMNode[]>();
+  const listOf = new Map<PMNode | undefined, PMNode>();
   own.descendants((node, _pos, parent, i) => {
     if (!parent || node.type.name !== 'list' || !node.firstChild) return !node.isTextblock;
+    for (const item of node.children) listOf.set(item, node);
     let j = i - 1;
-    while (j >= 0 && parent.child(j).type.name === 'paragraph' && parent.child(j).childCount === 0)
-      j--;
+    while (j >= 0 && isEmptyLine(parent.child(j))) j--;
     if (j >= 0 && readsAsOneList(parent.child(j), node)) {
       breaks.set(node.firstChild, parent.children.slice(j, i + 1));
     }
   });
   if (breaks.size === 0) return derived;
-  const readings = new Map<PMNode, string>();
-  const reading = (item: PMNode): string => {
-    const { checked } = item.attrs;
-    const known =
-      readings.get(item) ??
-      readingOf(withoutEscapeMarks(item.type.create({ checked }, item.content)));
-    readings.set(item, known);
+  const wordings = new Map<PMNode, string>();
+  const wording = (item: PMNode): string => {
+    const known = wordings.get(item) ?? wordingOf(item);
+    wordings.set(item, known);
     return known;
   };
   const isSame = (left: PMNode, right: PMNode) =>
-    sameItem(left, right) || reading(left) === reading(right);
+    sameItem(left, right) || wording(left) === wording(right);
   const before = nodesOf(own, 'listItem');
   const after = nodesOf(derived, 'listItem');
   const pairs = pairsInOrder(before, after, isSame);
@@ -362,6 +418,7 @@ function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
   for (const [item, partner] of pairs) {
     if (reverse.get(item) !== partner) pairs.delete(item);
   }
+  const places = withReplacedInPlace(before, after, pairs);
 
   function withChildren(node: PMNode, children: readonly PMNode[]): PMNode {
     if (children.every((child, i) => child === node.child(i))) return node;
@@ -369,12 +426,33 @@ function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
     return node.type.create(attrs, children, node.marks);
   }
 
-  function split(node: PMNode, isSpread: boolean): PMNode[] {
-    if (node.isLeaf || node.isTextblock) return [node];
-    const joined = withChildren(
-      node,
-      node.children.flatMap((child) => split(child, isSpread)),
-    );
+  const behind = new Map([...breaks.values()].map((lists) => [lists[0].lastChild, lists]));
+
+  function gapsBeside(side: 'below' | 'above' | 'both'): Gaps {
+    const partners = side === 'both' ? pairs : places;
+    const gaps = new Map<PMNode, readonly PMNode[]>();
+    for (const { children } of nodesOf(derived, 'list'))
+      for (const [i, item] of children.entries()) {
+        const above = behind.get(partners.get(children[i - 1]) ?? null);
+        const below = breaks.get(partners.get(item) ?? item);
+        const lists = above === below || side === 'below' ? below : side === 'above' && above;
+        if (i > 0 && lists) gaps.set(item, lists);
+      }
+    return gaps;
+  }
+
+  function split(node: PMNode, gaps: Gaps, isOnPage = false, isSpread = false): PMNode[] {
+    const own = isOnPage && pairs.get(node);
+    if (own) return [own];
+    if (node.isLeaf || node.isTextblock || !node.firstChild) return [node];
+    const children = node.children.flatMap((child) => split(child, gaps, isOnPage, isSpread));
+    const read = withChildren(node, children);
+    const onPage = isOnPage && (places.get(node) ?? listOf.get(places.get(node.firstChild)));
+    const { spread } = onPage ? onPage.attrs : node.attrs;
+    const joined =
+      spread === node.attrs.spread
+        ? read
+        : node.type.create({ ...read.attrs, spread }, read.content);
     if (node.type.name !== 'list') return [joined];
     const parts: PMNode[] = [];
     let { start } = node.attrs;
@@ -386,17 +464,15 @@ function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
       from = to;
     };
     let below: PMNode | undefined;
-    for (let i = 1; i < node.childCount; i++) {
-      const match = pairs.get(node.child(i));
-      const lists = match && breaks.get(match);
-      if (!lists || pairs.get(node.child(i - 1)) !== lists[0].lastChild) continue;
+    for (const [i, item] of node.children.entries()) {
+      const lists = gaps.get(item);
+      if (!lists) continue;
       const above = lists[0];
       below = lists[lists.length - 1];
       addPart(i, above);
       parts.push(...lists.slice(1, -1));
       const countedOn = below.attrs.start === above.attrs.start + above.childCount;
-      if (!countedOn && node.child(i).attrs.sourceOrdinal === below.attrs.start)
-        start = below.attrs.start;
+      if (!countedOn && item.attrs.sourceOrdinal === below.attrs.start) start = below.attrs.start;
     }
     if (!below) return [joined];
     addPart(node.childCount, below);
@@ -409,11 +485,18 @@ function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
     const printed = mdManager.serialize(page, { skipFreshnessDerive: true });
     return placesOf(written, linesOf(withoutLastLineBreaks(printed))).length > 0;
   };
+  const guesses = [gapsBeside('below'), gapsBeside('above'), gapsBeside('both')];
   const blocks = derived.children.flatMap((block) => {
-    const parts = split(block, false);
-    if (parts[0] === block || isWritten(parts)) return parts;
-    const spread = split(block, true);
-    return isWritten(spread) ? spread : block;
+    for (const gaps of guesses) {
+      if (split(block, gaps)[0] === block) continue;
+      for (const isSpread of [false, true])
+        for (const isOnPage of [true, false]) {
+          const parts = split(block, gaps, isOnPage, isSpread);
+          parts.push(...parts.splice(-1).map(withoutLastEmptyLines));
+          if (isWritten(parts)) return parts;
+        }
+    }
+    return block;
   });
   return withChildren(derived, blocks);
 }

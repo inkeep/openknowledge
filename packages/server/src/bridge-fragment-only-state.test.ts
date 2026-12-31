@@ -253,8 +253,57 @@ test.each([
   expect(bulletsPerList(page)).toEqual([2, 1]);
 });
 
+test.each([
+  { what: 'words above the list change', written: 'Start', becomes: 'The start' },
+  { what: 'the bullet above its gap changes', written: '- Red', becomes: '- Dark red' },
+  { what: 'the bullet below its gap changes', written: '- Blue', becomes: '- Dark blue' },
+  { what: 'a bullet comes below its gap', written: '- Blue', becomes: '- Pink\n- Blue' },
+  {
+    what: 'a bullet comes above its gap',
+    written: '\n\n\n- Blue',
+    becomes: '\n\n- Pink\n\n\n- Blue',
+  },
+])(
+  'words typed in a bullet with a pasted table stay when $what in the Markdown',
+  ({ written, becomes }) => {
+    const page = seeded('Start\n\n- Red\n  - Rose\n\nNote\n\n- Blue\n');
+    xmlTextContaining(page.fragment, 'Note').delete(0, 4);
+    const [start, red] = page.projected().children;
+    const pasted = parse('| Day | Place |\n| --- | --- |\n| Mon | Bern |\n').child(0);
+    const withTable = new Transform(page.projected()).insert(
+      start.nodeSize + red.nodeSize - 2,
+      pasted,
+    );
+    applyTarget(page.doc, page.fragment, withTable.doc);
+    const markdown = page.drained().replace(written, becomes);
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(page.doc));
+    xmlTextContaining(peer.getXmlFragment('default'), 'Rose').insert(4, ' and Lime');
+
+    page.doc.transact(() => replaceRawBody(page.doc, markdown));
+    Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(peer));
+
+    expect(page.drained()).toBe(markdown.replace('Rose', 'Rose and Lime'));
+  },
+);
+
 const bullet = (text: string) => parse(`- ${text}\n`).child(0);
 const emptyLine = schema.nodes.paragraph.create();
+
+test('an empty line that ends a parted list is there once when other words change in the Markdown', () => {
+  const [item] = parse('- Blue\n  - Rose\n\n  | Day |\n  | --- |\n').child(0).children;
+  const lower = schema.nodes.list.create(null, [
+    item.type.create(item.attrs, [...item.children, emptyLine]),
+  ]);
+  const start = parse('Start\n').child(0);
+  const end = parse('End\n').child(0);
+  const page = seeded(schema.nodes.doc.create(null, [start, bullet('Red'), emptyLine, lower, end]));
+  const markdown = page.drained().replace('Start', 'The start');
+
+  rederive(page, markdown);
+
+  expect(page.drained()).toBe(markdown);
+});
 
 test.each([
   {
