@@ -28,7 +28,7 @@ export type ArchivedPeriodRows =
       readonly rows: readonly LogEntryMeta[];
       readonly floor: ScanFloor;
     }
-  | ArchivedReadRefusal
+  | (ArchivedReadRefusal & { readonly readBeforeRefusal: readonly LogEntryMeta[] })
   | ArchivedReadsSaturated;
 
 export function archivedLogEntry(record: ArchivedRowRecord): LogEntryMeta {
@@ -45,7 +45,8 @@ export async function readArchivedPeriodRows(
   request: ArchivedPeriodRowsRequest,
 ): Promise<ArchivedPeriodRows> {
   const { db, archive, reads, docId, epoch } = request;
-  if (archive.state !== 'on') return { ok: false, reason: 'unavailable', key: null };
+  if (archive.state !== 'on')
+    return { ok: false, reason: 'unavailable', key: null, readBeforeRefusal: [] };
   return reads.admit(async (): Promise<ArchivedPeriodRows> => {
     const { deadline } = request;
     const rows: LogEntryMeta[] = [];
@@ -56,9 +57,15 @@ export async function readArchivedPeriodRows(
         mode: 'deferred',
       });
       if (object === undefined)
-        return { ok: false, reason: 'unreadable', cause: 'gap', firstMissingSeq: from };
+        return {
+          ok: false,
+          reason: 'unreadable',
+          cause: 'gap',
+          firstMissingSeq: from,
+          readBeforeRefusal: rows,
+        };
       const read = await readArchivedRows(archive, { docId, epoch }, object, deadline);
-      if (!read.ok) return read;
+      if (!read.ok) return { ...read, readBeforeRefusal: rows };
       rows.push(
         ...read.rows
           .map(({ record }) => record)

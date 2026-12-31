@@ -10848,7 +10848,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary."
+            "description": "Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary. Some or all can be missing while older history is unavailable."
           }
         },
         "required": [
@@ -10980,7 +10980,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary."
+            "description": "Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary. Some or all can be missing while older history is unavailable."
           },
           "content": {
             "type": "string",

@@ -4,6 +4,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import type { ArchiveGetResult, ArchiveStore } from '../archive/archive.ts';
+import { FaultInjectingArchive } from '../archive/fault-injecting-archive.ts';
 import { SqliteHistoryStore } from '../history/history-store.ts';
 import { encodeSqliteVersionId } from '../history/version-id.ts';
 import { createSqlitePersistence } from '../persistence/persistence.ts';
@@ -317,4 +318,51 @@ test('after a cut, every complete entry diffs against the same content it did be
     ),
   );
   expect(atCut).not.toBe(before.get(straddling));
+});
+
+test('the retained version at the exact cut still reads locally when online or during an archive outage', async () => {
+  const name = storedDocumentPath('boundary.md');
+  const doc = await createSealDoc(fixture, name);
+  await writeLines(doc, ['one ', 'two ', 'three ', 'four ', 'five ', 'six ']);
+  await seal(doc);
+  await writeLines(doc, ['seven ', 'eight ']);
+  const read = (store: SqliteHistoryStore, seq: number) =>
+    store.readVersionContent({ doc: name, version: encodeSqliteVersionId(doc.epoch, seq) });
+  const prior = await read(historyOver(), 6);
+  expect(prior).toMatchObject({
+    ok: true,
+    content: 'one two three four five six ',
+    timestamp: new Date(T0).toISOString(),
+  });
+  expect(await cutAt(doc, 6)).toMatchObject({ outcome: 'truncated', attempt: { cut: 6 }, rows: 6 });
+
+  const online = countingArchive(fixture.archive);
+  expect(await read(historyOver(online), 6)).toEqual(prior);
+  expect(online.gets()).toBe(0);
+
+  const outage = new FaultInjectingArchive(fixture.archive);
+  outage.failNext(100);
+  const counter = countingArchive(outage);
+  const store = historyOver(counter);
+
+  expect(await read(store, 5)).toMatchObject({
+    ok: false,
+    reason: 'unavailable',
+    cause: 'archive-unreachable',
+  });
+  expect(await read(store, 7)).toMatchObject({
+    ok: true,
+    content: 'one two three four five six seven ',
+  });
+
+  const getsBeforeCut = counter.gets();
+  expect(await read(store, 6)).toEqual(prior);
+  expect(counter.gets()).toBe(getsBeforeCut);
+
+  const detail = await store.readVersionContent({
+    docId: doc.docId,
+    version: encodeSqliteVersionId(doc.epoch, 6),
+    withEntry: true,
+  });
+  expect(detail).toMatchObject(prior);
 });

@@ -796,9 +796,11 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
           state !== undefined && state.truncatedThrough === seq
             ? truncationFloor(state, this.lineage)
             : undefined;
+        const recovered = archived.reason === 'saturated' ? [] : archived.readBeforeRefusal;
+        const [newest] = [...scanned, ...recovered];
         const own: LogEntryMeta | undefined =
-          scanned[0]?.seq === seq
-            ? scanned[0]
+          newest?.seq === seq
+            ? newest
             : replayed.archivedRow !== undefined
               ? archivedLogEntry(replayed.archivedRow)
               : cut?.kind === 'row'

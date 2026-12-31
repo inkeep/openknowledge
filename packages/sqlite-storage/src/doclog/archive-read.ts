@@ -101,12 +101,30 @@ function refOf(row: ReceiptRow): ArchivedObjectRef {
   };
 }
 
-function completeFragments(refs: readonly ArchivedObjectRef[]): boolean {
-  return (
-    refs.length > 0 &&
-    refs.every((ref, index) => ref.fragmentIndex === index && ref.payloadTotal !== null)
-  );
+type AnchorRow = ReceiptRow & { readonly uncompressed_bytes: number };
+
+function completeFragments(rows: readonly AnchorRow[]): boolean {
+  const first = rows[0];
+  if (first === undefined) return false;
+  const total = Number(first.payload_total);
+  let offset = 0;
+  for (const [index, row] of rows.entries()) {
+    if (
+      Number(row.fragment_index) !== index ||
+      Number(row.fragment_offset) !== offset ||
+      Number(row.payload_total) !== total
+    )
+      return false;
+    offset += Number(row.uncompressed_bytes);
+  }
+  return offset === total;
 }
+
+const ANCHORS = `FROM doc_archive_objects
+  WHERE doc_id = ? AND epoch = ? AND kind = 'fragment' AND payload_type = 'keyframe'
+    AND committed_at IS NOT NULL`;
+const NEWEST_ANCHOR = `SELECT from_seq ${ANCHORS} AND from_seq <= ? ORDER BY from_seq DESC LIMIT 1`;
+const ANCHOR_PARTS = `SELECT ${RECEIPT_COLUMNS}, uncompressed_bytes ${ANCHORS} AND from_seq = ? ORDER BY fragment_index`;
 
 function readAnchor(
   tx: BrainTransaction,
@@ -114,24 +132,14 @@ function readAnchor(
   epoch: string,
   through: number,
 ): { readonly seq: number; readonly fragments: readonly ArchivedObjectRef[] } {
-  const anchors = tx.query<{ from_seq: number }>(
-    `SELECT DISTINCT from_seq FROM doc_archive_objects
-      WHERE doc_id = ? AND epoch = ? AND kind = 'fragment' AND payload_type = 'keyframe'
-        AND committed_at IS NOT NULL AND from_seq <= ?
-      ORDER BY from_seq DESC`,
-    [docId, epoch, through],
-  ).rows;
-  for (const anchor of anchors) {
-    const fragments = tx
-      .query<ReceiptRow>(
-        `SELECT ${RECEIPT_COLUMNS} FROM doc_archive_objects
-          WHERE doc_id = ? AND epoch = ? AND kind = 'fragment' AND payload_type = 'keyframe'
-            AND committed_at IS NOT NULL AND from_seq = ?
-          ORDER BY fragment_index`,
-        [docId, epoch, anchor.from_seq],
-      )
-      .rows.map(refOf);
-    if (completeFragments(fragments)) return { seq: Number(anchor.from_seq), fragments };
+  let ceiling = through;
+  while (ceiling > 0) {
+    const [newest] = tx.query<{ from_seq: number }>(NEWEST_ANCHOR, [docId, epoch, ceiling]).rows;
+    if (!newest) break;
+    const seq = Number(newest.from_seq);
+    const fragments = tx.query<AnchorRow>(ANCHOR_PARTS, [docId, epoch, seq]).rows;
+    if (completeFragments(fragments)) return { seq, fragments: fragments.map(refOf) };
+    ceiling = seq - 1;
   }
   return { seq: 0, fragments: [] };
 }
@@ -163,6 +171,24 @@ export function planArchivedRowsObject(
   return row === undefined ? undefined : (refOf(row) as ArchivedRowsObject);
 }
 
+const ROW_PACKS = `SELECT ${RECEIPT_COLUMNS} FROM doc_archive_objects
+  WHERE doc_id = ? AND epoch = ? AND kind = 'rows' AND committed_at IS NOT NULL
+    AND through_seq >= ? AND from_seq <= ?`;
+const FROM_START = `${ROW_PACKS} ORDER BY from_seq`;
+const FROM_ANCHOR = `${ROW_PACKS}
+  AND from_seq >= COALESCE((
+    SELECT from_seq FROM doc_archive_objects
+    WHERE doc_id = ? AND epoch = ? AND kind = 'rows' AND committed_at IS NOT NULL
+      AND from_seq <= ?
+    ORDER BY from_seq DESC LIMIT 1
+  ), 0)
+  ORDER BY from_seq`;
+
+const ROW_FRAGMENTS = `SELECT ${RECEIPT_COLUMNS} FROM doc_archive_objects
+  WHERE doc_id = ? AND epoch = ? AND kind = 'fragment' AND payload_type = 'row'
+    AND committed_at IS NOT NULL AND from_seq > ? AND from_seq <= ?
+  ORDER BY from_seq, fragment_index`;
+
 export function planArchiveRead(
   tx: BrainTransaction,
   docId: DocId,
@@ -170,13 +196,13 @@ export function planArchiveRead(
   through: number,
 ): ArchiveReadPlanned {
   const anchor = readAnchor(tx, docId, epoch, through);
+  const first = Math.min(anchor.seq + 1, through);
   const objects = tx
     .query<ReceiptRow>(
-      `SELECT ${RECEIPT_COLUMNS} FROM doc_archive_objects
-        WHERE doc_id = ? AND epoch = ? AND kind = 'rows' AND committed_at IS NOT NULL
-          AND through_seq >= ? AND from_seq <= ?
-        ORDER BY from_seq`,
-      [docId, epoch, Math.min(anchor.seq + 1, through), through],
+      anchor.seq === 0 ? FROM_START : FROM_ANCHOR,
+      anchor.seq === 0
+        ? [docId, epoch, first, through]
+        : [docId, epoch, first, through, docId, epoch, first],
     )
     .rows.map(refOf) as ArchivedRowsObject[];
   let next = anchor.seq + 1;
@@ -188,13 +214,7 @@ export function planArchiveRead(
   if (next <= through)
     return { ok: false, reason: 'unreadable', cause: 'gap', firstMissingSeq: next };
   const fragments = tx
-    .query<ReceiptRow>(
-      `SELECT ${RECEIPT_COLUMNS} FROM doc_archive_objects
-        WHERE doc_id = ? AND epoch = ? AND kind = 'fragment' AND payload_type = 'row'
-          AND committed_at IS NOT NULL AND from_seq > ? AND from_seq <= ?
-        ORDER BY from_seq, fragment_index`,
-      [docId, epoch, anchor.seq, through],
-    )
+    .query<ReceiptRow>(ROW_FRAGMENTS, [docId, epoch, anchor.seq, through])
     .rows.map(refOf);
   const rowFragments = new Map<number, ArchivedObjectRef[]>();
   for (const fragment of fragments) {

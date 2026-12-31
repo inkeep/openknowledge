@@ -256,4 +256,34 @@ describe('reading archived versions', () => {
     expect(most).toBeGreaterThan(1);
     expect(most).toBeLessThanOrEqual(3);
   });
+
+  test.each([0, 1])(
+    'a keyframe anchor missing fragment receipt %i falls back to the previous complete anchor',
+    async (missingIndex) => {
+      await writeHistory();
+      await sealAll();
+      await anchorAt(4);
+      await anchorAt(9);
+      const fragments = await fixture.db.query<{ fragment_index: number }>(
+        "SELECT fragment_index FROM doc_archive_objects WHERE doc_id = ? AND epoch = ? AND payload_type = 'keyframe' AND from_seq = 9 ORDER BY fragment_index",
+        [doc.docId, doc.epoch],
+      );
+      expect(fragments.rows.map((row) => Number(row.fragment_index))).toEqual([0, 1]);
+
+      const before = await readVersion(10);
+      expect(before.planned).toMatchObject({ ok: true, plan: { anchorSeq: 9 } });
+      expect(before.applied).toMatchObject({ ok: true });
+      expect(before.text).toBe(texts[10]);
+
+      await fixture.db.query(
+        "DELETE FROM doc_archive_objects WHERE doc_id = ? AND epoch = ? AND payload_type = 'keyframe' AND from_seq = 9 AND fragment_index = ?",
+        [doc.docId, doc.epoch, missingIndex],
+      );
+
+      const after = await readVersion(10);
+      expect(after.planned).toMatchObject({ ok: true, plan: { anchorSeq: 4 } });
+      expect(after.applied).toMatchObject({ ok: true });
+      expect(after.text).toBe(texts[10]);
+    },
+  );
 });

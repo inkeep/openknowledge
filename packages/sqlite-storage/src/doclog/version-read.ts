@@ -120,12 +120,21 @@ function readAnchor(
   return entry && { timestamp: Number(entry.actor_timestamp) };
 }
 
-function readArchivedThrough(tx: BrainTransaction, docId: DocId, epoch: string): number {
-  const row = tx.query<{ archived_through: number }>(
-    'SELECT archived_through FROM doc_log_state WHERE doc_id = ? AND epoch = ?',
+interface ArchivePosition {
+  readonly archived_through: number;
+  readonly truncated_through: number;
+  readonly truncated_actor_timestamp: number | null;
+}
+
+function archivePosition(
+  tx: BrainTransaction,
+  docId: DocId,
+  epoch: string,
+): ArchivePosition | undefined {
+  return tx.query<ArchivePosition>(
+    'SELECT archived_through, truncated_through, truncated_actor_timestamp FROM doc_log_state WHERE doc_id = ? AND epoch = ?',
     [docId, epoch],
   ).rows[0];
-  return Number(row?.archived_through ?? EMPTY_LOG_HEAD);
 }
 
 function joinArchive(
@@ -150,7 +159,9 @@ function readJoined(
 ): JoinedRead {
   const replay = replayContiguousInTransaction(tx, into, docId, epoch, seq);
   if (replay.ok) return { kind: 'replayed', rows: replay.rows };
-  const archivedThrough = readArchivedThrough(tx, docId, epoch);
+  const archivedThrough = Number(
+    archivePosition(tx, docId, epoch)?.archived_through ?? EMPTY_LOG_HEAD,
+  );
   const gap = readLiveGap(tx, docId, epoch, seq);
   if (gap === undefined || gap.lastMissingSeq > archivedThrough) {
     const unarchived = readLiveGap(tx, docId, epoch, seq, archivedThrough);
@@ -170,9 +181,21 @@ function readVersionSnapshot(
 ): VersionSnapshot {
   const anchor = readAnchor(tx, docId, version);
   if (anchor === undefined) {
-    const archivedEntry =
-      version.seq > EMPTY_LOG_HEAD && version.seq <= readArchivedThrough(tx, docId, version.epoch);
-    if (!archivedEntry) return { kind: 'not-found' };
+    const state = archivePosition(tx, docId, version.epoch);
+    if (!state || version.seq <= EMPTY_LOG_HEAD || version.seq > Number(state.archived_through))
+      return { kind: 'not-found' };
+    if (
+      version.seq === Number(state.truncated_through) &&
+      state.truncated_actor_timestamp !== null
+    ) {
+      const replay = replayContiguousInTransaction(tx, into, docId, version.epoch, version.seq);
+      if (replay.ok)
+        return {
+          kind: 'replayed',
+          rows: replay.rows,
+          timestamp: Number(state.truncated_actor_timestamp),
+        };
+    }
     const joined = joinArchive(tx, docId, version.epoch, version.seq, version.seq);
     return joined.kind === 'archived' ? { ...joined, anchor: undefined } : joined;
   }

@@ -59,7 +59,7 @@ export const DocumentVersionEntrySchema = z
     contributors: VersionContributorsSchema,
     summaries: z.array(z.string()).meta({
       description:
-        'Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary.',
+        'Change summaries grouped by contributor, most recent contributor first. Each group preserves submission order. Empty if no one provided a summary. Some or all can be missing while older history is unavailable.',
     }),
   })
   .meta({ id: 'DocumentVersionEntry', description: 'One editing period in a document’s history.' });

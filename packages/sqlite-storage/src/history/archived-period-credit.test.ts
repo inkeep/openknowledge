@@ -97,7 +97,7 @@ const claudeChat = {
   actorSessionName: 'claude-code',
 };
 
-async function sealAndCut(doc: SealDoc, seq: number) {
+async function seal(doc: SealDoc) {
   const sealed = await sealArchive({
     db: fixture.db,
     archive: fixture.archive,
@@ -107,6 +107,10 @@ async function sealAndCut(doc: SealDoc, seq: number) {
     now: () => T0,
   });
   expect(sealed.outcome).toBe('committed');
+}
+
+async function sealAndCut(doc: SealDoc, seq: number) {
+  await seal(doc);
   await fixture.db.transaction((tx) => writeReplayedKeyframe(tx, doc.docId, doc.epoch, seq));
   const pruned = await pruneArchive({
     db: fixture.db,
@@ -267,7 +271,7 @@ test('a pruned OpenKnowledge echo whose earlier writes the archive cannot give i
   });
 });
 
-test('the version at the prune cut, whose earlier writes the archive cannot give, keeps its own writer', async () => {
+test('the version at the prune cut, whose earlier writes the archive cannot give, keeps its own writer and reports no summary', async () => {
   const doc = await createSealDoc(fixture, storedDocumentPath('at-cut.md'));
   await write(doc, T0, directly, 'Outlined the intro');
   await write(doc, T0 + 1_000, claudeChat, 'Fixed typos');
@@ -297,6 +301,38 @@ test('the version at the prune cut, whose earlier writes the archive cannot give
     entry: {
       previousVersion: encodeSqliteVersionId(doc.epoch, 1),
       contributors: [{ createdBy: ada, actor: { name: 'Claude' } }],
+      summaries: [],
+    },
+  });
+});
+
+test('the version at the prune cut keeps the summary the archive gave before its earlier writes could not be read', async () => {
+  const doc = await createSealDoc(fixture, storedDocumentPath('split-packs.md'));
+  await write(doc, T0, directly, 'Outlined the intro');
+  await seal(doc);
+  await write(doc, T0 + 1_000, claudeChat, 'Fixed typos');
+  await write(doc, T0 + 300_000, directly);
+  await sealAndCut(doc, 2);
+  const read = (archive: ArchiveStore) =>
+    historyOver(archive).readVersionContent({
+      doc: storedDocumentPath('split-packs.md'),
+      version: encodeSqliteVersionId(doc.epoch, 2),
+      withEntry: true,
+    });
+  const answering = failingAfter(Number.MAX_SAFE_INTEGER);
+  expect(await read(answering)).toMatchObject({
+    ok: true,
+    entry: { summaries: ['Fixed typos', 'Outlined the intro'] },
+  });
+
+  expect(await read(failingAfter(answering.gets() - 1))).toMatchObject({
+    ok: true,
+    content: `${T0} ${T0 + 1_000} `,
+    entry: {
+      previousVersion: encodeSqliteVersionId(doc.epoch, 1),
+      startedAt: new Date(T0 + 1_000).toISOString(),
+      contributors: [{ createdBy: ada, actor: { name: 'Claude' } }],
+      summaries: ['Fixed typos'],
     },
   });
 });
