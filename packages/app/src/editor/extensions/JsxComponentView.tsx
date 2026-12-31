@@ -275,8 +275,13 @@ export function attrsWithChangedProp(
   const nextProps: Record<string, unknown> = { ...elementAttrs.props };
   for (const removedName of removedNames) delete nextProps[removedName];
   if (value !== undefined) nextProps[propName] = value;
-  if (elementAttrs.componentName === 'GFMCallout' && propName === 'collapsible' && !value) {
-    delete nextProps.defaultOpen;
+  if (elementAttrs.componentName === 'CommonMarkImage' && propName === 'alt') nextProps.alt ??= '';
+  if (elementAttrs.componentName === 'GFMCallout' && propName === 'collapsible') {
+    if (value) nextProps.defaultOpen ??= true;
+    else {
+      delete nextProps.collapsible;
+      delete nextProps.defaultOpen;
+    }
   }
   if (
     elementAttrs.componentName === 'GFMCallout' &&

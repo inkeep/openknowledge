@@ -283,6 +283,7 @@ test.each([
   await expect.element(page.getByText('Careful')).toBeVisible();
   if (command === 'callout') {
     const read = buildPageEditor(savedMarkdown(editor)).editor;
+    expect(editor.state.doc.child(0).attrs.props).toEqual(read.state.doc.child(0).attrs.props);
     expect(read.state.doc.child(0).content.toJSON()).toEqual(
       editor.state.doc.child(0).content.toJSON(),
     );
@@ -290,6 +291,20 @@ test.each([
   expect(savedMarkdown(editor)).toMatch(saved);
   expect(page.getByRole('dialog').query()).toBeNull();
 });
+
+test.each(['image', 'video', 'audio', 'embed', 'mermaid'])(
+  'a new %s has the settings that it has when the page is opened again',
+  async (command) => {
+    const { editor } = await openPage();
+    await pick(editor, command);
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+
+    const made = editor.state.doc.child(0).attrs;
+    const read = buildPageEditor(savedMarkdown(editor)).editor.state.doc.child(0).attrs;
+
+    expect([made.componentName, made.props]).toEqual([read.componentName, read.props]);
+  },
+);
 
 test('typing into a saved empty callout puts its first paragraph beneath the marker', async () => {
   const { editor } = await openPage('> [!NOTE]\n');

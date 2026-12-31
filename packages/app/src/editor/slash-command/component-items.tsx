@@ -311,9 +311,11 @@ const PREVIEW_CONFIG: Record<string, PreviewConfig> = {
 };
 
 function getDefaultProps(descriptor: JsxComponentDescriptor): Record<string, unknown> {
+  if (descriptor.name === 'GFMCallout') return { type: 'note' };
+  if (descriptor.name === 'MermaidFence') return { chart: '' };
   const defaults: Record<string, unknown> = {};
   for (const prop of descriptor.props) {
-    if (prop.type === 'reactnode') continue;
+    if (prop.type === 'reactnode' || prop.omitOnDefault) continue;
     if ('defaultValue' in prop && prop.defaultValue !== undefined) {
       defaults[prop.name] = prop.defaultValue;
     }

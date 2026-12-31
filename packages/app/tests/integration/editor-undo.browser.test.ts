@@ -422,6 +422,35 @@ test('Undo in the visual editor puts the caret back where the step began, and Re
   });
 });
 
+test('Undo leaves the caret where it is when a tool has described my picture in a callout anew since', async () => {
+  const page = '> [!TIP] West\n> Before <img src="map.png" alt="Map" /> after\n\nMeeting notes\n';
+  const { editor, page: shared, surface, read } = openVisualEditor(page);
+  let picture = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'jsxInline') picture = pos;
+  });
+  const { attrs } = editor.state.doc.nodeAt(picture) ?? {};
+  editor.commands.setNodeSelection(picture);
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(picture, null, {
+      ...attrs,
+      props: { ...attrs?.props, alt: 'Harbor' },
+      sourceDirty: true,
+    }),
+  );
+  applyRemoteChange(shared.ydoc, (remote) =>
+    serverRewrites(remote, page.replace('"Map"', '"Beach"')),
+  );
+  await userEvent.click(surface);
+  editor.commands.setTextSelection(textPosition(editor, 'Meeting notes'));
+
+  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard('Q');
+
+  expect(read().shown).toBe('QMeeting notes');
+  expect(editor.state.doc.nodeAt(picture)?.attrs.props.alt).toBe('Beach');
+});
+
 test.each(['![map](map.png)', '---', '``` ', '- ', '1. ', '[x] ', '> ', '```ts{Enter}'])(
   'Undo separates the shortcut "%s" from typing on either side',
   async (keys) => {

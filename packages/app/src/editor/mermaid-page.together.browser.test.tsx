@@ -13,6 +13,7 @@ import { setEditorSourceMode } from './extensions/editor-mode-context';
 import { pageTab } from './extensions/property-page.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { fence } from './mermaid-page.test-helper';
+import { createChildNode } from './slash-command/component-items';
 import { undoManagerOf } from './undo-isolation';
 
 const drawn: string[] = [];
@@ -329,6 +330,21 @@ test.each([true, false])(
     expect([chartIn(mine), chartIn(theirs)]).toEqual([both, both]);
   },
 );
+
+test('two people who fill in a new diagram before they see each other’s lines both keep them', async () => {
+  const { mine, theirs, synchronize, teammateRenames } = await sharedPage();
+  mine.commands.insertContentAt(mine.state.doc.content.size, createChildNode('MermaidFence'));
+  synchronize();
+  renameIn(mine, '', CHART);
+  renameIn(mine, 'Beta', 'Brook');
+  teammateRenames('', `${CHART}\n  B --> C[Gamma]`);
+
+  synchronize();
+  synchronize();
+
+  const both = `${CHART.replace('Beta', 'Brook')}\n  B --> C[Gamma]`;
+  expect([chartIn(mine), chartIn(theirs)]).toEqual([both, both]);
+});
 
 test.each(['the page', 'the enlarged diagram'])(
   'a label renamed in %s comes through while a teammate goes on typing',

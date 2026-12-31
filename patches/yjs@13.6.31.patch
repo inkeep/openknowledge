@@ -1,5 +1,5 @@
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index 5b5690e..3bdcc28 100644
+index 5b5690eb2f172cd99d244ff33394ff59f44fe103..92c0bc235c27e322b3762933094b761299ab29bb 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -3311,7 +3311,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
@@ -11,8 +11,284 @@ index 5b5690e..3bdcc28 100644
              events = events
                .filter(event =>
                  event.target._item === null || !event.target._item.deleted
-@@ -3525,15 +3525,32 @@ const popStackItem = (undoManager, stack, eventType) => {
-       let performedChange = false;
+@@ -3496,6 +3496,260 @@ const clearUndoManagerStackItem = (tr, um, stackItem) => {
+   });
+ };
+ 
++const attributeWrites = new WeakMap();
++const othersOf = new WeakMap();
++
++const othersFor = undoManager => map__namespace.setIfUndefined(othersOf, undoManager, () => ({ changes: new WeakMap(), copies: new WeakSet(), expressions: new WeakMap(), reads: new WeakMap(), count: 0 }));
++
++const entriesOf = attributes => Array.isArray(attributes) ? attributes : [];
++
++const isExpression = ({ type, value }) => {
++  if (type !== 'mdxJsxAttribute') return true;
++  if (Object(value) !== value) return false;
++  try {
++    JSON.parse(value.value);
++    return false;
++  } catch {
++    return true;
++  }
++};
++
++const textOf = ({ name, value }) => name ? `${name}=${value.value}` : value;
++
++const expressionsIn = attributes => entriesOf(attributes).filter(isExpression).map(textOf);
++
++const lastValue = item => item.content.getContent().at(-1);
++
++const itemBefore = (transaction, item) => {
++  let before = item;
++  while (before && before.id.clock >= (transaction.beforeState.get(before.id.client) || 0)) before = before.left;
++  return before
++};
++
++const rememberChange = (transaction, item, others) => {
++  const { changes, copies, expressions, reads } = others;
++  const before = itemBefore(transaction, item);
++  const wasThere = before && isDeleted(transaction.deleteSet, before.id);
++  if (before === item && !wasThere) return
++  const value = item.deleted ? undefined : lastValue(item);
++  const valueBefore = wasThere ? lastValue(before) : undefined;
++  if (value !== undefined && f__namespace.equalityDeep(valueBefore, value)) copies.add(item);
++  else {
++    copies.delete(before);
++    map__namespace.setIfUndefined(changes, item.parent, map__namespace.create).set(item.parentSub, item.lastId);
++  }
++  if (item.parentSub === 'sourceRaw' || (item.parentSub === 'sourceDirty' && value === false && valueBefore)) reads.set(item.parent, ++others.count);
++  if (item.parentSub === 'attributes') {
++    const known = expressionsIn(valueBefore);
++    const seen = map__namespace.setIfUndefined(expressions, item.parent, map__namespace.create);
++    for (const expression of expressionsIn(value)) if (!known.includes(expression)) seen.set(expression, ++others.count);
++  }
++};
++
++const tagOfSource = ({ _item }) => _item && _item.parentSub !== null && _item.parent instanceof YXmlElement ? _item.parent : null;
++
++const rememberChangesByOthers = (undoManager, transaction) => {
++  const others = othersFor(undoManager);
++  transaction.changed.forEach((keys, type) => {
++    const tag = tagOfSource(type);
++    if (tag) others.reads.set(tag, ++others.count);
++    if (type instanceof YXmlElement) {
++      for (const key of keys) {
++        const item = key !== null && type._mapStorage?.get(key);
++        if (item) rememberChange(transaction, item, others);
++      }
++    }
++  });
++};
++
++const decidedTogether = [['target', 'anchor']];
++
++const callouts = ['GFMCallout', 'Callout'];
++
++const halvesOf = key => decidedTogether.find(names => names.includes(key)) || [];
++
++const rememberWrites = (transaction, step, { count }) => {
++  const writes = map__namespace.setIfUndefined(attributeWrites, step, map__namespace.create);
++  transaction.changed.forEach((keys, type) => {
++    const tag = type instanceof YXmlElement ? type : tagOfSource(type);
++    if (!tag) return;
++    const names = tag === type ? Array.from(keys).filter(key => key !== null).flatMap(key => [key, ...halvesOf(key)]) : [];
++    if (tag === type && names.length === 0) return;
++    const before = name => {
++      const item = itemBefore(transaction, tag._mapStorage?.get(name));
++      return item ? lastValue(item) : undefined;
++    };
++    const { values } = map__namespace.setIfUndefined(writes, tag, () => ({ props: before('props'), wasDirty: before('sourceDirty') === true, count, values: map__namespace.create() }));
++    for (const name of names) values.set(name, tag.getAttribute(name));
++  });
++};
++
++const isAmong = (id, first) => {
++  let item = first;
++  while (item && (item.id.client !== id.client || item.id.clock > id.clock || item.lastId.clock < id.clock)) item = item.right;
++  return item !== null
++};
++
++const copiesOf = (store, block) => {
++  const copies = [];
++  while (block) {
++    copies.push(block);
++    const next = block._item?.redone;
++    block = next && getItem(store, next).content?.type;
++  }
++  return copies
++};
++
++const isChangedByOthersSince = (store, item, others, first = item.right) => copiesOf(store, item.parent).some(block => {
++  const change = others.changes.get(block)?.get(item.parentSub);
++  return change && (block !== item.parent || isAmong(change, first))
++});
++
++const valueBefore = (transaction, { insertions, deletions }, item, others) => {
++  const { store } = transaction.doc;
++  const previousOf = item => item.origin && getItem(store, item.origin);
++  const isOwn = item => {
++    let copied = item;
++    while (copied && others.copies.has(copied)) copied = previousOf(copied);
++    return copied !== null && isDeleted(insertions, copied.id)
++  };
++  let previous = item;
++  let isCopied = true;
++  while (previous && (isCopied || isDeleted(deletions, previous.id)) && isOwn(previous)) {
++    isCopied = others.copies.has(previous);
++    previous = previousOf(previous);
++  }
++  return previous && isDeleted(deletions, previous.id) ? getItemCleanStart(transaction, previous.lastId) : null
++};
++
++const unitsOf = keys => {
++  if (keys.has('props') || keys.size === 0) return [keys]
++  const units = new Map();
++  keys.forEach((item, key) => map__namespace.setIfUndefined(units, halvesOf(key)[0] || key, map__namespace.create).set(key, item));
++  return Array.from(units.values())
++};
++
++const typesAround = items => {
++  const types = new Set();
++  for (const item of items) {
++    let type = item.parent;
++    while (type && !types.has(type)) {
++      types.add(type);
++      type = type._item?.parent;
++    }
++  }
++  return types;
++};
++
++const leaveContent = (itemsToRedo, itemsToDelete, block) => {
++  const isInside = item => typesAround([item]).has(block);
++  for (const item of itemsToRedo) if (isInside(item)) itemsToRedo.delete(item);
++  itemsToDelete.splice(0, itemsToDelete.length, ...itemsToDelete.filter(item => !isInside(item)));
++};
++
++const planBlockAttributes = (transaction, step, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, others) => {
++  const { store } = transaction.doc;
++  const writes = attributeWrites.get(step);
++  const changedInside = typesAround([...itemsToRedo, ...itemsToDelete]);
++  const blocks = new Map();
++  for (const item of attributes) {
++    const keys = map__namespace.setIfUndefined(blocks, item.parent, map__namespace.create);
++    const earlier = keys.get(item.parentSub);
++    if (!earlier || isAmong(item.id, earlier.right)) keys.set(item.parentSub, item);
++  }
++  for (const tag of tagsWithLetters) map__namespace.setIfUndefined(blocks, tag, map__namespace.create);
++  let replaced = false;
++  let overwrites = false;
++  const restore = [];
++  const tags = [];
++  const units = Array.from(blocks).flatMap(([parent, keys]) => unitsOf(keys).map(unit => [parent, unit]));
++  for (const [parent, keys] of units) {
++    const owner = parent._item && followRedone(store, parent._item.id).item;
++    const restoring = itemsToRedo.has(owner);
++    if (owner && owner.deleted && !restoring) continue;
++    const block = owner ? owner.content.type : parent;
++    const written = writes?.get(parent);
++    const copies = copiesOf(store, parent);
++    const isRead = copies.some(copy => others.reads.get(copy) > written?.count);
++    const isAsWritten = name => f__namespace.equalityDeep(written?.values.get(name) ?? null, block.getAttribute(name) ?? null);
++    const valueThen = name => {
++      const previous = keys.has(name) && valueBefore(transaction, step, keys.get(name), others);
++      return previous ? lastValue(previous) : undefined
++    };
++    const isStillMine = key => {
++      const item = keys.get(key);
++      return followRedone(store, item.id).item === block._mapStorage?.get(key) ||
++        (key !== 'componentName' && f__namespace.equalityDeep(written?.values.get(key), block.getAttribute(key)) && !isChangedByOthersSince(store, item, others, item));
++    };
++    const kindThen = valueThen('componentName');
++    const kind = keys.has('componentName') && lastValue(keys.get('componentName'));
++    const isOtherKind = kindThen !== undefined && kindThen !== kind && ![kindThen, kind].every(name => callouts.includes(name));
++    if (isOtherKind && !restoring && !isStillMine('componentName')) {
++      replaced = true;
++      leaveContent(itemsToRedo, itemsToDelete, parent);
++      continue
++    }
++    const isReplacement = isOtherKind && (changedInside.has(parent) || changedInside.has(block));
++    const isPropsAsBefore = !keys.has('props') || f__namespace.equalityDeep(valueThen('props'), written?.props);
++    const values = [];
++    const remove = [];
++    let overwritten = false;
++    let propsBefore = null;
++    let entriesBefore = null;
++    for (const [key, item] of keys) {
++      const current = block._mapStorage?.get(key);
++      if (!restoring && key === 'sourceDirty') {
++        values.push(null);
++        continue
++      }
++      const isWritten = !isDeleted(step.deletions, item.id);
++      let previous = valueBefore(transaction, step, item, others);
++      if (key === 'attributes' && previous) entriesBefore = entriesOf(lastValue(previous));
++      if (restoring) {
++        let newest = current;
++        while (newest && newest !== item && newest.content instanceof ContentDeleted) newest = newest.left;
++        if (isWritten || isChangedByOthersSince(store, item, others)) previous = null;
++        else if (newest && newest !== item) previous = newest;
++      } else if (isWritten) {
++        if (!current || (current.deleted && !isReplacement)) break;
++        const value = block.getAttribute(key);
++        const isMine = isStillMine(key);
++        const follows = keys.has('props') && (key === 'attributes' || key === 'sourceRaw' || (key === 'componentName' && !isPropsAsBefore));
++        if (!isMine && !follows && !isReplacement) break;
++        const theirs = entriesOf(block.getAttribute('attributes')).filter(entry => isExpression(entry) && copies.some(copy => others.expressions.get(copy)?.get(textOf(entry)) > written?.count));
++        if (key === 'componentName' && theirs.length > 0 && !isReplacement) break;
++        if (key === 'props' && previous && !isReplacement && theirs.some(({ name }) => !f__namespace.equalityDeep(Object(value)[name], Object(lastValue(previous))[name]))) break;
++        if ((!isMine && !isReplacement) || (key === 'componentName' && !isReplacement && !isPropsAsBefore)) previous = null;
++        else if (!previous) remove.push(current);
++        overwritten = overwritten || previous !== null;
++      } else if (previous && ((current && !current.deleted) || isChangedByOthersSince(store, item, others))) break;
++      if (key === 'props' && previous) propsBefore = lastValue(previous);
++      values.push(previous);
++    }
++    const halves = remove.length > 0 || values.some(previous => previous) ? Array.from(keys.keys()).flatMap(halvesOf) : [];
++    const wordsThen = Object(propsBefore).children;
++    const hasOtherWords = wordsThen !== undefined && !f__namespace.equalityDeep(wordsThen, Object(block.getAttribute('props')).children);
++    const isRewritten = isRead && (keys.size === 0 || hasOtherWords);
++    if (values.length !== keys.size || (!restoring && (isRewritten || !halves.every(isAsWritten)))) replaced = true;
++    else {
++      itemsToDelete.push(...remove);
++      restore.push(...values.filter(previous => previous));
++      overwrites = overwrites || overwritten;
++      if (restoring ? written : propsBefore || keys.has('sourceDirty') || tagsWithLetters.has(parent)) {
++        const props = Object(block.getAttribute('props'));
++        const then = Object(propsBefore ?? props);
++        const entriesThen = name => {
++          if (!(name in then)) return []
++          return f__namespace.equalityDeep(props[name], then[name]) ? null : entriesBefore?.filter(entry => entry.name === name)
++        };
++        const isAsBefore = f__namespace.equalityDeep(propsBefore ?? block.getAttribute('props'), written?.props);
++        tags.push({ parent, tag: restoring ? null : block, kind: block.getAttribute('componentName'), entriesThen, isRead, isDirty: isRead || !isAsBefore || written?.wasDirty === true });
++      }
++    }
++  }
++  return { restore, replaced, overwrites, tags }
++};
++
+ /**
+  * @param {UndoManager} undoManager
+  * @param {Array<StackItem>} stack
+@@ -3511,6 +3765,7 @@ const popStackItem = (undoManager, stack, eventType) => {
+   const doc = undoManager.doc;
+   const scope = undoManager.scope;
+   transact(doc, transaction => {
++    let skipped = null;
+     while (stack.length > 0 && undoManager.currStackItem === null) {
+       const store = doc.store;
+       const stackItem = /** @type {StackItem} */ (stack.pop());
+@@ -3522,18 +3777,41 @@ const popStackItem = (undoManager, stack, eventType) => {
+        * @type {Array<Item>}
+        */
+       const itemsToDelete = [];
+-      let performedChange = false;
++      const attributes = [];
++      const sourceLetters = [];
++      const tagWithSource = item => undoManager.ignoreRemoteMapChanges ? null : tagOfSource(item.parent);
++      const isBlockAttribute = item => !undoManager.ignoreRemoteMapChanges && item.parentSub !== null && item.parent instanceof YXmlElement;
        iterateDeletedStructs(transaction, stackItem.insertions, struct => {
          if (struct instanceof Item) {
 -          if (struct.redone !== null) {
@@ -41,8 +317,11 @@ index 5b5690e..3bdcc28 100644
 +              if (target.length > len) {
 +                getItemCleanStart(transaction, createID(id.client, id.clock + len));
 +              }
-+              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
-+                itemsToDelete.push(target);
++              if ((!target.deleted || isBlockAttribute(target)) && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                if (isBlockAttribute(target)) {
++                  attributes.push(getItemCleanStart(transaction, struct.lastId));
++                } else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), added: target });
++                else itemsToDelete.push(target);
 +              }
              }
 -            struct = item;
@@ -52,7 +331,79 @@ index 5b5690e..3bdcc28 100644
            }
          }
        });
-@@ -3719,5 +3736,4 @@ class UndoManager extends observable.ObservableV2 {
+@@ -3544,9 +3822,30 @@ const popStackItem = (undoManager, stack, eventType) => {
+           // Never redo structs in stackItem.insertions because they were created and deleted in the same capture interval.
+           !isDeleted(stackItem.insertions, struct.id)
+         ) {
+-          itemsToRedo.add(struct);
++          if (isBlockAttribute(struct)) attributes.push(getItemCleanStart(transaction, struct.lastId));
++          else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), removed: struct });
++          else itemsToRedo.add(struct);
+         }
+       });
++      const tagsWithLetters = new Set(sourceLetters.map(({ tag }) => tag).filter(tag => !isDeleted(stackItem.insertions, tag._item.id)));
++      const plan = attributes.length + tagsWithLetters.size > 0 && planBlockAttributes(transaction, stackItem, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, othersFor(undoManager));
++      for (const { tag, added, removed } of sourceLetters) {
++        const isOurs = plan && plan.tags.some(({ parent, isRead }) => parent === tag && !isRead);
++        if (!isOurs && !itemsToRedo.has(tag._item)) continue
++        if (added) itemsToDelete.push(added);
++        else itemsToRedo.add(removed);
++      }
++      if (skipped && ((plan && plan.overwrites) || itemsToDelete.some(item => undoManager.deleteFilter(item)))) {
++        stack.push(stackItem);
++        break;
++      }
++      let performedChange = false;
++      if (plan) {
++        if (plan.replaced) skipped = stackItem;
++        for (const previous of plan.restore) {
++          if (redoItem(transaction, previous, itemsToRedo, stackItem.insertions, true, undoManager)) performedChange = true;
++        }
++      }
+       itemsToRedo.forEach(struct => {
+         performedChange = redoItem(transaction, struct, itemsToRedo, stackItem.insertions, undoManager.ignoreRemoteMapChanges, undoManager) !== null || performedChange;
+       });
+@@ -3559,8 +3858,21 @@ const popStackItem = (undoManager, stack, eventType) => {
+           performedChange = true;
+         }
+       }
++      for (const { parent, tag, kind, entriesThen, isRead, isDirty } of plan && performedChange ? plan.tags : []) {
++        const shown = tag || followRedone(store, parent._item.id).item.content.type;
++        if (!shown) continue
++        const entries = entriesOf(shown.getAttribute('attributes'));
++        const kept = entries.flatMap(entry => (entry.name && entriesThen(entry.name)) || [entry]);
++        if (!f__namespace.equalityDeep(kept, entries)) shown.setAttribute('attributes', kept);
++        if (tag && isRead && tag.nodeName === 'jsxInline' && tag.getAttribute('componentName') !== kind) tag.setAttribute('sourceRaw', '');
++        if (Boolean(shown.getAttribute('sourceDirty')) !== isDirty) shown.setAttribute('sourceDirty', isDirty);
++      }
+       undoManager.currStackItem = performedChange ? stackItem : null;
+     }
++    if (skipped && undoManager.currStackItem === null) {
++      undoManager.stopCapturing();
++      undoManager.currStackItem = skipped;
++    }
+     transaction.changed.forEach((subProps, type) => {
+       // destroy search marker if necessary
+       if (subProps.has(null) && type._searchMarker) {
+@@ -3666,6 +3978,7 @@ class UndoManager extends observable.ObservableV2 {
+         !this.scope.some(type => transaction.changedParentTypes.has(/** @type {AbstractType<any>} */ (type)) || type === this.doc) ||
+         (!this.trackedOrigins.has(transaction.origin) && (!transaction.origin || !this.trackedOrigins.has(transaction.origin.constructor)))
+       ) {
++        if (!this.ignoreRemoteMapChanges) rememberChangesByOthers(this, transaction);
+         return
+       }
+       const undoing = this.undoing;
+@@ -3700,6 +4013,7 @@ class UndoManager extends observable.ObservableV2 {
+       if (!undoing && !redoing) {
+         this.lastChange = now;
+       }
++      if (!this.ignoreRemoteMapChanges) rememberWrites(transaction, stack[stack.length - 1], othersFor(this));
+       // make sure that deleted structs are not gc'd
+       iterateDeletedStructs(transaction, transaction.deleteSet, /** @param {Item|GC} item */ item => {
+         if (item instanceof Item && this.scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), item))) {
+@@ -3717,9 +4031,8 @@ class UndoManager extends observable.ObservableV2 {
+       }
+     };
      this.doc.on('afterTransaction', this.afterTransactionHandler);
 -    this.doc.on('destroy', () => {
 -      this.destroy();
@@ -60,7 +411,9 @@ index 5b5690e..3bdcc28 100644
 +    this.docDestroyHandler = () => this.destroy();
 +    this.doc.on('destroy', this.docDestroyHandler);
    }
-@@ -3846,6 +3862,7 @@ class UndoManager extends observable.ObservableV2 {
+ 
+   /**
+@@ -3846,6 +4159,7 @@ class UndoManager extends observable.ObservableV2 {
    destroy () {
      this.trackedOrigins.delete(this);
      this.doc.off('afterTransaction', this.afterTransactionHandler);
@@ -68,12 +421,16 @@ index 5b5690e..3bdcc28 100644
      super.destroy();
    }
  }
-@@ -5037,3 +5054,3 @@ const callTypeObservers = (type, transaction, event) => {
+@@ -5035,7 +5349,7 @@ const callTypeObservers = (type, transaction, event) => {
+     }
+     type = /** @type {AbstractType<any>} */ (type._item.parent);
    }
 -  callEventHandlerListeners(changedType._eH, event, transaction);
 +  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction);
  };
-@@ -5043,15 +5060,31 @@ const callTypeObservers = (type, transaction, event) => {
+ 
+ /**
+@@ -5043,15 +5357,31 @@ const callTypeObservers = (type, transaction, event) => {
   * Abstract Yjs Type class
   */
  class AbstractType {
@@ -107,7 +464,7 @@ index 5b5690e..3bdcc28 100644
      /**
       * @type {Item|null}
       */
-@@ -5063,14 +5096,14 @@ class AbstractType {
+@@ -5063,14 +5393,14 @@ class AbstractType {
      this._length = 0;
      /**
       * Event handlers
@@ -126,7 +483,7 @@ index 5b5690e..3bdcc28 100644
      /**
       * @type {null | Array<ArraySearchMarker>}
       */
-@@ -5587,7 +5620,7 @@ const typeListDelete = (transaction, parent, index, length) => {
+@@ -5587,7 +5917,7 @@ const typeListDelete = (transaction, parent, index, length) => {
   * @function
   */
  const typeMapDelete = (transaction, parent, key) => {
@@ -135,12 +492,16 @@ index 5b5690e..3bdcc28 100644
    if (c !== undefined) {
      c.delete(transaction);
    }
-@@ -5649,3 +5682,3 @@ const typeMapSet = (transaction, parent, key, value) => {
+@@ -5647,7 +5977,7 @@ const typeMapSet = (transaction, parent, key, value) => {
+  */
+ const typeMapGet = (parent, key) => {
    parent.doc ?? warnPrematureAccess();
 -  const val = parent._map.get(key);
 +  const val = parent._mapStorage?.get(key);
    return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
-@@ -5664,7 +5697,7 @@ const typeMapGetAll = (parent) => {
+ };
+ 
+@@ -5664,7 +5994,7 @@ const typeMapGetAll = (parent) => {
     */
    const res = {};
    parent.doc ?? warnPrematureAccess();
@@ -149,12 +510,16 @@ index 5b5690e..3bdcc28 100644
      if (!value.deleted) {
        res[key] = value.content.getContent()[value.length - 1];
      }
-@@ -5684,3 +5717,3 @@ const typeMapGetAll = (parent) => {
+@@ -5682,7 +6012,7 @@ const typeMapGetAll = (parent) => {
+  */
+ const typeMapHas = (parent, key) => {
    parent.doc ?? warnPrematureAccess();
 -  const val = parent._map.get(key);
 +  const val = parent._mapStorage?.get(key);
    return val !== undefined && !val.deleted
-@@ -5696,7 +5729,7 @@ const typeMapHas = (parent, key) => {
+ };
+ 
+@@ -5696,7 +6026,7 @@ const typeMapHas = (parent, key) => {
   * @function
   */
  const typeMapGetSnapshot = (parent, key, snapshot) => {
@@ -163,7 +528,7 @@ index 5b5690e..3bdcc28 100644
    while (v !== null && (!snapshot.sv.has(v.id.client) || v.id.clock >= (snapshot.sv.get(v.id.client) || 0))) {
      v = v.left;
    }
-@@ -5716,7 +5749,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
+@@ -5716,7 +6046,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
     * @type {Object<string,any>}
     */
    const res = {};
@@ -172,7 +537,7 @@ index 5b5690e..3bdcc28 100644
      /**
       * @type {Item|null}
       */
-@@ -9500,7 +9533,7 @@ class ContentType {
+@@ -9500,7 +9830,7 @@ class ContentType {
        }
        item = item.right;
      }
@@ -181,7 +546,9 @@ index 5b5690e..3bdcc28 100644
        if (!item.deleted) {
          item.delete(transaction);
        } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
-@@ -9523,9 +9556,9 @@ class ContentType {
+@@ -9521,13 +9851,13 @@ class ContentType {
+       item = item.right;
+     }
      this.type._start = null;
 -    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
 +    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
@@ -193,7 +560,9 @@ index 5b5690e..3bdcc28 100644
 -    this.type._map = new Map();
 +    this.type._mapStorage = null;
    }
-@@ -9651,6 +9684,44 @@ const splitItem = (transaction, leftItem, diff) => {
+ 
+   /**
+@@ -9651,6 +9981,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array__namespace.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
  
@@ -238,7 +607,7 @@ index 5b5690e..3bdcc28 100644
  /**
   * Redoes the effect of this operation.
   *
-@@ -9671,7 +9742,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9671,7 +10039,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
    const ownClientID = doc.clientID;
    const redone = item.redone;
    if (redone !== null) {
@@ -247,7 +616,7 @@ index 5b5690e..3bdcc28 100644
    }
    let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
    /**
-@@ -9689,7 +9760,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9689,7 +10057,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        return null
      }
      while (parentItem.redone !== null) {
@@ -256,7 +625,7 @@ index 5b5690e..3bdcc28 100644
      }
    }
    const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
-@@ -9704,9 +9775,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9704,9 +10072,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
         * @type {Item|null}
         */
        let leftTrace = left;
@@ -276,7 +645,7 @@ index 5b5690e..3bdcc28 100644
        }
        if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
          left = leftTrace;
-@@ -9721,7 +9801,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9721,7 +10098,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        let rightTrace = right;
        // trace redone until parent matches
        while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
@@ -287,7 +656,7 @@ index 5b5690e..3bdcc28 100644
        }
        if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
          right = rightTrace;
-@@ -9729,6 +9811,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9729,6 +10108,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        }
        right = right.right;
      }
@@ -313,7 +682,7 @@ index 5b5690e..3bdcc28 100644
    } else {
      right = null;
      if (item.right && !ignoreRemoteMapChanges) {
-@@ -9738,7 +9839,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9738,7 +10136,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
          left = left.right;
          // follow redone
@@ -323,7 +692,7 @@ index 5b5690e..3bdcc28 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 10d633d..d1a4e96 100644
+index 10d633d8e71171b2702c45376553832504921877..3f12c0ed7ee16d6f50c94c3ac7318e8684ee02bd 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -3274,7 +3274,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
@@ -335,8 +704,284 @@ index 10d633d..d1a4e96 100644
              events = events
                .filter(event =>
                  event.target._item === null || !event.target._item.deleted
-@@ -3488,15 +3488,32 @@ const popStackItem = (undoManager, stack, eventType) => {
-       let performedChange = false;
+@@ -3459,6 +3459,260 @@ const clearUndoManagerStackItem = (tr, um, stackItem) => {
+   });
+ };
+ 
++const attributeWrites = new WeakMap();
++const othersOf = new WeakMap();
++
++const othersFor = undoManager => map.setIfUndefined(othersOf, undoManager, () => ({ changes: new WeakMap(), copies: new WeakSet(), expressions: new WeakMap(), reads: new WeakMap(), count: 0 }));
++
++const entriesOf = attributes => Array.isArray(attributes) ? attributes : [];
++
++const isExpression = ({ type, value }) => {
++  if (type !== 'mdxJsxAttribute') return true;
++  if (Object(value) !== value) return false;
++  try {
++    JSON.parse(value.value);
++    return false;
++  } catch {
++    return true;
++  }
++};
++
++const textOf = ({ name, value }) => name ? `${name}=${value.value}` : value;
++
++const expressionsIn = attributes => entriesOf(attributes).filter(isExpression).map(textOf);
++
++const lastValue = item => item.content.getContent().at(-1);
++
++const itemBefore = (transaction, item) => {
++  let before = item;
++  while (before && before.id.clock >= (transaction.beforeState.get(before.id.client) || 0)) before = before.left;
++  return before
++};
++
++const rememberChange = (transaction, item, others) => {
++  const { changes, copies, expressions, reads } = others;
++  const before = itemBefore(transaction, item);
++  const wasThere = before && isDeleted(transaction.deleteSet, before.id);
++  if (before === item && !wasThere) return
++  const value = item.deleted ? undefined : lastValue(item);
++  const valueBefore = wasThere ? lastValue(before) : undefined;
++  if (value !== undefined && f.equalityDeep(valueBefore, value)) copies.add(item);
++  else {
++    copies.delete(before);
++    map.setIfUndefined(changes, item.parent, map.create).set(item.parentSub, item.lastId);
++  }
++  if (item.parentSub === 'sourceRaw' || (item.parentSub === 'sourceDirty' && value === false && valueBefore)) reads.set(item.parent, ++others.count);
++  if (item.parentSub === 'attributes') {
++    const known = expressionsIn(valueBefore);
++    const seen = map.setIfUndefined(expressions, item.parent, map.create);
++    for (const expression of expressionsIn(value)) if (!known.includes(expression)) seen.set(expression, ++others.count);
++  }
++};
++
++const tagOfSource = ({ _item }) => _item && _item.parentSub !== null && _item.parent instanceof YXmlElement ? _item.parent : null;
++
++const rememberChangesByOthers = (undoManager, transaction) => {
++  const others = othersFor(undoManager);
++  transaction.changed.forEach((keys, type) => {
++    const tag = tagOfSource(type);
++    if (tag) others.reads.set(tag, ++others.count);
++    if (type instanceof YXmlElement) {
++      for (const key of keys) {
++        const item = key !== null && type._mapStorage?.get(key);
++        if (item) rememberChange(transaction, item, others);
++      }
++    }
++  });
++};
++
++const decidedTogether = [['target', 'anchor']];
++
++const callouts = ['GFMCallout', 'Callout'];
++
++const halvesOf = key => decidedTogether.find(names => names.includes(key)) || [];
++
++const rememberWrites = (transaction, step, { count }) => {
++  const writes = map.setIfUndefined(attributeWrites, step, map.create);
++  transaction.changed.forEach((keys, type) => {
++    const tag = type instanceof YXmlElement ? type : tagOfSource(type);
++    if (!tag) return;
++    const names = tag === type ? Array.from(keys).filter(key => key !== null).flatMap(key => [key, ...halvesOf(key)]) : [];
++    if (tag === type && names.length === 0) return;
++    const before = name => {
++      const item = itemBefore(transaction, tag._mapStorage?.get(name));
++      return item ? lastValue(item) : undefined;
++    };
++    const { values } = map.setIfUndefined(writes, tag, () => ({ props: before('props'), wasDirty: before('sourceDirty') === true, count, values: map.create() }));
++    for (const name of names) values.set(name, tag.getAttribute(name));
++  });
++};
++
++const isAmong = (id, first) => {
++  let item = first;
++  while (item && (item.id.client !== id.client || item.id.clock > id.clock || item.lastId.clock < id.clock)) item = item.right;
++  return item !== null
++};
++
++const copiesOf = (store, block) => {
++  const copies = [];
++  while (block) {
++    copies.push(block);
++    const next = block._item?.redone;
++    block = next && getItem(store, next).content?.type;
++  }
++  return copies
++};
++
++const isChangedByOthersSince = (store, item, others, first = item.right) => copiesOf(store, item.parent).some(block => {
++  const change = others.changes.get(block)?.get(item.parentSub);
++  return change && (block !== item.parent || isAmong(change, first))
++});
++
++const valueBefore = (transaction, { insertions, deletions }, item, others) => {
++  const { store } = transaction.doc;
++  const previousOf = item => item.origin && getItem(store, item.origin);
++  const isOwn = item => {
++    let copied = item;
++    while (copied && others.copies.has(copied)) copied = previousOf(copied);
++    return copied !== null && isDeleted(insertions, copied.id)
++  };
++  let previous = item;
++  let isCopied = true;
++  while (previous && (isCopied || isDeleted(deletions, previous.id)) && isOwn(previous)) {
++    isCopied = others.copies.has(previous);
++    previous = previousOf(previous);
++  }
++  return previous && isDeleted(deletions, previous.id) ? getItemCleanStart(transaction, previous.lastId) : null
++};
++
++const unitsOf = keys => {
++  if (keys.has('props') || keys.size === 0) return [keys]
++  const units = new Map();
++  keys.forEach((item, key) => map.setIfUndefined(units, halvesOf(key)[0] || key, map.create).set(key, item));
++  return Array.from(units.values())
++};
++
++const typesAround = items => {
++  const types = new Set();
++  for (const item of items) {
++    let type = item.parent;
++    while (type && !types.has(type)) {
++      types.add(type);
++      type = type._item?.parent;
++    }
++  }
++  return types;
++};
++
++const leaveContent = (itemsToRedo, itemsToDelete, block) => {
++  const isInside = item => typesAround([item]).has(block);
++  for (const item of itemsToRedo) if (isInside(item)) itemsToRedo.delete(item);
++  itemsToDelete.splice(0, itemsToDelete.length, ...itemsToDelete.filter(item => !isInside(item)));
++};
++
++const planBlockAttributes = (transaction, step, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, others) => {
++  const { store } = transaction.doc;
++  const writes = attributeWrites.get(step);
++  const changedInside = typesAround([...itemsToRedo, ...itemsToDelete]);
++  const blocks = new Map();
++  for (const item of attributes) {
++    const keys = map.setIfUndefined(blocks, item.parent, map.create);
++    const earlier = keys.get(item.parentSub);
++    if (!earlier || isAmong(item.id, earlier.right)) keys.set(item.parentSub, item);
++  }
++  for (const tag of tagsWithLetters) map.setIfUndefined(blocks, tag, map.create);
++  let replaced = false;
++  let overwrites = false;
++  const restore = [];
++  const tags = [];
++  const units = Array.from(blocks).flatMap(([parent, keys]) => unitsOf(keys).map(unit => [parent, unit]));
++  for (const [parent, keys] of units) {
++    const owner = parent._item && followRedone(store, parent._item.id).item;
++    const restoring = itemsToRedo.has(owner);
++    if (owner && owner.deleted && !restoring) continue;
++    const block = owner ? owner.content.type : parent;
++    const written = writes?.get(parent);
++    const copies = copiesOf(store, parent);
++    const isRead = copies.some(copy => others.reads.get(copy) > written?.count);
++    const isAsWritten = name => f.equalityDeep(written?.values.get(name) ?? null, block.getAttribute(name) ?? null);
++    const valueThen = name => {
++      const previous = keys.has(name) && valueBefore(transaction, step, keys.get(name), others);
++      return previous ? lastValue(previous) : undefined
++    };
++    const isStillMine = key => {
++      const item = keys.get(key);
++      return followRedone(store, item.id).item === block._mapStorage?.get(key) ||
++        (key !== 'componentName' && f.equalityDeep(written?.values.get(key), block.getAttribute(key)) && !isChangedByOthersSince(store, item, others, item));
++    };
++    const kindThen = valueThen('componentName');
++    const kind = keys.has('componentName') && lastValue(keys.get('componentName'));
++    const isOtherKind = kindThen !== undefined && kindThen !== kind && ![kindThen, kind].every(name => callouts.includes(name));
++    if (isOtherKind && !restoring && !isStillMine('componentName')) {
++      replaced = true;
++      leaveContent(itemsToRedo, itemsToDelete, parent);
++      continue
++    }
++    const isReplacement = isOtherKind && (changedInside.has(parent) || changedInside.has(block));
++    const isPropsAsBefore = !keys.has('props') || f.equalityDeep(valueThen('props'), written?.props);
++    const values = [];
++    const remove = [];
++    let overwritten = false;
++    let propsBefore = null;
++    let entriesBefore = null;
++    for (const [key, item] of keys) {
++      const current = block._mapStorage?.get(key);
++      if (!restoring && key === 'sourceDirty') {
++        values.push(null);
++        continue
++      }
++      const isWritten = !isDeleted(step.deletions, item.id);
++      let previous = valueBefore(transaction, step, item, others);
++      if (key === 'attributes' && previous) entriesBefore = entriesOf(lastValue(previous));
++      if (restoring) {
++        let newest = current;
++        while (newest && newest !== item && newest.content instanceof ContentDeleted) newest = newest.left;
++        if (isWritten || isChangedByOthersSince(store, item, others)) previous = null;
++        else if (newest && newest !== item) previous = newest;
++      } else if (isWritten) {
++        if (!current || (current.deleted && !isReplacement)) break;
++        const value = block.getAttribute(key);
++        const isMine = isStillMine(key);
++        const follows = keys.has('props') && (key === 'attributes' || key === 'sourceRaw' || (key === 'componentName' && !isPropsAsBefore));
++        if (!isMine && !follows && !isReplacement) break;
++        const theirs = entriesOf(block.getAttribute('attributes')).filter(entry => isExpression(entry) && copies.some(copy => others.expressions.get(copy)?.get(textOf(entry)) > written?.count));
++        if (key === 'componentName' && theirs.length > 0 && !isReplacement) break;
++        if (key === 'props' && previous && !isReplacement && theirs.some(({ name }) => !f.equalityDeep(Object(value)[name], Object(lastValue(previous))[name]))) break;
++        if ((!isMine && !isReplacement) || (key === 'componentName' && !isReplacement && !isPropsAsBefore)) previous = null;
++        else if (!previous) remove.push(current);
++        overwritten = overwritten || previous !== null;
++      } else if (previous && ((current && !current.deleted) || isChangedByOthersSince(store, item, others))) break;
++      if (key === 'props' && previous) propsBefore = lastValue(previous);
++      values.push(previous);
++    }
++    const halves = remove.length > 0 || values.some(previous => previous) ? Array.from(keys.keys()).flatMap(halvesOf) : [];
++    const wordsThen = Object(propsBefore).children;
++    const hasOtherWords = wordsThen !== undefined && !f.equalityDeep(wordsThen, Object(block.getAttribute('props')).children);
++    const isRewritten = isRead && (keys.size === 0 || hasOtherWords);
++    if (values.length !== keys.size || (!restoring && (isRewritten || !halves.every(isAsWritten)))) replaced = true;
++    else {
++      itemsToDelete.push(...remove);
++      restore.push(...values.filter(previous => previous));
++      overwrites = overwrites || overwritten;
++      if (restoring ? written : propsBefore || keys.has('sourceDirty') || tagsWithLetters.has(parent)) {
++        const props = Object(block.getAttribute('props'));
++        const then = Object(propsBefore ?? props);
++        const entriesThen = name => {
++          if (!(name in then)) return []
++          return f.equalityDeep(props[name], then[name]) ? null : entriesBefore?.filter(entry => entry.name === name)
++        };
++        const isAsBefore = f.equalityDeep(propsBefore ?? block.getAttribute('props'), written?.props);
++        tags.push({ parent, tag: restoring ? null : block, kind: block.getAttribute('componentName'), entriesThen, isRead, isDirty: isRead || !isAsBefore || written?.wasDirty === true });
++      }
++    }
++  }
++  return { restore, replaced, overwrites, tags }
++};
++
+ /**
+  * @param {UndoManager} undoManager
+  * @param {Array<StackItem>} stack
+@@ -3474,6 +3728,7 @@ const popStackItem = (undoManager, stack, eventType) => {
+   const doc = undoManager.doc;
+   const scope = undoManager.scope;
+   transact(doc, transaction => {
++    let skipped = null;
+     while (stack.length > 0 && undoManager.currStackItem === null) {
+       const store = doc.store;
+       const stackItem = /** @type {StackItem} */ (stack.pop());
+@@ -3485,18 +3740,41 @@ const popStackItem = (undoManager, stack, eventType) => {
+        * @type {Array<Item>}
+        */
+       const itemsToDelete = [];
+-      let performedChange = false;
++      const attributes = [];
++      const sourceLetters = [];
++      const tagWithSource = item => undoManager.ignoreRemoteMapChanges ? null : tagOfSource(item.parent);
++      const isBlockAttribute = item => !undoManager.ignoreRemoteMapChanges && item.parentSub !== null && item.parent instanceof YXmlElement;
        iterateDeletedStructs(transaction, stackItem.insertions, struct => {
          if (struct instanceof Item) {
 -          if (struct.redone !== null) {
@@ -365,8 +1010,11 @@ index 10d633d..d1a4e96 100644
 +              if (target.length > len) {
 +                getItemCleanStart(transaction, createID(id.client, id.clock + len));
 +              }
-+              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
-+                itemsToDelete.push(target);
++              if ((!target.deleted || isBlockAttribute(target)) && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                if (isBlockAttribute(target)) {
++                  attributes.push(getItemCleanStart(transaction, struct.lastId));
++                } else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), added: target });
++                else itemsToDelete.push(target);
 +              }
              }
 -            struct = item;
@@ -376,7 +1024,79 @@ index 10d633d..d1a4e96 100644
            }
          }
        });
-@@ -3682,5 +3699,4 @@ class UndoManager extends ObservableV2 {
+@@ -3507,9 +3785,30 @@ const popStackItem = (undoManager, stack, eventType) => {
+           // Never redo structs in stackItem.insertions because they were created and deleted in the same capture interval.
+           !isDeleted(stackItem.insertions, struct.id)
+         ) {
+-          itemsToRedo.add(struct);
++          if (isBlockAttribute(struct)) attributes.push(getItemCleanStart(transaction, struct.lastId));
++          else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), removed: struct });
++          else itemsToRedo.add(struct);
+         }
+       });
++      const tagsWithLetters = new Set(sourceLetters.map(({ tag }) => tag).filter(tag => !isDeleted(stackItem.insertions, tag._item.id)));
++      const plan = attributes.length + tagsWithLetters.size > 0 && planBlockAttributes(transaction, stackItem, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, othersFor(undoManager));
++      for (const { tag, added, removed } of sourceLetters) {
++        const isOurs = plan && plan.tags.some(({ parent, isRead }) => parent === tag && !isRead);
++        if (!isOurs && !itemsToRedo.has(tag._item)) continue
++        if (added) itemsToDelete.push(added);
++        else itemsToRedo.add(removed);
++      }
++      if (skipped && ((plan && plan.overwrites) || itemsToDelete.some(item => undoManager.deleteFilter(item)))) {
++        stack.push(stackItem);
++        break;
++      }
++      let performedChange = false;
++      if (plan) {
++        if (plan.replaced) skipped = stackItem;
++        for (const previous of plan.restore) {
++          if (redoItem(transaction, previous, itemsToRedo, stackItem.insertions, true, undoManager)) performedChange = true;
++        }
++      }
+       itemsToRedo.forEach(struct => {
+         performedChange = redoItem(transaction, struct, itemsToRedo, stackItem.insertions, undoManager.ignoreRemoteMapChanges, undoManager) !== null || performedChange;
+       });
+@@ -3522,8 +3821,21 @@ const popStackItem = (undoManager, stack, eventType) => {
+           performedChange = true;
+         }
+       }
++      for (const { parent, tag, kind, entriesThen, isRead, isDirty } of plan && performedChange ? plan.tags : []) {
++        const shown = tag || followRedone(store, parent._item.id).item.content.type;
++        if (!shown) continue
++        const entries = entriesOf(shown.getAttribute('attributes'));
++        const kept = entries.flatMap(entry => (entry.name && entriesThen(entry.name)) || [entry]);
++        if (!f.equalityDeep(kept, entries)) shown.setAttribute('attributes', kept);
++        if (tag && isRead && tag.nodeName === 'jsxInline' && tag.getAttribute('componentName') !== kind) tag.setAttribute('sourceRaw', '');
++        if (Boolean(shown.getAttribute('sourceDirty')) !== isDirty) shown.setAttribute('sourceDirty', isDirty);
++      }
+       undoManager.currStackItem = performedChange ? stackItem : null;
+     }
++    if (skipped && undoManager.currStackItem === null) {
++      undoManager.stopCapturing();
++      undoManager.currStackItem = skipped;
++    }
+     transaction.changed.forEach((subProps, type) => {
+       // destroy search marker if necessary
+       if (subProps.has(null) && type._searchMarker) {
+@@ -3629,6 +3941,7 @@ class UndoManager extends ObservableV2 {
+         !this.scope.some(type => transaction.changedParentTypes.has(/** @type {AbstractType<any>} */ (type)) || type === this.doc) ||
+         (!this.trackedOrigins.has(transaction.origin) && (!transaction.origin || !this.trackedOrigins.has(transaction.origin.constructor)))
+       ) {
++        if (!this.ignoreRemoteMapChanges) rememberChangesByOthers(this, transaction);
+         return
+       }
+       const undoing = this.undoing;
+@@ -3663,6 +3976,7 @@ class UndoManager extends ObservableV2 {
+       if (!undoing && !redoing) {
+         this.lastChange = now;
+       }
++      if (!this.ignoreRemoteMapChanges) rememberWrites(transaction, stack[stack.length - 1], othersFor(this));
+       // make sure that deleted structs are not gc'd
+       iterateDeletedStructs(transaction, transaction.deleteSet, /** @param {Item|GC} item */ item => {
+         if (item instanceof Item && this.scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), item))) {
+@@ -3680,9 +3994,8 @@ class UndoManager extends ObservableV2 {
+       }
+     };
      this.doc.on('afterTransaction', this.afterTransactionHandler);
 -    this.doc.on('destroy', () => {
 -      this.destroy();
@@ -384,7 +1104,9 @@ index 10d633d..d1a4e96 100644
 +    this.docDestroyHandler = () => this.destroy();
 +    this.doc.on('destroy', this.docDestroyHandler);
    }
-@@ -3809,6 +3825,7 @@ class UndoManager extends ObservableV2 {
+ 
+   /**
+@@ -3809,6 +4122,7 @@ class UndoManager extends ObservableV2 {
    destroy () {
      this.trackedOrigins.delete(this);
      this.doc.off('afterTransaction', this.afterTransactionHandler);
@@ -392,12 +1114,16 @@ index 10d633d..d1a4e96 100644
      super.destroy();
    }
  }
-@@ -5000,3 +5017,3 @@ const callTypeObservers = (type, transaction, event) => {
+@@ -4998,7 +5312,7 @@ const callTypeObservers = (type, transaction, event) => {
+     }
+     type = /** @type {AbstractType<any>} */ (type._item.parent);
    }
 -  callEventHandlerListeners(changedType._eH, event, transaction);
 +  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction);
  };
-@@ -5006,15 +5023,31 @@ const callTypeObservers = (type, transaction, event) => {
+ 
+ /**
+@@ -5006,15 +5320,31 @@ const callTypeObservers = (type, transaction, event) => {
   * Abstract Yjs Type class
   */
  class AbstractType {
@@ -431,7 +1157,7 @@ index 10d633d..d1a4e96 100644
      /**
       * @type {Item|null}
       */
-@@ -5026,14 +5059,14 @@ class AbstractType {
+@@ -5026,14 +5356,14 @@ class AbstractType {
      this._length = 0;
      /**
       * Event handlers
@@ -450,7 +1176,7 @@ index 10d633d..d1a4e96 100644
      /**
       * @type {null | Array<ArraySearchMarker>}
       */
-@@ -5550,7 +5583,7 @@ const typeListDelete = (transaction, parent, index, length) => {
+@@ -5550,7 +5880,7 @@ const typeListDelete = (transaction, parent, index, length) => {
   * @function
   */
  const typeMapDelete = (transaction, parent, key) => {
@@ -459,12 +1185,16 @@ index 10d633d..d1a4e96 100644
    if (c !== undefined) {
      c.delete(transaction);
    }
-@@ -5612,3 +5645,3 @@ const typeMapSet = (transaction, parent, key, value) => {
+@@ -5610,7 +5940,7 @@ const typeMapSet = (transaction, parent, key, value) => {
+  */
+ const typeMapGet = (parent, key) => {
    parent.doc ?? warnPrematureAccess();
 -  const val = parent._map.get(key);
 +  const val = parent._mapStorage?.get(key);
    return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
-@@ -5627,7 +5660,7 @@ const typeMapGetAll = (parent) => {
+ };
+ 
+@@ -5627,7 +5957,7 @@ const typeMapGetAll = (parent) => {
     */
    const res = {};
    parent.doc ?? warnPrematureAccess();
@@ -473,12 +1203,16 @@ index 10d633d..d1a4e96 100644
      if (!value.deleted) {
        res[key] = value.content.getContent()[value.length - 1];
      }
-@@ -5647,3 +5680,3 @@ const typeMapGetAll = (parent) => {
+@@ -5645,7 +5975,7 @@ const typeMapGetAll = (parent) => {
+  */
+ const typeMapHas = (parent, key) => {
    parent.doc ?? warnPrematureAccess();
 -  const val = parent._map.get(key);
 +  const val = parent._mapStorage?.get(key);
    return val !== undefined && !val.deleted
-@@ -5659,7 +5692,7 @@ const typeMapHas = (parent, key) => {
+ };
+ 
+@@ -5659,7 +5989,7 @@ const typeMapHas = (parent, key) => {
   * @function
   */
  const typeMapGetSnapshot = (parent, key, snapshot) => {
@@ -487,7 +1221,7 @@ index 10d633d..d1a4e96 100644
    while (v !== null && (!snapshot.sv.has(v.id.client) || v.id.clock >= (snapshot.sv.get(v.id.client) || 0))) {
      v = v.left;
    }
-@@ -5679,7 +5712,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
+@@ -5679,7 +6009,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
     * @type {Object<string,any>}
     */
    const res = {};
@@ -496,7 +1230,7 @@ index 10d633d..d1a4e96 100644
      /**
       * @type {Item|null}
       */
-@@ -9463,7 +9496,7 @@ class ContentType {
+@@ -9463,7 +9793,7 @@ class ContentType {
        }
        item = item.right;
      }
@@ -505,7 +1239,9 @@ index 10d633d..d1a4e96 100644
        if (!item.deleted) {
          item.delete(transaction);
        } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
-@@ -9486,9 +9519,9 @@ class ContentType {
+@@ -9484,13 +9814,13 @@ class ContentType {
+       item = item.right;
+     }
      this.type._start = null;
 -    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
 +    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
@@ -517,7 +1253,9 @@ index 10d633d..d1a4e96 100644
 -    this.type._map = new Map();
 +    this.type._mapStorage = null;
    }
-@@ -9614,6 +9647,44 @@ const splitItem = (transaction, leftItem, diff) => {
+ 
+   /**
+@@ -9614,6 +9944,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
  
@@ -562,7 +1300,7 @@ index 10d633d..d1a4e96 100644
  /**
   * Redoes the effect of this operation.
   *
-@@ -9634,7 +9705,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9634,7 +10002,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
    const ownClientID = doc.clientID;
    const redone = item.redone;
    if (redone !== null) {
@@ -571,7 +1309,7 @@ index 10d633d..d1a4e96 100644
    }
    let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
    /**
-@@ -9652,7 +9723,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9652,7 +10020,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        return null
      }
      while (parentItem.redone !== null) {
@@ -580,7 +1318,7 @@ index 10d633d..d1a4e96 100644
      }
    }
    const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
-@@ -9667,9 +9738,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9667,9 +10035,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
         * @type {Item|null}
         */
        let leftTrace = left;
@@ -600,7 +1338,7 @@ index 10d633d..d1a4e96 100644
        }
        if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
          left = leftTrace;
-@@ -9684,7 +9764,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9684,7 +10061,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        let rightTrace = right;
        // trace redone until parent matches
        while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
@@ -611,7 +1349,7 @@ index 10d633d..d1a4e96 100644
        }
        if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
          right = rightTrace;
-@@ -9692,6 +9774,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9692,6 +10071,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        }
        right = right.right;
      }
@@ -637,7 +1375,7 @@ index 10d633d..d1a4e96 100644
    } else {
      right = null;
      if (item.right && !ignoreRemoteMapChanges) {
-@@ -9701,7 +9802,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9701,7 +10099,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
          left = left.right;
          // follow redone
@@ -647,7 +1385,7 @@ index 10d633d..d1a4e96 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/src/structs/ContentType.js b/src/structs/ContentType.js
-index 630efeb..66db1da 100644
+index 630efeb36105262cee3d99826f9eb5b056eabc6a..66db1da171578baf3ba6921ac086ce14e8949615 100644
 --- a/src/structs/ContentType.js
 +++ b/src/structs/ContentType.js
 @@ -116,7 +116,7 @@ export class ContentType {
@@ -659,7 +1397,9 @@ index 630efeb..66db1da 100644
        if (!item.deleted) {
          item.delete(transaction)
        } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
-@@ -139,9 +139,9 @@ export class ContentType {
+@@ -137,13 +137,13 @@ export class ContentType {
+       item = item.right
+     }
      this.type._start = null
 -    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
 +    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
@@ -671,8 +1411,10 @@ index 630efeb..66db1da 100644
 -    this.type._map = new Map()
 +    this.type._mapStorage = null
    }
+ 
+   /**
 diff --git a/src/structs/Item.js b/src/structs/Item.js
-index fca5827..5a4166c 100644
+index fca5827090ca1b0fd6fdff1b74d260308e6c9196..5a4166c5aa537421d2983964564d7c3b3af07dd6 100644
 --- a/src/structs/Item.js
 +++ b/src/structs/Item.js
 @@ -126,6 +126,44 @@ export const splitItem = (transaction, leftItem, diff) => {
@@ -805,14 +1547,18 @@ index fca5827..5a4166c 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/src/types/AbstractType.js b/src/types/AbstractType.js
-index a83f3a5..653a4c1 100644
+index a83f3a58dd0b76465cff8e1de91b579a4214f6f5..653a4c1fc1bdafcf8786d82c398eb9ccfffe820a 100644
 --- a/src/types/AbstractType.js
 +++ b/src/types/AbstractType.js
-@@ -253,3 +253,3 @@ export const callTypeObservers = (type, transaction, event) => {
+@@ -251,7 +251,7 @@ export const callTypeObservers = (type, transaction, event) => {
+     }
+     type = /** @type {AbstractType<any>} */ (type._item.parent)
    }
 -  callEventHandlerListeners(changedType._eH, event, transaction)
 +  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction)
  }
+ 
+ /**
 @@ -259,15 +259,31 @@ export const callTypeObservers = (type, transaction, event) => {
   * Abstract Yjs Type class
   */
@@ -875,11 +1621,15 @@ index a83f3a5..653a4c1 100644
    if (c !== undefined) {
      c.delete(transaction)
    }
-@@ -890,3 +906,3 @@ export const typeMapSet = (transaction, parent, key, value) => {
+@@ -888,7 +904,7 @@ export const typeMapSet = (transaction, parent, key, value) => {
+  */
+ export const typeMapGet = (parent, key) => {
    parent.doc ?? warnPrematureAccess()
 -  const val = parent._map.get(key)
 +  const val = parent._mapStorage?.get(key)
    return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
+ }
+ 
 @@ -905,7 +921,7 @@ export const typeMapGetAll = (parent) => {
     */
    const res = {}
@@ -889,11 +1639,15 @@ index a83f3a5..653a4c1 100644
      if (!value.deleted) {
        res[key] = value.content.getContent()[value.length - 1]
      }
-@@ -925,3 +941,3 @@ export const typeMapGetAll = (parent) => {
+@@ -923,7 +939,7 @@ export const typeMapGetAll = (parent) => {
+  */
+ export const typeMapHas = (parent, key) => {
    parent.doc ?? warnPrematureAccess()
 -  const val = parent._map.get(key)
 +  const val = parent._mapStorage?.get(key)
    return val !== undefined && !val.deleted
+ }
+ 
 @@ -937,7 +953,7 @@ export const typeMapHas = (parent, key) => {
   * @function
   */
@@ -913,7 +1667,7 @@ index a83f3a5..653a4c1 100644
       * @type {Item|null}
       */
 diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
-index 44771b0..04f12bd 100644
+index 44771b05e22d191d9eb708cf7163092486781d33..04f12bd3c19e1820e8f995c735bed57ed7979155 100644
 --- a/src/utils/Transaction.js
 +++ b/src/utils/Transaction.js
 @@ -289,7 +289,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
@@ -926,28 +1680,309 @@ index 44771b0..04f12bd 100644
                .filter(event =>
                  event.target._item === null || !event.target._item.deleted
 diff --git a/src/utils/UndoManager.js b/src/utils/UndoManager.js
-index 98410e4..c387710 100644
+index 98410e4deafbf24e7fa6d6a2226700b09276b6dc..5a95dee91b2e49a3681e004798bfa88e7e84bee9 100644
 --- a/src/utils/UndoManager.js
 +++ b/src/utils/UndoManager.js
-@@ -6,7 +6,7 @@ import {
+@@ -6,15 +6,21 @@ import {
    createID,
    redoItem,
    isParentOf,
--  followRedone,
 +  getItem,
+   followRedone,
++  YXmlElement,
++  ContentDeleted,
    getItemCleanStart,
    isDeleted,
    addToDeleteSet,
-@@ -15,6 +15,7 @@ import {
+   YEvent, Transaction, Doc, Item, GC, DeleteSet, AbstractType // eslint-disable-line
+ } from '../internals.js'
  
++import * as f from 'lib0/function'
++import * as map from 'lib0/map'
  import * as time from 'lib0/time'
  import * as array from 'lib0/array'
 +import * as math from 'lib0/math'
  import * as logging from 'lib0/logging'
  import { ObservableV2 } from 'lib0/observable'
  
-@@ -74,15 +75,32 @@ const popStackItem = (undoManager, stack, eventType) => {
-       let performedChange = false
+@@ -45,6 +51,260 @@ const clearUndoManagerStackItem = (tr, um, stackItem) => {
+   })
+ }
+ 
++const attributeWrites = new WeakMap()
++const othersOf = new WeakMap()
++
++const othersFor = undoManager => map.setIfUndefined(othersOf, undoManager, () => ({ changes: new WeakMap(), copies: new WeakSet(), expressions: new WeakMap(), reads: new WeakMap(), count: 0 }))
++
++const entriesOf = attributes => Array.isArray(attributes) ? attributes : []
++
++const isExpression = ({ type, value }) => {
++  if (type !== 'mdxJsxAttribute') return true
++  if (Object(value) !== value) return false
++  try {
++    JSON.parse(value.value)
++    return false
++  } catch {
++    return true
++  }
++}
++
++const textOf = ({ name, value }) => name ? `${name}=${value.value}` : value
++
++const expressionsIn = attributes => entriesOf(attributes).filter(isExpression).map(textOf)
++
++const lastValue = item => item.content.getContent().at(-1)
++
++const itemBefore = (transaction, item) => {
++  let before = item
++  while (before && before.id.clock >= (transaction.beforeState.get(before.id.client) || 0)) before = before.left
++  return before
++}
++
++const rememberChange = (transaction, item, others) => {
++  const { changes, copies, expressions, reads } = others
++  const before = itemBefore(transaction, item)
++  const wasThere = before && isDeleted(transaction.deleteSet, before.id)
++  if (before === item && !wasThere) return
++  const value = item.deleted ? undefined : lastValue(item)
++  const valueBefore = wasThere ? lastValue(before) : undefined
++  if (value !== undefined && f.equalityDeep(valueBefore, value)) copies.add(item)
++  else {
++    copies.delete(before)
++    map.setIfUndefined(changes, item.parent, map.create).set(item.parentSub, item.lastId)
++  }
++  if (item.parentSub === 'sourceRaw' || (item.parentSub === 'sourceDirty' && value === false && valueBefore)) reads.set(item.parent, ++others.count)
++  if (item.parentSub === 'attributes') {
++    const known = expressionsIn(valueBefore)
++    const seen = map.setIfUndefined(expressions, item.parent, map.create)
++    for (const expression of expressionsIn(value)) if (!known.includes(expression)) seen.set(expression, ++others.count)
++  }
++}
++
++const tagOfSource = ({ _item }) => _item && _item.parentSub !== null && _item.parent instanceof YXmlElement ? _item.parent : null
++
++const rememberChangesByOthers = (undoManager, transaction) => {
++  const others = othersFor(undoManager)
++  transaction.changed.forEach((keys, type) => {
++    const tag = tagOfSource(type)
++    if (tag) others.reads.set(tag, ++others.count)
++    if (type instanceof YXmlElement) {
++      for (const key of keys) {
++        const item = key !== null && type._mapStorage?.get(key)
++        if (item) rememberChange(transaction, item, others)
++      }
++    }
++  })
++}
++
++const decidedTogether = [['target', 'anchor']]
++
++const callouts = ['GFMCallout', 'Callout']
++
++const halvesOf = key => decidedTogether.find(names => names.includes(key)) || []
++
++const rememberWrites = (transaction, step, { count }) => {
++  const writes = map.setIfUndefined(attributeWrites, step, map.create)
++  transaction.changed.forEach((keys, type) => {
++    const tag = type instanceof YXmlElement ? type : tagOfSource(type)
++    if (!tag) return
++    const names = tag === type ? Array.from(keys).filter(key => key !== null).flatMap(key => [key, ...halvesOf(key)]) : []
++    if (tag === type && names.length === 0) return
++    const before = name => {
++      const item = itemBefore(transaction, tag._mapStorage?.get(name))
++      return item ? lastValue(item) : undefined
++    }
++    const { values } = map.setIfUndefined(writes, tag, () => ({ props: before('props'), wasDirty: before('sourceDirty') === true, count, values: map.create() }))
++    for (const name of names) values.set(name, tag.getAttribute(name))
++  })
++}
++
++const isAmong = (id, first) => {
++  let item = first
++  while (item && (item.id.client !== id.client || item.id.clock > id.clock || item.lastId.clock < id.clock)) item = item.right
++  return item !== null
++}
++
++const copiesOf = (store, block) => {
++  const copies = []
++  while (block) {
++    copies.push(block)
++    const next = block._item?.redone
++    block = next && getItem(store, next).content?.type
++  }
++  return copies
++}
++
++const isChangedByOthersSince = (store, item, others, first = item.right) => copiesOf(store, item.parent).some(block => {
++  const change = others.changes.get(block)?.get(item.parentSub)
++  return change && (block !== item.parent || isAmong(change, first))
++})
++
++const valueBefore = (transaction, { insertions, deletions }, item, others) => {
++  const { store } = transaction.doc
++  const previousOf = item => item.origin && getItem(store, item.origin)
++  const isOwn = item => {
++    let copied = item
++    while (copied && others.copies.has(copied)) copied = previousOf(copied)
++    return copied !== null && isDeleted(insertions, copied.id)
++  }
++  let previous = item
++  let isCopied = true
++  while (previous && (isCopied || isDeleted(deletions, previous.id)) && isOwn(previous)) {
++    isCopied = others.copies.has(previous)
++    previous = previousOf(previous)
++  }
++  return previous && isDeleted(deletions, previous.id) ? getItemCleanStart(transaction, previous.lastId) : null
++}
++
++const unitsOf = keys => {
++  if (keys.has('props') || keys.size === 0) return [keys]
++  const units = new Map()
++  keys.forEach((item, key) => map.setIfUndefined(units, halvesOf(key)[0] || key, map.create).set(key, item))
++  return Array.from(units.values())
++}
++
++const typesAround = items => {
++  const types = new Set()
++  for (const item of items) {
++    let type = item.parent
++    while (type && !types.has(type)) {
++      types.add(type)
++      type = type._item?.parent
++    }
++  }
++  return types
++}
++
++const leaveContent = (itemsToRedo, itemsToDelete, block) => {
++  const isInside = item => typesAround([item]).has(block)
++  for (const item of itemsToRedo) if (isInside(item)) itemsToRedo.delete(item)
++  itemsToDelete.splice(0, itemsToDelete.length, ...itemsToDelete.filter(item => !isInside(item)))
++}
++
++const planBlockAttributes = (transaction, step, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, others) => {
++  const { store } = transaction.doc
++  const writes = attributeWrites.get(step)
++  const changedInside = typesAround([...itemsToRedo, ...itemsToDelete])
++  const blocks = new Map()
++  for (const item of attributes) {
++    const keys = map.setIfUndefined(blocks, item.parent, map.create)
++    const earlier = keys.get(item.parentSub)
++    if (!earlier || isAmong(item.id, earlier.right)) keys.set(item.parentSub, item)
++  }
++  for (const tag of tagsWithLetters) map.setIfUndefined(blocks, tag, map.create)
++  let replaced = false
++  let overwrites = false
++  const restore = []
++  const tags = []
++  const units = Array.from(blocks).flatMap(([parent, keys]) => unitsOf(keys).map(unit => [parent, unit]))
++  for (const [parent, keys] of units) {
++    const owner = parent._item && followRedone(store, parent._item.id).item
++    const restoring = itemsToRedo.has(owner)
++    if (owner && owner.deleted && !restoring) continue
++    const block = owner ? owner.content.type : parent
++    const written = writes?.get(parent)
++    const copies = copiesOf(store, parent)
++    const isRead = copies.some(copy => others.reads.get(copy) > written?.count)
++    const isAsWritten = name => f.equalityDeep(written?.values.get(name) ?? null, block.getAttribute(name) ?? null)
++    const valueThen = name => {
++      const previous = keys.has(name) && valueBefore(transaction, step, keys.get(name), others)
++      return previous ? lastValue(previous) : undefined
++    }
++    const isStillMine = key => {
++      const item = keys.get(key)
++      return followRedone(store, item.id).item === block._mapStorage?.get(key) ||
++        (key !== 'componentName' && f.equalityDeep(written?.values.get(key), block.getAttribute(key)) && !isChangedByOthersSince(store, item, others, item))
++    }
++    const kindThen = valueThen('componentName')
++    const kind = keys.has('componentName') && lastValue(keys.get('componentName'))
++    const isOtherKind = kindThen !== undefined && kindThen !== kind && ![kindThen, kind].every(name => callouts.includes(name))
++    if (isOtherKind && !restoring && !isStillMine('componentName')) {
++      replaced = true
++      leaveContent(itemsToRedo, itemsToDelete, parent)
++      continue
++    }
++    const isReplacement = isOtherKind && (changedInside.has(parent) || changedInside.has(block))
++    const isPropsAsBefore = !keys.has('props') || f.equalityDeep(valueThen('props'), written?.props)
++    const values = []
++    const remove = []
++    let overwritten = false
++    let propsBefore = null
++    let entriesBefore = null
++    for (const [key, item] of keys) {
++      const current = block._mapStorage?.get(key)
++      if (!restoring && key === 'sourceDirty') {
++        values.push(null)
++        continue
++      }
++      const isWritten = !isDeleted(step.deletions, item.id)
++      let previous = valueBefore(transaction, step, item, others)
++      if (key === 'attributes' && previous) entriesBefore = entriesOf(lastValue(previous))
++      if (restoring) {
++        let newest = current
++        while (newest && newest !== item && newest.content instanceof ContentDeleted) newest = newest.left
++        if (isWritten || isChangedByOthersSince(store, item, others)) previous = null
++        else if (newest && newest !== item) previous = newest
++      } else if (isWritten) {
++        if (!current || (current.deleted && !isReplacement)) break
++        const value = block.getAttribute(key)
++        const isMine = isStillMine(key)
++        const follows = keys.has('props') && (key === 'attributes' || key === 'sourceRaw' || (key === 'componentName' && !isPropsAsBefore))
++        if (!isMine && !follows && !isReplacement) break
++        const theirs = entriesOf(block.getAttribute('attributes')).filter(entry => isExpression(entry) && copies.some(copy => others.expressions.get(copy)?.get(textOf(entry)) > written?.count))
++        if (key === 'componentName' && theirs.length > 0 && !isReplacement) break
++        if (key === 'props' && previous && !isReplacement && theirs.some(({ name }) => !f.equalityDeep(Object(value)[name], Object(lastValue(previous))[name]))) break
++        if ((!isMine && !isReplacement) || (key === 'componentName' && !isReplacement && !isPropsAsBefore)) previous = null
++        else if (!previous) remove.push(current)
++        overwritten = overwritten || previous !== null
++      } else if (previous && ((current && !current.deleted) || isChangedByOthersSince(store, item, others))) break
++      if (key === 'props' && previous) propsBefore = lastValue(previous)
++      values.push(previous)
++    }
++    const halves = remove.length > 0 || values.some(previous => previous) ? Array.from(keys.keys()).flatMap(halvesOf) : []
++    const wordsThen = Object(propsBefore).children
++    const hasOtherWords = wordsThen !== undefined && !f.equalityDeep(wordsThen, Object(block.getAttribute('props')).children)
++    const isRewritten = isRead && (keys.size === 0 || hasOtherWords)
++    if (values.length !== keys.size || (!restoring && (isRewritten || !halves.every(isAsWritten)))) replaced = true
++    else {
++      itemsToDelete.push(...remove)
++      restore.push(...values.filter(previous => previous))
++      overwrites = overwrites || overwritten
++      if (restoring ? written : propsBefore || keys.has('sourceDirty') || tagsWithLetters.has(parent)) {
++        const props = Object(block.getAttribute('props'))
++        const then = Object(propsBefore ?? props)
++        const entriesThen = name => {
++          if (!(name in then)) return []
++          return f.equalityDeep(props[name], then[name]) ? null : entriesBefore?.filter(entry => entry.name === name)
++        }
++        const isAsBefore = f.equalityDeep(propsBefore ?? block.getAttribute('props'), written?.props)
++        tags.push({ parent, tag: restoring ? null : block, kind: block.getAttribute('componentName'), entriesThen, isRead, isDirty: isRead || !isAsBefore || written?.wasDirty === true })
++      }
++    }
++  }
++  return { restore, replaced, overwrites, tags }
++}
++
+ /**
+  * @param {UndoManager} undoManager
+  * @param {Array<StackItem>} stack
+@@ -60,6 +320,7 @@ const popStackItem = (undoManager, stack, eventType) => {
+   const doc = undoManager.doc
+   const scope = undoManager.scope
+   transact(doc, transaction => {
++    let skipped = null
+     while (stack.length > 0 && undoManager.currStackItem === null) {
+       const store = doc.store
+       const stackItem = /** @type {StackItem} */ (stack.pop())
+@@ -71,18 +332,41 @@ const popStackItem = (undoManager, stack, eventType) => {
+        * @type {Array<Item>}
+        */
+       const itemsToDelete = []
+-      let performedChange = false
++      const attributes = []
++      const sourceLetters = []
++      const tagWithSource = item => undoManager.ignoreRemoteMapChanges ? null : tagOfSource(item.parent)
++      const isBlockAttribute = item => !undoManager.ignoreRemoteMapChanges && item.parentSub !== null && item.parent instanceof YXmlElement
        iterateDeletedStructs(transaction, stackItem.insertions, struct => {
          if (struct instanceof Item) {
 -          if (struct.redone !== null) {
@@ -976,8 +2011,11 @@ index 98410e4..c387710 100644
 +              if (target.length > len) {
 +                getItemCleanStart(transaction, createID(id.client, id.clock + len))
 +              }
-+              if (!target.deleted && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
-+                itemsToDelete.push(target)
++              if ((!target.deleted || isBlockAttribute(target)) && scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), /** @type {Item} */ (target)))) {
++                if (isBlockAttribute(target)) {
++                  attributes.push(getItemCleanStart(transaction, struct.lastId))
++                } else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), added: target })
++                else itemsToDelete.push(target)
 +              }
              }
 -            struct = item
@@ -987,7 +2025,79 @@ index 98410e4..c387710 100644
            }
          }
        })
-@@ -268,5 +286,4 @@ export class UndoManager extends ObservableV2 {
+@@ -93,9 +377,30 @@ const popStackItem = (undoManager, stack, eventType) => {
+           // Never redo structs in stackItem.insertions because they were created and deleted in the same capture interval.
+           !isDeleted(stackItem.insertions, struct.id)
+         ) {
+-          itemsToRedo.add(struct)
++          if (isBlockAttribute(struct)) attributes.push(getItemCleanStart(transaction, struct.lastId))
++          else if (tagWithSource(struct)) sourceLetters.push({ tag: tagWithSource(struct), removed: struct })
++          else itemsToRedo.add(struct)
+         }
+       })
++      const tagsWithLetters = new Set(sourceLetters.map(({ tag }) => tag).filter(tag => !isDeleted(stackItem.insertions, tag._item.id)))
++      const plan = attributes.length + tagsWithLetters.size > 0 && planBlockAttributes(transaction, stackItem, attributes, tagsWithLetters, itemsToRedo, itemsToDelete, othersFor(undoManager))
++      for (const { tag, added, removed } of sourceLetters) {
++        const isOurs = plan && plan.tags.some(({ parent, isRead }) => parent === tag && !isRead)
++        if (!isOurs && !itemsToRedo.has(tag._item)) continue
++        if (added) itemsToDelete.push(added)
++        else itemsToRedo.add(removed)
++      }
++      if (skipped && ((plan && plan.overwrites) || itemsToDelete.some(item => undoManager.deleteFilter(item)))) {
++        stack.push(stackItem)
++        break
++      }
++      let performedChange = false
++      if (plan) {
++        if (plan.replaced) skipped = stackItem
++        for (const previous of plan.restore) {
++          if (redoItem(transaction, previous, itemsToRedo, stackItem.insertions, true, undoManager)) performedChange = true
++        }
++      }
+       itemsToRedo.forEach(struct => {
+         performedChange = redoItem(transaction, struct, itemsToRedo, stackItem.insertions, undoManager.ignoreRemoteMapChanges, undoManager) !== null || performedChange
+       })
+@@ -108,8 +413,21 @@ const popStackItem = (undoManager, stack, eventType) => {
+           performedChange = true
+         }
+       }
++      for (const { parent, tag, kind, entriesThen, isRead, isDirty } of plan && performedChange ? plan.tags : []) {
++        const shown = tag || followRedone(store, parent._item.id).item.content.type
++        if (!shown) continue
++        const entries = entriesOf(shown.getAttribute('attributes'))
++        const kept = entries.flatMap(entry => (entry.name && entriesThen(entry.name)) || [entry])
++        if (!f.equalityDeep(kept, entries)) shown.setAttribute('attributes', kept)
++        if (tag && isRead && tag.nodeName === 'jsxInline' && tag.getAttribute('componentName') !== kind) tag.setAttribute('sourceRaw', '')
++        if (Boolean(shown.getAttribute('sourceDirty')) !== isDirty) shown.setAttribute('sourceDirty', isDirty)
++      }
+       undoManager.currStackItem = performedChange ? stackItem : null
+     }
++    if (skipped && undoManager.currStackItem === null) {
++      undoManager.stopCapturing()
++      undoManager.currStackItem = skipped
++    }
+     transaction.changed.forEach((subProps, type) => {
+       // destroy search marker if necessary
+       if (subProps.has(null) && type._searchMarker) {
+@@ -215,6 +533,7 @@ export class UndoManager extends ObservableV2 {
+         !this.scope.some(type => transaction.changedParentTypes.has(/** @type {AbstractType<any>} */ (type)) || type === this.doc) ||
+         (!this.trackedOrigins.has(transaction.origin) && (!transaction.origin || !this.trackedOrigins.has(transaction.origin.constructor)))
+       ) {
++        if (!this.ignoreRemoteMapChanges) rememberChangesByOthers(this, transaction)
+         return
+       }
+       const undoing = this.undoing
+@@ -249,6 +568,7 @@ export class UndoManager extends ObservableV2 {
+       if (!undoing && !redoing) {
+         this.lastChange = now
+       }
++      if (!this.ignoreRemoteMapChanges) rememberWrites(transaction, stack[stack.length - 1], othersFor(this))
+       // make sure that deleted structs are not gc'd
+       iterateDeletedStructs(transaction, transaction.deleteSet, /** @param {Item|GC} item */ item => {
+         if (item instanceof Item && this.scope.some(type => type === transaction.doc || isParentOf(/** @type {AbstractType<any>} */ (type), item))) {
+@@ -266,9 +586,8 @@ export class UndoManager extends ObservableV2 {
+       }
+     }
      this.doc.on('afterTransaction', this.afterTransactionHandler)
 -    this.doc.on('destroy', () => {
 -      this.destroy()
@@ -995,7 +2105,9 @@ index 98410e4..c387710 100644
 +    this.docDestroyHandler = () => this.destroy()
 +    this.doc.on('destroy', this.docDestroyHandler)
    }
-@@ -395,6 +412,7 @@ export class UndoManager extends ObservableV2 {
+ 
+   /**
+@@ -395,6 +714,7 @@ export class UndoManager extends ObservableV2 {
    destroy () {
      this.trackedOrigins.delete(this)
      this.doc.off('afterTransaction', this.afterTransactionHandler)

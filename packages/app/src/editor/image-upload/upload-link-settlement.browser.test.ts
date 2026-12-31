@@ -1593,6 +1593,48 @@ test('Undo takes back a property set during a paste and lets the picture arrive'
   expect(blocksOf(editor)).toEqual(['jsxComponent', 'Northern coast', 'Southern coast']);
 });
 
+test.each(['property', 'waiting picture'])(
+  'an Undo that finds only a link name somebody has replaced leaves the older %s for a press of its own',
+  async (older) => {
+    const { editor, doc, collaboratorInTheEditor, held, release } = await pageWithHeldUploads();
+    const properties = bindFrontmatterDoc({ document: doc, on: () => {}, off: () => {} });
+    onTestFinished(() => properties.dispose());
+    const renameLink = (page: Editor, alias: string) =>
+      page.state.doc.descendants(({ type }, pos) => {
+        if (type.name === 'wikiLink')
+          page.view.dispatch(page.state.tr.setNodeAttribute(pos, 'alias', alias));
+      });
+    const olderStands = () =>
+      older === 'property'
+        ? 'owner' in properties.current().map
+        : pageOf(editor).markdown.includes('1.png');
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, {
+      type: 'wikiLink',
+      attrs: { target: 'Outline', alias: 'Outline' },
+    });
+    undoManagerOf(editor.state)?.stopCapturing();
+    if (older === 'property') properties.patch({ owner: 'Ana' });
+    else {
+      editor.commands.setTextSelection(1);
+      dispatchPaste(editor, {}, [photo('1.png')]);
+      await held(1);
+    }
+    renameLink(editor, 'Plan');
+    renameLink(collaboratorInTheEditor(), 'Budget');
+
+    editor.commands.undo();
+    editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+    editor.commands.undo();
+    if (older === 'waiting picture') await release(1);
+
+    expect(pageOf(editor).markdown).toContain('Budget');
+    expect(pageOf(editor).markdown).not.toContain('Our');
+    expect(olderStands()).toBe(true);
+    editor.commands.undo();
+    expect(olderStands()).toBe(false);
+  },
+);
+
 test('Undo takes back the newest of several waiting pastes, one at a time', async () => {
   const { editor, held, release } = await pageWithHeldUploads();
   editor.commands.setTextSelection(1);

@@ -123,6 +123,7 @@ class ShownCharts {
   #shown: ShownChart[] = [];
 
   wrote(item: Item, before: string, chart: string): void {
+    if (this.#shown.length === 0 && before === '') return;
     if (this.#shown.at(-1)?.chart !== before)
       this.#shown = [{ ...beforeThat(item), chart: before }];
     this.#show({ id: item.lastId, chart, mine: true });
@@ -135,8 +136,7 @@ class ShownCharts {
     store: Parameters<typeof getItem>[0],
     canWrite: boolean,
   ): string {
-    if (this.#shown.length === 0 && before !== undefined)
-      this.#show({ ...beforeThat(item), chart: before });
+    if (this.#shown.length === 0 && before) this.#show({ ...beforeThat(item), chart: before });
     const both = this.#joinedWith(item, chart, store);
     if (both !== chart && !canWrite) return chart;
     this.#show({ id: item.lastId, chart, mine: false });

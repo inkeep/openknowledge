@@ -154,6 +154,22 @@ describe('attrsWithChangedProp', () => {
     },
   );
 
+  test.each([
+    ['a callout whose folding is turned off', '> [!TIP]- Tides\n> Text\n', 'collapsible', false],
+    ['a callout whose folding is turned on', '> [!TIP] Tides\n> Text\n', 'collapsible', true],
+    ['a picture whose description is taken off', '![Otter](otter.png)\n', 'alt', undefined],
+  ])('%s keeps the settings that its saved page reads back', (_, source, propName, value) => {
+    const manager = getSharedMarkdownManager();
+    const doc = manager.parse(source);
+    const block = doc.content?.[0];
+    const attrs = getElementJsxAttrs(block?.attrs ?? {});
+    if (!block || !attrs) throw new Error('Expected a block with settings');
+    block.attrs = attrsWithChangedProp(attrs, componentMeta(attrs.componentName), propName, value);
+    const saved = manager.serialize(doc);
+    expect(saved).not.toBe(source);
+    expect(manager.parse(saved).content?.[0]?.attrs?.props).toEqual(block.attrs.props);
+  });
+
   test('editing the name of a Mirror written with `anchor` writes `name` and drops `anchor`', () => {
     const next = attrsWithChangedProp(
       authoredElement('Mirror', { src: 'pricing', anchor: 'plans' }),

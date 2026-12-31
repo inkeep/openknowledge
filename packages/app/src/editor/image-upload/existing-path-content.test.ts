@@ -427,7 +427,7 @@ describe('existingPathInsertContent', () => {
     );
   });
 
-  test('a video embeds the existing path with controls', () => {
+  test('a video embeds the existing path with only the settings that the file keeps', () => {
     expect(existingPathInsertContent({ kind: 'file', path: 'media/clip.mp4' }, 'Home.md')).toEqual({
       type: 'jsxComponent',
       attrs: {
@@ -436,12 +436,12 @@ describe('existingPathInsertContent', () => {
         attributes: [],
         sourceRaw: '',
         sourceDirty: true,
-        props: { src: '/media/clip.mp4', controls: true },
+        props: { src: '/media/clip.mp4' },
       },
     });
   });
 
-  test('an audio file embeds the existing path with controls', () => {
+  test('an audio file embeds the existing path with only the settings that the file keeps', () => {
     expect(existingPathInsertContent({ kind: 'file', path: 'media/song.mp3' }, 'Home.md')).toEqual({
       type: 'jsxComponent',
       attrs: {
@@ -450,7 +450,7 @@ describe('existingPathInsertContent', () => {
         attributes: [],
         sourceRaw: '',
         sourceDirty: true,
-        props: { src: '/media/song.mp3', controls: true },
+        props: { src: '/media/song.mp3' },
       },
     });
   });

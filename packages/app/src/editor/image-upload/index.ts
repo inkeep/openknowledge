@@ -653,8 +653,6 @@ export function buildMediaJsxNodeData(
   };
 } {
   const componentName = kind === 'jsx-img' ? 'img' : kind === 'jsx-video' ? 'video' : 'audio';
-  const props: Record<string, unknown> =
-    kind === 'jsx-img' ? { src: resolvedSrc } : { src: resolvedSrc, controls: true };
   return {
     type: 'jsxComponent',
     attrs: {
@@ -663,7 +661,7 @@ export function buildMediaJsxNodeData(
       attributes: [],
       sourceRaw: '',
       sourceDirty: true,
-      props,
+      props: { src: resolvedSrc },
     },
   };
 }
