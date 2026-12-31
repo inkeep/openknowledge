@@ -371,10 +371,18 @@ function itemLevel(line: string): string | undefined {
   return itemStart(line)?.replace(/\d+/, '1');
 }
 
+function expandTabs(text: string): string {
+  return text.replace(/ {4}| {0,3}\t/g, '    ');
+}
+
+function markerColumn(line: string): number {
+  return itemStart(expandTabs(line))?.search(/[^\s>]/) ?? -1;
+}
+
 function takesOver(next: string | undefined, added: string): boolean {
   if (next === undefined) return false;
-  const [depth, addedDepth] = [next, added].map((line) => itemStart(line)?.search(/[^\s>]/) ?? -1);
-  return depth < 0 || depth > addedDepth;
+  const column = markerColumn(next);
+  return column < 0 || column > markerColumn(added);
 }
 
 function isCountedUp(level: string, lines: readonly string[]): boolean {
@@ -388,6 +396,7 @@ function joinItemsAddedBelow(
   base: readonly string[],
   ours: readonly string[],
   theirs: readonly string[],
+  blockBelow: string,
 ): string[] | null {
   const isBelowAnotherBlock = /^\s/.test(base[0]);
   const isCode = base.some((line) => CODE_FENCE.test(line));
@@ -398,11 +407,13 @@ function joinItemsAddedBelow(
   const isInPlace = (i: number) => !known.has(ours[i]) && itemStart(ours[i]) === itemStart(base[i]);
   if (level === undefined || otherLevels.length > 0 || !changed.every(isInPlace)) return null;
   const end = changed[changed.length - 1] + 1;
+  const columnBelow = expandTabs(blockBelow).search(/[^ ]/);
   let next = 0;
   for (const line of theirs) {
     if (line === base[next]) next++;
     else if (next < end || known.has(line) || itemLevel(line) !== level) return null;
     else if (takesOver(base[next], line)) return null;
+    else if (next === base.length && columnBelow > markerColumn(line)) return null;
   }
   const isNumbered = /\d/.test(level);
   if (isNumbered && ![base, theirs].every((lines) => isCountedUp(level, lines))) return null;
@@ -415,6 +426,7 @@ function joinBlockEdits(
   theirs: string,
   outputLineEnding: LineEnding | null,
   isAtOpenPageEnd: boolean,
+  blockBelow: string,
 ): string | null {
   const lineEnding = outputLineEnding ?? sharedLineEnding([base, ours, theirs]);
   if (lineEnding === null) return null;
@@ -423,7 +435,7 @@ function joinBlockEdits(
   );
   const lines =
     joinLines(baseLines, ourLines, theirLines) ??
-    (isAtOpenPageEnd ? null : joinItemsAddedBelow(baseLines, ourLines, theirLines));
+    (isAtOpenPageEnd ? null : joinItemsAddedBelow(baseLines, ourLines, theirLines, blockBelow));
   if (!lines || !keepsLineCounts(lines, ourLines, theirLines)) return null;
   const joined = lines.join('\n');
   return keepsLineConstructs(joined, blockIdentity(ours), blockIdentity(theirs))
@@ -490,6 +502,7 @@ function mergeBlocks(
           outputLineEnding,
           ourOp.editIndex === ours.blocks.length - 1 &&
             [ours.trailing, theirs.trailing].includes(''),
+          base.blocks[i + 1]?.text ?? '',
         );
         if (text !== null) {
           anchored(text);

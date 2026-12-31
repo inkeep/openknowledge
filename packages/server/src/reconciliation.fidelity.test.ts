@@ -554,6 +554,20 @@ describe('edits to different lines of one block', () => {
       merged: '1. Plan\n2. Print two\n3. File\n',
     },
     {
+      name: 'an item was added outside right below one changed here and above a blank line',
+      base: '- Wash\n- Peel\n\n- Bake\n',
+      ours: '- Wash\n- Peel thinly\n\n- Bake\n',
+      theirs: '- Wash\n- Peel\n- Core\n\n- Bake\n',
+      merged: '- Wash\n- Peel thinly\n- Core\n\n- Bake\n',
+    },
+    {
+      name: 'an item was added outside right below one changed here and above more text of their parent',
+      base: '- Trip\n  - Book room\n\n  Ask Ana.\n',
+      ours: '- Trip\n  - Book room for two\n\n  Ask Ana.\n',
+      theirs: '- Trip\n  - Book room\n  - Order lunch\n\n  Ask Ana.\n',
+      merged: '- Trip\n  - Book room for two\n  - Order lunch\n\n  Ask Ana.\n',
+    },
+    {
       name: 'an item was added outside right below an empty one filled in here',
       base: '- Wash\n-\n- Bake\n',
       ours: '- Wash\n- Peel\n- Bake\n',
@@ -785,6 +799,12 @@ describe('edits to different lines of one block', () => {
       theirs: '- Plan\n- Book room\n- Order lunch\n  - Check price\n- Finish',
     },
     {
+      name: 'an item was added outside between one changed here and its details, indented with a tab',
+      base: '- Plan\n  - Book room\n\t- Check price\n- Finish',
+      ours: '- Plan\n  - Book room for two\n\t- Check price\n- Finish',
+      theirs: '- Plan\n  - Book room\n  - Order lunch\n\t- Check price\n- Finish',
+    },
+    {
       name: 'an item was added outside between one changed here and the rest of its text',
       base: '- Plan\n- Book room\n  with a view\n- Finish',
       ours: '- Plan\n- Book rooms\n  with a view\n- Finish',
@@ -879,6 +899,22 @@ describe('edits to different lines of one block', () => {
       theirs: '- Upgrade staging\n\n  - Install update\n  - Seed orders\n',
       expected:
         '- Upgrade production\n\n  - Install update v2\n\n  - Install update\n  - Seed orders\n',
+    },
+    {
+      name: 'an item was added outside between one changed here and its details below a blank line',
+      base: '- Plan\n- Book room\n\n  - Check price\n',
+      ours: '- Plan\n- Book room for two\n\n  - Check price\n',
+      theirs: '- Plan\n- Book room\n- Order lunch\n\n  - Check price\n',
+      expected:
+        '- Plan\n- Book room for two\n\n- Plan\n- Book room\n- Order lunch\n\n  - Check price\n',
+    },
+    {
+      name: 'an item was added outside between one changed here and its details below a blank line, indented with a tab',
+      base: '- Plan\n  - Book room\n\n\t- Check price\n',
+      ours: '- Plan\n  - Book room for two\n\n\t- Check price\n',
+      theirs: '- Plan\n  - Book room\n  - Order lunch\n\n\t- Check price\n',
+      expected:
+        '- Plan\n  - Book room for two\n\n- Plan\n  - Book room\n  - Order lunch\n\n\t- Check price\n',
     },
     {
       name: 'the block was deleted here and the next one changed',
