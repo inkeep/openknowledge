@@ -6,7 +6,14 @@ import {
   DOCUMENT_NOTICE_ACTOR,
   documentNoticeWorkspace,
   HOST_DOCUMENT_NOTICE_REASON,
+  KEPT_VERSION_NOTICE_REASON,
 } from '@inkeep/openknowledge-local-brain';
+import type {
+  BrainDb,
+  BrainTransaction,
+  BrainTransactionOptions,
+  Synchronous,
+} from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/db/migrate';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -290,24 +297,36 @@ test('notices recorded in one millisecond list by their numeric id, across 9 to 
   expect(walked).toEqual(Array.from({ length: 101 }, (_, index) => 101 - index));
 });
 
-test('a page refills past a whole batch of dismissed notices, advancing past them to the next shown one', async () => {
+test('a page refills past a whole batch of notices on deleted documents to the next shown one', async () => {
   const { notices, db, brainId } = await project();
-  const stored = async (path: string, firstAt: string, dismissed: boolean) => {
-    await db.query(
-      'INSERT INTO notice (workspace_id, doc_id, actor, reason, detail, created_seq) VALUES (?, NULL, ?, ?, ?, NULL)',
+  const stored = (docId: string | null, reason: string, detail: Record<string, unknown>) =>
+    db.query(
+      'INSERT INTO notice (workspace_id, doc_id, actor, reason, detail, created_seq) VALUES (?, ?, ?, ?, ?, NULL)',
       [
         documentNoticeWorkspace(brainId),
+        docId,
         DOCUMENT_NOTICE_ACTOR,
-        'document-not-utf8',
-        JSON.stringify({ docName: path, file: path, firstAt, dismissed }),
+        reason,
+        JSON.stringify(detail),
       ],
     );
-  };
-  await stored('shown-newest.md', '2026-03-05T00:00:00.000Z', false);
-  await stored('dismissed-a.md', '2026-03-04T00:00:00.000Z', true);
-  await stored('dismissed-b.md', '2026-03-03T00:00:00.000Z', true);
-  await stored('dismissed-c.md', '2026-03-02T00:00:00.000Z', true);
-  await stored('shown-oldest.md', '2026-03-01T00:00:00.000Z', false);
+  const shown = (path: string, firstAt: string) =>
+    stored(null, 'document-not-utf8', { docName: path, file: path, firstAt, dismissed: false });
+  const onDeletedDocument = (path: string, firstAt: string) =>
+    stored(randomUUID(), KEPT_VERSION_NOTICE_REASON, {
+      docName: path,
+      file: path,
+      firstAt,
+      lastAt: firstAt,
+      events: 1,
+      kind: 'both-kept',
+      kept: { duplicated: 1, restoredDeletedHere: 0, restoredDeletedOutside: 0 },
+    });
+  await shown('shown-newest.md', '2026-03-05T00:00:00.000Z');
+  await onDeletedDocument('deleted-a.md', '2026-03-04T00:00:00.000Z');
+  await onDeletedDocument('deleted-b.md', '2026-03-03T00:00:00.000Z');
+  await onDeletedDocument('deleted-c.md', '2026-03-02T00:00:00.000Z');
+  await shown('shown-oldest.md', '2026-03-01T00:00:00.000Z');
 
   const page = await notices.list({ after: undefined, limit: 2, includeTotalCount: true });
 
@@ -316,4 +335,57 @@ test('a page refills past a whole batch of dismissed notices, advancing past the
     'shown-oldest.md',
   ]);
   expect(page.totalCount).toBe(2);
+  expect(await storedDetails(db, brainId)).toHaveLength(2);
+});
+
+test('listing notices does not read a dismissed one ahead of them', async () => {
+  const { db, brainId } = await project();
+  const rowsRead: unknown[] = [];
+  const recordingDb: BrainDb = {
+    ...db,
+    transaction<T>(
+      fn: (tx: BrainTransaction) => Synchronous<T>,
+      options?: BrainTransactionOptions,
+    ) {
+      return db.transaction<T>(
+        (tx) =>
+          fn({
+            ...tx,
+            query<R>(text: string, params?: readonly unknown[]) {
+              const result = tx.query<R>(text, params);
+              rowsRead.push(...result.rows);
+              return result;
+            },
+          }),
+        options,
+      );
+    },
+  };
+  const notices = new StoreDocumentNotices(recordingDb, brainId, () => {});
+  for (const [path, firstAt] of [
+    ['shown-older.md', '2026-03-01T00:00:00.000Z'],
+    ['shown-newer.md', '2026-03-02T00:00:00.000Z'],
+    ['dismissed.md', '2026-03-03T00:00:00.000Z'],
+  ])
+    await db.query(
+      'INSERT INTO notice (workspace_id, doc_id, actor, reason, detail, created_seq) VALUES (?, NULL, ?, ?, ?, NULL)',
+      [
+        documentNoticeWorkspace(brainId),
+        DOCUMENT_NOTICE_ACTOR,
+        'document-not-utf8',
+        JSON.stringify({ docName: path, file: path, firstAt, dismissed: false }),
+      ],
+    );
+  const [newest] = await listed(notices);
+  if (newest === undefined) throw new Error('No notice was listed');
+  expect(await notices.dismiss('dismissed.md', newest.id)).toBe(true);
+  rowsRead.length = 0;
+
+  const page = await notices.list({ after: undefined, limit: 1, includeTotalCount: true });
+
+  expect(page.notices.map(({ notice }) => notice.path)).toEqual(['shown-newer.md']);
+  expect(page.totalCount).toBe(2);
+  const read = JSON.stringify(rowsRead);
+  expect(read).toContain('shown-newer.md');
+  expect(read).not.toContain('dismissed.md');
 });

@@ -65,7 +65,7 @@ const LISTED_REASONS = [
 ] as const;
 const LISTED_REASONS_SQL = `reason IN (${LISTED_REASONS.map(() => '?').join(', ')})`;
 const LISTED_NOTICE_SQL = `SELECT id, doc_id, reason, detail, ${FIRST_AT_SQL} AS first_at FROM notice
-  WHERE workspace_id = ? AND actor = ? AND ${LISTED_REASONS_SQL}`;
+  WHERE workspace_id = ? AND actor = ? AND ${LISTED_REASONS_SQL} AND (detail ->> 'dismissed') IS NOT 1`;
 const NOTICE_SEEK_SQL = `(${FIRST_AT_SQL} ${SEEK_OPERATOR[NOTICE_ORDER.time.direction]} ? OR (${FIRST_AT_SQL} = ? AND id ${SEEK_OPERATOR[NOTICE_ORDER.id.direction]} ?))`;
 const NOTICE_ORDER_SQL = `ORDER BY ${FIRST_AT_SQL} ${SQL_DIRECTION[NOTICE_ORDER.time.direction]}, id ${SQL_DIRECTION[NOTICE_ORDER.id.direction]}`;
 
