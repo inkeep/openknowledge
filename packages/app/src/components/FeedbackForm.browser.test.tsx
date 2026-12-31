@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { installShellClients, showSignedInAccount } from '@/cloud-web/shell-data';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { contactEmailStore } from '@/lib/contact-email-store';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -12,7 +12,9 @@ import {
 } from '@/lib/local-menu-action-bus';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
+import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { FeedbackForm } from './FeedbackForm';
 import { FeedbackMenuTrigger } from './FeedbackMenuTrigger';
 import { storedProactiveCards } from './proactive-cards.test-helper';
@@ -47,14 +49,14 @@ function signIn(): void {
   );
 }
 
-function answerFeedback(answer: Response | Promise<Response> = Response.json({ ok: true })) {
+function answerFeedback(...answers: readonly (Response | Promise<Response>)[]) {
   const bodies: unknown[] = [];
   const realFetch = globalThis.fetch;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.endsWith('/api/feedback')) return realFetch(input, init);
     bodies.push(JSON.parse(String(init?.body)));
-    return (await answer).clone();
+    return answers[bodies.length - 1] ?? Response.json({ ok: true });
   });
   return bodies;
 }
@@ -64,6 +66,18 @@ const message = () => screen.getByPlaceholderText('Tell us more (optional)');
 const shareEmail = () => screen.getByRole('checkbox', { name: 'Share your email for followups' });
 const emailField = () => screen.getByPlaceholderText('you@company.com');
 const send = () => userEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+function fileTransfer(files: readonly File[]) {
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  return transfer;
+}
+
+function paste(target: Element, clipboardData: DataTransfer) {
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  fireEvent(target, event);
+  return event;
+}
 
 describe('what is sent', () => {
   test('signed out, the rating, the reasons and the message, and an email only when it is shared', async () => {
@@ -182,18 +196,6 @@ describe('what is asked again', () => {
 });
 
 describe('images', () => {
-  function fileTransfer(files: readonly File[]) {
-    const transfer = new DataTransfer();
-    for (const file of files) transfer.items.add(file);
-    return transfer;
-  }
-
-  function paste(target: Element, clipboardData: DataTransfer) {
-    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    fireEvent(target, event);
-    return event;
-  }
-
   const PNG =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN0sAAAAASUVORK5CYII=';
 
@@ -292,4 +294,199 @@ test('Send feedback in the Help menu opens the whole form in a dialog, and sendi
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(shownNotices().map(({ title }) => title)).toEqual(['Thanks for the feedback!']);
   expect(storedProactiveCards().doneAt?.feedback).toBeTypeOf('number');
+});
+
+describe('feedback that cannot be sent', () => {
+  const FAILED = 'Something went wrong sending your feedback. Please try again.';
+  const UNAVAILABLE = "Feedback isn't available right now. Please try again later.";
+  const ADDRESS = 'You can also email it to support@openknowledge.com.';
+  const refused = (status: number) => new Response(null, { status });
+
+  async function openDialog() {
+    act(() => emitLocalMenuAction('send-feedback'));
+    return screen.findByRole('dialog', { name: 'How do you like OpenKnowledge?' });
+  }
+
+  async function writeInTheDialog() {
+    renderWithI18n(
+      <>
+        <FeedbackMenuTrigger />
+        <BaseToaster />
+      </>,
+    );
+    const dialog = await openDialog();
+    await userEvent.click(rating('Good'));
+    await userEvent.fill(message(), 'The sync took a minute.');
+    return dialog;
+  }
+
+  async function imageGoneFromTheDisk() {
+    const folder = await navigator.storage.getDirectory();
+    const name = `${crypto.randomUUID()}.png`;
+    const handle = await folder.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write('png');
+    await writable.close();
+    const file = await handle.getFile();
+    await folder.removeEntry(name);
+    return file;
+  }
+
+  test.each([
+    ['too many came in', FAILED, 429],
+    ['the service is not available', UNAVAILABLE, 503],
+    ['an attached image is gone from the disk', FAILED, null],
+  ])(
+    'because %s says so in the dialog, where the keyboard copies the address, and keeps what was written',
+    async (_why, title, status) => {
+      if (status === null) answerFeedback();
+      else answerFeedback(refused(status));
+      const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+      const dialog = await writeInTheDialog();
+      if (status === null) {
+        paste(message(), fileTransfer([await imageGoneFromTheDisk()]));
+        await screen.findByText('1 image attached');
+      }
+      const button = screen.getByRole('button', { name: 'Send' });
+      button.focus();
+      act(() => button.click());
+
+      expect((await within(dialog).findByRole('alert')).innerText).toBe(`${title}\n${ADDRESS}`);
+      expect(message()).toHaveValue('The sync took a minute.');
+      await waitFor(() =>
+        expect(shownNotices()).toEqual([{ type: 'error', title, description: null }]),
+      );
+      expect(shownNoticeCards()[0]).toHaveAttribute('aria-live', 'off');
+
+      expect(button).toHaveFocus();
+      await userEvent.tab({ shift: true });
+      expect(within(dialog).getByRole('button', { name: 'Copy message' })).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(copied).toHaveBeenCalledExactlyOnceWith(`${title}\n${ADDRESS}`));
+    },
+  );
+
+  test('stops saying so once Send is pressed again, also when a field then needs an answer', async () => {
+    const retry = Promise.withResolvers<Response>();
+    answerFeedback(refused(429), refused(503), retry.promise);
+    const dialog = await writeInTheDialog();
+    await send();
+    expect(await within(dialog).findByRole('alert')).toMatchTextContent(FAILED);
+
+    await userEvent.click(shareEmail());
+    await send();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe('Please enter a valid email.'),
+    );
+
+    await userEvent.click(shareEmail());
+    await send();
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toMatchTextContent(UNAVAILABLE));
+
+    await send();
+    await screen.findByRole('button', { name: 'Sending' });
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(shownNotices()).toEqual([]));
+    retry.resolve(Response.json({ ok: true }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  test('is said in the form it was written in, and a send from another one leaves it there', async () => {
+    answerFeedback(refused(429));
+    renderWithI18n(
+      <>
+        <section aria-label="First">
+          <FeedbackForm source="first" />
+        </section>
+        <section aria-label="Second">
+          <FeedbackForm source="second" />
+        </section>
+      </>,
+    );
+    const [first, second] = ['First', 'Second'].map((name) =>
+      within(screen.getByRole('region', { name })),
+    );
+    await userEvent.click(first.getByRole('radio', { name: 'Good' }));
+    await userEvent.click(first.getByRole('button', { name: 'Send' }));
+    expect(await first.findByRole('alert')).toMatchTextContent(ADDRESS);
+    expect(second.queryByRole('alert')).toBeNull();
+
+    await userEvent.click(second.getByRole('radio', { name: 'Good' }));
+    await userEvent.click(second.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(second.getByRole('radio', { name: 'Good' })).not.toBeChecked());
+    expect(first.getByRole('alert')).toMatchTextContent(ADDRESS);
+  });
+
+  test('after its dialog was closed is announced by a notice with the address, and a dialog opened since shows none of it', async () => {
+    const pending = Promise.withResolvers<Response>();
+    answerFeedback(pending.promise);
+    const closed = await writeInTheDialog();
+    await send();
+    await userEvent.click(within(closed).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(closed).not.toBeInTheDocument());
+    const reopened = await openDialog();
+
+    pending.resolve(refused(429));
+    await waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: FAILED, description: ADDRESS }]),
+    );
+    expect(shownNoticeCards()[0]).not.toHaveAttribute('aria-live', 'off');
+    expect(within(reopened).queryByRole('alert')).toBeNull();
+  });
+
+  describe('in the app stylesheet', () => {
+    withAppStylesheet();
+
+    test('while its dialog is still closing is announced by a notice with the address', async () => {
+      await preferMotion('no-preference');
+      const slowExit = document.head.appendChild(document.createElement('style'));
+      slowExit.textContent =
+        '[data-slot="dialog-content"][data-closed]{animation-duration:60s!important}';
+      onTestFinished(() => slowExit.remove());
+      const pending = Promise.withResolvers<Response>();
+      answerFeedback(pending.promise);
+      const closing = await writeInTheDialog();
+      await send();
+      await userEvent.click(within(closing).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(closing).toHaveAttribute('data-closed'));
+
+      pending.resolve(refused(429));
+      await waitFor(() =>
+        expect(shownNotices()).toEqual([{ type: 'error', title: FAILED, description: ADDRESS }]),
+      );
+      expect(closing).toBeInTheDocument();
+      expect(shownNoticeCards()[0]).not.toHaveAttribute('aria-live', 'off');
+    });
+
+    test.each([
+      ['a small phone', 320, 568],
+      ['a small laptop window', 1024, 640],
+    ])(
+      'leaves Send in reach on %s with everything in the form open',
+      async (_on, width, height) => {
+        await page.viewport(width, height);
+        answerFeedback(refused(429));
+        const dialog = await writeInTheDialog();
+        await userEvent.click(rating('Not great'));
+        await userEvent.click(shareEmail());
+        await userEvent.fill(emailField(), 'reader@example.test');
+        await send();
+        const alert = await within(dialog).findByRole('alert');
+        await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+
+        const inReach = (element: Element) => {
+          const box = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return element.contains(hit);
+        };
+        await waitFor(() =>
+          expect({
+            title: inReach(within(dialog).getByRole('heading')),
+            alert: inReach(alert),
+            send: inReach(screen.getByRole('button', { name: 'Send' })),
+          }).toEqual({ title: true, alert: true, send: true }),
+        );
+      },
+    );
+  });
 });

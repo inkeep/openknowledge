@@ -19904,6 +19904,9 @@ msgstr "لم تشترك بعد في تحديثات المنتج. للاشترا�
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "يمكنك أيضًا إنشاء واحد من طرفية بالأمر <0>{cliCommand} bug-report</0>."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "يمكنك أيضًا إرسالها بالبريد الإلكتروني إلى {SUPPORT_EMAIL}."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "يمكنك إرفاق ما يصل إلى {MAX_ATTACHMENTS} صور."
 

@@ -19904,6 +19904,9 @@ msgstr "آپ نے ابھی تک مصنوعات کی اپ ڈیٹس کو سبسک�
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "آپ ٹرمینل سے <0>{cliCommand} bug-report</0> کے ذریعے بھی ایک بنا سکتے ہیں۔"
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "آپ اسے {SUPPORT_EMAIL} پر ای میل بھی کر سکتے ہیں۔"
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "آپ زیادہ سے زیادہ {MAX_ATTACHMENTS} تصاویر منسلک کر سکتے ہیں۔"
 

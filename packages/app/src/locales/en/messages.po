@@ -19904,6 +19904,9 @@ msgstr "You aren't subscribed to product updates yet. To sign up, open Resources
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "You can also email it to {SUPPORT_EMAIL}."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "You can attach up to {MAX_ATTACHMENTS} images."
 

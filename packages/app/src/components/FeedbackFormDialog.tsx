@@ -15,7 +15,7 @@ export const FeedbackFormDialog = ({
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="z-70">
         <DialogHeader>
           <DialogTitle>
             <Trans>How do you like OpenKnowledge?</Trans>

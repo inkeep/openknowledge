@@ -19904,6 +19904,9 @@ msgstr "Vous n’êtes pas encore abonné aux nouveautés du produit. Pour vous 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Vous pouvez aussi en créer un depuis un terminal avec <0>{cliCommand} bug-report</0>."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "Vous pouvez aussi l'envoyer par e-mail à {SUPPORT_EMAIL}."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "Vous pouvez joindre jusqu'à {MAX_ATTACHMENTS} images."
 

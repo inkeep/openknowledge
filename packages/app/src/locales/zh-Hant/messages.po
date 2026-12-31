@@ -19904,6 +19904,9 @@ msgstr "你尚未訂閱產品動態。若要訂閱，請在你的工作區中開
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "你也可以在終端機中用 <0>{cliCommand} bug-report</0> 建立一份。"
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "你也可以透過電子郵件將內容寄至 {SUPPORT_EMAIL}。"
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "你最多可以附加 {MAX_ATTACHMENTS} 張圖片。"
 

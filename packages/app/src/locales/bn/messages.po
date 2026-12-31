@@ -19904,6 +19904,9 @@ msgstr "আপনি এখনো পণ্যের হালনাগাদে
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "আপনি টার্মিনাল থেকে <0>{cliCommand} bug-report</0> দিয়েও একটি তৈরি করতে পারেন।"
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "আপনি এটি {SUPPORT_EMAIL} ঠিকানায় ইমেইল করেও পাঠাতে পারেন।"
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "আপনি সর্বোচ্চ {MAX_ATTACHMENTS}টি ছবি সংযুক্ত করতে পারেন।"
 

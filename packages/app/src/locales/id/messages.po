@@ -19904,6 +19904,9 @@ msgstr "Anda belum berlangganan Kabar terbaru produk. Untuk berlangganan, buka S
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Anda juga bisa membuatnya dari terminal dengan <0>{cliCommand} bug-report</0>."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "Anda juga bisa mengirimkannya lewat email ke {SUPPORT_EMAIL}."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "Anda bisa melampirkan hingga {MAX_ATTACHMENTS} gambar."
 

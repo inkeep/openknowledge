@@ -19904,6 +19904,9 @@ msgstr "Você ainda não assina as novidades do produto. Para assinar, abra Recu
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Você também pode criar um por um terminal com <0>{cliCommand} bug-report</0>."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "Você também pode enviá-los por e-mail para {SUPPORT_EMAIL}."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "Você pode anexar até {MAX_ATTACHMENTS} imagens."
 

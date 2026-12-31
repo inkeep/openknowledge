@@ -3,10 +3,13 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { useKnownSignedInEmail } from '@/cloud-web/shell-data';
+import { useFailureToast } from '@/components/failure-toast';
+import { DialogFailureMessage } from '@/components/notice-message';
+import { SUPPORT_EMAIL } from '@/lib/bug-report-support';
 import { commitContactEmail, contactEmailStore } from '@/lib/contact-email-store';
 import { submitFeedback, toFeedbackAttachmentPayloads } from '@/lib/feedback';
 import {
@@ -17,8 +20,10 @@ import {
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { ImageAttachmentTextarea, useImageAttachmentIntake } from './ImageAttachments';
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Button } from './ui/base-button';
 import { Checkbox } from './ui/base-checkbox';
+import { DialogBody } from './ui/base-dialog';
 import { Field, FieldError, FieldLabel } from './ui/base-field';
 import { CardRadioGroup, CardRadioItem } from './ui/base-radio-group';
 import { ToggleGroup, ToggleGroupItem } from './ui/base-toggle-group';
@@ -117,6 +122,23 @@ export const FeedbackForm = ({
     disabled: form.formState.isSubmitting,
   });
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const sendFailure = form.formState.errors.root?.message ?? null;
+  useFailureToast(successToast ? sendFailure : null, 'inline', { closeWhenCleared: true });
+  useEffect(() => {
+    if (sendFailure !== null) formRef.current?.scrollIntoView({ block: 'end' });
+  }, [sendFailure]);
+  const emailInstead = t`You can also email it to ${SUPPORT_EMAIL}.`;
+
+  const showSendFailed = (title: string) => {
+    const element = formRef.current;
+    if (element === null || element.closest('[data-closed]') !== null) {
+      toast.show({ title, description: emailInstead, tone: 'error' });
+      return;
+    }
+    form.setError('root', { message: title });
+  };
+
   const onSubmit = async (data: z.infer<typeof schema>) => {
     try {
       const email = accountEmail ?? (data.shareEmail && data.email ? data.email : undefined);
@@ -146,24 +168,15 @@ export const FeedbackForm = ({
         return;
       }
       if (result.reason === 'unavailable') {
-        toast.show({
-          title: t`Feedback isn't available right now. Please try again later.`,
-          tone: 'error',
-        });
+        showSendFailed(t`Feedback isn't available right now. Please try again later.`);
         return;
       }
-      toast.show({
-        title: t`Something went wrong sending your feedback. Please try again.`,
-        tone: 'error',
-      });
+      showSendFailed(t`Something went wrong sending your feedback. Please try again.`);
     } catch (err) {
       console.warn(
         `[feedback] action=submit result=unexpected-error message=${err instanceof Error ? err.message : String(err)}`,
       );
-      toast.show({
-        title: t`Something went wrong sending your feedback. Please try again.`,
-        tone: 'error',
-      });
+      showSendFailed(t`Something went wrong sending your feedback. Please try again.`);
     }
   };
 
@@ -197,104 +210,122 @@ export const FeedbackForm = ({
     />
   );
 
+  const Fields = compact ? 'div' : DialogBody;
+
   return (
     <form
-      onSubmit={form.handleSubmit(onSubmit)}
+      ref={formRef}
+      onSubmit={(event) => form.handleSubmit(onSubmit)(event)}
       onPaste={attachmentIntake.onPaste}
       noValidate
-      className={compact ? 'flex flex-col gap-5' : 'space-y-5'}
+      className="flex min-h-0 scroll-mb-3 flex-col gap-5"
     >
-      {compact ? <div className="flex flex-col gap-2">{ratingSection}</div> : ratingSection}
-      {showBeyondRating && (
-        <>
-          <div className={compact ? 'space-y-5' : 'space-y-3'}>
-            {rating === 'negative' && (
-              <Controller
-                control={form.control}
-                name="reasons"
-                render={({ field }) => (
-                  <Field className="gap-2">
-                    <FieldLabel id={reasonsLabelId} className="leading-none">
-                      <Trans>What got in the way?</Trans>
-                    </FieldLabel>
-                    <ToggleGroup
-                      aria-labelledby={reasonsLabelId}
-                      multiple
-                      variant="outline"
-                      spacing={2}
-                      value={field.value}
-                      onValueChange={(value) => field.onChange(value)}
-                      className="w-full flex-wrap justify-start"
-                    >
-                      {REASONS.map((reason) => (
-                        <ToggleGroupItem
-                          key={reason.value}
-                          value={reason.value}
-                          className={cn(pillClassName, compact && 'text-1sm')}
-                        >
-                          {t(reason.label)}
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-                  </Field>
-                )}
-              />
-            )}
-
-            <Controller
-              control={form.control}
-              name="message"
-              render={({ field }) => (
-                <ImageAttachmentTextarea
-                  {...field}
-                  intake={attachmentIntake}
-                  error={attachmentsError?.message ?? null}
-                  placeholder={t`Tell us more (optional)`}
-                  className={compact ? 'min-h-16' : 'min-h-20'}
-                />
-              )}
-            />
-          </div>
-          {accountEmail === null && (
-            <div className="space-y-2">
-              <Controller
-                control={form.control}
-                name="shareEmail"
-                render={({ field }) => (
-                  <Field className="flex-row items-center gap-2">
-                    <Checkbox
-                      checked={field.value}
-                      onCheckedChange={(checked) => field.onChange(checked === true)}
-                    />
-                    <FieldLabel className="font-normal leading-none">
-                      <Trans>Share your email for followups</Trans>
-                    </FieldLabel>
-                  </Field>
-                )}
-              />
-
-              {shareEmail && (
+      <Fields className="space-y-5">
+        {compact ? <div className="flex flex-col gap-2">{ratingSection}</div> : ratingSection}
+        {showBeyondRating && (
+          <>
+            <div className={compact ? 'space-y-5' : 'space-y-3'}>
+              {rating === 'negative' && (
                 <Controller
                   control={form.control}
-                  name="email"
-                  render={({ field, fieldState }) => (
-                    <Field invalid={fieldState.invalid} className="gap-2">
-                      <Input
-                        {...field}
-                        type="email"
-                        aria-label={t`Email address`}
-                        placeholder={t`you@company.com`}
-                      />
-                      {fieldState.invalid ? (
-                        <FieldError match>{fieldState.error?.message}</FieldError>
-                      ) : null}
+                  name="reasons"
+                  render={({ field }) => (
+                    <Field className="gap-2">
+                      <FieldLabel id={reasonsLabelId} className="leading-none">
+                        <Trans>What got in the way?</Trans>
+                      </FieldLabel>
+                      <ToggleGroup
+                        aria-labelledby={reasonsLabelId}
+                        multiple
+                        variant="outline"
+                        spacing={2}
+                        value={field.value}
+                        onValueChange={(value) => field.onChange(value)}
+                        className="w-full flex-wrap justify-start"
+                      >
+                        {REASONS.map((reason) => (
+                          <ToggleGroupItem
+                            key={reason.value}
+                            value={reason.value}
+                            className={cn(pillClassName, compact && 'text-1sm')}
+                          >
+                            {t(reason.label)}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
                     </Field>
                   )}
                 />
               )}
-            </div>
-          )}
 
+              <Controller
+                control={form.control}
+                name="message"
+                render={({ field }) => (
+                  <ImageAttachmentTextarea
+                    {...field}
+                    intake={attachmentIntake}
+                    error={attachmentsError?.message ?? null}
+                    placeholder={t`Tell us more (optional)`}
+                    className={compact ? 'min-h-16' : 'min-h-20'}
+                  />
+                )}
+              />
+            </div>
+            {accountEmail === null && (
+              <div className="space-y-2">
+                <Controller
+                  control={form.control}
+                  name="shareEmail"
+                  render={({ field }) => (
+                    <Field className="flex-row items-center gap-2">
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={(checked) => field.onChange(checked === true)}
+                      />
+                      <FieldLabel className="font-normal leading-none">
+                        <Trans>Share your email for followups</Trans>
+                      </FieldLabel>
+                    </Field>
+                  )}
+                />
+
+                {shareEmail && (
+                  <Controller
+                    control={form.control}
+                    name="email"
+                    render={({ field, fieldState }) => (
+                      <Field invalid={fieldState.invalid} className="gap-2">
+                        <Input
+                          {...field}
+                          type="email"
+                          aria-label={t`Email address`}
+                          placeholder={t`you@company.com`}
+                        />
+                        {fieldState.invalid ? (
+                          <FieldError match>{fieldState.error?.message}</FieldError>
+                        ) : null}
+                      </Field>
+                    )}
+                  />
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </Fields>
+      {showBeyondRating && (
+        <>
+          {sendFailure !== null && (
+            <DialogFailureMessage>
+              <Alert variant="destructive" className={compact ? 'text-1sm' : undefined}>
+                <AlertTitle>{sendFailure}</AlertTitle>
+                <AlertDescription className={cn('wrap-anywhere', compact && 'text-1sm')}>
+                  {emailInstead}
+                </AlertDescription>
+              </Alert>
+            </DialogFailureMessage>
+          )}
           <div className="flex justify-end">
             <Button
               type="submit"

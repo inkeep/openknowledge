@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import type { StoredItem } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
@@ -20,6 +21,7 @@ import { GITHUB_REPO_URL } from '@/lib/social-links';
 import { applyTheme, THEMES } from '../../tests/foundation/color-contrast.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { rgba } from '../../tests/foundation/theme-contrast.test-helper';
 import { CornerCardStack } from './CornerCardStack';
 import { NudgeCard, THANKS_AUTO_CLOSE_MS } from './NudgeCard';
@@ -207,7 +209,7 @@ describe('sending feedback from the card', () => {
     },
   );
 
-  test('a failed send keeps the rating and the draft and asks the person to try again', async () => {
+  test('a failed send keeps the rating and the draft and says in the card what to do, with no notice beside it', async () => {
     answerRequests(() => new Response(null, { status: 500 }));
     const device = signedOutDeviceWhere('feedback');
     renderWithSeenTimerParked(device);
@@ -216,15 +218,41 @@ describe('sending feedback from the card', () => {
     await feedback.getByRole('button', { name: 'Send' }).click();
 
     await expect
-      .element(
-        page.getByRole('dialog', {
-          name: 'Something went wrong sending your feedback. Please try again.',
-        }),
-      )
-      .toBeVisible();
+      .element(feedback.getByRole('alert'))
+      .toMatchTextContent('You can also email it to support@openknowledge.com.');
+    await expect.element(feedback.getByRole('button', { name: 'Copy message' })).toBeVisible();
+    expect(await noticeTitlesUntilNow()).toEqual([]);
     await expect.element(feedback.getByRole('radio', { name: 'Not great' })).toBeChecked();
     await expect.element(feedback.getByRole('textbox')).toHaveValue('the sync felt slow');
     expect(device.doneAt()).toBeNull();
+  });
+
+  describe('on a phone', () => {
+    withAppStylesheet();
+
+    test('a failed send brings what to do and Send into view with everything in the card open', async () => {
+      await page.viewport(320, 568);
+      answerRequests(() => new Response(null, { status: 429 }));
+      renderWithSeenTimerParked(signedOutDeviceWhere('feedback'));
+      await feedback.getByRole('radio', { name: 'Not great' }).click();
+      await feedback.getByRole('textbox').fill('the sync felt slow');
+      await feedback.getByRole('checkbox').click();
+      await feedback.getByPlaceholder('you@company.com').fill('reader@example.test');
+      await feedback.getByRole('button', { name: 'Send' }).click();
+
+      const alert = feedback.getByRole('alert');
+      await expect.element(alert).toBeVisible();
+      const send = feedback.getByRole('button', { name: 'Send' });
+      await expect
+        .poll(() => {
+          const card = feedback.element().getBoundingClientRect();
+          return {
+            alert: alert.element().getBoundingClientRect().top >= card.top,
+            send: send.element().getBoundingClientRect().bottom <= card.bottom,
+          };
+        })
+        .toEqual({ alert: true, send: true });
+    });
   });
 
   test('that finishes after the checklist set the card aside still counts the card as done', async () => {

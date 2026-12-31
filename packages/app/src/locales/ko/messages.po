@@ -19904,6 +19904,9 @@ msgstr "아직 제품 업데이트를 구독하지 않았습니다. 구독하려
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "<0>{cliCommand} bug-report</0>를 사용해 터미널에서 만들 수도 있습니다."
 
+msgid "You can also email it to {SUPPORT_EMAIL}."
+msgstr "피드백을 이메일로 {SUPPORT_EMAIL}에 보낼 수도 있습니다."
+
 msgid "You can attach up to {MAX_ATTACHMENTS} images."
 msgstr "{MAX_ATTACHMENTS}개 이미지를 첨부할 수 있습니다."
 
