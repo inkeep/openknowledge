@@ -4,10 +4,10 @@ import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BRAIN_SERVER } from '@/cloud-web/desktop-window/brain-server-stand-in.test-helper';
 import { getEditorForDoc } from '@/editor/active-editor';
-import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
-import { eventually } from './file-tree-window.test-helper';
+import { eventually, treeRow } from './file-tree-window.test-helper';
 
 const safetyCopies = vi.hoisted(() => ({ canBeSaved: Promise.resolve(), letThemBeSaved() {} }));
 vi.mock('@/editor/recovered-edits', async (importOriginal) => {
@@ -261,3 +261,125 @@ test.each(
     ]);
   },
 );
+
+async function renameSleepingDraft(
+  options: Pick<Parameters<typeof openBrainWindow>[0], 'answerRequest' | 'documentOpened'>,
+) {
+  const { files, served } = await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['draft.md', 'home.md'],
+    documentText: (path) => (path === 'draft.md' ? 'Old plan' : 'Home screen'),
+    ...options,
+  });
+  served.stampsLineage = true;
+  await treeRow('draft.md').dblClick();
+  await expect.element(surface(EDITORS[0]).getByText('Old plan')).toBeVisible();
+  await treeRow('home.md').dblClick();
+  await expect.element(surface(EDITORS[0]).getByText('Home screen')).toBeVisible();
+
+  const id = files.idAt('draft.md');
+  const pool = window.__providerPool;
+  const draft = pool?.peek('draft.md');
+  if (!id || !pool || !draft) throw new Error('Draft must be open in the background');
+  pool.session.suspendSubscription(draft.provider);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  onTestFinished(() => visibility.mockRestore());
+  document.dispatchEvent(new Event('visibilitychange'));
+  const documents = `${BRAIN_SERVER}/v1/brains/local/documents`;
+  files.answer(new URL(`${documents}/${id}/move`), {
+    method: 'POST',
+    body: JSON.stringify({ path: 'proposal.md' }),
+  });
+  expect(files.idAt('proposal.md')).toBe(id);
+  return {
+    files,
+    served,
+    id,
+    documents,
+    tab: page.getByRole('button', { name: 'proposal.md', exact: true }).first(),
+    wake() {
+      emitDocumentsChanged();
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    saved: (pageId: string) => served.documents.get(pageId)?.getXmlFragment('default').toString(),
+  };
+}
+
+test('typing in Draft after a click while Files catches up goes to the replacement page', async () => {
+  const requested = Promise.withResolvers<void>();
+  const listing = Promise.withResolvers<void>();
+  onTestFinished(() => listing.resolve());
+  let hold = false;
+  const { files, id, documents, wake, tab, saved } = await renameSleepingDraft({
+    answerRequest(url, init, files) {
+      if (!hold || !url.pathname.endsWith('/files')) return undefined;
+      requested.resolve();
+      return listing.promise.then(
+        () => files.answer(url, init) ?? expect.unreachable('No file list'),
+      );
+    },
+  });
+  files.answer(new URL(documents), {
+    method: 'POST',
+    body: JSON.stringify({ path: 'draft.md', content: 'New plan' }),
+  });
+  const replacement = files.idAt('draft.md');
+  if (!replacement || replacement === id) throw new Error('Expected a new Draft');
+
+  hold = true;
+  wake();
+  await requested.promise;
+  await treeRow('draft.md').click();
+  await expect.poll(() => decodeURIComponent(location.hash)).toBe('#/draft.md');
+  hold = false;
+  listing.resolve();
+  await expect.element(tab).toBeVisible();
+  await surface(EDITORS[0])
+    .getByText(/^(Old|New) plan$/)
+    .click();
+  await userEvent.keyboard(`${LINE_END} for May`);
+
+  const pages = { proposal: saved(id), draft: saved(replacement) };
+  expect(
+    pages,
+    `Saved pages\n${JSON.stringify(pages)}\nRun from public/openknowledge\ncorepack pnpm --dir packages/app run test:browser caret-after-rename.browser.test.tsx -t "typing in Draft"`,
+  ).toEqual({
+    proposal: '<paragraph>Old plan</paragraph>',
+    draft: '<paragraph>New plan for May</paragraph>',
+  });
+});
+
+test('the first click on a renamed background page takes the whole sentence', async () => {
+  const opened = Promise.withResolvers<void>();
+  const sync = Promise.withResolvers<void>();
+  onTestFinished(() => sync.resolve());
+  const { served, id, wake, tab, saved } = await renameSleepingDraft({
+    documentOpened(path) {
+      if (path !== 'proposal.md') return;
+      opened.resolve();
+      return sync.promise;
+    },
+  });
+  served.documents.get(id)?.destroy();
+  served.documents.delete(id);
+  wake();
+  await tab.click();
+  await opened.promise;
+
+  const loading = page.getByRole('status', { name: 'Loading document' });
+  const words = page.getByText('Old plan', { exact: true });
+  await expect.element(loading.or(words).first()).toBeVisible();
+  if (loading.query()) sync.resolve();
+  await expect.element(words).toBeVisible();
+  await words.click({ force: true });
+  await userEvent.keyboard(`${LINE_END}. We leave tomorrow.`);
+  sync.resolve();
+  await expect.element(surface(EDITORS[0]).getByText(/Old plan/)).toBeVisible();
+
+  const written = saved(id);
+  expect(
+    written,
+    `Saved page\n${written}\nRun from public/openknowledge\ncorepack pnpm --dir packages/app run test:browser caret-after-rename.browser.test.tsx -t "the first click on a renamed"`,
+  ).toBe('<paragraph>Old plan. We leave tomorrow.</paragraph>');
+});

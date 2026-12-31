@@ -30,6 +30,12 @@ test.each([
     keys: '{Delete>6/}x',
   },
   {
+    what: 'a table, press by press, at the end of the first tab',
+    source: tabs(`Pack\n\n${TABLE}`, 'Drive', 'Swim'),
+    gone: TABLE,
+    keys: '{Delete}{Delete}{Delete}x',
+  },
+  {
     what: 'an empty line at the end of a tab in the middle',
     source: tabs('Drive', 'Pack', 'Swim'),
     open: 'Day 2',

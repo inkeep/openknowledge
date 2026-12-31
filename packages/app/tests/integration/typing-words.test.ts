@@ -3,7 +3,12 @@ import { redo, undo } from '@tiptap/y-tiptap';
 import { assert, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { checkWords } from '../../../../test-support/kept-words.test-helper.ts';
+import { composeAndWriteRawBody } from '../../../server/src/bridge-intake.ts';
+import { mdManager } from '../../../server/src/md-manager.ts';
+import { settlePendingFragmentForPublication } from '../../../server/src/server-observers.ts';
+import { withLiveAgentClientId } from '../../../server/src/storage/live-agent-client-id.ts';
 import { markdownChanges, regionsOf, SourceText } from '../../src/components/text-source-collab';
+import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
 import { openPage, pageEditor } from './word-edits.test-helper.ts';
 
 const pageWords =
@@ -88,7 +93,11 @@ function sentence(text: string, { size, finish }: Story, prepend = false) {
   return prepend ? `${message} ` : ` ${message}`;
 }
 
-function connect(server: Y.Doc, client: Y.Doc, { travelMs, batchMs }: Story) {
+function connect(
+  server: Y.Doc,
+  client: Y.Doc,
+  { travelMs, batchMs }: Pick<Story, 'travelMs' | 'batchMs'>,
+) {
   const sender = { source: 'connection', connection: {} };
   server.on('update', (update: Uint8Array, origin: unknown) => {
     if (origin !== sender) setTimeout(() => Y.applyUpdate(client, update, 'remote'), travelMs);
@@ -221,4 +230,243 @@ test.each(stories)('story $id keeps every word in a $block, $carets, $finish', a
     [initial, page, markdown].join(' '),
     'app run test:integration typing-words.test.ts',
   );
+});
+
+const listNetwork = { travelMs: 50, batchMs: 125 };
+const listRun = 'app run test:integration typing-words.test.ts';
+
+function listReport(id: number, saved: string) {
+  return `Saved:\n${saved}\nRun corepack pnpm --dir packages/${listRun} -t 'story ${id} '`;
+}
+
+function pressEnter({ editor }: ReturnType<typeof pageEditor>) {
+  const event = { key: 'Enter' } as KeyboardEvent;
+  assert(
+    editor.state.plugins.some((plugin) =>
+      plugin.props.handleKeyDown?.call(plugin, editor.view, event),
+    ),
+  );
+  vi.advanceTimersByTime(90);
+}
+
+function settle(server: Y.Doc) {
+  vi.runAllTimers();
+  vi.advanceTimersByTime(5000);
+  settlePendingFragmentForPublication(server);
+  vi.runAllTimers();
+}
+
+function agentEdit(server: Y.Doc, from: string, to: string) {
+  const text = server.getText('source').toString();
+  assert(text.includes(from));
+  const next = text.replace(from, to);
+  server.transact(
+    () => withLiveAgentClientId(server, () => composeAndWriteRawBody(server, next, 'agent')),
+    {
+      source: 'local',
+      skipStoreHooks: false,
+      context: { origin: 'agent-write', paired: true, session_id: 's' },
+    },
+  );
+}
+
+const table = '| Altex | Blauex |\n| --- | --- |\n| Clarex | Dorfex |\n';
+
+type Layout = 'a gap' | 'touching lists' | 'a table above the gap' | 'a table below the gap';
+
+async function lists(seed: number, nested: boolean, shape: Layout) {
+  const outer = nested ? '- [ ] ' : '- ';
+  const inner = nested ? '  - [ ] ' : '- ';
+  const trailing = shape === 'a table below the gap';
+  const initial = [
+    '# Orchard',
+    '',
+    'North morning rests.',
+    '',
+    `${outer}Aspen rye`,
+    `${outer}Cedar oat`,
+    `${inner}Clover wheat`,
+    `${inner}Maple corn`,
+    `${inner}Birch hay`,
+    ...(shape === 'touching lists' ? ['', 'Divider', ''] : []),
+    `${outer}Peach fig`,
+    `${outer}Plum kiwi`,
+    `${outer}Pear lime`,
+    ...(trailing ? [`${inner}Hazel nut`] : []),
+    '',
+    'South evening falls.',
+    '',
+  ].join('\n');
+  const { server, replica, reopen } = await openPage(seed, initial);
+  const page = replica(Y.encodeStateAsUpdate(server));
+  const writer = pageEditor(page);
+  const { editor, endOf } = writer;
+  const sent = connect(server, page, listNetwork);
+  const position = (label: string) => editor.state.doc.resolve(endOf(label));
+  if (shape === 'touching lists') {
+    const divider = position('Divider');
+    editor.view.dispatch(editor.state.tr.delete(divider.before(), divider.after()));
+  } else {
+    editor.commands.setTextSelection(endOf('hay'));
+    for (let i = 0; i < (nested ? 3 : 2); i++) pressEnter(writer);
+  }
+  settle(server);
+  let expected = initial.replace('\nDivider\n', '\n');
+  if (shape === 'a table above the gap' || trailing) {
+    const owner = trailing ? 'Pear' : 'Cedar';
+    const at = position(owner).end(-1);
+    const node = editor.schema.nodeFromJSON(mdManager.parse(table)).child(0);
+    const tr = editor.state.tr.insert(at, node).setMeta('paste', true);
+    if (trailing) tr.insert(at + node.nodeSize, editor.schema.nodes.paragraph.create());
+    editor.view.dispatch(tr);
+    settle(server);
+    const parent = position(owner).node(-1);
+    expect(parent.child(parent.childCount - (trailing ? 2 : 1)).type.name).toBe('table');
+    if (trailing) expect(parent.lastChild?.eq(editor.schema.nodes.paragraph.create())).toBe(true);
+    expected += table;
+  }
+  const top = position('Birch').index(0);
+  const bottom = position('Peach').index(0);
+  expect(position('Birch').depth).toBe(nested ? 5 : 3);
+  expect(bottom - top).toBe(shape === 'touching lists' ? 1 : 2);
+  if (shape !== 'touching lists')
+    expect(editor.state.doc.child(top + 1).eq(editor.schema.nodes.paragraph.create())).toBe(true);
+  return { server, replica, reopen, sent, editor, endOf, expected, inner, outer };
+}
+
+function listStory(
+  seed: number,
+  shape: Layout,
+  nested: boolean,
+  item: string,
+  edit: 'an agent writes' | 'Markdown changes' | 'a bullet is added' | 'a bullet is removed',
+  delayMs: number,
+) {
+  return { id: 200 + seed, seed, shape, nested, item, edit, delayMs };
+}
+
+const listStories = [
+  listStory(1, 'a gap', false, 'Maple corn', 'an agent writes', 1040),
+  listStory(12, 'a gap', true, 'Plum kiwi', 'Markdown changes', 1183),
+  listStory(14, 'a gap', true, 'Maple corn', 'a bullet is added', 759),
+  listStory(26, 'touching lists', true, 'Maple corn', 'an agent writes', 1515),
+  listStory(33, 'touching lists', false, 'Birch hay', 'Markdown changes', 856),
+  listStory(41, 'touching lists', false, 'Plum kiwi', 'a bullet is added', 810),
+  listStory(46, 'touching lists', true, 'Birch hay', 'a bullet is removed', 575),
+  listStory(50, 'a table above the gap', true, 'Maple corn', 'an agent writes', 1377),
+  listStory(56, 'a table above the gap', true, 'Maple corn', 'Markdown changes', 1755),
+] as const;
+
+test.each(listStories)(
+  'story $id keeps the sentence after "$item" beside $shape when $edit',
+  async ({ id, seed, shape, nested, item, edit, delayMs }) => {
+    const { server, replica, reopen, sent, editor, endOf, expected, inner, outer } = await lists(
+      seed,
+      nested,
+      shape,
+    );
+    const sentence = 'amber apple black birch bread bride brick brook';
+    const before = server.getText('source').toString();
+    const peer = edit === 'Markdown changes' ? replica(Y.encodeStateAsUpdate(server)) : undefined;
+    const peerSent = peer && connect(server, peer, listNetwork);
+    editor.commands.setTextSelection(endOf(item));
+    for (const [i, letter] of [...` ${sentence}`].entries())
+      setTimeout(() => editor.view.dispatch(editor.state.tr.insertText(letter)), i * 60);
+    vi.advanceTimersByTime(delayMs);
+    let from = 'morning',
+      to = 'sunrise';
+    if (peer) {
+      const text = peer.getText('source');
+      const at = text.toString().indexOf(from);
+      assert(at >= 0);
+      peer.transact(() => {
+        text.delete(at, from.length);
+        text.insert(at, to);
+      });
+    } else {
+      if (edit === 'a bullet is added' || edit === 'a bullet is removed') {
+        from = `${inner}Clover wheat\n`;
+        to = edit === 'a bullet is added' ? `${inner}Linden dew\n${from}` : '';
+      }
+      agentEdit(server, from, to);
+    }
+    settle(server);
+    sent();
+    peerSent?.();
+    const saved = await reopen();
+    const line = `${item === 'Plum kiwi' ? outer : inner}${item} ${sentence}`;
+    checkWords(
+      id,
+      [before, edit, from, to, line].join('\n'),
+      saved,
+      `${expected.replace(from, to)} ${sentence}`,
+      listRun,
+    );
+    expect(saved.split('\n'), listReport(id, saved)).toContain(line);
+    if (!to.includes(from)) expect(saved, listReport(id, saved)).not.toContain(from.trim());
+  },
+);
+
+test('story 276 keeps the word below the gap without adding blank lines after a table', async () => {
+  const { server, reopen, sent, editor, endOf, expected, outer } = await lists(
+    76,
+    true,
+    'a table below the gap',
+  );
+  const before = server.getText('source').toString();
+  editor.commands.setTextSelection(endOf('kiwi'));
+  let old = 'morning';
+  for (const [i, letter] of [...'watermelon'].entries()) {
+    editor.view.dispatch(editor.state.tr.insertText(i ? letter : ` ${letter}`));
+    settle(server);
+    const next = `weather${i + 1}x`;
+    agentEdit(server, old, next);
+    settle(server);
+    old = next;
+  }
+  sent();
+  const saved = await reopen();
+  const line = `${outer}Plum kiwi watermelon`;
+  checkWords(276, before + line, saved, `${expected.replace('morning', old)} watermelon`, listRun);
+  expect(saved.split('\n'), listReport(276, saved)).toContain(line);
+  const blanks = (text: string) => text.split('\n').filter((line) => !line.trim()).length;
+  expect(blanks(saved), listReport(276, saved)).toBeLessThanOrEqual(blanks(before));
+});
+
+test('story 281 keeps both tables pasted above a break when an agent edits the first line', async () => {
+  const initial = 'North morning\n\n- [ ] Cedar\n  - [ ] Maple\n  - [ ] Birch\n- [ ] Peach\n';
+  const { server, replica, reopen } = await openPage(50, initial);
+  const page = replica(Y.encodeStateAsUpdate(server));
+  const writer = pageEditor(page);
+  const { editor, endOf } = writer;
+  const sent = connect(server, page, { travelMs: 100, batchMs: 125 });
+  editor.commands.setTextSelection(endOf('Birch'));
+  for (let i = 0; i < 3; i++) pressEnter(writer);
+  vi.runAllTimers();
+  const paste = createHandlePaste({ mdManager });
+  function insert(markdown: string) {
+    editor.commands.setTextSelection(endOf('Birch'));
+    const event = {
+      clipboardData: {
+        types: ['text/plain'],
+        getData: (type: string) => (type === 'text/plain' ? markdown : ''),
+      },
+    } as unknown as ClipboardEvent;
+    assert(paste(editor.view, event, undefined));
+  }
+  const fruit = '| Fruit | Colour |\n| --- | --- |\n| Plum | Purple |\n';
+  insert(table);
+  settle(server);
+  expect(server.getText('source').toString()).toContain('Dorfex');
+  insert(fruit);
+  expect(editor.getText()).toContain('Purple');
+  vi.advanceTimersByTime(80);
+  agentEdit(server, 'morning', 'sunrise');
+  vi.runAllTimers();
+  sent();
+  const saved = await reopen();
+  const expected = initial.replace('morning', 'sunrise') + fruit + table;
+  checkWords(281, initial + table + fruit, saved, expected, listRun);
+  expect(saved, listReport(281, saved)).toContain('  | Plum | Purple |\n\n  | Altex | Blauex |');
+  expect(saved, listReport(281, saved)).toContain('  | Clarex | Dorfex |\n\n\n- [ ] Peach');
 });

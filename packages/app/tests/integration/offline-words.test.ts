@@ -139,3 +139,23 @@ test.each(stories)(
     expect(cached).toBe(disconnectSeconds === 2 ? initial : change);
   },
 );
+
+test('story 26 keeps the exclamation mark typed offline after a colleague makes a list', async () => {
+  const { server, replica, reopen } = await openPage(26, initial);
+  const list = initial.replace('silver', '- silver');
+  const page = replica(await cachedCopy(server, 12, list));
+  const { editor, endOf } = pageEditor(page);
+  editor.commands.setTextSelection(endOf('river'));
+  editor.view.dispatch(editor.state.tr.insertText('!'));
+  expect(editor.getText()).toContain('silver river! bends');
+
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(page, Y.encodeStateVector(server)), {
+    source: 'connection',
+    connection: {},
+  });
+  const saved = await reopen();
+  expect(
+    saved,
+    `Saved:\n${saved}\nRun corepack pnpm --dir packages/app run test:integration offline-words.test.ts -t 'story 26 '`,
+  ).toBe(list.replace('river', 'river!'));
+});
