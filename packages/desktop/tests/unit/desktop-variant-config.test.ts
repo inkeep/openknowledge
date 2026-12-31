@@ -1,6 +1,14 @@
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -472,7 +480,7 @@ describe('desktop variant builder config', () => {
       expect(check).toContain('!insertmacro IS_POWERSHELL_AVAILABLE');
       expect(check).toMatch(/\$0 == 0\s+!insertmacro _CHECK_APP_RUNNING/);
       expect(check).not.toContain('Abort "$(appCannotBeClosed)"');
-      expect(check).toMatch(/Pop \$R0\s+\$\{if\} \$R0 != 2\s+\$\{ExitDo\}/);
+      expect(check).toMatch(/Pop \$R0\s+\$\{if\} \$R0 != 2\s[\s\S]*?!endif\s+\$\{ExitDo\}/);
       expect(check).toContain('$$apps = @(Get-CimInstance -ClassName Win32_Process');
       expect(check).toContain('if ($$apps.Count -gt 0) { exit 2 }; exit 0');
       expect(check).toContain('$$_.ProcessId -ne $pid');
@@ -572,6 +580,48 @@ describe('desktop variant builder config', () => {
       expect(sibling.child.exitCode).toBeNull();
     },
     120_000,
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'nobody can start the old app while Setup holds it, and Setup can still move it away',
+    async ({ task }) => {
+      const nsis = readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8');
+      const hold = nsis.match(
+        /kernel32::CreateFileW\(w "[^"]+", i (\w+), i (\w+), p 0, i (\w+), i (\w+), p 0\)/,
+      );
+      expect.assert(hold);
+      const [access, share, creation, flags] = hold.slice(1).map(Number);
+      const scratch = mkdtempSync(join(tmpdir(), 'ok-setup-hold-'));
+      const [app, moved] = ['app.exe', 'moved.exe'].map((name) => join(scratch, name));
+      copyFileSync(process.execPath, app);
+      const setup = spawn(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-C',
+          `Add-Type -Namespace Setup -Name Kernel -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);'; for ($try = 1; $try -le 10; $try++) { $held = [Setup.Kernel]::CreateFileW($env:OK_HELD_APP, ${access}, ${share}, 0, ${creation}, ${flags}, 0).ToInt64(); if ($held -gt 0) { break }; Start-Sleep -Milliseconds 100 }; $held; $null = [Console]::In.ReadLine()`,
+        ],
+        { env: { ...process.env, OK_HELD_APP: app } },
+      );
+      const setupEnded = once(setup, 'exit');
+      onTestFinished(async () => {
+        setup.stdin.end();
+        await setupEnded;
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
+      });
+      const start = (executable: string) =>
+        spawnSync(executable, ['-e', 'process.exit(7)'], { timeout: task.timeout / 4 });
+
+      const [handle] = await once(setup.stdout, 'data');
+      expect(Number(String(handle))).toBeGreaterThan(0);
+      expect(start(app).error).toMatchObject({ code: 'EBUSY' });
+      renameSync(app, moved);
+      setup.stdin.end('\n');
+      await setupEnded;
+      expect(start(moved).status).toBe(7);
+    },
+    60_000,
   );
 
   test.each(['stable', 'beta', 'cloud', 'oss'] as const)(

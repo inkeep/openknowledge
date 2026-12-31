@@ -42,6 +42,50 @@ ManifestDPIAware true
 Var pid
 Var setupPid
 Var reopenApp
+!ifndef BUILD_UNINSTALLER
+  Var heldApp
+
+  !macro holdApp
+    ${if} $heldApp == ""
+      StrCpy $heldApp 0
+      FileOpen $5 "$PLUGINSDIR\same-drive" w
+      FileClose $5
+      System::Call 'kernel32::MoveFileExW(w "$PLUGINSDIR\same-drive", w "$INSTDIR\same-drive", i 1) i.r5'
+      ${if} $5 != 0
+        Delete "$INSTDIR\same-drive"
+        StrCpy $heldApp -1
+      ${endIf}
+    ${endIf}
+    ${For} $R5 1 10
+      ${if} $heldApp >= 0
+        ${Break}
+      ${endIf}
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 0x80000000, i 4, p 0, i 3, i 0, p 0) p.s'
+      Pop $heldApp
+      Sleep 100
+    ${Next}
+  !macroend
+
+  !macro releaseApp
+    ${if} $heldApp > 0
+      System::Call 'kernel32::CloseHandle(p $heldApp)'
+      StrCpy $heldApp -1
+    ${endIf}
+  !macroend
+
+  ; UPSTREAM(electron-builder@26.16.1): replaces the result check of handleUninstallResult (installUtil.nsh)
+  !macro customUnInstallCheck
+    ${if} ${errors}
+      StrCpy $R0 0
+    ${endIf}
+    !insertmacro releaseApp
+    ${if} $R0 != 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+      SetErrorLevel 2
+      Quit
+    ${endIf}
+  !macroend
+!endif
 
 !macro customCheckAppRunning
   ${if} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
@@ -73,9 +117,20 @@ Var reopenApp
         nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; if ($$apps.Count -gt 0) { exit 2 }; exit 0"`
         Pop $R0
         ${if} $R0 != 2
+          !ifndef BUILD_UNINSTALLER
+            ${if} $heldApp <= 0
+              !insertmacro holdApp
+              ${if} $heldApp > 0
+                ${Continue}
+              ${endIf}
+            ${endIf}
+          !endif
           ${ExitDo}
         ${endIf}
         ${if} $R1 > 2
+          !ifndef BUILD_UNINSTALLER
+            !insertmacro releaseApp
+          !endif
           MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY +2
           Quit
           StrCpy $R1 0
@@ -85,16 +140,22 @@ Var reopenApp
           ${if} ${isUpdated}
             Sleep 1000
           ${else}
+            !ifndef BUILD_UNINSTALLER
+              !insertmacro releaseApp
+            !endif
             MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
             Quit
           ${endIf}
           DetailPrint "$(appClosing)"
           StrCpy $R4 ""
         ${else}
+          !ifndef BUILD_UNINSTALLER
+            !insertmacro holdApp
+          !endif
           Sleep 1000
           StrCpy $R4 "-Force"
         ${endIf}
-        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { if ($$_.Path -eq ($$root + '${APP_EXECUTABLE_FILENAME}') -and $$_.CommandLine -and $$_.CommandLine.Trim().Trim([char]34) -eq $$_.Path -and $$_.ProcessId -ne (Get-CimInstance Win32_Process -Filter 'ProcessId=$setupPid' -ErrorAction SilentlyContinue).ParentProcessId) { $$reopen = $$true }; Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }; if ($$reopen) { exit 3 }"`
+        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { if ($$_.Path -eq ($$root + '${APP_EXECUTABLE_FILENAME}') -and $$_.CommandLine -and $$_.CommandLine.Trim().Trim([char]34) -eq $$_.Path -and $$_.ProcessId -ne (Get-CimInstance Win32_Process -Filter 'ProcessId=$setupPid' -ErrorAction SilentlyContinue).ParentProcessId) { $$reopen = $$true }; Stop-Process -InputObject $$app $R4 -PassThru -ErrorAction SilentlyContinue } } | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; if ($$reopen) { exit 3 }"`
         Pop $R0
         ${if} $R0 == 3
           System::Call 'kernel32::SetEvent(p $reopenApp)'
