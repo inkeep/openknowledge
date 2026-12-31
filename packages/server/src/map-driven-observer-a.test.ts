@@ -1189,28 +1189,35 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     ['an HTML comment on lines of its own', '<!--\nTrailhead\n-->', '<!--\nTrailhead\n\nMaps\n-->'],
     ['an HTML comment on one line', '<!-- Trailhead -->', '<!--\nTrailhead\n\nMaps\n-->'],
     ['a note in bold on one line', '%% **Trailhead** %%', '%%\n**Trailhead**\n\nMaps\n%%'],
-  ])('a new line in %s stays there until words come', (_where, opened, written) => {
-    vi.stubEnv('NODE_ENV', 'production');
-    onTestFinished(() => {
-      vi.unstubAllEnvs();
-    });
-    const { doc, xmlFragment, ytext, cleanup } = observed(`${opened}\n\nReturn home.\n`);
-    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+  ])(
+    'a new line in %s stays there until words come, also when an agent writes elsewhere',
+    (_where, opened, written) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      const { doc, xmlFragment, ytext, cleanup } = observed(`${opened}\n\nReturn home.\n`);
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
 
-    splitBlock(EditorState.create({ doc: page, selection: endOfText(page, 'Trailhead') }), (tr) =>
-      doc.transact(() => {
-        updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
-      }, 'alice'),
-    );
-    expect(ytext.toString()).toBe(`${opened}\n\nReturn home.\n`);
-    const line = xmlTextContaining(xmlFragment, 'Trailhead').parent;
-    const added = line instanceof Y.XmlElement ? line.nextSibling : null;
-    if (!(added instanceof Y.XmlElement)) throw new Error('the new line is gone');
-    doc.transact(() => added.insert(0, [new Y.XmlText('Maps')]), 'alice');
+      splitBlock(EditorState.create({ doc: page, selection: endOfText(page, 'Trailhead') }), (tr) =>
+        doc.transact(() => {
+          updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
+        }, 'alice'),
+      );
+      expect(ytext.toString()).toBe(`${opened}\n\nReturn home.\n`);
+      doc.transact(
+        () => composeAndWriteRawBody(doc, ytext.toString().replace('home', 'soon'), 'agent'),
+        AGENT_WRITE_ORIGIN,
+      );
+      const line = xmlTextContaining(xmlFragment, 'Trailhead').parent;
+      const added = line instanceof Y.XmlElement ? line.nextSibling : null;
+      if (!(added instanceof Y.XmlElement)) throw new Error('the new line is gone');
+      doc.transact(() => added.insert(0, [new Y.XmlText('Maps')]), 'alice');
 
-    expect(ytext.toString()).toBe(`${written}\n\nReturn home.\n`);
-    cleanup();
-  });
+      expect(ytext.toString()).toBe(`${written}\n\nReturn soon.\n`);
+      cleanup();
+    },
+  );
 
   const colored = '<mark style="background: #FFF3A3A6;">early</mark>';
 

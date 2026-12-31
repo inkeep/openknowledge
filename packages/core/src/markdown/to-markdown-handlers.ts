@@ -149,6 +149,10 @@ function writeNote(
   return isBesidePercent || /%%|^%|%$/.test(own.slice(2, -2)) ? writeAs('html') : own;
 }
 
+function isOnlySpaces(node: Nodes): boolean {
+  return node.type === 'text' && /^ +$/.test(node.value);
+}
+
 function withoutLastEmptyLines(blocks: CommentBlockMdast['children']) {
   const last = blocks.findLastIndex(
     (block) => block.type !== 'paragraph' || block.children.length > 0,
@@ -874,6 +878,7 @@ export const toMarkdownHandlers = {
       info,
       (form) => (form === 'html' ? ' ' : ''),
       (form, before, close) => {
+        if (node.children.every(isOnlySpaces)) return '&#x20;';
         const after = closeContent(close, node, parent, state, info);
         const writeWords = () =>
           state.containerPhrasing(node as Parents, { ...info, before, after });

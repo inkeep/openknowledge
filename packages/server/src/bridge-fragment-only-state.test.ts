@@ -794,6 +794,117 @@ test('a space being typed on the first task below a break stays with that task',
   expect(plainTextsContaining(page.fragment, 'Fold')).toEqual(['Fold ']);
 });
 
+describe('an empty line that somebody has just opened', () => {
+  const withLineBelow = (block: PMNode, words: string): PMNode =>
+    block.isTextblock
+      ? block
+      : block.copy(
+          Fragment.from(
+            block.children.flatMap((child) =>
+              child.isTextblock && child.textContent === words
+                ? [child, emptyLine]
+                : [withLineBelow(child, words)],
+            ),
+          ),
+        );
+  const opened = (markdown: string, words = 'Rope') =>
+    seeded(withLineBelow(parse(markdown), words));
+
+  test.each([
+    ['a quote', '> Rope'],
+    ['a quote with more below', '> Rope\n>\n> Maps'],
+    ['a quote in a quote', '> > Rope'],
+    ['a quote in a list', '- Pack\n\n  > Rope'],
+    ['a note', '%%\nRope\n%%'],
+    ['a note with empty lines at its marks', '%%\n\nRope\n\n%%'],
+    ['an HTML comment', '<!--\nRope\n-->'],
+    ['a callout', '> [!NOTE]\n> Rope'],
+    ['a callout in a list', '- Pack\n\n  > [!TIP] Mind\n  > Rope'],
+  ])('stays in %s when other words change in the Markdown', (_where, block) => {
+    const page = opened(`Start\n\n${block}\n\nEnd\n`);
+    const before = page.projected().child(1).toString();
+
+    rederive(page, `The start\n\n${block}\n\nEnd\n`);
+
+    expect(page.projected().child(1).toString()).toBe(before);
+    expect(page.projected().child(0).textContent).toBe('The start');
+  });
+
+  test.each([
+    ['a paragraph comes right above its quote', 'Start\n\nNew\n\n> Rope\n\nEnd\n', 2],
+    ['a paragraph comes right below its quote', 'Start\n\n> Rope\n\nNew\n\nEnd\n', 1],
+    ['the words above it change', 'Start\n\n> Ropes\n\nEnd\n', 1],
+    ['the words above it become two paragraphs', 'Start\n\n> Red\n>\n> Rope 2\n\nEnd\n', 1],
+    ['its quote moves up', '> Rope\n\nStart\n\nEnd\n', 0],
+    ['its quote moves down', 'Start\n\nEnd\n\n> Rope\n', 2],
+    ['its words change below a new paragraph', 'Start\n\nNew\n\n> Ropes\n\nEnd\n', 2],
+    ['much comes above', `${'New\n\n'.repeat(70)}Start\n\n> Rope\n\nEnd\n`, 71],
+  ])('stays at the end of its quote when %s', (_what, markdown, at) => {
+    const page = opened('Start\n\n> Rope\n\nEnd\n');
+
+    rederive(page, markdown);
+
+    const { type, children } = page.projected().child(at);
+    expect(type.name).toBe('blockquote');
+    expect(children.map(({ childCount }) => childCount).indexOf(0)).toBe(children.length - 1);
+    expect(page.projected().textContent).toBe(parse(markdown).textContent);
+  });
+
+  test.each([
+    ['one comes at the end', '> Maps\n\n> Ropes for ten\n\nEnd\n\n> New\n', 1],
+    ['one comes right above', '> Maps\n\n> New\n\n> Ropes for ten\n\nEnd\n', 2],
+    ['one comes right below', '> Maps\n\n> Ropes for ten\n\n> New\n\nEnd\n', 1],
+    ['the one above goes', '> Ropes for ten\n\nEnd\n', 0],
+    ['one comes at the end and no word is left', '> Maps\n\n> Cords\n\nEnd\n\n> New\n', 1],
+  ])(
+    'stays with its quote when its words change and of the other quotes %s',
+    (_what, markdown, at) => {
+      const page = opened('> Maps\n\n> Rope for ten\n\nEnd\n', 'Rope for ten');
+
+      rederive(page, markdown);
+
+      const { children } = page.projected();
+      const holders = children.filter(({ lastChild }) => lastChild?.eq(emptyLine));
+      expect(holders.map((block) => children.indexOf(block))).toEqual([at]);
+      expect(page.projected().textContent).toBe(parse(markdown).textContent);
+    },
+  );
+
+  test.each([
+    ['a callout tag', '<Callout type="note">\n\nRope\n\n</Callout>'],
+    ['a tab', '<Tabs>\n<Tab title="Bags">\n\nRope\n\n</Tab>\n</Tabs>'],
+    ['a folded section', '<details>\n<summary>Bags</summary>\n\nRope\n\n</details>'],
+  ])('goes from %s, whose Markdown would get blank lines for it', (_where, block) => {
+    const page = opened(`Start\n\n${block}\n\nEnd\n`);
+
+    expectDerivedWins(page, rederive(page, `The start\n\n${block}\n\nEnd\n`));
+  });
+
+  test.each([
+    ['its quote goes', 'Start\n\nEnd\n'],
+    ['its quote becomes a list', 'Start\n\n- Rope\n\nEnd\n'],
+  ])('goes when %s', (_what, markdown) => {
+    const page = opened('Start\n\n> Rope\n\nEnd\n');
+
+    expectDerivedWins(page, rederive(page, markdown));
+  });
+
+  test('is taken out by Undo alone after somebody else wrote, beside a line that a third one opened', () => {
+    const page = opened('Start\n\n> Rope\n\nEnd\n');
+    const before = page.projected().child(1);
+    const history = new Y.UndoManager(page.fragment, { trackedOrigins: new Set(['me']) });
+    const quote = page.fragment.get(1) as Y.XmlElement;
+    page.doc.transact(() => quote.insert(quote.length, [new Y.XmlElement('paragraph')]), 'me');
+
+    rederive(page, 'The start\n\n> Rope\n\nEnd\n');
+    expect(page.projected().child(1).childCount).toBe(before.childCount + 1);
+    history.undo();
+
+    expect(page.projected().child(1).eq(before)).toBe(true);
+    expect(page.projected().child(0).textContent).toBe('The start');
+  });
+});
+
 describe('withPreservedFragmentOnlyState returns the derived node untouched', () => {
   test('when no paragraph or heading in the fragment ends in typed whitespace', () => {
     const session = seeded('- Bob: started\n- Carol: started\n');

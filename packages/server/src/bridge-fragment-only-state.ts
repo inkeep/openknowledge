@@ -910,6 +910,117 @@ function withPreservedTableState(
   });
 }
 
+const BLOCKS_WITH_AN_END: ReadonlySet<string> = new Set([
+  'blockquote',
+  'commentBlock',
+  'jsxComponent',
+]);
+
+function holdsOpenedLine(node: Y.XmlFragment | Y.XmlElement): boolean {
+  return node.toArray().some((block) => {
+    if (!(block instanceof Y.XmlElement)) return false;
+    const isOpened =
+      BLOCKS_WITH_AN_END.has(block.nodeName) &&
+      block.length > 1 &&
+      block.toArray().some((child) => child instanceof Y.XmlElement && isEmptyParagraph(child));
+    return isOpened || holdsOpenedLine(block);
+  });
+}
+
+const isWritten = (block: PMNode): boolean => !isEmptyLine(block);
+
+function holdsEmptyLine(node: PMNode): boolean {
+  return (
+    !node.isTextblock && node.children.some((child) => !isWritten(child) || holdsEmptyLine(child))
+  );
+}
+
+function writtenIn(node: PMNode): string {
+  const written = (block: PMNode): PMNode =>
+    holdsEmptyLine(block)
+      ? block.copy(Fragment.from(block.children.filter(isWritten).map(written)))
+      : block;
+  return JSON.stringify(written(node), (key, value) =>
+    key.startsWith('source') ? undefined : value,
+  );
+}
+
+function wordsOf(node: PMNode): string[] {
+  return node.textBetween(0, node.content.size, ' ').trim().split(/\s+/);
+}
+
+function sharesMostWords(left: PMNode, right: PMNode): boolean {
+  const words = wordsOf(left);
+  const others = new Set(wordsOf(right));
+  return words.filter((word) => others.has(word)).length * 2 >= words.length;
+}
+
+function partnersFor(own: readonly PMNode[], derived: PMNode[]): Map<PMNode, PMNode> {
+  const pairs = pairsInOrder(
+    own,
+    derived,
+    (left, right) =>
+      left.eq(right) || (holdsEmptyLine(left) && writtenIn(left) === writtenIn(right)),
+  );
+  for (const isPartner of [sharesMostWords, () => true]) {
+    const paired = new Set(pairs.values());
+    const more = pairsInOrder(own, derived, (left, right) =>
+      paired.has(left) || pairs.has(right)
+        ? pairs.get(right) === left
+        : left.type === right.type && isPartner(left, right),
+    );
+    for (const [block, partner] of more) pairs.set(block, partner);
+  }
+  const partners = new Map([...pairs].map(([block, partner]) => [partner, block]));
+  const changed = own.filter((block) => !partners.has(block));
+  const unpaired = derived.filter((block) => !pairs.has(block));
+  for (const type of new Set(changed.map((block) => block.type))) {
+    const before = changed.filter((block) => block.type === type);
+    const after = unpaired.filter((block) => block.type === type);
+    if (before.length !== after.length) continue;
+    for (const [i, block] of before.entries()) partners.set(block, after[i]);
+  }
+  return partners;
+}
+
+function placeOfLine(
+  line: number,
+  own: PMNode,
+  derived: PMNode,
+  partners: ReadonlyMap<PMNode, PMNode>,
+): number | undefined {
+  const above = own.children.slice(0, line).findLast(isWritten);
+  const below = own.children.slice(line).find(isWritten);
+  const partnerAbove = above && partners.get(above);
+  const partnerBelow = below && partners.get(below);
+  if (partnerAbove) return derived.children.indexOf(partnerAbove) + 1;
+  if (partnerBelow) return derived.children.indexOf(partnerBelow);
+  if (!below) return derived.childCount;
+  return above ? undefined : 0;
+}
+
+function withOpenedLinesOf(own: PMNode, derived: PMNode): PMNode {
+  if (own.type !== derived.type || !holdsEmptyLine(own) || derived.isLeaf) return derived;
+  const written = own.children.filter(isWritten);
+  const partners = partnersFor(written, derived.children.filter(isWritten));
+  const filled = new Map(
+    [...partners].map(([block, partner]) => [partner, withOpenedLinesOf(block, partner)]),
+  );
+  const children = derived.children.map((block) => filled.get(block) ?? block);
+  const read = derived.copy(Fragment.from(children));
+  const takesLines =
+    BLOCKS_WITH_AN_END.has(derived.type.name) &&
+    written.length > 0 &&
+    derived.children.every(isWritten);
+  if (!takesLines) return read;
+  const blocks = own.children.reduceRight<readonly PMNode[]>((below, block, i) => {
+    const place = isWritten(block) ? undefined : placeOfLine(i, own, derived, partners);
+    return place === undefined ? below : below.toSpliced(place, 0, block);
+  }, children);
+  const opened = derived.copy(Fragment.from(blocks));
+  return serializeBlock(opened) === serializeBlock(read) ? opened : read;
+}
+
 const UNFINISHED_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'rawMdxFallback', 'list']);
 const SOURCE_BLOCK_TYPING_PAUSE_MS = 60_000;
 const MAX_BLOCKS_BEING_TYPED_IN = 16;
@@ -1066,7 +1177,7 @@ export function withPreservedFragmentOnlyState(
   body?: string,
   bodyBefore?: string,
 ): PMNode {
-  return withPreservedWhitespaceAndListBreaks(
+  const derived = withPreservedWhitespaceAndListBreaks(
     xmlFragment,
     schema,
     withPreservedTableState(
@@ -1077,4 +1188,7 @@ export function withPreservedFragmentOnlyState(
     body,
     bodyBefore,
   );
+  return holdsOpenedLine(xmlFragment)
+    ? withOpenedLinesOf(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema), derived)
+    : derived;
 }
