@@ -59,6 +59,7 @@ export const APP_BROWSER_SETUP_FILES = [
 const BROWSER_TEST_FILES = '**/*.browser.test.ts?(x)';
 const TOUCH_BROWSER_TEST_FILES = '**/*.touch.browser.test.ts?(x)';
 const FILES_THAT_CHECK_THE_CLIPBOARD = [
+  'src/comments/CommentMarkdown.browser.test.tsx',
   'src/components/copy-while-reading.browser.test.ts',
   'src/components/notice-copy.browser.test.tsx',
   'src/components/ConnectingBanner.lifecycle.browser.test.tsx',

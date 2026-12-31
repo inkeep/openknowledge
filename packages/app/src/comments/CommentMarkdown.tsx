@@ -1,11 +1,13 @@
+import { useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
-import { Fragment, type ReactNode, Suspense } from 'react';
+import { Fragment, type ReactNode, Suspense, useId } from 'react';
 import { ChunkFailureFallback } from '@/components/ChunkFailureFallback';
 import { CloudPagePreview } from '@/editor/link-preview/CloudPagePreview';
 import { isSafeNavigationUrl } from '@/editor/safe-navigation-url';
 import { openExternalUrl } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { asksForNewWindow } from '@/lib/link-hand-off';
+import { cn } from '@/lib/utils';
 import { commentTextContent } from './comment-rich-text';
 
 const ChatCodeBlock = lazyWithPreload(async () => ({
@@ -34,6 +36,35 @@ function CommentCodeBlock({ code, language }: { code: string; language: unknown 
   );
 }
 
+const isTask = (node: JSONContent) => typeof node.attrs?.checked === 'boolean';
+
+function typedNumber(item: JSONContent, list?: JSONContent): number | undefined {
+  const number = item.attrs?.sourceOrdinal ?? undefined;
+  const others = list?.content?.map(({ attrs }) => attrs?.sourceOrdinal ?? undefined);
+  return others?.some((other) => other !== number) ? number : undefined;
+}
+
+function TaskWords({ task, children }: { task: JSONContent; children: ReactNode }) {
+  const { t } = useLingui();
+  const wordsId = useId();
+  const hasWords = Boolean(commentTextContent(task.content?.[0] ?? {}).trim());
+  return (
+    <p className="whitespace-pre-wrap">
+      <input // oxlint-disable-line ok/no-raw-html-interactive-element -- shows a state and is no control; a copied list is a checklist in a page only with a native box in its line.
+        type="checkbox"
+        checked={task.attrs?.checked}
+        readOnly
+        aria-readonly
+        tabIndex={-1}
+        aria-label={hasWords ? undefined : t`Checkbox`}
+        aria-labelledby={hasWords ? wordsId : undefined}
+        className="pointer-events-none -ms-6 me-2.5 size-3.5 align-[-0.15em] accent-primary"
+      />
+      <span id={wordsId}>{children}</span>
+    </p>
+  );
+}
+
 type ContentMark = NonNullable<JSONContent['marks']>[number];
 
 function nonClickableHref(node: JSONContent): string | undefined {
@@ -50,7 +81,7 @@ export function CommentMarkdown({
   content: JSONContent;
   renderMention: (mark: ContentMark, label: string) => ReactNode;
 }) {
-  function render(node: JSONContent): ReactNode {
+  function render(node: JSONContent, parent?: JSONContent): ReactNode {
     if (node.type === 'text') {
       const text = node.text ?? '';
       const mention = node.marks?.find((mark) => mark.type.startsWith('comment'));
@@ -107,7 +138,7 @@ export function CommentMarkdown({
       }
       return (
         <Fragment key={`${identity}:${occurrence}`}>
-          {render(child)}
+          {render(child, node)}
           {destination}
         </Fragment>
       );
@@ -116,7 +147,11 @@ export function CommentMarkdown({
       case 'doc':
         return <>{children}</>;
       case 'paragraph':
-        return <p className="whitespace-pre-wrap">{children}</p>;
+        return parent && isTask(parent) && parent.content?.[0] === node ? (
+          <TaskWords task={parent}>{children}</TaskWords>
+        ) : (
+          <p className="whitespace-pre-wrap">{children}</p>
+        );
       case 'hardBreak':
         return <br />;
       case 'blockquote':
@@ -131,10 +166,24 @@ export function CommentMarkdown({
             {children}
           </ol>
         ) : (
-          <ul className="list-outside list-disc space-y-1 ps-5">{children}</ul>
+          <ul
+            className={cn(
+              'list-outside list-disc space-y-1',
+              !node.content?.every(isTask) && 'ps-5',
+            )}
+          >
+            {children}
+          </ul>
         );
       case 'listItem':
-        return <li>{children}</li>;
+        return (
+          <li
+            value={typedNumber(node, parent)}
+            className={cn(isTask(node) && 'ps-6 [ul>&]:list-none')}
+          >
+            {children}
+          </li>
+        );
       case 'codeBlock':
         return <CommentCodeBlock code={commentTextContent(node)} language={node.attrs?.language} />;
       default:

@@ -1,4 +1,5 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -67,6 +68,80 @@ test('a posted comment shows its Markdown as basic blocks and links that open', 
 
   await userEvent.click(page.getByRole('link', { name: 'guide' }));
   expect(opened.mock.calls.map(([address]) => address)).toEqual(['https://example.com']);
+});
+
+test.each([
+  ['a checklist', '- [ ] Call Eve\n- [x] Ask Jo'],
+  ['a numbered checklist', '1. [ ] Call Eve\n2. [x] Ask Jo'],
+])('%s in a posted comment shows what is done, and a click leaves it', async (_, body) => {
+  renderPosted(body);
+  const open = page.getByRole('checkbox', { name: 'Call Eve' });
+  const done = page.getByRole('checkbox', { name: 'Ask Jo' });
+  await expect.element(open).not.toBeChecked();
+  await expect.element(done).toBeChecked();
+  await page.getByText('Call Eve').click();
+  await open.click({ force: true });
+  await expect.element(open).not.toHaveFocus();
+  await userEvent.keyboard('{Tab} ');
+  await expect.element(open).not.toBeChecked();
+  for (const box of [open, done]) await expect.element(box).not.toHaveFocus();
+});
+
+test('each point of a posted list shows its own bullet or box, and each box its own name', async () => {
+  const container = renderPosted('- Bring\n- [x] <br />Pack\n\n  soon\n  - [ ] Map\n- [ ] ');
+  const boxes = page.getByRole('checkbox');
+  for (const [at, name] of ['Pack', 'Map', 'Checkbox'].entries())
+    await expect.element(boxes.nth(at)).toHaveAccessibleName(name);
+  const bullets = Array.from(
+    container.querySelectorAll('li'),
+    (point) => getComputedStyle(point).listStyleType,
+  );
+  expect(bullets).toEqual(['disc', 'none', 'none', 'none']);
+});
+
+test.each([
+  ['as typed when they skip some', '7. Payroll\n11. Travel\n21. Lunch', [7, 11, 21]],
+  ['counted on when each is the same', '1. Payroll\n1. Travel\n1. Lunch', [0, 0, 0]],
+])('a posted list shows its numbers %s', (_, list, numbers) => {
+  const container = renderPosted(list);
+  expect(Array.from(container.querySelectorAll('li'), (point) => point.value)).toEqual(numbers);
+});
+
+async function copyOf(container: HTMLElement): Promise<{ html: string; words: string }> {
+  const field = document.body.appendChild(document.createElement('textarea'));
+  onTestFinished(() => field.remove());
+  const { promise, resolve } = Promise.withResolvers<{ html: string; words: string }>();
+  field.addEventListener('paste', ({ clipboardData }) => {
+    const [html = '', words = ''] = ['text/html', 'text/plain'].map((type) =>
+      clipboardData?.getData(type),
+    );
+    resolve({ html, words });
+  });
+  getSelection()?.selectAllChildren(container);
+  await userEvent.copy();
+  field.focus();
+  await userEvent.paste();
+  return promise;
+}
+
+test.each([
+  ['checklist', '- [x] Draft\n- [ ] Ship\n  - [x] Tell Eve\n'],
+  ['numbered checklist', '1. [x] Draft\n2. [ ] Ship\n'],
+])('a copied %s of a posted comment is one in a page', async (_, list) => {
+  const { html } = await copyOf(renderPosted(list));
+  expect(mdastToMarkdown(htmlToMdast(html))).toBe(list);
+});
+
+test('a copied part of a posted checklist holds only the words that were marked', () => {
+  renderPosted('- [x] Draft\n- [ ] Ship private details');
+  const range = document.createRange();
+  range.setStart(screen.getByText('Draft'), 0);
+  const [ship] = screen.getByText('Ship private details').childNodes;
+  range.setEnd(ship, 'Ship'.length);
+  const copy = document.createElement('div');
+  copy.append(range.cloneContents());
+  expect(copy.textContent).toBe('DraftShip');
+  expect(copy.innerHTML).not.toContain('private');
 });
 
 test('a posted comment shows a saved Shift+Enter as a line break rather than literal HTML', () => {
