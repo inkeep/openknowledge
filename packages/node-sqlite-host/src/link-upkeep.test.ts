@@ -64,23 +64,50 @@ afterEach(async () => {
 
 const settled = () => vi.advanceTimersByTimeAsync(0);
 
-test('parked link work is re-armed once per process, before the first pass, and again after a failed attempt', async () => {
+test('parked link work is re-armed once per process, before the first pass, and retried autonomously after a failed attempt', async () => {
+  fake.rearmFails = 2;
+  upkeep = startLinkUpkeep({ db: fakeDb() });
+  await settled();
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 1, passes: [0] });
+
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 1, passes: [0] });
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 2, passes: [0, 2_000] });
+
+  await vi.advanceTimersByTimeAsync(3_999);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 2, passes: [0, 2_000] });
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({
+    rearms: 3,
+    passes: [0, 2_000, 6_000],
+  });
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({
+    rearms: 3,
+    passes: [0, 2_000, 6_000],
+  });
+
+  for (const listener of fake.writeListeners) listener(new Set(['link-index']));
+  await vi.advanceTimersByTimeAsync(50);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({
+    rearms: 3,
+    passes: [0, 2_000, 6_000, 66_050],
+  });
+});
+
+test('a close before a scheduled re-arm retry cancels the retry pass', async () => {
   fake.rearmFails = 1;
   upkeep = startLinkUpkeep({ db: fakeDb() });
   await settled();
   expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 1, passes: [0] });
 
-  await vi.advanceTimersByTimeAsync(2_000);
-  for (const listener of fake.writeListeners) listener(new Set(['link-index']));
-  await vi.advanceTimersByTimeAsync(50);
-  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 2, passes: [0, 2_050] });
-
-  for (const listener of fake.writeListeners) listener(new Set(['link-index']));
-  await vi.advanceTimersByTimeAsync(50);
-  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({
-    rearms: 2,
-    passes: [0, 2_050, 2_100],
-  });
+  await upkeep.close();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect({ rearms: fake.rearms, passes: fake.passes }).toEqual({ rearms: 1, passes: [0] });
 });
 
 test('a close during a pass runs no later pass, even after a write arrived during that pass', async () => {

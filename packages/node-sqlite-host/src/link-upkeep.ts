@@ -119,7 +119,11 @@ export async function runLinkPass(
   }
   state.failures += 1;
   state.retryAt = db.now() + retryDelayMs(state.failures);
-  return due === undefined ? undefined : Math.max(due, state.retryAt);
+  return due === undefined
+    ? state.rearmed
+      ? undefined
+      : state.retryAt
+    : Math.max(due, state.retryAt);
 }
 
 export interface LinkUpkeepOptions {
