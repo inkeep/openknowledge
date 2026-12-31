@@ -13,21 +13,37 @@ export function centerOf(element: Element) {
   return browserPoint(box.left + box.width / 2, box.top + box.height / 2);
 }
 
+const REPEATED_TAP_MS = 400;
+let lastRelease = 0;
+
+export async function tapAt(point: { x: number; y: number }, taps = 1) {
+  const wait = lastRelease + REPEATED_TAP_MS - Date.now();
+  if (wait >= 0) await new Promise((resolve) => setTimeout(resolve, wait + 1));
+  const start = Date.now();
+  lastRelease = start + (taps - 1) * 100 + 20;
+  const send = (type: 'touchStart' | 'touchEnd', at: number) =>
+    cdp().send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchStart' ? [point] : [],
+      timestamp: at / 1000,
+    });
+  await Promise.all(
+    Array.from({ length: taps }, (_, tap) => start + tap * 100).flatMap((at) => [
+      send('touchStart', at),
+      send('touchEnd', at + 20),
+    ]),
+  );
+}
+
 export async function tapElementCenter(element: Element, whilePressed?: () => Promise<void>) {
   const point = centerOf(element);
-  const press = () =>
-    cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  const release = () =>
-    cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  if (whilePressed === undefined) {
-    await Promise.all([press(), release()]);
-    return;
-  }
-  await press();
+  if (whilePressed === undefined) return tapAt(point);
+  await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   try {
     await whilePressed();
   } finally {
-    await release();
+    await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    lastRelease = Date.now();
   }
 }
 

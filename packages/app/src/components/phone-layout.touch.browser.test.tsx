@@ -1,6 +1,6 @@
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
-import { browserPoint, centerOf } from '@/test-utils/chromium-touch.test-helper';
+import { browserPoint, centerOf, tapAt } from '@/test-utils/chromium-touch.test-helper';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import {
   caretVisibleIn,
@@ -51,12 +51,6 @@ function panBy(offset: number, shifted = false) {
   viewport.dispatchEvent(new Event('scroll'));
 }
 
-async function touchPoint(point: { x: number; y: number }) {
-  const session = cdp();
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
-
 async function tap(target: Locator, inset?: number) {
   await expect.element(target).toBeVisible();
   if (inset !== undefined) target.element().scrollIntoView({ block: 'nearest' });
@@ -77,7 +71,7 @@ async function tap(target: Locator, inset?: number) {
     )
     .toBe(true);
   const { x, y } = point();
-  await touchPoint(browserPoint(x, y));
+  await tapAt(browserPoint(x, y));
 }
 
 async function openSideways(name: string, markdown: string, mode: 'page' | 'Markdown') {
@@ -149,17 +143,7 @@ for (const [gesture, title] of [
     expect(header()).toBe(true);
     expect(toolbar()).toBe(true);
     const before = centerOf(word.element());
-    const start = Date.now() / 1000;
-    const sequence = gesture === 'tap' ? [0, 0.02] : [0, 0.02, 0.1, 0.12];
-    await Promise.all(
-      sequence.map((after, step) =>
-        cdp().send('Input.dispatchTouchEvent', {
-          type: step % 2 === 0 ? 'touchStart' : 'touchEnd',
-          touchPoints: step % 2 === 0 ? [before] : [],
-          timestamp: start + after,
-        }),
-      ),
-    );
+    await tapAt(before, gesture === 'tap' ? 1 : 2);
     await expect.element(visual).toHaveFocus();
     await framesPassed(signal);
     expect(centerOf(word.element())).toEqual(before);
@@ -684,7 +668,7 @@ for (const position of ['above', 'below', 'in sight'] as const) {
     await page.viewport(852, 245);
     await expect.element(page.getByTestId('ask-ai-reopen-badge')).toBeVisible();
     const { top, bottom } = scroller.getBoundingClientRect();
-    await touchPoint(browserPoint(300, Math.max(top, bottom - 14)));
+    await tapAt(browserPoint(300, Math.max(top, bottom - 14)));
     await expect.poll(() => caretVisibleIn(visual.element())).toBe(true);
     await framesPassed(signal);
     await page.viewport(852, 320);
