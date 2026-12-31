@@ -419,6 +419,8 @@ const tiptapMountOwners = new WeakMap<TiptapCacheEntry, object>();
 
 export function claimTiptapEditor(entry: TiptapCacheEntry, owner: object): void {
   tiptapMountOwners.set(entry, owner);
+  const { css } = entry.editor as unknown as { css: HTMLStyleElement | null };
+  if (css && !document.head.querySelector('style[data-tiptap-style]')) document.head.append(css);
 }
 
 export function releaseTiptapEditor(entry: TiptapCacheEntry, owner: object): void {

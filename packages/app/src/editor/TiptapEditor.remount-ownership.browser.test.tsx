@@ -226,6 +226,34 @@ describe('TiptapEditor remount over one cached editor', () => {
     expect(attachedEditorDom().closest('[data-ok-editor-parking]')).toBeNull();
   });
 
+  test('a page that comes back after another one was closed keeps a line wrapped by hand, on screen and while one types', async () => {
+    const { editor, provider } = entry;
+    const result = await mount('doc');
+    editor.view.dispatch(editor.state.tr.insertText('Cold start\n', 1));
+    await act(async () => {
+      result.rerender(tree('doc', 'hidden'));
+    });
+    new Editor({
+      element: document.createElement('div'),
+      extensions: buildExtensionList({
+        provider,
+        clipboard: createEditorClipboard({}),
+        ctorStart: 0,
+      }),
+    }).destroy();
+
+    await act(async () => {
+      result.rerender(tree('doc'));
+    });
+    const topOf = (pos: number) => editor.view.coordsAtPos(pos).top;
+    expect(topOf(editor.state.doc.content.size - 1)).toBeGreaterThan(topOf(1));
+
+    editor.view.focus();
+    editor.commands.setTextSelection(1 + 'Cold start'.length);
+    await userEvent.keyboard('x');
+    expect(editor.state.doc.textContent).toBe('Cold startx\nWarm destination');
+  });
+
   test('hiding the Activity still parks the editor, and revealing it restores the editor', async () => {
     const result = await mount('doc');
     expect(portalTarget.contains(attachedEditorDom())).toBe(true);

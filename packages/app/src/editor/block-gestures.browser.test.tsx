@@ -1109,19 +1109,25 @@ test.each([
   expect(saved()).toBe('New<Badge>Inside</Badge>\n\nNext\n');
 });
 
-test('the browser never replaces the whole last line after a Shift+Enter break, since Firefox removes the break', async () => {
-  await open('Keep\\\nOld\n');
-  const from = textPosition(editor, 'Old');
-  editor.view.focus();
-  editor.commands.setTextSelection({ from, to: from + 'Old'.length });
-  const isTakenFromTheBrowser: boolean[] = [];
-  editor.view.dom.addEventListener('beforeinput', ({ defaultPrevented }) =>
-    isTakenFromTheBrowser.push(defaultPrevented),
-  );
-  await userEvent.keyboard('x');
-  expect(isTakenFromTheBrowser).toEqual([true]);
-  expect(saved()).toBe('Keep\\\nx\n');
-});
+test.each([
+  { lineBreak: 'a Shift+Enter break', source: 'Keep\\\nOld\n' },
+  { lineBreak: 'a line wrapped by hand', source: 'Keep\nOld\n' },
+])(
+  'the browser never replaces the whole last line after $lineBreak, since Firefox removes the break',
+  async ({ source }) => {
+    await open(source);
+    const from = textPosition(editor, 'Old');
+    editor.view.focus();
+    editor.commands.setTextSelection({ from, to: from + 'Old'.length });
+    const isTakenFromTheBrowser: boolean[] = [];
+    editor.view.dom.addEventListener('beforeinput', ({ defaultPrevented }) =>
+      isTakenFromTheBrowser.push(defaultPrevented),
+    );
+    await userEvent.keyboard('x');
+    expect(isTakenFromTheBrowser).toEqual([true]);
+    expect(saved()).toBe(source.replace('Old', 'x'));
+  },
+);
 
 test('composition starts and finishes below a selected divider', async () => {
   const before = 'First\n\n---\n\nLast\n';

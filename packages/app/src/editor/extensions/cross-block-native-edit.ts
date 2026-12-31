@@ -4,7 +4,7 @@ import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { shownTextCaretFrom } from '../block-ux/keyboard-nav';
 import { type HeldInput, replayIntoProseMirror } from '../rename-focus-held-input';
-import { letGoOfNextBlock } from '../selection/marked-lines';
+import { letGoOfNextBlock, startsLine } from '../selection/marked-lines';
 import { emptyBodyCaret, insertParagraphAt } from '../selection/place-caret';
 import { undoManagerOf } from '../undo-isolation';
 import { chunkWrapperDecorationKey } from './chunk-wrapper-decoration';
@@ -13,7 +13,7 @@ function isLeftToTheBrowser(selection: Selection): boolean {
   if (selection.empty) return true;
   const { $from, $to } = selection;
   const coversTheLineAfterABreak =
-    $from.nodeBefore?.type.name === 'hardBreak' && $to.pos === $to.end();
+    $from.nodeBefore !== null && startsLine($from) && $to.pos === $to.end();
   return selection instanceof TextSelection && $from.sameParent($to) && !coversTheLineAfterABreak;
 }
 
