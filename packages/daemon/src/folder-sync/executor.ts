@@ -36,6 +36,7 @@ import type {
   JournalBatch,
   JournalOperation,
   LocalPhase,
+  RemoteOutcome,
 } from './journal.ts';
 
 const REGISTRATION_ATTEMPTS = 3;
@@ -507,11 +508,10 @@ export class FolderSyncExecutor {
   }
 
   async #runEach(
-    started: JournalBatch,
+    batch: JournalBatch,
     pending: readonly JournalOperation[],
     hooks: OperationHooks,
   ): Promise<Stopped | null> {
-    let batch = started;
     const controller = new AbortController();
     const preparations = hooks.prepareTogether
       ? pending.map((operation) => this.#prepare(batch, operation, hooks, controller.signal))
@@ -526,7 +526,6 @@ export class FolderSyncExecutor {
             ? await this.#publish(batch, operation, hooks, prepared, controller.signal)
             : prepared;
         if (stop !== null) return { operation, cause: stop };
-        batch = this.#read(batch.batchKey);
       }
       return null;
     } finally {
@@ -1495,24 +1494,32 @@ export class FolderSyncExecutor {
     }
     if (server.kind === 'staging') return 'open';
     const batch = this.#read(batchKey);
+    const byOperationId = new Map(batch.operations.map((op) => [op.operationId, op]));
+    const recorded: Array<{ readonly position: number; readonly outcome: RemoteOutcome }> = [];
+    const refusals: Array<{ readonly reason: string; readonly kind: JournalOperation['kind'] }> =
+      [];
     for (const outcome of server.operations) {
       if (outcome.kind !== 'applied' && outcome.kind !== 'refused') continue;
-      const operation = batch.operations.find((op) => op.operationId === outcome.operationId);
+      const operation = byOperationId.get(outcome.operationId);
       if (operation === undefined) continue;
-      if (outcome.kind === 'applied')
-        this.#journal.recordOutcome(batchKey, operation.position, {
-          state: 'applied',
-          receipt: outcome.receipt,
+      if (outcome.kind === 'applied') {
+        recorded.push({
+          position: operation.position,
+          outcome: { state: 'applied', receipt: outcome.receipt },
         });
-      else {
-        this.#journal.recordOutcome(batchKey, operation.position, {
-          state: 'refused',
-          reason: outcome.reason,
+      } else {
+        recorded.push({
+          position: operation.position,
+          outcome: { state: 'refused', reason: outcome.reason },
         });
-        if (operation.remote === 'sent' && outcome.reason !== 'batch_sealed')
-          countOperationRefusal(outcome.reason, operation.kind, batch.origin);
+        if (operation.remote === 'sent' && outcome.reason !== 'batch_sealed') {
+          refusals.push({ reason: outcome.reason, kind: operation.kind });
+        }
       }
     }
+    if (recorded.length > 0) this.#journal.recordOutcomes(batchKey, recorded);
+    for (const refusal of refusals)
+      countOperationRefusal(refusal.reason, refusal.kind, batch.origin);
     this.#changed();
     if (server.status === 'open') return 'open';
     if (server.status !== 'sealed' && server.status !== 'completed') {

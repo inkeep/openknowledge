@@ -285,6 +285,30 @@ describe('the folder sync journal in custody', () => {
     expect(custody.readOutstandingMode(appliedDoc)).toBe(true);
   });
 
+  test('a reply whose later outcome cannot be saved leaves every operation in it sent, and saves them all when reported again', () => {
+    const { journal: store } = journal();
+    const batchKey = sentBatch(store, [deleteOperation(1), deleteOperation(2)]);
+    const outcomes = [
+      { position: 0, outcome: { state: 'refused', reason: 'stale_version' } },
+      { position: 1, outcome: { state: 'applied', receipt: receipt(2) } },
+    ] as const;
+    const remotes = () => store.readBatch(batchKey)?.operations.map((op) => op.remote);
+    const raw = new DatabaseSync(join(dir, 'custody.db'));
+    try {
+      raw.exec(`CREATE TRIGGER refuse_applied BEFORE UPDATE ON folder_sync_operation
+        WHEN NEW.remote = 'applied'
+        BEGIN SELECT RAISE(ABORT, 'injected custody failure'); END`);
+      expect(() => store.recordOutcomes(batchKey, outcomes)).toThrow('injected custody failure');
+      expect(remotes()).toEqual(['sent', 'sent']);
+
+      raw.exec('DROP TRIGGER refuse_applied');
+      store.recordOutcomes(batchKey, outcomes);
+      expect(remotes()).toEqual(['refused', 'applied']);
+    } finally {
+      raw.close();
+    }
+  });
+
   test.each(['ABORT', 'ROLLBACK'])(
     'a refused executable-bit change whose custody settlement fails with %s keeps the operation sent and its outstanding record, on the same connection and across a reopen, and settles both together when reported again',
     (resolution) => {

@@ -608,6 +608,15 @@ export class FolderSyncJournal {
       });
   }
 
+  recordOutcomes(
+    batchKey: string,
+    outcomes: readonly { readonly position: number; readonly outcome: RemoteOutcome }[],
+  ): void {
+    this.#transaction(() => {
+      for (const { position, outcome } of outcomes) this.recordOutcome(batchKey, position, outcome);
+    });
+  }
+
   markInterrupted(batchKey: string): void {
     this.#updateBatch(batchKey, 'interrupted = 1');
   }
