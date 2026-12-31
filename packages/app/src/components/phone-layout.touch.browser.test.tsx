@@ -1,5 +1,6 @@
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, type Locator, page, userEvent } from 'vitest/browser';
+import { documentScrollports, isPinnedToEnd } from '@/editor/document-scrollports';
 import { browserPoint, centerOf, tapAt } from '@/test-utils/chromium-touch.test-helper';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import {
@@ -126,7 +127,8 @@ for (const [gesture, title] of [
   test(title, async ({ signal }) => {
     await openWebWindow({
       documents: {
-        'Trip.md': 'Bring the **maps**.\n\nCheck the tide.\n\nBook the train.\n\nPack the tent.',
+        'Trip.md':
+          'Bring the **maps**.\n\nCheck the tide.\n\nBook the train.\n\nPack the tent.\n\nFill the bottles.\n\nWater the plants.\n\nLock the door.',
       },
       viewport: { width: 852, height: 393 },
     });
@@ -134,6 +136,7 @@ for (const [gesture, title] of [
     await expect.element(word).toBeVisible();
     const toolbar = () =>
       part('[data-editor-area-header]').checkVisibility({ visibilityProperty: true });
+    expect(documentScrollports().filter(isPinnedToEnd), 'a page that follows its end').toEqual([]);
     keyboard(160);
     if (gesture === 'double tap') panBy(44);
     word.element().scrollIntoView({ block: 'nearest' });
