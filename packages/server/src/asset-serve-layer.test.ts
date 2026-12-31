@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { context, metrics, type Span, SpanStatusCode, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
@@ -12,6 +14,7 @@ import {
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type AssetByteSource,
+  type AssetServeOutcome,
   createStoreServeMiddleware,
   serveAssetBytes,
 } from './asset-serve-layer.ts';
@@ -272,8 +275,10 @@ describe('asset serve layer transfer failures', () => {
   let baseUrl: string;
   let source: AssetByteSource;
   let handled: Promise<void>;
+  let outcome: AssetServeOutcome | undefined;
 
   beforeEach(async () => {
+    outcome = undefined;
     exporter = new InMemorySpanExporter();
     provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
     trace.setGlobalTracerProvider(provider);
@@ -286,7 +291,7 @@ describe('asset serve layer transfer failures', () => {
     server = createServer((req, res) => {
       void tracer.startActiveSpan('asset.serve', async (span) => {
         try {
-          await serveAssetBytes({ req, res, source, path: 'movie.bin' });
+          outcome = await serveAssetBytes({ req, res, source, path: 'movie.bin' });
         } finally {
           span.end();
           markHandled();
@@ -419,6 +424,57 @@ describe('asset serve layer transfer failures', () => {
     await withTimeout(handled, 5_000, 'the serve layer never settled after the client left');
 
     await withTimeout(released, 5_000, 'the source was left open');
+  });
+
+  test.each([
+    { moment: 'while the file is being opened', leavesDuringOpen: true },
+    { moment: 'while the bytes before its piece are skipped', leavesDuringOpen: false },
+  ])('a client that leaves $moment releases a stalled source', async ({ leavesDuringOpen }) => {
+    const { promise: waiting, resolve: markWaiting } = Promise.withResolvers<void>();
+    const { promise: gone, resolve: markGone } = Promise.withResolvers<void>();
+    const { promise: released, resolve: markReleased } = Promise.withResolvers<void>();
+    const { promise: stalled } = Promise.withResolvers<void>();
+    let pulls = 0;
+    const opened = sourceReturning(
+      64 * 1024,
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls += 1;
+          if (pulls === 1) {
+            controller.enqueue(new Uint8Array(1024));
+            return;
+          }
+          if (!leavesDuringOpen) markWaiting();
+          return stalled;
+        },
+        cancel: () => markReleased(),
+      }),
+    );
+    source = {
+      head: async () => null,
+      get: async (path) => {
+        if (leavesDuringOpen) {
+          markWaiting();
+          await gone;
+        }
+        return opened.get(path);
+      },
+    };
+    server.prependListener('request', (_req, res) => res.once('close', () => markGone()));
+
+    const aborter = new AbortController();
+    const response = fetch(`${baseUrl}/movie.bin`, {
+      headers: { Range: 'bytes=-4' },
+      signal: aborter.signal,
+    });
+    await withTimeout(waiting, 5_000, 'the source was never read');
+    aborter.abort();
+    await expect(response).rejects.toThrow();
+
+    await withTimeout(handled, 5_000, 'the serve layer never settled after the client left');
+    await withTimeout(released, 5_000, 'the source was left open');
+    expect(serveSpanAttribute('error.type')).toBe('connection_closed');
+    expect(outcome).toMatchObject({ ok: true });
   });
 
   test('HEAD does not pull any bytes out of the source', async () => {
@@ -642,10 +698,74 @@ describe('a response is described by one observation of the asset', () => {
     };
   }
 
-  async function mount(source: AssetByteSource): Promise<void> {
-    const middleware = createStoreServeMiddleware(source, {
-      contentFilter: { isPathIgnored: () => false },
+  interface Opening {
+    readonly byteLength: number;
+    readonly path?: string;
+  }
+
+  function reopenedSource(
+    content: string,
+    headBytes: number | null,
+    openings: readonly Opening[],
+  ): { source: AssetByteSource; released: number[] } {
+    const released: number[] = [];
+    let opens = 0;
+    return {
+      released,
+      source: {
+        head: async () => (headBytes === null ? null : { byteLength: headBytes }),
+        get: async (_path, options) => {
+          const index = opens;
+          opens += 1;
+          const opening = openings[index];
+          assert(opening !== undefined, `unexpected open number ${index + 1}`);
+          const start = options?.range?.start ?? 0;
+          const end = options?.range?.end ?? opening.byteLength - 1;
+          const bytes = new TextEncoder().encode(content.slice(start, end + 1));
+          return {
+            ok: true,
+            stream: new ReadableStream<Uint8Array>({
+              start(controller) {
+                for (let at = 0; at < bytes.byteLength; at += 3) {
+                  controller.enqueue(bytes.slice(at, at + 3));
+                }
+                controller.close();
+              },
+              cancel() {
+                released.push(index);
+              },
+            }),
+            byteLength: opening.byteLength,
+            path: opening.path ?? 'media.bin',
+            mtimeMs: 0,
+          };
+        },
+      },
+    };
+  }
+
+  async function responseOnTheWire(range: string): Promise<{ head: string; body: string }> {
+    const { hostname, port } = new URL(baseUrl);
+    const socket = connect(Number(port), hostname);
+    onTestFinished(() => {
+      socket.destroy();
     });
+    socket.write(
+      `GET /media.bin HTTP/1.1\r\nHost: ${hostname}\r\nRange: ${range}\r\nConnection: close\r\n\r\n`,
+    );
+    const raw = await text(socket);
+    const headEnd = raw.indexOf('\r\n\r\n');
+    return {
+      head: raw.slice(0, headEnd).toLowerCase().replaceAll('\r\n', '\n'),
+      body: raw.slice(headEnd + 4),
+    };
+  }
+
+  async function mount(
+    source: AssetByteSource,
+    isPathIgnored: (path: string) => boolean = () => false,
+  ): Promise<void> {
+    const middleware = createStoreServeMiddleware(source, { contentFilter: { isPathIgnored } });
     server = createServer((req, res) => {
       middleware(req, res, () => {
         if (res.headersSent) return;
@@ -681,6 +801,211 @@ describe('a response is described by one observation of the asset', () => {
 
     expect(response.status).toBe(416);
     expect(response.headers.get('content-range')).toBe('bytes */100');
+  });
+
+  test.each([
+    {
+      name: 'suffix range when asset grows between head and get',
+      before: 'abcdefghij',
+      after: 'abcdefghijklmnop',
+      range: 'bytes=-4',
+      status: 206,
+      contentRange: 'bytes 12-15/16',
+      body: 'mnop',
+    },
+    {
+      name: 'suffix range when asset shrinks between head and get',
+      before: 'abcdefghijklmnop',
+      after: 'abcdefghij',
+      range: 'bytes=-4',
+      status: 206,
+      contentRange: 'bytes 6-9/10',
+      body: 'ghij',
+    },
+    {
+      name: 'open-ended range when asset grows between head and get',
+      before: 'abcdefghij',
+      after: 'abcdefghijklmnop',
+      range: 'bytes=6-',
+      status: 206,
+      contentRange: 'bytes 6-15/16',
+      body: 'ghijklmnop',
+    },
+    {
+      name: 'range beyond initial size that becomes valid when asset grows',
+      before: 'abcdefghij',
+      after: 'abcdefghijklmnop',
+      range: 'bytes=12-15',
+      status: 206,
+      contentRange: 'bytes 12-15/16',
+      body: 'mnop',
+    },
+    {
+      name: 'multi-range whose second span becomes valid when asset grows answers full 200',
+      before: 'abcdefghij',
+      after: 'abcdefghijklmnop',
+      range: 'bytes=0-1,12-15',
+      status: 200,
+      contentRange: null,
+      body: 'abcdefghijklmnop',
+    },
+  ])('$name', async ({ before, after, range, status, contentRange, body }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ok-asset-serve-race-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = resolve(dir, 'media.bin');
+    writeFileSync(file, before);
+    const store = new LocalAssetStore({ contentDir: dir, uploadStagingDir: join(dir, '.staging') });
+    let mutated = false;
+    const racing: AssetByteSource = {
+      head: async (p) => {
+        const meta = await store.head(p);
+        if (!mutated) {
+          mutated = true;
+          writeFileSync(file, after);
+        }
+        return meta;
+      },
+      get: (p, options) => store.get(p, options),
+    };
+    await mount(racing);
+
+    const response = await fetch(`${baseUrl}/media.bin`, { headers: { Range: range } });
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-range')).toBe(contentRange);
+    expect(response.headers.get('content-length')).toBe(String(body.length));
+    expect(await response.text()).toBe(body);
+  });
+
+  test('HEAD on an asset that grows between head and get reconciles headers without retrying get', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ok-asset-serve-race-head-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = resolve(dir, 'media.bin');
+    writeFileSync(file, 'abcdefghij');
+    const store = new LocalAssetStore({ contentDir: dir, uploadStagingDir: join(dir, '.staging') });
+    let gets = 0;
+    const racing: AssetByteSource = {
+      head: async (p) => {
+        const meta = await store.head(p);
+        writeFileSync(file, 'abcdefghijklmnop');
+        return meta;
+      },
+      get: (p, options) => {
+        gets += 1;
+        return store.get(p, options);
+      },
+    };
+    await mount(racing);
+
+    const response = await fetch(`${baseUrl}/media.bin`, {
+      method: 'HEAD',
+      headers: { Range: 'bytes=-4' },
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 12-15/16');
+    expect(response.headers.get('content-length')).toBe('4');
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+    expect(gets).toBe(1);
+  });
+
+  test('an asset that changes size again before it is reopened answers the range at its latest size', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ok-asset-serve-race-repeat-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = resolve(dir, 'media.bin');
+    writeFileSync(file, 'abcdefghij');
+    const store = new LocalAssetStore({ contentDir: dir, uploadStagingDir: join(dir, '.staging') });
+    const stages = ['abcdefghijklmnop', 'abcdefghijklmnopqrstuvwx'];
+    let getCount = 0;
+    const racing: AssetByteSource = {
+      head: async (p) => {
+        const meta = await store.head(p);
+        writeFileSync(file, stages[0] as string);
+        return meta;
+      },
+      get: async (p, options) => {
+        getCount += 1;
+        if (getCount === 2) writeFileSync(file, stages[1] as string);
+        return store.get(p, options);
+      },
+    };
+    await mount(racing);
+
+    const response = await fetch(`${baseUrl}/media.bin`, { headers: { Range: 'bytes=-4' } });
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 20-23/24');
+    expect(response.headers.get('content-length')).toBe('4');
+    expect(await response.text()).toBe('uvwx');
+    expect(getCount).toBe(2);
+  });
+
+  test.each([
+    {
+      name: 'shrinks and grows back around the first open',
+      content: 'abcdefghijklmnop',
+      headBytes: 16,
+      openings: [{ byteLength: 10 }, { byteLength: 16 }],
+      range: 'bytes=4-15',
+      status: 206,
+      contentRange: 'bytes 4-15/16',
+      body: 'efghijklmnop',
+    },
+    {
+      name: 'grows, then shrinks and grows back',
+      content: 'abcdefghijklmnopqrst',
+      headBytes: 10,
+      openings: [{ byteLength: 20 }, { byteLength: 16 }],
+      range: 'bytes=12-',
+      status: 206,
+      contentRange: 'bytes 12-19/20',
+      body: 'mnopqrst',
+    },
+    {
+      name: 'reports its size only once it is open',
+      content: 'abcdefghijklmnop',
+      headBytes: null,
+      openings: [{ byteLength: 16 }],
+      range: 'bytes=4-7',
+      status: 206,
+      contentRange: 'bytes 4-7/16',
+      body: 'efgh',
+    },
+    {
+      name: 'grows until a second requested span exists on the reopen',
+      content: 'abcdefghijklmnopqrstuvwx',
+      headBytes: 10,
+      openings: [{ byteLength: 16 }, { byteLength: 24 }],
+      range: 'bytes=4-15,20-23',
+      status: 200,
+      contentRange: undefined,
+      body: 'abcdefghijklmnopqrstuvwx',
+    },
+  ])('an asset that $name sends exactly the bytes it declares', async (scenario) => {
+    const { source } = reopenedSource(scenario.content, scenario.headBytes, scenario.openings);
+    await mount(source);
+
+    const { head, body } = await responseOnTheWire(scenario.range);
+
+    expect(head).toContain(`http/1.1 ${scenario.status} `);
+    expect(/^content-length: (\d+)$/m.exec(head)?.[1]).toBe(String(body.length));
+    expect(/^content-range: (.+)$/m.exec(head)?.[1]).toBe(scenario.contentRange);
+    expect(body).toBe(scenario.body);
+  });
+
+  test('a reopened asset at an ignored path is withheld and both opens are released', async () => {
+    const { source, released } = reopenedSource('abcdefghijklmnop', 16, [
+      { byteLength: 10 },
+      { byteLength: 16, path: 'secret/media.bin' },
+    ]);
+    await mount(source, (path) => path.startsWith('secret/'));
+
+    const response = await fetch(`${baseUrl}/media.bin`, { headers: { Range: 'bytes=-4' } });
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-range')).toBeNull();
+    expect(await response.text()).toBe('');
+    expect(released).toEqual([0, 1]);
   });
 });
 

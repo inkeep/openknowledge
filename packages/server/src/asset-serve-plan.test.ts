@@ -80,6 +80,60 @@ const CASES: readonly Case[] = [
     expected: { status: 200, headers: FULL_10K },
   },
   {
+    name: 'oversized suffix Range',
+    range: 'bytes=-20000',
+    byteLength: 10_000,
+    expected: {
+      status: 206,
+      headers: { ...FULL_10K, 'content-length': '10000', 'content-range': 'bytes 0-9999/10000' },
+    },
+  },
+  {
+    name: 'multi-range with oversized suffix',
+    range: 'bytes=0-9,-20000',
+    byteLength: 10_000,
+    expected: { status: 200, headers: FULL_10K },
+  },
+  {
+    name: 'multi-range with two oversized suffixes',
+    range: 'bytes=-20000,-30000',
+    byteLength: 10_000,
+    expected: { status: 200, headers: FULL_10K },
+  },
+  {
+    name: 'multi-range with huge suffix digit string',
+    range: `bytes=0-9,-${'9'.repeat(400)}`,
+    byteLength: 10_000,
+    expected: { status: 200, headers: FULL_10K },
+  },
+  {
+    name: 'multi-range with unsatisfiable span and oversized suffix',
+    range: 'bytes=20000-30000,-20000',
+    byteLength: 10_000,
+    expected: {
+      status: 206,
+      headers: { ...FULL_10K, 'content-length': '10000', 'content-range': 'bytes 0-9999/10000' },
+    },
+  },
+  {
+    name: 'multi-range with oversized suffix and malformed spec',
+    range: 'bytes=-20000,bananas',
+    byteLength: 10_000,
+    expected: { status: 200, headers: FULL_10K },
+  },
+  {
+    name: 'suffix length in exponent notation',
+    range: 'bytes=-2e4',
+    byteLength: 10_000,
+    expected: { status: 200, headers: FULL_10K },
+  },
+  {
+    name: 'zero-byte object plus multi-range oversized suffixes',
+    range: 'bytes=-20000,-30000',
+    byteLength: 0,
+    expected: { status: 416, headers: { 'content-range': 'bytes */0' } },
+  },
+  {
     name: 'malformed Range',
     range: 'bananas',
     byteLength: 10_000,

@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import { context, ROOT_CONTEXT, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import {
@@ -18,7 +18,12 @@ import { normalizeFsPath } from './fs-traced.ts';
 import { errorResponse } from './http/error-response.ts';
 import { errnoCode } from './http/handler-utils.ts';
 import { getLogger, type PinoLogger } from './logger.ts';
-import type { AssetGetRefusal, AssetStore } from './storage/providers.ts';
+import type {
+  AssetByteRange,
+  AssetGetRefusal,
+  AssetGetResult,
+  AssetStore,
+} from './storage/providers.ts';
 import { getTracer } from './telemetry.ts';
 import { fromWebReadable } from './web-stream.ts';
 
@@ -57,8 +62,8 @@ function classifyTransferFailure(err: unknown): 'connection_closed' | 'stream_fa
     : 'stream_failure';
 }
 
-function describeTransferFailure(responseStarted: boolean) {
-  return responseStarted
+function describeTransferFailure(responseOver: boolean) {
+  return responseOver
     ? {
         event: 'api.asset.pipeline-failed',
         status: 'Asset transfer incomplete',
@@ -71,21 +76,70 @@ function describeTransferFailure(responseStarted: boolean) {
       };
 }
 
-async function resolveRequestedRange(
-  req: IncomingMessage,
-  source: AssetByteSource,
-  path: string,
-): Promise<RangeDecision> {
+interface RawRangeHeaders {
+  readonly rangeHeader: string;
+  readonly ifRangeHeader: string | undefined;
+}
+
+function rawRangeHeaders(req: IncomingMessage): RawRangeHeaders | null {
   const rangeHeader = req.headers.range;
-  if (rangeHeader === undefined) return { kind: 'ignore' };
-  const meta = await source.head(path);
-  if (meta === null) return { kind: 'ignore' };
+  if (rangeHeader === undefined) return null;
   const ifRange = req.headers['if-range'];
-  return decideRangeRequest({
+  return {
     rangeHeader,
     ifRangeHeader: Array.isArray(ifRange) ? ifRange.join(', ') : ifRange,
-    byteLength: meta.byteLength,
-  });
+  };
+}
+
+function rangedStreamAnswers(
+  method: string | undefined,
+  openedRange: AssetByteRange,
+  decision: RangeDecision,
+): boolean {
+  if (method === 'HEAD' || decision.kind === 'unsatisfiable') return true;
+  return (
+    decision.kind === 'satisfiable' &&
+    openedRange.start === decision.range.start &&
+    openedRange.end === decision.range.end
+  );
+}
+
+function sliceStream(
+  stream: ReadableStream<Uint8Array>,
+  range: AssetByteRange,
+): ReadableStream<Uint8Array> {
+  let position = 0;
+  return stream.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        const from = Math.max(0, range.start - position);
+        const until = range.end + 1 - position;
+        position += chunk.byteLength;
+        if (from < chunk.byteLength) controller.enqueue(chunk.subarray(from, until));
+        if (position > range.end) controller.terminate();
+      },
+    }),
+  );
+}
+
+type AdmittedAsset =
+  | { readonly ok: true; readonly asset: Extract<AssetGetResult, { ok: true }> }
+  | { readonly ok: false; readonly reason: AssetGetRefusal };
+
+async function getAdmittedAsset(
+  source: AssetByteSource,
+  path: string,
+  range: AssetByteRange | undefined,
+  contentFilter: AssetServeFilter | undefined,
+  log: PinoLogger,
+): Promise<AdmittedAsset> {
+  const got = await source.get(path, range === undefined ? undefined : { range });
+  if (!got.ok) return { ok: false, reason: got.reason };
+  if (contentFilter?.isPathIgnored(got.path) === true) {
+    await cancelQuietly(got.stream, log);
+    return { ok: false, reason: 'not-found' };
+  }
+  return { ok: true, asset: got };
 }
 
 function headersAlreadyOnResponse(res: ServerResponse): Record<string, string> {
@@ -103,19 +157,31 @@ function writePlannedHeaders(res: ServerResponse, headers: AssetServeHeaders): v
 }
 
 export async function serveAssetBytes(request: AssetServeRequest): Promise<AssetServeOutcome> {
-  const { req, res, source, path } = request;
+  const { req, res, source, path, contentFilter } = request;
   const log = request.log ?? getLogger('asset-serve');
 
-  const requested = await resolveRequestedRange(req, source, path);
-  const got = await source.get(
-    path,
-    requested.kind === 'satisfiable' ? { range: requested.range } : undefined,
-  );
-  if (!got.ok) return { ok: false, reason: got.reason };
+  const rangeInput = rawRangeHeaders(req);
+  const headMeta = rangeInput === null ? null : await source.head(path);
+  let requested: RangeDecision =
+    rangeInput === null || headMeta === null
+      ? { kind: 'ignore' }
+      : decideRangeRequest({ ...rangeInput, byteLength: headMeta.byteLength });
+  let openedRange = requested.kind === 'satisfiable' ? requested.range : undefined;
 
-  if (request.contentFilter?.isPathIgnored(got.path) === true) {
-    await cancelQuietly(got.stream, log);
-    return { ok: false, reason: 'not-found' };
+  const first = await getAdmittedAsset(source, path, openedRange, contentFilter, log);
+  if (!first.ok) return first;
+  let got = first.asset;
+
+  if (rangeInput !== null && got.byteLength !== headMeta?.byteLength) {
+    requested = decideRangeRequest({ ...rangeInput, byteLength: got.byteLength });
+    if (openedRange !== undefined && !rangedStreamAnswers(req.method, openedRange, requested)) {
+      await cancelQuietly(got.stream, log);
+      const whole = await getAdmittedAsset(source, path, undefined, contentFilter, log);
+      if (!whole.ok) return whole;
+      got = whole.asset;
+      openedRange = undefined;
+      requested = decideRangeRequest({ ...rangeInput, byteLength: got.byteLength });
+    }
   }
 
   const plan = planAssetServe({
@@ -147,13 +213,18 @@ export async function serveAssetBytes(request: AssetServeRequest): Promise<Asset
     return { ok: true, status };
   }
 
-  const body = fromWebReadable(got.stream);
+  const body = fromWebReadable(
+    plan.kind === 'partial' && openedRange === undefined
+      ? sliceStream(got.stream, plan.range)
+      : got.stream,
+  );
   try {
-    await once(body, 'readable');
+    await Promise.race([once(body, 'readable'), finished(res)]);
     answer(status);
     await pipeline(body, res);
   } catch (transferError) {
-    const failure = describeTransferFailure(res.headersSent);
+    const responseOver = res.headersSent || res.destroyed;
+    const failure = describeTransferFailure(responseOver);
     const active = trace.getActiveSpan();
     const useActive = active?.isRecording() === true;
     const span = useActive
@@ -180,7 +251,7 @@ export async function serveAssetBytes(request: AssetServeRequest): Promise<Asset
       if (!useActive) span.end();
     }
     body.destroy();
-    if (!res.headersSent) return { ok: false, reason: 'storage-error' };
+    if (!responseOver) return { ok: false, reason: 'storage-error' };
     if (!res.destroyed) {
       res.destroy(transferError instanceof Error ? transferError : undefined);
     }
