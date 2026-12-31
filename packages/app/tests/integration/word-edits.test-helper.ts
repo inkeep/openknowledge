@@ -22,6 +22,7 @@ import {
   writeEditorChanges,
 } from '../../src/components/text-source-collab';
 import { SourceDirtyObserver } from '../../src/editor/extensions/source-dirty-observer';
+import { TableRowEnter } from '../../src/editor/extensions/table-row-enter';
 
 function message(type: MessageType, write: (encoder: encoding.Encoder) => void) {
   const encoder = encoding.createEncoder();
@@ -149,7 +150,7 @@ export function pageEditor(doc: Y.Doc) {
   const editor = new Editor({
     element: null,
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
-    extensions: [...sharedExtensions, SourceDirtyObserver],
+    extensions: [...sharedExtensions, SourceDirtyObserver, TableRowEnter],
   });
   const page = initProseMirrorDoc(fragment, editor.schema);
   const binding: Plugin = ySyncPlugin(fragment, { mapping: page.mapping });

@@ -1,3 +1,7 @@
+import { defaultKeymap } from '@codemirror/commands';
+import { markdownLanguage, markdown as markdownSupport } from '@codemirror/lang-markdown';
+import { EditorState, type Transaction } from '@codemirror/state';
+import { type EditorView, keymap } from '@codemirror/view';
 import { isTransactionOrigin } from '@hocuspocus/server';
 import { parsedBodyOf } from '@inkeep/openknowledge-core';
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core/bridge';
@@ -8,6 +12,7 @@ import * as Y from 'yjs';
 import { withoutEscapeMarks } from '../../../server/src/escape-marks.ts';
 import { mdManager, schema } from '../../../server/src/md-manager.ts';
 import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
+import { leaveMarkdownList } from '../../src/editor/extensions/leave-markdown-list';
 import { markdownEditor, openPage, pageEditor } from './word-edits.test-helper.ts';
 
 type Page = Awaited<ReturnType<typeof openPage>>;
@@ -26,6 +31,12 @@ async function connect({ server, join }: Page, client: Y.Doc) {
     if (pending.length) await deliver(Y.mergeUpdates(pending.splice(0)));
   };
 }
+
+const markdownKeys = [
+  leaveMarkdownList,
+  markdownSupport({ base: markdownLanguage }),
+  keymap.of(defaultKeymap),
+];
 
 function markdown(client: Y.Doc) {
   const editor = markdownEditor(client);
@@ -95,6 +106,21 @@ function markdown(client: Y.Doc) {
       const line = editor.state.doc.lineAt(editor.state.selection.main.from);
       const next = editor.state.doc.line(line.number + 2);
       replace(`${next.text}\n\n${line.text}`, { from: line.from, to: next.to });
+    },
+    caret: () => editor.state.selection.main.head,
+    newline() {
+      const target = {
+        state: EditorState.create({
+          doc: editor.state.doc,
+          selection: editor.state.selection,
+          extensions: markdownKeys,
+        }),
+        dispatch({ changes, newSelection }: Transaction) {
+          editor.update({ changes, selection: newSelection });
+        },
+      } as EditorView;
+      const bindings = target.state.facet(keymap).flat();
+      assert(bindings.some(({ key, run }) => key === 'Enter' && run?.(target)));
     },
     visible: () => editor.state.doc.toString(),
   };
@@ -179,6 +205,14 @@ function visual(client: Y.Doc) {
       assert(tr.docChanged);
       view.dispatch(tr.setMeta('paste', true));
     },
+    editor,
+    caret: () => view.state.selection.head,
+    newline(shiftKey = false) {
+      const event = { key: 'Enter', shiftKey } as KeyboardEvent;
+      assert(
+        view.state.plugins.some((plugin) => plugin.props.handleKeyDown?.call(plugin, view, event)),
+      );
+    },
     visible: () => shown(view.state.doc),
   };
 }
@@ -238,6 +272,17 @@ async function writer(client: Y.Doc, page: Page, mode: 'page' | 'Markdown') {
   };
 }
 
+function report(title: string, initial: string, want: string, file: string, live: Node) {
+  const filter = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [
+    `Start ${JSON.stringify(initial)}`,
+    `Want  ${JSON.stringify(want)}`,
+    `Saved ${JSON.stringify(file)}`,
+    `Page  ${live.toString()}`,
+    `corepack pnpm --dir packages/app run test:integration typing-alone.test.ts -t '^${filter}$'`,
+  ].join('\n');
+}
+
 type Writer = Awaited<ReturnType<typeof writer>>;
 function story(
   name: string,
@@ -270,14 +315,7 @@ function story(
       const want = mode === 'page' ? pageExpected : expected;
       const intended = expectedPage(want);
 
-      const filter = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const message = [
-        `Start ${JSON.stringify(initial)}`,
-        `Want  ${JSON.stringify(want)}`,
-        `Saved ${JSON.stringify(file)}`,
-        `Page  ${live.toString()}`,
-        `corepack pnpm --dir packages/app run test:integration typing-alone.test.ts -t '^${filter}$'`,
-      ].join('\n');
+      const message = report(title, initial, want, file, live);
       expect(source, message).toBe(want);
       expect(file, message).toBe(want);
       expect(client.getText('source').toString(), message).toBe(want);
@@ -834,4 +872,315 @@ action(
     w.insert('🟠');
   },
   'map 🏠 here\neagle flies',
+);
+
+function resume(
+  mode: Writer['mode'],
+  name: string,
+  body: string,
+  result: string,
+  offset: number,
+  ...steps: ((w: Writer) => void)[]
+) {
+  const whole = (text: string) => (text.endsWith('\n') ? text : surround(text));
+  const initial = whole(body);
+  const want = whole(result);
+  const title = `${mode} pause in ${name}`;
+  test(title, async () => {
+    const page = await openPage(11, initial);
+    const client = page.replica(Y.encodeStateAsUpdate(page.server));
+    const w = await writer(client, page, mode);
+    w.after('birds', offset);
+    for (const step of steps) {
+      step(w);
+      const before = w.visible();
+      const caret = w.caret();
+      await w.pause();
+      const live = pageOf(page.server);
+      const message = report(title, initial, want, w.saved(), live);
+      expect(w.visible(), message).toBe(before);
+      expect(w.caret(), message).toBe(caret);
+      if (w.mode === 'Markdown') expect(w.saved(), message).toBe(before);
+      expect(shown(live), message).toBe(w.mode === 'page' ? before : expectedPage(before));
+    }
+    const intended = schema.nodeFromJSON(mdManager.parseWithFallback(want));
+    const typed = w.mode === 'page' ? w.editor.state.tr.insertText('dawn').doc : intended;
+    await w.type('dawn');
+    const source = w.saved();
+    const live = pageOf(page.server);
+    const saved = await page.reopenDocument();
+    const file = saved.getText('source').toString();
+    const message = report(title, initial, want, file, live);
+    expect(source, message).toBe(want);
+    expect(file, message).toBe(want);
+    expect(client.getText('source').toString(), message).toBe(want);
+    expect(w.visible(), message).toBe(w.mode === 'page' ? shown(typed) : want);
+    expect(shown(live), message).toBe(shown(typed));
+    expect(shown(pageOf(saved)), message).toBe(shown(typed));
+    expect(live.toString(), message).toBe(intended.toString());
+  });
+}
+
+const singleCell = '| sky | sea |\n| --- | --- |\n| @ | fish |';
+const codeFence = '```\n@\n```';
+const tightNote = '%%\n@\n%%';
+const roomyNote = '%%\n\n@\n\n%%';
+const htmlNote = '<!--\n@\n-->';
+const taggedCallout = '<Callout type="info">\n  @\n</Callout>';
+const alert = '> [!NOTE]\n> @';
+const footnote = 'see[^1]\n\n[^1]: @';
+
+const splitLine = (w: Writer) => w.newline();
+const clearWord = (w: Writer) => {
+  w.selectWord('birds');
+  w.backspace();
+};
+const positions = { start: 0, middle: 2, end: 5 };
+
+for (const [place, body, paragraph, continuation, ...spots] of [
+  ['bullet', '- @', '\n- ', '\n- ', 'start', 'middle', 'end'],
+  ['number', '1. @', '\n2. ', '\n2. ', 'end'],
+  ['parenthesized number', '5) @', '\n6) ', '\n6) ', 'start'],
+  ['task', '- [ ] @', '\n- [ ] ', '\n- [ ] ', 'start'],
+  ['loose list', '* first\n\n* @', '\n\n* ', '\n\n* ', 'end'],
+  ['checked task', '- [x] @', '\n- [ ] ', '\n- [ ] ', 'end'],
+  ['nested list', '- first\n  - @', '\n  - ', '\n  - ', 'end'],
+  ['quoted list', '> + @', '\n> + ', '\n> + ', 'start'],
+  ['quote', '> @', '\n>\n> ', '\n> ', 'end'],
+  ['alert', alert, '\n>\n> ', '\n> ', 'end'],
+  ['folded alert', '> [!TIP]- Sun\n> @', '\n>\n> ', '\n> ', 'end'],
+  ['percent note', tightNote, '\n\n', '\n', 'middle', 'end'],
+  ['spaced percent note', roomyNote, '\n\n', '\n', 'end'],
+  ['HTML note', htmlNote, '\n\n', '\n', 'end'],
+  ['spaced HTML note', '<!--\n\n@\n\n-->', '\n\n', '\n', 'end'],
+  ['footnote', footnote, '\n\n    ', '\n', 'middle'],
+  ['callout', taggedCallout, '\n\n  ', '\n  ', 'middle', 'end'],
+  ['accordion', '<Accordion title="Sun">\n  @\n</Accordion>', '\n\n  ', '\n  ', 'end'],
+  ['details', '<details>\n<summary>Sun</summary>\n\n@\n\n</details>', '\n\n', '\n', 'middle'],
+  ['mirror', '<MirrorSource name="sun">\n  @\n</MirrorSource>', '\n\n  ', '\n  ', 'end'],
+  [
+    'tab',
+    '<Tabs>\n  <Tab label="One">\n    @\n  </Tab>\n\n  <Tab label="Two">\n    last\n  </Tab>\n</Tabs>',
+    '\n\n    ',
+    '\n    ',
+    'end',
+  ],
+  ['aligned block', '<div align="center">\n\n@\n\n</div>', '\n\n', '\n', 'end'],
+  ['code fence', codeFence, '\n', '\n', 'start', 'end'],
+] as const) {
+  for (const spot of spots) {
+    const at = positions[spot];
+    const initial = body.replace('@', 'birds');
+    const name = `${place} at the ${spot}`;
+    const split = (gap: string) =>
+      body.replace('@', `${'birds'.slice(0, at)}${gap}dawn${'birds'.slice(at)}`);
+    resume('page', name, initial, split(paragraph), at - 5, splitLine);
+    const source = split(continuation);
+    resume(
+      'Markdown',
+      name,
+      initial,
+      spot === 'start' ? source.replace(/ +\n/, '\n') : source,
+      at - 5,
+      splitLine,
+    );
+  }
+}
+
+for (const mode of ['page', 'Markdown'] as const) {
+  for (const [name, body] of [
+    ['cleared note', tightNote],
+    ['cleared table cell', singleCell],
+    ['cleared callout', taggedCallout],
+  ] as const)
+    resume(mode, name, body.replace('@', 'birds'), body.replace('@', 'dawn'), 0, clearWord);
+
+  for (const [name, item] of [
+    ['bullet', '- '],
+    ['checked task', '- [x] '],
+    ['number', '1. '],
+  ] as const) {
+    resume(
+      mode,
+      `leaving a ${name}`,
+      `${item}birds`,
+      `${item}birds\n\ndawn`,
+      0,
+      splitLine,
+      splitLine,
+    );
+  }
+  resume(mode, 'leaving a cleared task', '- [x] birds', 'dawn', 0, clearWord, splitLine);
+  resume(
+    mode,
+    'leaving a nested item',
+    '- first\n  - birds',
+    '- first\n  - birds\n- dawn',
+    0,
+    splitLine,
+    splitLine,
+  );
+  const exitQuote = mode === 'page' ? [splitLine, splitLine] : [splitLine, splitLine, splitLine];
+  resume(mode, 'leaving a quote', '> birds', '> birds\n\ndawn', 0, ...exitQuote);
+  for (const [spot, at] of Object.entries(positions)) {
+    const cell = `${'birds'.slice(0, at)}<br />dawn${'birds'.slice(at)}`;
+    resume(
+      mode,
+      `a cell line at the ${spot}`,
+      singleCell.replace('@', 'birds'),
+      singleCell.replace('@', cell),
+      at - 5,
+      (w) => {
+        if (w.mode === 'page') w.newline(true);
+        else w.insert('<br />');
+      },
+    );
+  }
+}
+resume('page', 'a paragraph', 'birds', 'birds\n\ndawn', 0, splitLine);
+resume('page', 'a paragraph at the start', 'birds', '\ndawnbirds', -5, splitLine);
+resume('page', 'a paragraph after a blank', 'birds', 'birds\n\n\ndawn', 0, splitLine, splitLine);
+resume('page', 'a heading', '## birds', '## birds\n\ndawn', 0, splitLine);
+resume(
+  'page',
+  'a footnote at the end',
+  footnote.replace('@', 'birds'),
+  footnote.replace('@', 'birds\n\n    dawn'),
+  0,
+  splitLine,
+);
+const tableWithBirds = singleCell.replace('@', 'birds');
+resume('page', 'a new table row', tableWithBirds, `${tableWithBirds}\n| dawn |  |`, 0, splitLine);
+resume(
+  'page',
+  'a new indented task',
+  '- [x] birds',
+  '- [x] birds\n  - [ ] dawn',
+  0,
+  splitLine,
+  (w) => w.indent(),
+);
+resume(
+  'page',
+  'a lifted item',
+  '- first\n- birds',
+  '- first\n- birds\n- dawn',
+  0,
+  splitLine,
+  (w) => w.indent(),
+  (w) => w.outdent(),
+);
+resume(
+  'page',
+  'a restored item',
+  '- birds',
+  '- birds\n- dawn',
+  0,
+  splitLine,
+  (w) => w.undo(),
+  (w) => w.redo(),
+);
+for (const [place, body] of [
+  ['note', htmlNote],
+  ['percent note', tightNote],
+  ['percent note with two paragraphs', tightNote.replace('@', 'first\n\n@')],
+  ['footnote', footnote],
+] as const) {
+  const initial = body.replace('@', 'birds');
+  resume('page', `leaving a ${place}`, initial, `${initial}\n\ndawn`, 0, splitLine, splitLine);
+}
+const fenced = codeFence.replace('@', 'birds');
+resume('page', 'leaving code', fenced, `${fenced}\n\ndawn`, 0, (w) => {
+  assert(w.mode === 'page');
+  assert(w.editor.commands.exitCode());
+});
+type Commands = ReturnType<typeof pageEditor>['editor']['commands'];
+for (const [kind, body, make] of [
+  ['task', '- [ ] @', (c) => c.toggleTaskList()],
+  ['heading', '## @', (c) => c.setHeading({ level: 2 })],
+  ['list', '- @', (c) => c.toggleBulletList()],
+  ['quote', '> @', (c) => c.toggleBlockquote()],
+  ['code', codeFence, (c) => c.toggleCodeBlock()],
+  ['note', roomyNote, (c) => c.setCommentBlock()],
+  ['footnote', '[^1]: @', (c) => c.insertFootnoteDefinition('1')],
+  [
+    'table',
+    '| @ |  |  |\n| - | - | - |\n|  |  |  |\n|  |  |  |',
+    (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+  ],
+] satisfies [string, string, (commands: Commands) => boolean][]) {
+  resume(
+    'page',
+    `a new ${kind}`,
+    'birds',
+    `birds\n\n${body.replace('@', 'dawn')}`,
+    0,
+    splitLine,
+    (w) => {
+      assert(w.mode === 'page');
+      assert(make(w.editor.commands));
+    },
+  );
+}
+
+const hidden = tightNote.replace('@', 'birds');
+resume('page', 'leaving a cleared note', hidden, 'dawn', 0, clearWord, splitLine);
+resume(
+  'page',
+  'a note after a hard break',
+  hidden,
+  tightNote.replace('@', '\\\ndawnbirds'),
+  -5,
+  (w) => w.newline(true),
+);
+resume('Markdown', 'a new task', 'birds', '- [ ] dawn', 0, clearWord, (w) => w.insert('- [ ] '));
+for (const [name, before] of [
+  ['two paragraphs', 'first\n\n'],
+  ['a line break', 'first\n'],
+] as const) {
+  const note = tightNote.replace('@', `${before}birds`);
+  resume('page', `a note with ${name}`, note, note.replace('birds', 'birds\n\ndawn'), 0, splitLine);
+}
+for (const [spot, body] of [
+  ['top', `${tightNote}\n\neagle\n`],
+  ['bottom', `eagle\n\n${tightNote}\n`],
+] as const)
+  resume(
+    'page',
+    `a note at the ${spot} of the page`,
+    body.replace('@', 'birds'),
+    body.replace('@', 'birds\n\ndawn'),
+    0,
+    splitLine,
+  );
+const continued = tightNote.replace('@', 'birds\n\ndawn');
+resume(
+  'page',
+  'a restored line in a note',
+  hidden,
+  continued,
+  0,
+  splitLine,
+  (w) => w.undo(),
+  (w) => w.redo(),
+);
+resume(
+  'page',
+  'a line in a note with its word erased',
+  hidden,
+  continued,
+  0,
+  splitLine,
+  (w) => w.insert('sun'),
+  ...Array.from({ length: 3 }, () => (w: Writer) => w.backspace()),
+);
+resume(
+  'page',
+  'a paragraph after a note and a blank',
+  hidden,
+  `${hidden}\n\n\ndawn`,
+  0,
+  splitLine,
+  splitLine,
+  splitLine,
 );
