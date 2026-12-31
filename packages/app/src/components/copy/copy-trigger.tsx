@@ -87,6 +87,7 @@ export function TooltipWords({
 
 export function CopyTrigger({
   label,
+  describedBy,
   state,
   look,
   onCopy,
@@ -95,6 +96,7 @@ export function CopyTrigger({
   className,
 }: {
   readonly label: string;
+  readonly describedBy?: string;
   readonly state: CopyState;
   readonly look: CopyTriggerLook;
   readonly onCopy: () => void;
@@ -114,7 +116,7 @@ export function CopyTrigger({
   return (
     <Tooltip>
       <TooltipTrigger
-        aria-describedby={explained ? reasonId : undefined}
+        aria-describedby={explained ? reasonId : describedBy}
         delay={0}
         closeOnClick={false}
         render={

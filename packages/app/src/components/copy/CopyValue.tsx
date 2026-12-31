@@ -5,11 +5,18 @@ import { selectForManualCopy, useCopy } from './use-copy';
 export interface CopyValueProps {
   readonly text: string;
   readonly label: string;
+  readonly describedBy?: string;
   readonly children: ReactNode;
   readonly size?: 'icon-xs' | 'icon-sm';
 }
 
-export function CopyValue({ text, label, children, size = 'icon-xs' }: CopyValueProps) {
+export function CopyValue({
+  text,
+  label,
+  describedBy,
+  children,
+  size = 'icon-xs',
+}: CopyValueProps) {
   const valueRef = useRef<HTMLSpanElement>(null);
   const { state, copy } = useCopy(text, {
     onFailed: () => selectForManualCopy(valueRef.current),
@@ -22,6 +29,7 @@ export function CopyValue({ text, label, children, size = 'icon-xs' }: CopyValue
         </span>
         <CopyTrigger
           label={label}
+          describedBy={describedBy}
           state={state}
           look={{
             kind: 'icon',

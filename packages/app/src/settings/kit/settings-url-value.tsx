@@ -1,5 +1,6 @@
 import { CLOUD_BASE_URL } from '@inkeep/openknowledge-core/constants/product';
 import { CopyValue } from '@/components/copy/CopyValue';
+import { useSettingsRowDescriptionId } from './settings-action-row';
 
 const URL_SCROLL_CLASS = [
   'scroll-fade-x block overflow-x-auto overflow-y-hidden whitespace-nowrap',
@@ -26,10 +27,16 @@ export function SettingsUrlValue({
   readonly copyLabel: string;
   readonly origin?: string;
 }) {
+  const describedBy = useSettingsRowDescriptionId();
   const name = path.replace(/^\//, '');
   const { host, protocol } = new URL(origin);
   return (
-    <CopyValue text={`${origin}/${name}`} label={copyLabel} size="icon-sm">
+    <CopyValue
+      text={`${origin}/${name}`}
+      label={copyLabel}
+      describedBy={describedBy}
+      size="icon-sm"
+    >
       <span className={URL_FOCUS_RING_CLASS}>
         <span
           dir="ltr"

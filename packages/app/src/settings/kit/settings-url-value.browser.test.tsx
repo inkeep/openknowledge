@@ -87,6 +87,35 @@ describe('SettingsUrlValue', () => {
     await page.viewport(900, 600);
   }
 
+  test("the Copy button carries its row's note, which tells one address from another", async () => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <SettingsReadOnlyRow entry="deviceAgents.cloud">
+          <SettingsUrlValue path="mcp" copyLabel="Copy Cloud MCP address" />
+        </SettingsReadOnlyRow>
+        <SettingsReadOnlyRow
+          entry="workspaceGeneral.url"
+          description="To change it, contact support"
+        >
+          <SettingsUrlValue path="acme" copyLabel="Copy workspace URL" />
+        </SettingsReadOnlyRow>
+        <SettingsReadOnlyRow entry="brainGeneral.mcpAddress">
+          <SettingsUrlValue path="mcp" copyLabel={COPY_LABEL} />
+        </SettingsReadOnlyRow>
+      </I18nProvider>,
+    );
+
+    await expect
+      .element(page.getByRole('button', { name: 'Copy Cloud MCP address' }))
+      .toHaveAccessibleDescription('Cloud brains');
+    await expect
+      .element(page.getByRole('button', { name: 'Copy workspace URL' }))
+      .toHaveAccessibleDescription('To change it, contact support');
+    await expect
+      .element(page.getByRole('button', { name: COPY_LABEL }))
+      .not.toHaveAccessibleDescription();
+  });
+
   test('at sm and above a URL too long to sit beside the help text moves below it, whole and on one line', async () => {
     await useDesktopViewport();
     const { value, scrollArea, help } = renderUrlRow(LONG_PATH, 'w-[45rem]');

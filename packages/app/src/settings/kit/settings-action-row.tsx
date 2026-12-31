@@ -1,9 +1,10 @@
-import { type ReactNode, useId } from 'react';
+import { createContext, type ReactNode, use, useId } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   SettingsSearchLoading,
   SettingsSearchRow,
   SettingsSearchText,
+  settingsSearchEntry,
   useSettingsEntry,
   useSettingsEntryText,
   useSettingsRevealRef,
@@ -167,6 +168,12 @@ export function SettingsActionRowSkeleton({
   );
 }
 
+const RowDescriptionIdContext = createContext<string | undefined>(undefined);
+
+export function useSettingsRowDescriptionId(): string | undefined {
+  return use(RowDescriptionIdContext);
+}
+
 export type SettingsReadOnlyRowProps = (
   | { readonly entry: SettingsSearchEntryId; readonly label?: never }
   | { readonly entry: null; readonly label: ReactNode }
@@ -181,10 +188,20 @@ export function SettingsReadOnlyRow({
   description,
   children,
 }: SettingsReadOnlyRowProps) {
+  const descriptionId = useId();
+  const described =
+    description !== undefined ||
+    (entry !== null && settingsSearchEntry(entry).description !== undefined);
   return (
-    <SettingsActionRow entry={entry} action={<SettingsRowValue>{children}</SettingsRowValue>}>
-      <SettingsRowLabel label={label} description={description} />
-    </SettingsActionRow>
+    <RowDescriptionIdContext value={described ? descriptionId : undefined}>
+      <SettingsActionRow entry={entry} action={<SettingsRowValue>{children}</SettingsRowValue>}>
+        <SettingsRowLabel
+          label={label}
+          description={description}
+          descriptionId={described ? descriptionId : undefined}
+        />
+      </SettingsActionRow>
+    </RowDescriptionIdContext>
   );
 }
 
