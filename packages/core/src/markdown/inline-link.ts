@@ -7,12 +7,6 @@ import {
 
 const WIKI_BODY_SOURCE = String.raw`\[\[([^\n#[\]|]*)(?:#([^\n[\]|]+))?(?:\|([^\n[\]]+))?\]\]`;
 
-const TITLE_LEAD_SOURCE = String.raw`(?:[^\S\r\n]+(?:\r?\n[^\S\r\n]*)?|\r?\n[^\S\r\n]*)`;
-const PAREN_TITLE_START_RE = new RegExp(String.raw`${TITLE_LEAD_SOURCE}\(`, 'y');
-const QUOTED_TITLE_AND_CLOSE_RE = new RegExp(
-  String.raw`(?:${TITLE_LEAD_SOURCE}(?:"[^"\n]*"|'[^'\n]*'))?\)`,
-  'y',
-);
 const ANGLE_DESTINATION_RE = /<(?:[^<>\\\r\n]|\\[^\r\n])*>/y;
 const PARSER_DESTINATION_NESTING_LIMIT = 32;
 
@@ -97,51 +91,111 @@ function bareDestinationEnd(line: string, start: number): number | null {
   return null;
 }
 
+interface TitleMemo {
+  readonly ends: Map<number, number>;
+  parenEnds?: Int32Array;
+  legacyParenStops?: Int32Array;
+}
+
 interface LineMemo {
+  readonly titles: TitleMemo;
   readonly balancedMisses?: Set<number>;
-  parenTitleStop(contentStart: number): number;
 }
 
-function findParenTitleStop(
-  line: string,
-  contentStart: number,
-  knownStopsPlusOne: Int32Array | undefined,
-): number {
-  let scanned = contentStart;
-  while (
-    scanned < line.length &&
-    !knownStopsPlusOne?.[scanned] &&
-    line[scanned] !== ')' &&
-    line[scanned] !== '\n'
-  ) {
-    scanned++;
+function titleGapEnd(line: string, start: number, horizontal: RegExp): number {
+  let i = start;
+  while (i < line.length && horizontal.test(line[i])) i++;
+  if (line[i] !== '\n' && line[i] !== '\r') return i;
+  i += line.startsWith('\r\n', i) ? 2 : 1;
+  while (i < line.length && horizontal.test(line[i])) i++;
+  return i;
+}
+
+function nextTitleCharacter(line: string, i: number, close: string): number {
+  if (line[i] === '\\' && (line[i + 1] === close || line[i + 1] === '\\')) return i + 2;
+  return i + 1;
+}
+
+function findTitleStop(line: string, start: number, close: string, knownEnds?: Int32Array): number {
+  let i = start;
+  while (i < line.length && !knownEnds?.[i] && line[i] !== close) {
+    if (line[i] === '\n' || line[i] === '\r') {
+      const next = titleGapEnd(line, i, /[ \t]/);
+      if (line[next] === '\n' || line[next] === '\r') break;
+      i = next;
+    } else {
+      i = nextTitleCharacter(line, i, close);
+    }
   }
-  const known = knownStopsPlusOne?.[scanned];
-  const stop = known ? known - 1 : scanned;
-  knownStopsPlusOne?.fill(stop + 1, contentStart, scanned);
-  return stop;
+  return i;
 }
 
-function unrememberedLine(line: string): LineMemo {
-  return { parenTitleStop: (contentStart) => findParenTitleStop(line, contentStart, undefined) };
+function endAfterTitle(line: string, stop: number, close: string): number {
+  if (line[stop] !== close) return -1;
+  const outer = titleGapEnd(line, stop + 1, /[ \t]/);
+  return line[outer] === ')' ? outer + 1 : -1;
 }
 
-function rememberedTitleStops(line: string): LineMemo['parenTitleStop'] {
-  let knownStopsPlusOne: Int32Array | undefined;
-  return (contentStart) => {
-    knownStopsPlusOne ??= new Int32Array(line.length + 1);
-    return findParenTitleStop(line, contentStart, knownStopsPlusOne);
-  };
+function findParenTitleStop(line: string, start: number, titles: TitleMemo): number {
+  titles.parenEnds ??= new Int32Array(line.length + 1);
+  const ends = titles.parenEnds;
+  const stop = findTitleStop(line, start, ')', ends);
+  const end = ends[stop] || endAfterTitle(line, stop, ')');
+  for (let i = start; i <= stop; i = nextTitleCharacter(line, i, ')')) ends[i] = end;
+  return end;
+}
+
+function scanLegacyWideLeadTitle(
+  line: string,
+  hrefEnd: number,
+  opening: number,
+  marker: '(' | '"' | "'",
+  titles: TitleMemo,
+): number {
+  if (/\r(?!\n)/.test(line.slice(hrefEnd, opening))) return -1;
+  const start = opening + 1;
+  const close = marker === '(' ? ')' : marker;
+  if (marker === '(') {
+    titles.legacyParenStops ??= new Int32Array(line.length + 1);
+    const knownStopsPlusOne = titles.legacyParenStops;
+    let scanned = start;
+    while (
+      scanned < line.length &&
+      !knownStopsPlusOne[scanned] &&
+      line[scanned] !== ')' &&
+      line[scanned] !== '\n'
+    ) {
+      scanned++;
+    }
+    const known = knownStopsPlusOne[scanned];
+    const stop = known ? known - 1 : scanned;
+    knownStopsPlusOne.fill(stop + 1, start, scanned);
+    return line[stop] === ')' && line[stop + 1] === ')' ? stop + 2 : -1;
+  }
+  let stop = start;
+  while (stop < line.length && line[stop] !== close && line[stop] !== '\n') stop++;
+  return line[stop] === close && line[stop + 1] === ')' ? stop + 2 : -1;
+}
+
+function scanTitle(line: string, hrefEnd: number, titles: TitleMemo): number {
+  const opening = titleGapEnd(line, hrefEnd, /[^\S\r\n]/);
+  const marker = line[opening];
+  const wideLead = /[^ \t\r\n]/.test(line.slice(hrefEnd, opening));
+  if (marker === ')') return wideLead ? -1 : opening + 1;
+  if (opening === hrefEnd || (marker !== '(' && marker !== '"' && marker !== "'")) return -1;
+  if (wideLead) return scanLegacyWideLeadTitle(line, hrefEnd, opening, marker, titles);
+  const close = marker === '(' ? ')' : marker;
+  return marker === '('
+    ? findParenTitleStop(line, opening + 1, titles)
+    : endAfterTitle(line, findTitleStop(line, opening + 1, close), close);
 }
 
 function titleAndCloseEnd(line: string, hrefEnd: number, memo: LineMemo): number | null {
-  PAREN_TITLE_START_RE.lastIndex = hrefEnd;
-  if (PAREN_TITLE_START_RE.test(line)) {
-    const stop = memo.parenTitleStop(PAREN_TITLE_START_RE.lastIndex);
-    return line[stop] === ')' && line[stop + 1] === ')' ? stop + 2 : null;
-  }
-  QUOTED_TITLE_AND_CLOSE_RE.lastIndex = hrefEnd;
-  return QUOTED_TITLE_AND_CLOSE_RE.test(line) ? QUOTED_TITLE_AND_CLOSE_RE.lastIndex : null;
+  if (line[hrefEnd] === ')') return hrefEnd + 1;
+  const { titles } = memo;
+  const end = titles.ends.get(hrefEnd) ?? scanTitle(line, hrefEnd, titles);
+  titles.ends.set(hrefEnd, end);
+  return end < 0 ? null : end;
 }
 
 function readWithLabel(
@@ -159,7 +213,7 @@ function readWithLabel(
 export function markdownDestinationScanner(
   line: string,
 ): (start: number, hrefStart: number) => MarkdownLinkMatch | null {
-  const memo = { parenTitleStop: rememberedTitleStops(line) };
+  const memo: LineMemo = { titles: { ends: new Map() } };
   return (start, hrefStart) => readDestination(line, start, hrefStart, memo);
 }
 
@@ -261,14 +315,14 @@ export function readMarkdownLinkAt(
   start: number,
   options?: MatchMarkdownLinksOptions,
 ): MarkdownLinkMatch | null {
-  return readLinkAt(line, start, options, unrememberedLine(line));
+  return readLinkAt(line, start, options, { titles: { ends: new Map() } });
 }
 
 export function markdownLinkScanner(
   line: string,
   options?: MatchMarkdownLinksOptions,
 ): (start: number) => MarkdownLinkMatch | null {
-  const memo = { balancedMisses: new Set<number>(), parenTitleStop: rememberedTitleStops(line) };
+  const memo: LineMemo = { balancedMisses: new Set<number>(), titles: { ends: new Map() } };
   return (start) => readLinkAt(line, start, options, memo);
 }
 

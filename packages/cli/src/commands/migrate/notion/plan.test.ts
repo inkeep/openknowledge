@@ -170,6 +170,25 @@ describe('buildPlan / applyPlan', () => {
     expect(stub?.content).toContain(`[Acme](Customers/Acme%20${R1}.md)`);
   });
 
+  test.each(['', ' '])(
+    '--remove-csv preserves a titled CSV link with padding %j and its file',
+    (padding) => {
+      const page = `# Tasks\n\n[x](Tasks_all.csv "important note"${padding})\n`;
+      const csv = 'Name,Type\nAcme,Paid\n';
+      const root = makeTree({
+        'Tasks.md': page,
+        'Tasks_all.csv': csv,
+        'Notes.md': '# Notes\n\n[x](Notes_all.csv)\n',
+        'Notes_all.csv': csv,
+      });
+      const plan = buildPlan(root, { removeCsv: true });
+      applyPlan(plan);
+      expect(read(root, 'Tasks.md')).toBe(page);
+      expect(read(root, 'Tasks_all.csv')).toBe(csv);
+      expect(plan.deletions).toEqual([join(root, 'Notes_all.csv')]);
+    },
+  );
+
   test('--remove-csv schedules the CSV for deletion', () => {
     const root = notionExport();
     const { deletions, report } = buildPlan(root, { removeCsv: true });

@@ -130,6 +130,7 @@ export function isTableStub(markdown: string, db: DatabaseInfo) {
   return (
     !!link &&
     !link.image &&
+    !link.titleSuffix &&
     link.end === lines[0].trimEnd().length &&
     decodeHrefPath(link.href) === basename(db.csvPath) &&
     1 + settingsLength(lines, 1, db.propertyKeys) === lines.length

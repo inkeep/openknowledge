@@ -10,6 +10,7 @@ import {
   createWikiRenameContext,
   folderLinkDestinations,
   rebaseFileReferencesForSourceMove,
+  removeAssetReferences,
   rewriteJsxSrcRefsForDocumentRename,
   rewriteMarkdownLinksForDocumentRename,
   rewriteOutboundMarkdownLinksForSourceMove,
@@ -475,6 +476,47 @@ test('a page that moves while its target takes a name a wiki link cannot hold li
   expect(applyRenameMap('[[Before]] and [[Hub#Topic]]\n', 'notes/Hub.md', context)).toEqual({
     markdown: '[Before](../../C%23%20notes.md) and [[Hub#Topic]]\n',
     rewrites: 1,
+  });
+});
+
+test.each([
+  ' ',
+  '\t',
+  ' "See [example](old.md)" ',
+  ' "Say \\"hello\\""\t',
+  " 'don\\'t' ",
+  ' (Press ( now)',
+  ' (abc[example](old.md)) ',
+  ' (docs\\) )',
+  ' (docs) ',
+])('a rename changes only the outer destination with suffix %j', (suffix) => {
+  const context = createWikiRenameContext(['source.md', 'old.md'], new Map([['old.md', 'new.md']]));
+  expect(applyRenameMap(`[x](old.md${suffix})`, 'source.md', context)).toEqual({
+    markdown: `[x](new.md${suffix})`,
+    rewrites: 1,
+  });
+});
+
+test.each([
+  ['old.pdf', '"tip" '],
+  ['<old.pdf>', '"tip" '],
+  ['old.pdf', '"a\\"b"'],
+  ['<old.pdf>', '"a\\"b"'],
+])('asset removal distinguishes space from NBSP on %s with title %j', (target, title) => {
+  const keep = `[x](${target}\u00a0${title})`;
+  const remove = `[x](${target} ${title})`;
+  expect(removeAssetReferences(`${keep}\n${remove}\n`, 'source.md', ['old.pdf'])).toEqual({
+    markdown: `${keep}\n`,
+    rewrites: 1,
+  });
+});
+
+test('a rename ignores an unpadded escaped title after a nonbreaking space', () => {
+  const context = createWikiRenameContext(['source.md', 'old.md'], new Map([['old.md', 'new.md']]));
+  const line = '[x](old.md\u00a0"a\\"b")';
+  expect(applyRenameMap(line, 'source.md', context)).toEqual({
+    markdown: line,
+    rewrites: 0,
   });
 });
 
