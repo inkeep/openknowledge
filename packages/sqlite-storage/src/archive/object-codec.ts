@@ -424,6 +424,12 @@ export class ByteCursor {
     return !(await this.fill());
   }
 
+  async close(): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
+    await this.source.return?.();
+  }
+
   async byte(): Promise<number> {
     if (!(await this.fill())) throw new ObjectDecodeError('truncated', 'the body ends mid-record');
     const value = this.chunk[this.position] ?? 0;
@@ -524,52 +530,60 @@ export async function parseRowsBody(
   visitor: RowsBodyVisitor,
 ): Promise<void> {
   const { header, formatMinor } = format;
-  if (formatMinor > OBJECT_FORMAT_MINOR) {
-    throw new ObjectDecodeError(
-      'unsupported-version',
-      `rows of format minor ${formatMinor} are not known`,
-    );
-  }
-  const attributed = formatMinor >= FIRST_ATTRIBUTED_MINOR;
-  const oldWriter = formatMinor < FIRST_WITHOUT_OLD_WRITER_MINOR;
   const cursor = new ByteCursor(body);
-  let expected = header.from;
-  while (!(await cursor.atEnd())) {
-    const seq = await cursor.uleb();
-    if (seq !== expected || seq > header.through) {
-      throw new ObjectDecodeError('malformed', `row ${seq} is out of order; expected ${expected}`);
+  try {
+    if (formatMinor > OBJECT_FORMAT_MINOR) {
+      throw new ObjectDecodeError(
+        'unsupported-version',
+        `rows of format minor ${formatMinor} are not known`,
+      );
     }
-    if (oldWriter) {
-      await cursor.text();
-      await cursor.optionalText();
+    const attributed = formatMinor >= FIRST_ATTRIBUTED_MINOR;
+    const oldWriter = formatMinor < FIRST_WITHOUT_OLD_WRITER_MINOR;
+    let expected = header.from;
+    while (!(await cursor.atEnd())) {
+      const seq = await cursor.uleb();
+      if (seq !== expected || seq > header.through) {
+        throw new ObjectDecodeError(
+          'malformed',
+          `row ${seq} is out of order; expected ${expected}`,
+        );
+      }
+      if (oldWriter) {
+        await cursor.text();
+        await cursor.optionalText();
+      }
+      const session = await cursor.text();
+      const actorTimestamp = await cursor.uleb();
+      const summary = await cursor.optionalText();
+      const attribution = attributed ? await readAttribution(cursor) : UNATTRIBUTED;
+      const payloadLength = await cursor.uleb();
+      const inlineFlag = await cursor.byte();
+      if (inlineFlag > 1)
+        throw new ObjectDecodeError('malformed', `an inline flag is ${inlineFlag}`);
+      const inline = inlineFlag === 1;
+      visitor.onRow({
+        seq,
+        session,
+        actorTimestamp,
+        summary,
+        attribution,
+        payloadLength,
+        inline,
+      });
+      if (inline) {
+        await cursor.take(payloadLength, (slice, offset) => visitor.onPayload?.(slice, offset));
+      }
+      expected += 1;
     }
-    const session = await cursor.text();
-    const actorTimestamp = await cursor.uleb();
-    const summary = await cursor.optionalText();
-    const attribution = attributed ? await readAttribution(cursor) : UNATTRIBUTED;
-    const payloadLength = await cursor.uleb();
-    const inlineFlag = await cursor.byte();
-    if (inlineFlag > 1) throw new ObjectDecodeError('malformed', `an inline flag is ${inlineFlag}`);
-    const inline = inlineFlag === 1;
-    visitor.onRow({
-      seq,
-      session,
-      actorTimestamp,
-      summary,
-      attribution,
-      payloadLength,
-      inline,
-    });
-    if (inline) {
-      await cursor.take(payloadLength, (slice, offset) => visitor.onPayload?.(slice, offset));
+    if (expected !== header.through + 1) {
+      throw new ObjectDecodeError(
+        'truncated',
+        `the body holds rows ${header.from}-${expected - 1} of ${header.from}-${header.through}`,
+      );
     }
-    expected += 1;
-  }
-  if (expected !== header.through + 1) {
-    throw new ObjectDecodeError(
-      'truncated',
-      `the body holds rows ${header.from}-${expected - 1} of ${header.from}-${header.through}`,
-    );
+  } finally {
+    await cursor.close();
   }
 }
 

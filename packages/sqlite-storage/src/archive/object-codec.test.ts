@@ -235,6 +235,77 @@ describe('a rows object', () => {
     ).rejects.toMatchObject({ reason: 'truncated' });
   });
 
+  test('closes the input stream when parsing stops early on malformed rows, unsupported versions, or visitor errors', async () => {
+    const payload = payloadOf(9, 512 * 1024);
+    const makeFrame = async (rowSeq: number) => {
+      const encoded = await encodeObject(
+        { ...LINEAGE, kind: 'rows', from: 1, through: 1 },
+        rowsBody([{ record: rowRecord(rowSeq, payload.byteLength), payload }]),
+      );
+      const frame = readObjectFrame(encoded.bytes);
+      if (frame.header.kind !== 'rows') throw new Error('not a rows object');
+      return { header: frame.header, formatMinor: frame.formatMinor, body: frame.body };
+    };
+
+    const cases = [
+      { mode: 'intact', rowSeq: 1, formatMinor: OBJECT_FORMAT_MINOR },
+      { mode: 'unsupported-version', rowSeq: 1, formatMinor: OBJECT_FORMAT_MINOR + 1 },
+      { mode: 'invalid-order', rowSeq: 2, formatMinor: OBJECT_FORMAT_MINOR },
+      { mode: 'row-refusal', rowSeq: 1, formatMinor: OBJECT_FORMAT_MINOR },
+      { mode: 'payload-refusal', rowSeq: 1, formatMinor: OBJECT_FORMAT_MINOR },
+    ] as const;
+
+    for (const entry of cases) {
+      const frame = await makeFrame(entry.rowSeq);
+      let closed = 0;
+      let delivered = 0;
+      let inflated = 0;
+      async function* watched() {
+        try {
+          for await (const chunk of inflateObjectBody(frame)) {
+            inflated += chunk.byteLength;
+            yield chunk;
+          }
+        } finally {
+          closed += 1;
+        }
+      }
+      const source = watched();
+      const refusal = new Error(entry.mode);
+      let failure: unknown;
+      try {
+        await parseRowsBody({ header: frame.header, formatMinor: entry.formatMinor }, source, {
+          onRow: () => {
+            if (entry.mode === 'row-refusal') throw refusal;
+          },
+          onPayload: (slice) => {
+            if (entry.mode === 'payload-refusal') throw refusal;
+            delivered += slice.byteLength;
+          },
+        });
+      } catch (error) {
+        failure = error;
+      }
+
+      if (entry.mode === 'intact') {
+        expect(failure).toBeUndefined();
+        expect(delivered).toBe(payload.byteLength);
+        expect(inflated).toBe(frame.header.uncompressedLength);
+        expect(closed).toBe(1);
+      } else if (entry.mode === 'unsupported-version') {
+        expect(failure).toMatchObject({ reason: 'unsupported-version' });
+      } else if (entry.mode === 'invalid-order') {
+        expect(failure).toMatchObject({ reason: 'malformed' });
+        expect(closed).toBe(1);
+      } else {
+        expect(failure).toBe(refusal);
+        expect(closed).toBe(1);
+      }
+      if (entry.mode !== 'intact') expect(inflated).toBeLessThan(payload.byteLength);
+      expect(await source.next()).toEqual({ done: true, value: undefined });
+    }
+  });
+
   test('the builder refuses to grow past its capacity', () => {
     const builder = new RowsBodyBuilder(64);
     builder.beginRow(rowRecord(3, 40));
