@@ -34,6 +34,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
+import { OK_COPY_NAME_MIME } from './comment-scrub';
 
 const NOTES = Array.from({ length: 12 }, (_, i) => `Note ${i + 1} about the trip.`).join('\n\n');
 const afterNotes = (page: string) => page.slice(page.indexOf(NOTES) + NOTES.length);
@@ -487,6 +488,64 @@ test('a copied section keeps the link to its own heading, also in place of or ab
   );
 });
 
+async function mountFieldNotes(source: string) {
+  const { notes, summary } = listFieldPages();
+  const shared = new Y.Doc();
+  shared.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'notes');
+  return { page: await mountClipboardEditor(source, notes, { shared }), summary };
+}
+
+const PRIVATE_NOTE = '%%\nAsk about [birds](Birds.md) today.\n\nKept.\n%%\n';
+
+test.each<[string, string, Place, 'copy' | 'cut', string]>([
+  [
+    'words copied out of a private note',
+    PRIVATE_NOTE,
+    from('about', 'today'),
+    'copy',
+    'about [birds](../Field/Birds.md) today\n',
+  ],
+  [
+    'words cut out of a private note',
+    PRIVATE_NOTE,
+    from('about', 'today'),
+    'cut',
+    'about [birds](../Field/Birds.md) today\n',
+  ],
+  [
+    'a private note copied whole out of its line',
+    'Trip %%see [birds](Birds.md)%% now.\n',
+    from('see', 'birds'),
+    'copy',
+    '%% see [birds](../Field/Birds.md) %%\n',
+  ],
+])(
+  'a link in %s opens its page from another folder',
+  async (_what, source, place, how, written) => {
+    const { page, summary } = await mountFieldNotes(source);
+
+    const clipboard = take(page, place, how);
+
+    expect(clipboard.getData('text/plain') + clipboard.getData('text/html')).toBe('');
+    expect([...clipboard.types].map((type) => clipboard.getData(type)).join()).not.toContain(
+      'Field',
+    );
+    expect(saved(await pasteInto('replace me', everything, clipboard, summary))).toBe(written);
+  },
+);
+
+test('a link in the same words copied out of a private note somewhere else stays as it was written', async () => {
+  const { page, summary } = await mountFieldNotes(PRIVATE_NOTE);
+  const here = take(page, from('about', 'today'), 'copy');
+  const elsewhere = new DataTransfer();
+  for (const type of here.types)
+    elsewhere.setData(type, type === OK_COPY_NAME_MIME ? 'another copy' : here.getData(type));
+
+  expect(saved(await pasteInto('replace me', everything, elsewhere, summary))).toBe(
+    'about [birds](Birds.md) today\n',
+  );
+});
+
 describe('a copy made in another window', () => {
   const SOURCE = `${NOTES}\n\n![map](./map.png)\n`;
 
@@ -508,12 +567,13 @@ describe('a copy made in another window', () => {
   async function copyAndHear(
     source = SOURCE,
     place = everything,
+    page?: Editor,
   ): Promise<{ clipboard: DataTransfer; sent: CopiedMessage }> {
     const heard = Promise.withResolvers<CopiedMessage>();
     openWindow().onmessage = ({ data }: MessageEvent<CopiedMessage>) => {
       if (data.kind === 'copied') heard.resolve(data);
     };
-    const clipboard = await copy(source, place);
+    const clipboard = page ? take(page, place, 'copy') : await copy(source, place);
     return { clipboard, sent: await heard.promise };
   }
 
@@ -533,6 +593,17 @@ describe('a copy made in another window', () => {
     await tell({ kind: 'copied', markdown: 'An older copy', copiedAt: sent.copiedAt });
 
     expect(saved(await pasteInto('replace me', everything, clipboard))).toBe(SOURCE);
+  });
+
+  test('keeps the link in words out of a private note there', async () => {
+    const { page, summary } = await mountFieldNotes(PRIVATE_NOTE);
+    const { clipboard, sent } = await copyAndHear('', from('about', 'today'), page);
+    const pasted = async () => saved(await pasteInto('replace me', everything, clipboard, summary));
+
+    await tell({ kind: 'copied', markdown: null, copiedAt: sent.copiedAt + 1 });
+    expect(await pasted()).toContain('(Birds.md)');
+    await tell({ ...sent, copiedAt: sent.copiedAt + 2 });
+    expect(await pasted()).toContain('(../Field/Birds.md)');
   });
 
   test('holds the links of table cells copied there', async () => {

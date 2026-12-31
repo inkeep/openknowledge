@@ -23,7 +23,11 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
-import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub';
+import {
+  OK_COPY_NAME_MIME,
+  OK_INTERNAL_CLIPBOARD_MIME,
+  OK_INTERNAL_TEXT_MIME,
+} from './comment-scrub';
 import { COPY_NAME_ATTRIBUTE } from './own-clipboard-text';
 
 const listedThreads = vi.hoisted(() => ({ value: [] as ReturnType<typeof documentThread>[] }));
@@ -985,8 +989,12 @@ describe('a private note in copied text', () => {
 
       const clipboard = take(editor);
 
-      expect(formats(clipboard)).toEqual([PRIVATE_FORMAT, ...PUBLIC_FORMATS]);
-      for (const format of PUBLIC_FORMATS)
+      const isName = (format: string) => format === OK_COPY_NAME_MIME;
+      expect(formats(clipboard).filter((format) => !isName(format))).toEqual([
+        PRIVATE_FORMAT,
+        ...PUBLIC_FORMATS,
+      ]);
+      for (const format of [OK_COPY_NAME_MIME, ...PUBLIC_FORMATS])
         expect(clipboard.getData(format), format).not.toMatch(NOTE_BYTES);
       expect(clipboard.getData('text/plain').trimEnd()).toBe(visible);
       expect(pageOf(clipboard).textContent?.trim()).toBe(visible);

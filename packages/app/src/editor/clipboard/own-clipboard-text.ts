@@ -5,7 +5,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import { documentLineageId } from '../extensions/doc-context';
 import { getPageListCache } from '../page-list-cache';
 import { ySyncPositions } from '../ysync-positions';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import { OK_COPY_NAME_MIME, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { headingNamesKept } from './copied-headings.ts';
 import { classifyError, logConversionFail } from './instrument.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
@@ -139,6 +139,8 @@ function nameCopiedHtml(clipboard: DataTransfer): string {
     `${bareCode ? '$1' : '$&'} ${COPY_NAME_ATTRIBUTE}="${name}"`,
   );
   if (named !== html) clipboard.setData('text/html', named);
+  else if (clipboard.getData(OK_INTERNAL_CLIPBOARD_MIME))
+    clipboard.setData(OK_COPY_NAME_MIME, name);
   return name;
 }
 
@@ -202,6 +204,10 @@ export function watchClipboardCopies(): void {
 
 export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
+}
+
+export function pageOfLastCopy(name: string): CopyPage | undefined {
+  return name && name === lastCopy?.name ? lastCopy.page : undefined;
 }
 
 export function isLastCopiedCells(text: string): boolean {

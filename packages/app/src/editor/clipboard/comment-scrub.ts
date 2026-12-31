@@ -3,6 +3,7 @@ import { Fragment, Slice as SliceCtor } from '@tiptap/pm/model';
 
 export const OK_INTERNAL_CLIPBOARD_MIME = 'application/x-openknowledge-markdown';
 export const OK_INTERNAL_TEXT_MIME = 'application/x-openknowledge-text';
+export const OK_COPY_NAME_MIME = 'application/x-openknowledge-copy';
 
 const ESCAPE_OR_SPACE_RE = /\\([!-/:-@[-`{-~])|&#(?:32|9|160|x20|x9|xa0);|\s+/gi;
 

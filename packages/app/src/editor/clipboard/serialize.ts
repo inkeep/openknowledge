@@ -136,7 +136,9 @@ function plainParagraphText({ content, openEnd }: Slice): string | undefined {
 export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
   const resolveName = deps.resolveUserMentionName;
   return (rawSlice: Slice, view: EditorView): string => {
-    if (standsInOmitted(view.state.selection.$from, view.state.selection.$to)) return '';
+    if (standsInOmitted(view.state.selection.$from, view.state.selection.$to)) {
+      return offerCopiedMarkdown('', SliceCtor.empty, view.state);
+    }
     const code = codeOfOneBlock(rawSlice);
     if (code) return code.textContent;
     const scrubbed = stripClipboardOmitted(rawSlice, view.state.schema);

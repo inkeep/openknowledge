@@ -43,6 +43,7 @@ import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
 import {
   copiedMarkdownWithoutNotes,
+  OK_COPY_NAME_MIME,
   OK_INTERNAL_CLIPBOARD_MIME,
   OK_INTERNAL_TEXT_MIME,
   stripClipboardOmittedFromFragment,
@@ -83,6 +84,7 @@ import {
   isLastCopiedCells,
   isLastCopiedMarkdown,
   lastEditorCopy,
+  pageOfLastCopy,
   withUnixLineEndings,
 } from './own-clipboard-text.ts';
 import { listOfOneItem } from './page-independent-content.ts';
@@ -250,12 +252,13 @@ function handleDropOrPaste(
     }
   }
 
-  const editor = copy?.page && editorOf(view);
+  const page = copy?.page ?? pageOfLastCopy(dt.getData(OK_COPY_NAME_MIME));
+  const editor = page && editorOf(view);
   const rebase =
-    copy?.page &&
+    page &&
     editor &&
     linksForPaste(
-      copy.page,
+      page,
       { path: getEditorPath(editor), ...placeOfPaste(view.state) },
       getPageListCache(),
     );
