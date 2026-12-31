@@ -20045,6 +20045,9 @@ msgstr "आप {label} बहाल नहीं कर सकते।"
 msgid "You can't restore items in this brain."
 msgstr "आप इस ब्रेन में आइटम बहाल नहीं कर सकते।"
 
+msgid "You can't send reports without signing in right now."
+msgstr "अभी आप साइन इन किए बिना रिपोर्ट नहीं भेज सकते।"
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "आप यह ब्रेन {workspaceName} में ट्रांसफ़र नहीं कर सकते।"
 

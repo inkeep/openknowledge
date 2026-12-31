@@ -20045,6 +20045,9 @@ msgstr "Nie możesz przywrócić {label}."
 msgid "You can't restore items in this brain."
 msgstr "Nie możesz przywracać elementów w tym mózgu."
 
+msgid "You can't send reports without signing in right now."
+msgstr "W tej chwili nie można wysyłać zgłoszeń bez zalogowania się."
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "Nie możesz przenieść tego mózgu do {workspaceName}."
 

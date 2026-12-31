@@ -890,6 +890,25 @@ describe('bug report consent on the Cloud transport', () => {
     },
   );
 
+  test('once reports without signing in are used up the message names the address and offers the file, not a retry', async () => {
+    const posts = installCloud(async () =>
+      Response.json({ code: 'signed_out_reports_full' }, { status: 429 }),
+    );
+    openCloudSendToasts();
+    await openReopenableDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+
+    const { description } = await toastTitled("Couldn't send the report");
+    expect(description).toContain("You can't send reports without signing in right now.");
+    expect(description).toContain('Email the file to support@openknowledge.com.');
+    const failure = page.getByRole('dialog', { name: "Couldn't send the report" });
+    await expect
+      .element(failure.getByRole('button', { name: 'Download the report to send it another way' }))
+      .toBeVisible();
+    expect(failure.getByRole('button', { name: 'Try again' }).query()).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
+
   test('a retry that fails at once keeps the report for the next retry and the download', async () => {
     const answers = [502, 429, 200];
     const posts = installCloud(async () => {

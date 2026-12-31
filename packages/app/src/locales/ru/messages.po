@@ -20047,6 +20047,9 @@ msgstr "Вы не можете восстановить {label}."
 msgid "You can't restore items in this brain."
 msgstr "Вы не можете восстанавливать элементы в этом мозге."
 
+msgid "You can't send reports without signing in right now."
+msgstr "Сейчас нельзя отправлять отчёты без входа в аккаунт."
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "Вы не можете перенести этот мозг в рабочее пространство {workspaceName}."
 

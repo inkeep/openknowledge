@@ -20045,6 +20045,9 @@ msgstr "You can't restore {label}."
 msgid "You can't restore items in this brain."
 msgstr "You can't restore items in this brain."
 
+msgid "You can't send reports without signing in right now."
+msgstr "You can't send reports without signing in right now."
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "You can't transfer this brain to {workspaceName}."
 

@@ -20045,6 +20045,9 @@ msgstr "آپ {label} بحال نہیں کر سکتے۔"
 msgid "You can't restore items in this brain."
 msgstr "آپ اس دماغ میں آئٹمز بحال نہیں کر سکتے۔"
 
+msgid "You can't send reports without signing in right now."
+msgstr "اس وقت آپ سائن اِن کیے بغیر رپورٹ نہیں بھیج سکتے۔"
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "آپ یہ دماغ {workspaceName} میں منتقل نہیں کر سکتے۔"
 

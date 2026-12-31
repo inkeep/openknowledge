@@ -20045,6 +20045,9 @@ msgstr "Anda tidak dapat memulihkan {label}."
 msgid "You can't restore items in this brain."
 msgstr "Anda tidak dapat memulihkan item di otak ini."
 
+msgid "You can't send reports without signing in right now."
+msgstr "Saat ini Anda tidak bisa mengirim laporan tanpa masuk."
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "Anda tidak dapat mentransfer otak ini ke {workspaceName}."
 

@@ -13,13 +13,19 @@ import {
   subscribeAccountSession,
 } from './page-account';
 
-export type CloudBugReportFailure = 'busy' | 'too-large' | 'unconfirmed' | 'failed';
+export type CloudBugReportFailure =
+  | 'busy'
+  | 'signed-out-full'
+  | 'too-large'
+  | 'unconfirmed'
+  | 'failed';
 
 export function cloudBugReportFailureRetries(reason: CloudBugReportFailure): boolean {
   switch (reason) {
     case 'busy':
     case 'failed':
       return true;
+    case 'signed-out-full':
     case 'too-large':
     case 'unconfirmed':
       return false;

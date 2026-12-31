@@ -42,6 +42,8 @@ function FailureReason({ reason }: { reason: CloudBugReportFailure }) {
   switch (reason) {
     case 'busy':
       return <Trans>Reporting is busy. Please try again in a minute.</Trans>;
+    case 'signed-out-full':
+      return <Trans>You can't send reports without signing in right now.</Trans>;
     case 'failed':
       return <Trans>The report could not be confirmed.</Trans>;
     case 'too-large':

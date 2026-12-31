@@ -110,7 +110,7 @@ describe('sending a Cloud report in the background', () => {
     expect(new Set(sent).size).toBe(1);
   });
 
-  test.each(['too-large', 'unconfirmed'] as const)(
+  test.each(['signed-out-full', 'too-large', 'unconfirmed'] as const)(
     'a report that ended %s is not sent again, and its file stays downloadable',
     async (reason) => {
       const { manager, sent } = harness({ status: reason });

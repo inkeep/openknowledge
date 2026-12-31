@@ -20045,6 +20045,9 @@ msgstr "你無法還原 {label}。"
 msgid "You can't restore items in this brain."
 msgstr "你無法還原此大腦中的項目。"
 
+msgid "You can't send reports without signing in right now."
+msgstr "目前無法在未登入的情況下送出回報。"
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "你無法將此大腦轉移至 {workspaceName}。"
 

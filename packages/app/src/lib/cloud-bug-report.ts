@@ -34,13 +34,9 @@ import { LOCAL_DIAGNOSTIC_EXPORT_FORMAT } from './local-diagnostics/diagnostic-e
 
 export const CLOUD_BUG_REPORT_PATH = '/v1/diagnostics/report';
 
-async function answersOutcomeUnknown(response: Response): Promise<boolean> {
+async function answersCode(response: Response, code: string): Promise<boolean> {
   const value: unknown = await response.json().catch(() => null);
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    Reflect.get(value, 'code') === 'report_outcome_unknown'
-  );
+  return typeof value === 'object' && value !== null && Reflect.get(value, 'code') === code;
 }
 
 export interface CloudBugReportDraft {
@@ -58,6 +54,7 @@ export interface CloudBugReportDraft {
 export type CloudBugReportResult =
   | { readonly status: 'sent'; readonly reference: string }
   | { readonly status: 'busy' }
+  | { readonly status: 'signed-out-full' }
   | { readonly status: 'too-large' }
   | { readonly status: 'unconfirmed' }
   | { readonly status: 'failed' };
@@ -415,9 +412,14 @@ export async function sendPreparedCloudBugReport(
   }
   if (!response.ok) {
     console.warn(`[bug-report] the intake answered ${response.status}`);
-    if (response.status === 429) return { status: 'busy' };
+    if (response.status === 429)
+      return {
+        status: (await answersCode(response, 'signed_out_reports_full'))
+          ? 'signed-out-full'
+          : 'busy',
+      };
     if (response.status === 413) return { status: 'too-large' };
-    if (response.status === 504 && (await answersOutcomeUnknown(response)))
+    if (response.status === 504 && (await answersCode(response, 'report_outcome_unknown')))
       return { status: 'unconfirmed' };
     return { status: 'failed' };
   }

@@ -20045,6 +20045,9 @@ msgstr "আপনি {label} ফিরিয়ে আনতে পারবে�
 msgid "You can't restore items in this brain."
 msgstr "আপনি এই ব্রেইনে আইটেম ফিরিয়ে আনতে পারবেন না।"
 
+msgid "You can't send reports without signing in right now."
+msgstr "এই মুহূর্তে সাইন ইন না করে রিপোর্ট পাঠানো যাচ্ছে না।"
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "আপনি এই ব্রেইনটি {workspaceName}-এ ট্রান্সফার করতে পারবেন না।"
 

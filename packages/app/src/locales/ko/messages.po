@@ -20045,6 +20045,9 @@ msgstr "{label}을(를) 복원할 수 없습니다."
 msgid "You can't restore items in this brain."
 msgstr "이 브레인에서 항목을 복원할 수 없습니다."
 
+msgid "You can't send reports without signing in right now."
+msgstr "지금은 로그인하지 않으면 보고서를 보낼 수 없습니다."
+
 msgid "You can't transfer this brain to {workspaceName}."
 msgstr "이 브레인을 {workspaceName}(으)로 이전할 수 없습니다."
 
