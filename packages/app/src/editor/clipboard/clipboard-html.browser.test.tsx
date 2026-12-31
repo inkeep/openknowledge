@@ -1232,6 +1232,7 @@ describe('words put into a private note from a page', () => {
       `Some\n\n\`\`\`\nnew\n\`\`\`\n\nwords.\n\n${NOTE}\n`,
     ],
   ])('%s dragged there leave nothing visible in it', async (_what, [first, last], above, page) => {
+    layOutEveryBlock();
     const editor = await mountClipboardEditor(`${above}\n\n${NOTE}`);
     selectSpan(editor, first, last);
     const dataTransfer = new DataTransfer();
