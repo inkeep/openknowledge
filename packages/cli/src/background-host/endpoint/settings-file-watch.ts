@@ -1,14 +1,37 @@
-import { type Stats, unwatchFile, watchFile } from 'node:fs';
+import { type Stats, statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { failureCode } from './failure-code.ts';
 
 const SETTINGS_FILE_CHECK_MS = 1_000;
 
+const versionOf = ({ dev, ino, size, mtimeMs, ctimeMs }: Stats) =>
+  `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+
+function versionAtOnce(path: string): string {
+  try {
+    return versionOf(statSync(path));
+  } catch (error) {
+    return failureCode(error);
+  }
+}
+
 export function watchSettingsFile(path: string, changed: () => void): { close(): void } {
-  let firstReport = true;
-  const compare = (now: Stats, before: Stats) => {
-    const missingFromTheStart = firstReport && now.nlink === 0 && before.nlink === 0;
-    firstReport = false;
-    if (!missingFromTheStart) changed();
+  let known = versionAtOnce(path);
+  let closed = false;
+  const look = async () => {
+    const version = await stat(path).then(versionOf, failureCode);
+    if (closed) return;
+    nextLook = lookLater();
+    if (version === known) return;
+    known = version;
+    changed();
   };
-  watchFile(path, { interval: SETTINGS_FILE_CHECK_MS, persistent: false }, compare);
-  return { close: () => unwatchFile(path, compare) };
+  const lookLater = () => setTimeout(look, SETTINGS_FILE_CHECK_MS).unref();
+  let nextLook = lookLater();
+  return {
+    close: () => {
+      closed = true;
+      clearTimeout(nextLook);
+    },
+  };
 }
