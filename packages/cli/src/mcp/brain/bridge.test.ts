@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
+import { setImmediate as nextLoopTurn } from 'node:timers/promises';
 import { NATIVE_SIGN_IN_RESOURCE_PATH } from '@inkeep/openknowledge-core';
 import { CloudKeyringUnavailableError } from '@inkeep/openknowledge-core/cloud-auth';
 import {
@@ -146,11 +147,15 @@ describe('runCloudMcpBridge', () => {
     const stdin = new PassThrough();
     const stdout = new PassThrough();
     cleanups.push(async () => {
-      stdin.end();
+      stdin.destroy();
+      stdout.destroy();
     });
     const lines = createInterface({ input: stdout });
     const answers: Record<string, unknown>[] = [];
     const waiters: (() => void)[] = [];
+    const answerCount = async (count: number) => {
+      while (answers.length < count) await new Promise<void>((woke) => waiters.push(woke));
+    };
     lines.on('line', (line) => {
       answers.push(JSON.parse(line) as Record<string, unknown>);
       for (const waiter of waiters.splice(0)) waiter();
@@ -161,10 +166,10 @@ describe('runCloudMcpBridge', () => {
       stdin.write(
         `${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'upload', arguments: args } })}\n`,
       );
-      while (answers.length === answered) await new Promise<void>((woke) => waiters.push(woke));
+      await answerCount(answered + 1);
       return answers[answered] as { id: number; result: { structuredContent?: unknown } };
     };
-    return { call, sent, connections, identities, targets, stdin, answers };
+    return { call, sent, connections, identities, targets, stdin, stdout, answers, answerCount };
   }
 
   test('the bridge sends to /mcp while signed in under the app sign-in resource', async () => {
@@ -212,23 +217,41 @@ describe('runCloudMcpBridge', () => {
     expect(person.identities).toEqual([{ type: 'local_mcp', name: null }]);
   });
 
-  test('closing stdin aborts the Cloud request in flight and removes the signal handlers', async () => {
+  test('piped stdin EOF answers queued Cloud requests before removing signal handlers, while closed stdout aborts at once', async () => {
     const signalHandlers = () => [
       process.listenerCount('SIGINT'),
       process.listenerCount('SIGTERM'),
     ];
     const [sigint = 0, sigterm = 0] = signalHandlers();
+    const release = Promise.withResolvers<void>();
+    const piped = await proxy({}, async (id) => {
+      if (id === 1) await release.promise;
+      return forwarded(id);
+    });
+    expect(signalHandlers()).toEqual([sigint + 1, sigterm + 1]);
+    piped.stdin.write(
+      '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n',
+    );
+    piped.stdin.end();
+    await vi.waitFor(() => expect(piped.stdin.readableEnded).toBe(true));
+    await nextLoopTurn();
+    expect(signalHandlers()).toEqual([sigint + 1, sigterm + 1]);
+    release.resolve();
+    await piped.answerCount(2);
+    await vi.waitFor(() => expect(signalHandlers()).toEqual([sigint, sigterm]));
+    expect(piped.answers).toHaveLength(2);
+
     const requested = Promise.withResolvers<AbortSignal | null | undefined>();
-    const { stdin } = await proxy({}, (_id, init) => {
+    const hung = await proxy({}, (_id, init) => {
       requested.resolve(init?.signal);
       return new Promise(() => undefined);
     });
     expect(signalHandlers()).toEqual([sigint + 1, sigterm + 1]);
-    stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
+    hung.stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
     const request = await requested.promise;
     expect(request?.aborted).toBe(false);
 
-    stdin.end();
+    hung.stdout.destroy();
 
     await vi.waitFor(() => expect(request?.aborted).toBe(true));
     expect(signalHandlers()).toEqual([sigint, sigterm]);

@@ -204,17 +204,20 @@ function refuseOversize(
 function capStdinMessages(
   source: Readable,
   onOversize: (refused: RefusedMessage) => void,
+  onEnd?: () => void,
 ): { readonly capped: Readable; readonly release: () => void } {
   const capped = messageCap(onOversize);
   const forwardError = (err: Error): void => {
     capped.destroy(err);
   };
   source.on('error', forwardError);
+  if (onEnd !== undefined) capped.once('end', onEnd);
   source.pipe(capped);
   return {
     capped,
     release: () => {
       source.off('error', forwardError);
+      if (onEnd !== undefined) capped.off('end', onEnd);
       source.unpipe(capped);
     },
   };
@@ -242,10 +245,12 @@ export function createCappedStdioTransport(
   stdin: Readable,
   stdout: Writable | undefined,
   log: (line: string) => void,
+  onEnd?: () => void,
 ): StdioServerTransport {
   const { capped, release } = capStdinMessages(
     stdin,
     refuseOversize(log, (refusal) => void transport.sendToHost(refusal)),
+    onEnd,
   );
   const transport = new ReleasingStdioServerTransport(capped, stdout, release);
   return transport;

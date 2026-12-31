@@ -14,10 +14,9 @@ import { cloudMcpUrl } from '@inkeep/openknowledge-core/cloud-constants';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import { formatFileSize } from '@inkeep/openknowledge-core/utils/file-size';
-import { RUNTIME_VERSION } from '@inkeep/openknowledge-server';
+import { isProcessAlive, RUNTIME_VERSION } from '@inkeep/openknowledge-server';
 import { agentIdentityHeaders, toolError } from '@inkeep/openknowledge-server/brain-forwarding';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { createAppCloudBrains } from '../../brain/cloud.ts';
 import { type AgentEnvironment, resolveAgentIdentity } from '../../brain/identity.ts';
@@ -25,6 +24,7 @@ import { DEVICE_ADVICE } from '../../brain/running-product.ts';
 import { appSignInAdvice, cliLoginAdvice } from '../../brain/sign-in-advice.ts';
 import type { createCliCloudAuth } from '../../commands/cli-auth.ts';
 import { readCliCloudPointer } from '../../commands/pointer.ts';
+import { startHostLivenessWatch } from '../shared/host-liveness.ts';
 import { createCappedStdioTransport } from '../shared/stdin-message-cap.ts';
 import { bridgeStdioToHttpMcp } from './stdio-http-bridge.ts';
 
@@ -46,28 +46,10 @@ function localPathRefusal(message: JSONRPCMessage): JSONRPCMessage | undefined {
   };
 }
 type HttpTransport = ReturnType<NonNullable<BridgeOptions['createHttpTransport']>>;
-type StdioTransport = ReturnType<NonNullable<BridgeOptions['createStdioTransport']>>;
 
-function answeringLocally(
-  inner: StdioServerTransport,
-  answer: (message: JSONRPCMessage) => JSONRPCMessage | undefined,
-): StdioTransport {
-  const outer: StdioTransport = {
-    onerror: undefined,
-    onclose: undefined,
-    onmessage: undefined,
-    start: () => inner.start(),
-    close: () => inner.close(),
-    send: (message) => inner.send(message),
-  };
-  inner.onerror = (error) => outer.onerror?.(error);
-  inner.onclose = () => outer.onclose?.();
-  inner.onmessage = (message) => {
-    const local = answer(message);
-    if (local === undefined) outer.onmessage?.(message);
-    else void inner.send(local).catch((error: Error) => outer.onerror?.(error));
-  };
-  return outer;
+function livingParentPid(): number {
+  const pid = process.ppid;
+  return isProcessAlive(pid) ? pid : 0;
 }
 
 export function authenticatedCloudFetch(
@@ -140,20 +122,24 @@ export async function runCloudMcpBridge(
   });
   const endpoint = cloudMcpUrl(url.origin);
   let ended = false;
+  let liveness: ReturnType<typeof startHostLivenessWatch> | undefined;
   const bridge = await bridgeStdioToHttpMcp(endpoint, {
     stdin: options.stdin,
+    stdout: options.stdout,
     onclose() {
       ended = true;
+      liveness?.stop();
       process.off('SIGINT', close);
       process.off('SIGTERM', close);
     },
-    createStdioTransport: () =>
-      answeringLocally(
-        createCappedStdioTransport(options.stdin ?? process.stdin, options.stdout, (line) =>
-          process.stderr.write(`[mcp-cloud] ${line}\n`),
-        ),
-        localPathRefusal,
+    createStdioTransport: (_stdin, _stdout, onInputEnd) =>
+      createCappedStdioTransport(
+        options.stdin ?? process.stdin,
+        options.stdout,
+        (line) => process.stderr.write(`[mcp-cloud] ${line}\n`),
+        onInputEnd,
       ),
+    answerLocally: localPathRefusal,
     createHttpTransport: (url) =>
       new StreamableHTTPClientTransport(url, {
         fetch: authenticatedCloudFetch(endpoint, resource, credential, send),
@@ -171,4 +157,7 @@ export async function runCloudMcpBridge(
   if (ended) return;
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
+  if (options.stdin === undefined && options.stdout === undefined) {
+    liveness = startHostLivenessWatch({ getPpid: livingParentPid, onHostGone: close });
+  }
 }

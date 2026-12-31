@@ -1,7 +1,11 @@
-import { PassThrough } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { PassThrough, Writable, type WritableOptions } from 'node:stream';
 import { setImmediate as nextLoopTurn } from 'node:timers/promises';
+import { CLOUD_TOKEN_PROVIDER_TIMEOUT_MS } from '@inkeep/openknowledge-core/cloud-token-client';
 import { MAX_MCP_REQUEST_BYTES } from '@inkeep/openknowledge-server/brain-mcp-request-body';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { type JSONRPCMessage, JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -22,9 +26,9 @@ function captureStderr() {
 
 async function startHttpBridge(
   respond: (message: JSONRPCMessage, request: Request) => Response | Promise<Response>,
+  stdout: Writable = new PassThrough(),
 ) {
   const stdin = new PassThrough();
-  const stdout = new PassThrough();
   const { stderr, diagnostics } = captureStderr();
   const posts: JSONRPCMessage[] = [];
   const replies: unknown[] = [];
@@ -53,7 +57,7 @@ async function startHttpBridge(
     stdin.write(`${JSON.stringify(message)}\n`);
     return message;
   }
-  return { send, posts, replies, diagnostics, stdin, onclose };
+  return { send, posts, replies, diagnostics, stdin, stdout, bridge, onclose };
 }
 
 describe('bridgeStdioToHttpMcp cancellation', () => {
@@ -140,9 +144,207 @@ describe('bridgeStdioToHttpMcp cancellation', () => {
   });
 });
 
-test('closing stdin aborts the request in flight, drops queued work and reports no failure', async () => {
+function eventStream(body: (send: (message: object) => void) => Promise<void> | void): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      async start(controller) {
+        await body((message) =>
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(message)}\n\n`)),
+        );
+        controller.close();
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+}
+
+function toolList(message: JSONRPCMessage, tools: unknown[] = []) {
+  return { jsonrpc: '2.0', id: 'id' in message ? message.id : null, result: { tools } };
+}
+
+test.each([
+  [
+    'JSON answers',
+    async (message: JSONRPCMessage, held: Promise<void>) => {
+      await held;
+      return Response.json(toolList(message));
+    },
+  ],
+  [
+    'event streams that answer after their headers',
+    (message: JSONRPCMessage, held: Promise<void>) =>
+      eventStream(async (send) => {
+        await held;
+        send(toolList(message));
+      }),
+  ],
+])('piped stdin EOF delivers every reply before closing, from %s', async (_label, answer) => {
+  const release = Promise.withResolvers<void>();
+  onTestFinished(() => release.resolve());
+  const { send, posts, replies, diagnostics, stdin, onclose } = await startHttpBridge((message) =>
+    answer(message, release.promise),
+  );
+  const first = send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const second = send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  await vi.waitFor(() => expect(posts).toContainEqual(first));
+
+  stdin.end();
+  await nextLoopTurn();
+  expect(onclose).not.toHaveBeenCalled();
+
+  release.resolve();
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+  expect(posts).toEqual([first, second]);
+  expect(replies).toEqual([toolList(first), toolList(second)]);
+  expect(diagnostics()).toBe('');
+});
+
+test('piped stdin EOF closes only after a slow reader has taken every reply', async () => {
+  const stdout = new PassThrough({ highWaterMark: 1 });
+  const { send, replies, stdin, onclose } = await startHttpBridge(
+    (message) => Response.json(toolList(message)),
+    stdout,
+  );
+  let repliesTakenAtClose: number | undefined;
+  onclose.mockImplementation(() => {
+    repliesTakenAtClose = replies.length;
+  });
+  stdout.pause();
+  for (const id of [1, 2, 3]) send({ jsonrpc: '2.0', id, method: 'tools/list' });
+  stdin.end();
+  await vi.waitFor(() => expect(stdout.writableNeedDrain).toBe(true));
+  await nextLoopTurn();
+
+  stdout.resume();
+  await vi.waitFor(() => expect(replies).toHaveLength(3));
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+  expect(repliesTakenAtClose).toBe(3);
+});
+
+test('after stdin EOF each reply renews the wait for Cloud, and once Cloud stays quiet every request left gets an error', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const longestQuietAnswerMs = CLOUD_TOKEN_PROVIDER_TIMEOUT_MS + DEFAULT_REQUEST_TIMEOUT_MSEC;
+  const release = Promise.withResolvers<void>();
+  onTestFinished(() => release.resolve());
+  const neverAnswered = Promise.withResolvers<AbortSignal>();
+  const { send, posts, replies, stdin, stdout, onclose } = await startHttpBridge(
+    (message, { signal }) => {
+      if ('id' in message && message.id === 1)
+        return eventStream(async (answer) => {
+          await release.promise;
+          answer(toolList(message));
+        });
+      neverAnswered.resolve(signal);
+      return new Promise(() => undefined);
+    },
+  );
+  const answered = send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const dispatched = send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  send({ jsonrpc: '2.0', method: 'notifications/roots/list_changed' });
+  send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+  stdin.end();
+  const signal = await neverAnswered.promise;
+  await nextLoopTurn();
+
+  vi.advanceTimersByTime(longestQuietAnswerMs - 1);
+  const firstReply = once(stdout, 'data');
+  release.resolve();
+  await firstReply;
+  vi.advanceTimersByTime(longestQuietAnswerMs - 1);
+  expect(onclose).not.toHaveBeenCalled();
+  expect(replies).toEqual([toolList(answered)]);
+
+  vi.advanceTimersByTime(1);
+  await nextLoopTurn();
+  expect(onclose).toHaveBeenCalledTimes(1);
+  expect(signal.aborted).toBe(true);
+  expect(posts).toEqual([answered, dispatched]);
+  expect(replies.slice(1)).toEqual([
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      error: { code: -32000, message: expect.stringContaining('may already have run') },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      error: {
+        code: -32000,
+        message: expect.stringContaining('nothing ran'),
+        data: { appliedNothing: true },
+      },
+    },
+  ]);
+});
+
+const CHILD_TIMEOUT_MS = 50_000;
+
+test(
+  'a process with nothing left but a request Cloud accepted and never answered stays to report it',
+  () => {
+    const bridgeSource = new URL('./stdio-http-bridge.ts', import.meta.url).href;
+    const quietLimitInMilliseconds = [
+      'const schedule = globalThis.setTimeout;',
+      'globalThis.setTimeout = (run, ms, ...args) => schedule(run, ms / 1000, ...args);',
+      `const { bridgeStdioToHttpMcp } = await import(${JSON.stringify(bridgeSource)});`,
+      'const accept = async () => {};',
+      "await bridgeStdioToHttpMcp('https://example.invalid/mcp', {",
+      '  createHttpTransport: () => ({ start: accept, send: accept, close: accept }),',
+      '});',
+    ].join('\n');
+    const child = spawnSync(
+      process.execPath,
+      ['--conditions=development', '--input-type=module', '--eval', quietLimitInMilliseconds],
+      {
+        env: { PATH: process.env.PATH },
+        encoding: 'utf-8',
+        input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`,
+        timeout: CHILD_TIMEOUT_MS,
+      },
+    );
+    const transcript = `status: ${child.status}, signal: ${child.signal}, error: ${child.error?.message}\nstderr:\n${child.stderr}`;
+    expect(child.stdout, transcript).toContain('may already have run');
+    expect(JSON.parse(child.stdout), transcript).toMatchObject({ id: 1, error: { code: -32000 } });
+    expect(child.status, transcript).toBe(0);
+  },
+  CHILD_TIMEOUT_MS + 10_000,
+);
+
+test('a reader that goes away before its reply is written closes the bridge quietly', async () => {
+  const write = vi.fn<NonNullable<WritableOptions['write']>>((_chunk, _encoding, done) =>
+    done(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })),
+  );
+  const stdout = new Writable({ write });
+  const { send, diagnostics, stdin, onclose } = await startHttpBridge(
+    (message) => Response.json(toolList(message)),
+    stdout,
+  );
+  send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  stdin.end();
+
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+  await nextLoopTurn();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(diagnostics()).toBe('');
+});
+
+test('a full disk under stdout is not taken for a reader that went away, even with another error listener there', async () => {
+  const stdout = new PassThrough();
+  stdout.on('error', () => undefined);
+  await startHttpBridge((message) => Response.json(toolList(message)), stdout);
+  const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+    code: 'ENOSPC',
+  });
+  expect(() => stdout.emit('error', diskFull)).toThrow(diskFull);
+});
+
+test('closing stdout aborts the request in flight, drops queued work and reports no failure', async () => {
   const aborted = Promise.withResolvers<void>();
-  const { send, posts, replies, diagnostics, stdin, onclose } = await startHttpBridge(
+  const { send, posts, replies, diagnostics, stdout, onclose } = await startHttpBridge(
     (_message, { signal }) =>
       new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => {
@@ -155,7 +357,7 @@ test('closing stdin aborts the request in flight, drops queued work and reports 
   send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   await vi.waitFor(() => expect(posts).toEqual([inFlight]));
 
-  stdin.end();
+  stdout.destroy();
   await aborted.promise;
   await nextLoopTurn();
 
