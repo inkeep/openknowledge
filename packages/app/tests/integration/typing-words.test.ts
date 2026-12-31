@@ -1,12 +1,19 @@
-import { redo, undo } from '@tiptap/y-tiptap';
+import { insertNewlineContinueMarkup, markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { StateEffect } from '@codemirror/state';
+import { isMacOS } from '@tiptap/core';
+import { redo, undo, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { assert, expect, test, vi } from 'vitest';
+import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { checkWords } from '../../../../test-support/kept-words.test-helper.ts';
 import { composeAndWriteRawBody } from '../../../server/src/bridge-intake.ts';
-import { mdManager } from '../../../server/src/md-manager.ts';
+import { mdManager, schema } from '../../../server/src/md-manager.ts';
 import { settlePendingFragmentForPublication } from '../../../server/src/server-observers.ts';
 import { withLiveAgentClientId } from '../../../server/src/storage/live-agent-client-id.ts';
 import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
+import { collaborationCursorOverlayPlugin } from '../../src/editor/collaboration-cursor-overlay';
+import { leaveMarkdownList } from '../../src/editor/extensions/leave-markdown-list';
+import { placePeerCaret } from '../../src/editor/peer-caret.test-helper';
 import { markdownEditor, openPage, pageEditor } from './word-edits.test-helper.ts';
 
 const pageWords =
@@ -487,4 +494,206 @@ test('typing after pasted links stays after them when an agent edits another par
   settle(server);
   sent();
   expect(await reopen()).toBe(`Log.${text}All set.\n\nEvening.\n`);
+});
+
+function settledText(server: Y.Doc) {
+  settle(server);
+  const text = server.getText('source').toString();
+  const page = yXmlFragmentToProseMirrorRootNode(server.getXmlFragment('default'), schema);
+  expect(mdManager.serialize(page.toJSON()), 'The page differs from its Markdown').toBe(
+    mdManager.serialize(mdManager.parse(text)),
+  );
+  return text;
+}
+
+async function lineStory(seed: number, body: string) {
+  const wrap = (middle: string) => `north wind\n\n${middle}\n\nsouth bank\n`;
+  const { server, replica, reopen } = await openPage(seed, wrap(body));
+  const bytes = Y.encodeStateAsUpdate(server);
+  const left = replica(bytes);
+  const right = replica(bytes);
+  const timing = { travelMs: 70, batchMs: 125 };
+  const sent = connect(server, left, timing);
+  const typed = connect(server, right, timing);
+  vi.advanceTimersByTime(5000);
+
+  function start(letters: string, type: (letter: string) => void) {
+    for (const [i, key] of [...letters].entries()) setTimeout(() => type(key), i * 70);
+    vi.advanceTimersByTime((Math.floor(letters.length / 2) - 0.5) * 70);
+  }
+
+  function onPage(at: string) {
+    const { editor, endOf } = pageEditor(right);
+    editor.commands.setTextSelection(endOf(at));
+    return (letter: string) => editor.view.dispatch(editor.state.tr.insertText(letter));
+  }
+
+  async function check(changed: string, reverse: () => void, restored: string) {
+    const saved = settledText(server);
+    sent();
+    typed();
+    expect(saved, listReport(300 + seed, saved)).toBe(wrap(changed));
+    reverse();
+    settledText(server);
+    const reopened = await reopen();
+    expect(reopened, listReport(300 + seed, reopened)).toBe(wrap(restored));
+  }
+  return { left, right, start, onPage, check };
+}
+
+test('story 343 keeps both digits when Markdown makes the line a heading between keys', async () => {
+  const stock = 'stock 4 boxes of mint today';
+  const { left, right, start, check } = await lineStory(43, stock);
+  const actor = markdownEditor(left);
+  start('57', markdownWriter(right, '4').type);
+  const from = actor.state.doc.toString().indexOf('stock');
+  actor.update({ changes: { from, insert: '# ' } });
+  const line = stock.replace('4', '457');
+  await check(`# ${line}`, () => assert(actor.history.undo()), line);
+});
+
+test('story 1891 keeps letters typed in a highlight when a colleague splits the page after it', async () => {
+  const marked = 'stock 4 boxes of <mark style="background: #efca44">mint</mark> today';
+  const { left, start, onPage, check } = await lineStory(1591, marked);
+  const actor = pageEditor(left);
+  start('QUAY', onPage('mi'));
+  actor.editor.commands.setTextSelection(actor.endOf('nt'));
+  pressEnter(actor);
+  const line = marked.replace('mint', 'miQUAYnt');
+  await check(
+    line.replace(' today', '\n\n&#x20;today'),
+    () => assert(undo(actor.editor.state)),
+    line,
+  );
+});
+
+function moveUp({ editor, endOf }: ReturnType<typeof pageEditor>) {
+  editor.commands.setTextSelection(endOf('grove') - 'grove'.length);
+  const event = {
+    key: 'ArrowUp',
+    shiftKey: true,
+    ctrlKey: !isMacOS(),
+    metaKey: isMacOS(),
+  } as KeyboardEvent;
+  assert(
+    editor.state.plugins.some((plugin) =>
+      plugin.props.handleKeyDown?.call(plugin, editor.view, event),
+    ),
+  );
+}
+
+test('story 1999 keeps Markdown typing in a paragraph moved up on the page', async () => {
+  const { left, right, start, check } = await lineStory(1699, 'river\n\ngrove\n\norchard');
+  const actor = pageEditor(left);
+  start(' QUAY', markdownWriter(right, 'grove').type);
+  moveUp(actor);
+  await check(
+    'grove QUAY\n\nriver\n\norchard',
+    () => assert(undo(actor.editor.state)),
+    'river\n\ngrove QUAY\n\norchard',
+  );
+});
+
+test('story 2235 keeps the word a colleague is typing in the bullet passed by a move', async () => {
+  const { left, start, onPage, check } = await lineStory(1935, '- river\n- grove\n- orchard');
+  const actor = pageEditor(left);
+  const { editor } = actor;
+  const awareness = new Awareness(left);
+  placePeerCaret({ editor, provider: { awareness } }, 'river');
+  const overlay = collaborationCursorOverlayPlugin(awareness, {
+    documentPath: 'a.md',
+    caretBuilder: () => {
+      throw new Error('Unexpected DOM caret');
+    },
+    selectionBuilder: () => ({ class: 'peer' }),
+  });
+  editor.view.updateState(
+    editor.state.reconfigure({ plugins: [...editor.state.plugins, overlay] }),
+  );
+  start(' QUAY', onPage('river'));
+  moveUp(actor);
+  await check(
+    '- grove\n- river QUAY\n- orchard',
+    () => assert(undo(editor.state)),
+    '- river QUAY\n- grove\n- orchard',
+  );
+});
+
+test('story 2567 keeps typing in the last step while Markdown leaves a loose list', async () => {
+  const steps = '1. river\n\n2. grove\n\n3. orchard\n\n4. harbor';
+  const { left, right, start, check } = await lineStory(2267, steps);
+  const actor = markdownEditor(left);
+  actor.update({
+    effects: StateEffect.appendConfig.of([markdown({ base: markdownLanguage }), leaveMarkdownList]),
+  });
+  function enter() {
+    assert(
+      insertNewlineContinueMarkup({
+        state: actor.state,
+        dispatch: ({ changes, newSelection }) => actor.update({ changes, selection: newSelection }),
+      }),
+    );
+  }
+  start(' QUAY', markdownWriter(right, 'harbor').type);
+  actor.update({
+    selection: { anchor: actor.state.doc.toString().indexOf('orchard') + 'orchard'.length },
+  });
+  enter();
+  vi.advanceTimersByTime(90);
+  enter();
+  const line = `${steps} QUAY`;
+  await check(line.replace('4. ', '\n\n4. '), () => assert(actor.history.undo()), line);
+});
+
+test('story 2921 keeps the amount typed while the similar row above is deleted', async () => {
+  const header = '| order | ship |\n| --- | --- |\n';
+  const paper = '| pack 4 paper | may |\n';
+  const ink = '| pack 4 ink | june |';
+  const { left, start, onPage, check } = await lineStory(2621, header + paper + ink);
+  const { editor, endOf } = pageEditor(left);
+  start('57', onPage('4'));
+  editor.commands.setTextSelection(endOf('paper'));
+  assert(editor.commands.deleteRow());
+  const line = ink.replace('4', '457');
+  await check(header + line, () => assert(undo(editor.state)), header + paper + line);
+});
+
+test('story 2863 restores a bullet with the last word typed in Markdown before deletion', async () => {
+  const { left, right, start, check } = await lineStory(2563, '- pack 4 paper\n- pack 4 ink');
+  const { editor, endOf } = pageEditor(left);
+  start(' QUAY', markdownWriter(right, 'paper').type);
+  vi.advanceTimersByTime(1000);
+  expect(editor.getText()).toContain('paper QUAY');
+  const item = editor.state.doc.resolve(endOf('paper'));
+  editor.view.dispatch(editor.state.tr.delete(item.before(-1), item.after(-1)));
+  await check(
+    '- pack 4 ink',
+    () => assert(undo(editor.state)),
+    '- pack 4 paper QUAY\n- pack 4 ink',
+  );
+});
+
+test('story 2973 keeps both neighbours when Markdown and an agent delete the same paragraph', async () => {
+  const { server, replica, reopen } = await openPage(
+    2673,
+    'north wind\n\ntrim\n\nsafe\n\nsouth bank\n',
+  );
+  const doc = replica(Y.encodeStateAsUpdate(server));
+  const writer = markdownEditor(doc);
+  const sent = connect(server, doc, { travelMs: 70, batchMs: 125 });
+  const from = writer.state.doc.toString().indexOf('trim');
+  for (const [i, letter] of [...' QUAY'].entries()) {
+    writer.update({ changes: { from: from + 'trim'.length + i, insert: letter } });
+    vi.advanceTimersByTime(70);
+  }
+  settle(server);
+  vi.advanceTimersByTime(5000);
+  const line = 'trim QUAY\n\n';
+  writer.update({ changes: { from, to: from + line.length } });
+  expect(doc.getText('source').toString()).not.toContain('trim');
+  agentEdit(server, line, '');
+  expect(server.getText('source').toString()).not.toContain('trim');
+  settledText(server);
+  sent();
+  expect(await reopen()).toBe('north wind\n\nsafe\n\nsouth bank\n');
 });
