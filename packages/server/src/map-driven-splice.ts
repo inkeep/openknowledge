@@ -1169,6 +1169,7 @@ interface RowCut {
 }
 
 const MIN_CUT_ROWS = 4;
+const MOST_CUTS = 100;
 
 const ROW_WITH_OUTER_PIPES = /^ {0,3}\|.*(?:^|[^\\])(?:\\\\)*\|[ \t]*$/;
 
@@ -1450,9 +1451,10 @@ export function reparseEditorMdast(
   ) {
     return null;
   }
-  const cuts = children
+  const possibleCuts = children
     .slice(lead === undefined ? 0 : leadIndex, anchorIndex + 1)
     .flatMap((block) => rowCuts(block, previous, { prefix, changedEnd, byteDelta }));
+  const cuts = possibleCuts.length > MOST_CUTS ? [] : possibleCuts;
   const pieces = piecesBetween(windowStart, windowEnd, cuts);
   if (
     (PROTECTED_SYNTAX.test(previous) || PROTECTED_SYNTAX.test(body)) &&

@@ -6,6 +6,7 @@ import {
   computeMapDrivenBodySplice,
   createEditorMdastMemo,
   type ParsedEditorBody,
+  readEditorBlocks,
   reparseEditorMdast,
 } from './map-driven-splice.ts';
 import { createCountingManager } from './parse-counting.test-helper.ts';
@@ -308,7 +309,7 @@ describe('the text of a printed page', () => {
   }
 });
 
-test('typing above a long table converts only what changed, once its text is known', () => {
+test('typing above and in a long table converts only what changed, once its text is known', () => {
   const rows = lines(300, (i) => `| Entry ${i}<br />more |`);
   const page = (title: string) => `# ${title}\n\nIntro\n\nText\n\n| a |\n| --- |\n${rows}\n`;
   const { manager } = createCountingManager();
@@ -317,7 +318,13 @@ test('typing above a long table converts only what changed, once its text is kno
   const converted = vi.spyOn(manager, 'parseEditorMdast');
   for (const title of ['Titl', 'Titles', 'Titles x'])
     expect(reader.read(page(title), undefined).all).toContain('Entry299more');
-  expect(converted.mock.calls.length).toBeLessThan(10);
+  const inOneCell = page('Titles x').replace('Entry 7<', 'Entry 7th<');
+  expect(reader.read(inOneCell, undefined).all).toContain('Entry7thmore');
+  const rowsConverted = converted.mock.calls
+    .flatMap(([blocks]) => blocks)
+    .flatMap((block) => (block.type === 'table' ? block.children : []));
+  expect(rowsConverted).not.toHaveLength(0);
+  expect(rowsConverted.length).toBeLessThan(10);
 });
 
 describe('incremental editor-mdast reparse', () => {
@@ -565,6 +572,42 @@ describe('map-driven splice with incremental reparse', () => {
       memo.serialized?.children.map((node) => node.position),
     );
     expect(memo.entry?.children).not.toBe(memo.serialized?.children);
+  });
+
+  test.each([
+    [3, true],
+    [120, false],
+  ])('%i short lists directly below each other are read in parts: %s', (count, isInParts) => {
+    const written = (word: string) =>
+      Array.from({ length: count }, (_, list) =>
+        lines(8, (item) => `${list % 2 ? '*' : '-'} ${list || item ? `item ${item}` : word}`),
+      ).join('\n');
+    const previous = written('first');
+    const body = written('firstly');
+    const { manager, work } = createCountingManager();
+
+    const read = reparseEditorMdast(manager, parsed(previous), body);
+
+    expect(read).toStrictEqual(parsed(body).children);
+    expect(work().parsedLength < body.length).toBe(isInParts);
+  });
+
+  test('a reading in parts that the check before the splice made is held to the printed page, too', () => {
+    const doc = 'one\n\ntwo\n\nthree\n';
+    const page = mdManager.parse('one\n\ntwoA\n\nthree\n');
+    const memo = createEditorMdastMemo();
+    readEditorBlocks(mdManager, doc, memo);
+    computeMapDrivenBodySplice(doc, mdManager.parse(doc), mdManager, { memo });
+    readEditorBlocks(mdManager, mdManager.serialize(page), memo);
+    const outcomes: string[] = [];
+
+    const splice = computeMapDrivenBodySplice(doc, page, mdManager, {
+      memo,
+      reparse: { accept: () => false, onOutcome: (outcome) => outcomes.push(outcome) },
+    });
+
+    expect(outcomes).toEqual(['rejected']);
+    expect(splice).toEqual(computeMapDrivenBodySplice(doc, page, mdManager));
   });
 
   test('a rejected incremental splice is recomputed from full parses', () => {
