@@ -97,6 +97,7 @@ import {
   childOfBrain,
   createBrainSupervisor,
   OtherChannelHolderError,
+  START_CANCELED,
   startWaitOverrides,
 } from './supervisor.ts';
 
@@ -231,6 +232,14 @@ function supervisor(overrides: Partial<Parameters<typeof createBrainSupervisor>[
   });
   supervisors.push(created);
   return { supervisor: created, spawned, children };
+}
+
+function adjustTimeouts(adjust: (ms: number) => number): void {
+  const schedule = globalThis.setTimeout;
+  const adjusted = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation((callback, ms = 0, ...args) => schedule(callback, adjust(ms), ...args));
+  onTestFinished(() => void adjusted.mockRestore());
 }
 
 function lingerAfterLockRelease(lockDir: string, lockAtExit: string): string[] {
@@ -942,6 +951,208 @@ describe('brain child supervisor', () => {
     }
   });
 
+  test.each([
+    { holder: 'older', outcome: 'replaced', starts: 1 },
+    { holder: 'current', outcome: 'reused', starts: 0 },
+    { holder: 'refusing', outcome: 'reused', starts: 0 },
+    { holder: 'older during a Git operation', outcome: 'replaced', starts: 1 },
+  ])(
+    'a server answering a late probe is $outcome ($holder)',
+    async ({ holder, outcome, starts }) => {
+      const brain = await folderBrain('notes');
+      const server = await startExternalHost(brain, {
+        onRetireRequested: () => void server.close(),
+      });
+      const indexLock = join(brain.projectRoot, '.git', 'index.lock');
+      server.httpServer.prependOnceListener('upgrade', (_request, first) => {
+        first.cork();
+        if (holder === 'older during a Git operation') {
+          const git = join(brain.projectRoot, '.git');
+          mkdirSync(git, { recursive: true });
+          writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n');
+          writeFileSync(indexLock, '');
+        }
+        server.httpServer.once('upgrade', () => first.destroy());
+      });
+      if (holder === 'refusing')
+        writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'invalid-test-secret\n');
+      const logs: string[] = [];
+      const { supervisor: host, spawned } = supervisor({
+        runtimeVersion: holder === 'current' ? RUNTIME_VERSION : '999.0.0',
+        log: (message) => logs.push(message),
+      });
+      try {
+        const result = await host.startBrain({ target: folderTarget(brain) });
+        expect(result).toMatchObject({ kind: 'ready', outcome });
+        if (holder === 'refusing')
+          expect(logs).toContainEqual(expect.stringContaining('could not retire older server'));
+        expect(spawned).toHaveLength(starts);
+      } finally {
+        if (holder === 'older during a Git operation') rmSync(indexLock, { force: true });
+      }
+    },
+    60_000,
+  );
+
+  test('an older server that is silent for 20 seconds is still waited for, then replaced', async () => {
+    const brain = await folderBrain('notes');
+    const server = await startExternalHost(brain, {
+      onRetireRequested: () => void server.close(),
+    });
+    const pending = new Map<
+      Parameters<typeof clearTimeout>[0],
+      { readonly ms: number; readonly expire: () => void }
+    >();
+    const schedule = globalThis.setTimeout;
+    const cancel = globalThis.clearTimeout;
+    const scheduled = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation((callback, ms = 0, ...args) => {
+        const expire = () => {
+          pending.delete(handle);
+          callback(...args);
+        };
+        const handle = schedule(expire, ms);
+        pending.set(handle, { ms, expire });
+        return handle;
+      });
+    const cancelled = vi.spyOn(globalThis, 'clearTimeout').mockImplementation((handle) => {
+      pending.delete(handle);
+      cancel(handle);
+    });
+    onTestFinished(() => {
+      scheduled.mockRestore();
+      cancelled.mockRestore();
+    });
+    let probes = 0;
+    server.httpServer.prependListener('upgrade', (_request, socket) => {
+      probes += 1;
+      if (probes < 3) socket.cork();
+      if (probes !== 3) return;
+      for (const [handle, { ms, expire }] of [...pending]) {
+        if (ms > 20_000) continue;
+        cancel(handle);
+        expire();
+      }
+    });
+    const { supervisor: host, spawned } = supervisor({ runtimeVersion: '999.0.0' });
+    expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+      kind: 'ready',
+      outcome: 'replaced',
+    });
+    expect(probes).toBeGreaterThanOrEqual(3);
+    expect(spawned).toHaveLength(1);
+  }, 60_000);
+
+  test.each(['stopped', 'canceled and started again'])(
+    'a start that waits for a silent server ends at once when it is %s',
+    async (ending) => {
+      const brain = await folderBrain('notes');
+      const server = await startExternalHost(brain, {
+        onRetireRequested: () => void server.close(),
+      });
+      const { promise: waiting, resolve: lastProbe } = Promise.withResolvers<void>();
+      let probes = 0;
+      server.httpServer.prependListener('upgrade', (_request, socket) => {
+        probes += 1;
+        if (probes <= 3) socket.cork();
+        if (probes === 3) lastProbe();
+      });
+      const longerThanTheTest = 2 ** 31 - 1;
+      adjustTimeouts((ms) => (ms > 1_000 ? longerThanTheTest : ms));
+      const { supervisor: host } = supervisor({ runtimeVersion: '999.0.0' });
+      const opening = new AbortController();
+      const target = folderTarget(brain);
+      const starting = host.startBrain({ target }, opening.signal);
+      await waiting;
+      if (ending === 'stopped') {
+        expect(await host.stop(brain.projectId)).toEqual({ kind: 'not-running' });
+        expect(await starting).toMatchObject({ kind: 'failed' });
+        expect(readServerLock(brain.lockDir)?.pid).toBe(process.pid);
+      } else {
+        opening.abort(START_CANCELED);
+        expect(await host.startBrain({ target })).toMatchObject({
+          kind: 'ready',
+          outcome: 'replaced',
+        });
+      }
+    },
+    60_000,
+  );
+
+  test('a server that begins to shut down during a probe is waited for, then followed by a new one', async () => {
+    const brain = await folderBrain('notes');
+    const server = await startExternalHost(brain);
+    let draining = false;
+    let closing: Promise<void> | undefined;
+    server.httpServer.prependOnceListener('upgrade', () => {
+      markServerLockDraining(brain.lockDir);
+      draining = true;
+    });
+    const { supervisor: host, spawned } = supervisor({
+      runtimeVersion: '999.0.0',
+      now: () => {
+        if (draining) closing ??= server.close();
+        return Date.now();
+      },
+    });
+    expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({ kind: 'ready' });
+    expect(spawned).toHaveLength(1);
+    await closing;
+  }, 60_000);
+
+  test('a second older server that takes the lock from the replacement is used on', async () => {
+    const brain = await folderBrain('notes');
+    const older = await startExternalHost(brain, { onRetireRequested: () => void older.close() });
+    const second = await startAnsweringHolder();
+    const asked: (number | undefined)[] = [];
+    const { supervisor: host } = supervisor({
+      runtimeVersion: '999.0.0',
+      fetch: (input, init) => {
+        if (String(input).endsWith('/v1/local/server/retire'))
+          asked.push(readServerLock(brain.lockDir)?.pid);
+        return fetch(input, init);
+      },
+      spawn: (file, _args, options) => {
+        acquireLockForChild(brain.lockDir, brain.projectRoot, second.url, second.pid);
+        writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'holder-secret\n');
+        return spawn(file, ['-e', 'process.exit(1)'], options);
+      },
+    });
+    try {
+      expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+        kind: 'ready',
+        outcome: 'reused',
+        server: { pid: second.pid },
+      });
+      expect(asked).toEqual([process.pid]);
+    } finally {
+      host.close();
+      releaseServerLock(brain.lockDir);
+    }
+  }, 60_000);
+
+  test('a server with a different protocol that wins the lock during launch is replaced', async () => {
+    const brain = await folderBrain('notes');
+    const server = await startExternalHost(brain, {
+      onRetireRequested: () => void server.close(),
+    });
+    const lock = join(brain.lockDir, 'server.lock');
+    const pending = join(brain.lockDir, 'pending.lock');
+    renameSync(lock, pending);
+    const { supervisor: host } = supervisor({
+      protocolVersion: PROTOCOL_VERSION + 1,
+      spawn: (file, args, options) => {
+        if (existsSync(pending)) renameSync(pending, lock);
+        return spawn(file, [...args], options);
+      },
+    });
+    expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+      kind: 'ready',
+      outcome: 'replaced',
+    });
+  }, 60_000);
+
   test('an older server that can be retired is retired, then replaced by a child', async () => {
     const brain = await folderBrain('notes');
     let older: Awaited<ReturnType<typeof startExternalHost>> | undefined;
@@ -1110,6 +1321,7 @@ describe('brain child supervisor', () => {
         unref: () => undefined,
         kill: () => true,
       }) as unknown as ChildProcess;
+      adjustTimeouts((ms) => Math.min(ms, 500));
       const logs: string[] = [];
       const { supervisor: host } = supervisor({
         log: (message) => logs.push(message),

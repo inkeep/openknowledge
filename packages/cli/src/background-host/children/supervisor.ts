@@ -217,6 +217,8 @@ const FIRST_IMPORT_QUIET_READS = Math.ceil(LOCAL_IMPORT_PROGRESS_STALE_MS / POLL
 const ATTACH_PROBE_TIMEOUT_MS = 500;
 const FOREIGN_PROBE_ATTEMPTS = 3;
 const FOREIGN_PROBE_RETRY_MS = 500;
+const BUSY_PROBE_TIMEOUT_MS =
+  25_000 - (FOREIGN_PROBE_ATTEMPTS - 1) * (ATTACH_PROBE_TIMEOUT_MS + FOREIGN_PROBE_RETRY_MS);
 const DISCARDED_SETUP_GRACE_MS = 500;
 const STDERR_TAIL_CHARS = 8_192;
 
@@ -503,7 +505,11 @@ type LiveLock = { readonly lock: ServerLockMetadata; readonly url: string };
 
 type ProbeOutcome = 'answered' | 'timeout' | 'error' | 'closed';
 
-function probeAttach(url: string, timeoutMs: number): Promise<ProbeOutcome> {
+function probeAttach(
+  url: string,
+  timeoutMs: number,
+  interrupted: () => boolean,
+): Promise<ProbeOutcome> {
   return new Promise((done) => {
     let settled = false;
     const socket = new WebSocket(`${url.replace(/^http/, 'ws')}${ATTACH_PROBE_ROUTE}`);
@@ -511,10 +517,12 @@ function probeAttach(url: string, timeoutMs: number): Promise<ProbeOutcome> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(watch);
       socket.close();
       done(outcome);
     };
     const timer = setTimeout(() => settle('timeout'), timeoutMs);
+    const watch = setInterval(() => interrupted() && settle('closed'), POLL_MS);
     socket.addEventListener('open', () => settle('answered'));
     socket.addEventListener('error', () => settle('error'));
     socket.addEventListener('close', () => settle('closed'));
@@ -572,11 +580,6 @@ function notStoppedBy(stopped: ChildStopOutcome): NotStopped | undefined {
     default:
       return stopped satisfies never;
   }
-}
-
-function describeHolderIdentity(lock: ServerLockMetadata): string {
-  const assessed = assessLockHolder(lock, { useRecentProcessStart: true });
-  return assessed.verdict === 'unverified' ? `unverified (${assessed.cause})` : assessed.verdict;
 }
 
 function lockOwnUrl(lock: ServerLockMetadata): string | null {
@@ -1142,7 +1145,11 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
   ): Promise<'gone' | 'refused' | AttemptResult> => {
     log(`retiring older server for ${entry.alias} (pid ${lock.pid})`);
     clearKeepalive(entry);
-    const outcome = await retire(entry, STOP_RETIRE_WAIT_MS, stops);
+    const outcome = await retire(entry, STOP_RETIRE_WAIT_MS, stops, lock.pid);
+    if (outcome.kind === 'retired' && !outcome.clean)
+      log(
+        `older server for ${entry.alias} (pid ${lock.pid}) ended, but its shutdown reported errors: ${outcome.phaseErrors.join('; ')}`,
+      );
     const holder = await holderAfterRetire(entry, lock, outcome);
     if (holder === 'gone' || holder.kind !== 'refused') return holder;
     log(`could not retire older server for ${entry.alias}: ${holder.reason}; attaching`);
@@ -1275,6 +1282,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     attempt: Attempt,
     outcome: 'started' | 'replaced',
   ): Promise<AttemptResult> => {
+    const blocked = interruption(entry, attempt) ?? obstructedEntry(entry);
+    if (blocked) return blocked;
     clearKeepalive(entry);
     const spawnLog = brainSpawnErrorLogPath(entry.cwd, options.home);
     let stderr: number;
@@ -1317,7 +1326,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     try {
       if (request.target.brainId === undefined) {
         mkdirSync(paths.runDir, { recursive: true, mode: 0o700 });
-        attempt.attemptFile = join(paths.runDir, `import-attempt-${randomUUID()}`);
+        attempt.attemptFile ??= join(paths.runDir, `import-attempt-${randomUUID()}`);
       }
       const launch = folderServerLaunch(entry.cwd);
       child = spawn(
@@ -1470,7 +1479,10 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         if (holder !== null && holder.draining !== true) {
           if (live && live.lock.pid === holder.pid) {
             markStopped(entry);
-            return adoptForeign(entry, live);
+            const settled = await settleLiveHolder(entry, attempt, outcome);
+            if (typeof settled !== 'string') return settled;
+            if (outcome === 'started') return spawnAndWait(entry, request, attempt, 'replaced');
+            return exitedBeforeReady(entry, pid ?? null, exited, spawnLog, now() - spawnedAt);
           }
         } else {
           markStopped(entry);
@@ -1524,33 +1536,54 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     }
   };
 
-  const adoptForeign = async (entry: ChildRecord, live: LiveLock): Promise<AttemptResult> => {
-    const refusal = holderRefusal(entry, live.lock);
-    if (refusal) {
-      markStopped(entry);
-      return refusal;
-    }
-    const identity = describeHolderIdentity(live.lock);
+  const holderChange = async (entry: ChildRecord, attempt: Attempt, live: LiveLock) => {
+    const blocked = interruption(entry, attempt) ?? obstructedEntry(entry);
+    if (blocked) return blocked;
+    const lock = readServerLock(entry.lockDir);
+    if (!lock) return openingLockRefusal(entry) ?? 'none';
+    const refusal = holderRefusal(entry, lock);
+    if (refusal) return refusal;
+    if (lock.draining)
+      return (await waitForHolderExit(entry.lockDir, lock.pid, now))
+        ? 'none'
+        : olderServerStopping(entry, lock.pid);
+    if (lock.pid !== live.lock.pid || lock.startedAt !== live.lock.startedAt) return 'none';
+  };
+
+  const probeForeign = async (
+    entry: ChildRecord,
+    live: LiveLock,
+    attempt: Attempt,
+    afterSpawn: boolean,
+  ): Promise<'answered' | 'none' | AttemptResult> => {
+    const assessed = assessLockHolder(live.lock, { useRecentProcessStart: true });
+    const verified = assessed.verdict === 'writer';
     const outcomes: ProbeOutcome[] = [];
-    for (let attempt = 1; attempt <= FOREIGN_PROBE_ATTEMPTS; attempt++) {
-      const outcome = await probeAttach(live.url, ATTACH_PROBE_TIMEOUT_MS);
-      if (outcome === 'answered') {
-        const obstructed = obstructedEntry(entry);
-        if (obstructed) return obstructed;
-        const result = markRunning(entry, live, adopted(live), 'reused');
-        if (result.kind === 'ready')
-          log(`adopted ${entry.alias} (pid ${live.lock.pid}) after its own start found it running`);
-        return result;
-      }
+    for (let probe = 1; probe <= FOREIGN_PROBE_ATTEMPTS; probe++) {
+      const last = probe === FOREIGN_PROBE_ATTEMPTS;
+      const timeout = last && verified ? BUSY_PROBE_TIMEOUT_MS : ATTACH_PROBE_TIMEOUT_MS;
+      const outcome = await probeAttach(
+        live.url,
+        timeout,
+        () => attempt.canceled || entry.stopping,
+      );
+      const changed = await holderChange(entry, attempt, live);
+      if (changed) return changed;
+      if (outcome === 'answered') return outcome;
+      if (!afterSpawn && probe === 1 && (outcome !== 'timeout' || !verified)) return 'none';
       outcomes.push(outcome);
-      if (attempt < FOREIGN_PROBE_ATTEMPTS) await sleep(FOREIGN_PROBE_RETRY_MS);
+      if (!last) {
+        await sleep(FOREIGN_PROBE_RETRY_MS);
+        const interrupted = interruption(entry, attempt);
+        if (interrupted) return interrupted;
+      }
     }
     markStopped(entry);
+    const identity =
+      assessed.verdict === 'unverified' ? `unverified (${assessed.cause})` : assessed.verdict;
     log(
       `${entry.alias}'s server lock is held by pid ${live.lock.pid}, which did not answer at ${live.url} (probes: ${outcomes.join(', ')}; holder identity before probing: ${identity}; lock started ${live.lock.startedAt}; runtime ${live.lock.runtimeVersion ?? 'unrecorded'})`,
     );
-    const ownershipRefusal = openingLockRefusal(entry);
-    if (ownershipRefusal) return ownershipRefusal;
     return failed(
       {
         kind: 'stale-lock-holder',
@@ -1662,7 +1695,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
 
   const settleLiveHolder = async (
     entry: ChildRecord,
-    stops: NotStopped[],
+    attempt: Attempt,
+    launched?: 'started' | 'replaced',
   ): Promise<'none' | 'replaced' | AttemptResult> => {
     const lock = readServerLock(entry.lockDir);
     if (!lock || !isProcessAlive(lock.pid)) return 'none';
@@ -1678,15 +1712,14 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     const ownLiveChild =
       ownChild?.pid === live.lock.pid && ownChild.exitCode === null && ownChild.signalCode === null;
     if (!ownLiveChild) {
-      if ((await probeAttach(live.url, ATTACH_PROBE_TIMEOUT_MS)) !== 'answered') return 'none';
-      const obstructed = obstructedEntry(entry);
-      if (obstructed) return obstructed;
+      const probe = await probeForeign(entry, live, attempt, launched !== undefined);
+      if (probe !== 'answered') return probe;
     }
     const current =
       live.lock.runtimeVersion === options.runtimeVersion &&
       (live.lock.protocolVersion === undefined ||
         live.lock.protocolVersion === options.protocolVersion);
-    if (current || !existsSync(retireSecretPath(entry.lockDir))) {
+    if (current || launched === 'replaced' || !existsSync(retireSecretPath(entry.lockDir))) {
       const owned = ownChild?.pid === live.lock.pid;
       const reused = reuse(entry, live);
       if (reused.kind === 'ready')
@@ -1695,12 +1728,10 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         );
       return reused;
     }
-    const retired = await retireForReplacement(entry, live.lock, stops);
+    const retired = await retireForReplacement(entry, live.lock, attempt.stops);
     if (retired === 'gone') return 'replaced';
-    if (retired === 'refused') {
-      const still = liveLock(entry.lockDir);
-      return still ? (obstructedEntry(entry) ?? reuse(entry, still)) : 'replaced';
-    }
+    if (retired === 'refused')
+      return (await holderChange(entry, attempt, live)) ?? reuse(entry, live);
     return retired;
   };
 
@@ -1741,12 +1772,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       if (live?.url === current.url && live.lock.pid === current.holder.server.child.pid)
         return ready(entry, live, 'reused');
     }
-    const holder = await settleLiveHolder(entry, attempt.stops);
+    const holder = await settleLiveHolder(entry, attempt);
     if (typeof holder !== 'string') return holder;
-    const afterSettle = interruption(entry, attempt);
-    if (afterSettle) return afterSettle;
-    const obstructed = obstructedEntry(entry);
-    if (obstructed) return obstructed;
     return spawnAndWait(entry, request, attempt, holder === 'replaced' ? 'replaced' : 'started');
   };
 
