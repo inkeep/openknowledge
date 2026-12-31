@@ -2,7 +2,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { projectSkill } from './skill-projection.ts';
+import { skillHash } from './skill-copy-fixture.test-helper.ts';
+import { projectInPlaceSkill } from './skill-projection.ts';
 
 let cwd: string;
 
@@ -20,10 +21,18 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true });
 });
 
-describe('projectSkill mode', () => {
+describe('projectInPlaceSkill mode', () => {
   test('copy writes a real dir that survives source removal', () => {
     const src = makeSource('acquired');
-    const hosts = projectSkill(src, 'acquired', cwd, ['claude'], 'copy');
+    const { hosts } = projectInPlaceSkill({
+      canonicalAbs: src,
+      canonicalHash: skillHash(src),
+      canonicalRootRel: '.openknowledge/skills',
+      name: 'acquired',
+      cwd,
+      targets: ['claude'],
+      mode: 'copy',
+    });
     expect(hosts).toEqual(['claude']);
     const dest = join(cwd, '.claude', 'skills', 'acquired');
     expect(lstatSync(dest).isSymbolicLink()).toBe(false);
@@ -32,9 +41,17 @@ describe('projectSkill mode', () => {
     expect(existsSync(join(dest, 'SKILL.md'))).toBe(true);
   });
 
-  test('symlink (default) stays a link', () => {
+  test('explicit link stays a link', () => {
     const src = makeSource('local');
-    projectSkill(src, 'local', cwd, ['claude']);
+    projectInPlaceSkill({
+      canonicalAbs: src,
+      canonicalHash: skillHash(src),
+      canonicalRootRel: '.openknowledge/skills',
+      name: 'local',
+      cwd,
+      targets: ['claude'],
+      mode: 'link',
+    });
     const dest = join(cwd, '.claude', 'skills', 'local');
     expect(lstatSync(dest).isSymbolicLink()).toBe(true);
   });

@@ -22,9 +22,7 @@ import { migrateStoreSkillsInPlace } from './skill-migrate.ts';
 import { recordSkillPlacement, resyncRecordedSkillCopies } from './skill-placements.ts';
 import {
   projectInPlaceSkill,
-  projectSkill,
   removeInPlaceSkillCopies,
-  reverseProjectSkill,
   skillProjectionRoots,
 } from './skill-projection.ts';
 
@@ -56,16 +54,6 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       expect(statSync(join(source, 'references')).mode & 0o777).toBe(0o555);
     });
 
-    test('replaces a legacy projection copied from a read-only source', () => {
-      const root = skillCopyFixture();
-      const source = readonlySkill(root, '.agents/skills');
-      projectSkill(source, 'readonly-source', root, ['claude'], 'copy');
-      expect(() => projectSkill(source, 'readonly-source', root, ['claude'], 'copy')).not.toThrow();
-      expect(() => reverseProjectSkill('readonly-source', root, ['claude'])).not.toThrow();
-      expect(existsSync(join(root, '.claude/skills/readonly-source'))).toBe(false);
-      expect(statSync(source).mode & 0o777).toBe(0o555);
-    });
-
     test('removes an existing read-only projection from an earlier copy', () => {
       const root = skillCopyFixture();
       const source = readonlySkill(root, '.agents/skills');
@@ -90,8 +78,9 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     test('refreshes recorded copies made from a read-only source', async () => {
       const root = skillCopyFixture();
       const source = readonlySkill(root, '.agents/skills');
-      projectSkill(source, 'readonly-source', root, ['claude'], 'copy');
       const copy = join(root, '.claude/skills/readonly-source');
+      mkdirSync(dirname(copy), { recursive: true });
+      copyManagedSkillDir({ source, destination: copy, dereference: true });
       chmodSync(copy, 0o555);
       chmodSync(join(copy, 'references'), 0o555);
       await recordSkillPlacement(root, 'readonly-source', {
@@ -108,7 +97,7 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       });
       expect(readFileSync(join(copy, 'references/guide.md'), 'utf8')).toBe('Updated reference.\n');
       expect(statSync(source).mode & 0o777).toBe(0o555);
-      expect(() => reverseProjectSkill('readonly-source', root, ['claude'])).not.toThrow();
+      expect(() => removeManagedSkillCopy(copy)).not.toThrow();
     });
 
     test('deletes an existing read-only managed host copy without changing its source', async () => {
@@ -259,9 +248,17 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     test('unlinks a successful projection without changing its read-only source', () => {
       const root = skillCopyFixture();
       const source = readonlySkill(root, '.agents/skills');
-      projectSkill(source, 'readonly-source', root, ['claude']);
+      const input = {
+        canonicalAbs: source,
+        canonicalHash: skillHash(source),
+        canonicalRootRel: '.agents/skills',
+        name: 'readonly-source',
+        cwd: root,
+        targets: ['claude'] as const,
+      };
+      projectInPlaceSkill({ ...input, mode: 'link' });
       expect(lstatSync(join(root, '.claude/skills/readonly-source')).isSymbolicLink()).toBe(true);
-      expect(reverseProjectSkill('readonly-source', root, ['claude'])).toEqual(['claude']);
+      expect(removeInPlaceSkillCopies(input)).toEqual(['claude']);
       expect(readFileSync(join(source, 'references/guide.md'), 'utf8')).toBe(
         'Original reference.\n',
       );

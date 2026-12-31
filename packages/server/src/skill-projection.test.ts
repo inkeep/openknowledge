@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   AGENTS_SKILLS_ROOT,
   EDITOR_PROJECT_SKILL_ROOT,
@@ -23,21 +23,17 @@ import {
 } from '@inkeep/openknowledge-core';
 import { parseSkillDir } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { skillHash } from './skill-copy-fixture.test-helper.ts';
 import {
   hostSkillsRootEscapes,
   hostSlotPaths,
   projectInPlaceSkill,
-  projectSkill,
   readSkillBundledFiles,
-  relocateInPlaceCanonical,
   removeInPlaceSkillCopies,
-  resolvedHosts,
   resolveSkillTargets,
-  reverseProjectSkill,
   skillHostDir,
   skillProjectionEditorIds,
   skillProjectionRoots,
-  validateSkillForInstall,
 } from './skill-projection.ts';
 
 describe('skillProjectionEditorIds', () => {
@@ -81,80 +77,22 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe('validateSkillForInstall', () => {
-  test('valid skill passes', () => {
-    const dir = makeSkill('trip-log', '# Steps');
-    const v = validateSkillForInstall(dir, 'trip-log');
-    expect(v.ok).toBe(true);
-    expect(v.errors).toEqual([]);
-    expect(v.hasScripts).toBe(false);
-  });
-
-  test('rejects git conflict markers', () => {
-    const dir = makeSkill('conflicted', '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> branch');
-    const v = validateSkillForInstall(dir, 'conflicted');
-    expect(v.ok).toBe(false);
-    expect(v.errors.some((e) => e.includes('conflict markers'))).toBe(true);
-  });
-
-  test('rejects reserved open-knowledge* prefix unless allowed', () => {
-    const dir = makeSkill(
-      'open-knowledge-mine',
-      '# x',
-      'name: open-knowledge-mine\ndescription: d',
-    );
-    expect(validateSkillForInstall(dir, 'open-knowledge-mine').ok).toBe(false);
-    expect(
-      validateSkillForInstall(dir, 'open-knowledge-mine', { allowReservedName: true }).ok,
-    ).toBe(true);
-  });
-
-  test('the exact LEGACY pack names stay installable; unknown pack-prefixed names stay rejected', () => {
-    const legacy = 'open-knowledge-pack-knowledge-base';
-    const legacyDir = makeSkill(legacy, '# x', `name: ${legacy}\ndescription: d`);
-    expect(validateSkillForInstall(legacyDir, legacy).ok).toBe(true);
-    const unknown = 'open-knowledge-pack-something-else';
-    const unknownDir = makeSkill(unknown, '# x', `name: ${unknown}\ndescription: d`);
-    expect(validateSkillForInstall(unknownDir, unknown).ok).toBe(false);
-  });
-
-  test('rejects name != frontmatter.name and XML tags + missing frontmatter', () => {
-    expect(
-      validateSkillForInstall(makeSkill('a', 'b', 'name: other\ndescription: d'), 'a').ok,
-    ).toBe(false);
-    expect(
-      validateSkillForInstall(makeSkill('b', 'x', 'name: b\ndescription: Use <folder> here.'), 'b')
-        .ok,
-    ).toBe(false);
-    const noFm = join(root, '.openknowledge', 'skills', 'nofm');
-    mkdirSync(noFm, { recursive: true });
-    writeFileSync(join(noFm, 'SKILL.md'), '# no frontmatter', 'utf-8');
-    expect(validateSkillForInstall(noFm, 'nofm').ok).toBe(false);
-  });
-
-  test('an empty description is a non-blocking warning, not an error (PRD-7596)', () => {
-    const dir = makeSkill('nodesc', '# x', 'name: nodesc\ndescription: ');
-    const v = validateSkillForInstall(dir, 'nodesc');
-    expect(v.ok).toBe(true);
-    expect(v.errors).toEqual([]);
-    expect(v.warnings.some((w) => w.includes('no `description`'))).toBe(true);
-  });
-
-  test('flags a scripts/ dir', () => {
-    const dir = makeSkill('with-scripts', '# x');
-    mkdirSync(join(dir, 'scripts'));
-    writeFileSync(join(dir, 'scripts', 'run.sh'), 'echo hi', 'utf-8');
-    expect(validateSkillForInstall(dir, 'with-scripts').hasScripts).toBe(true);
-  });
-});
-
-describe('projectSkill / reverseProjectSkill', () => {
+describe('projectInPlaceSkill / removeInPlaceSkillCopies', () => {
   test('an in-place canonical already at a host destination is left intact', () => {
     const dir = join(root, '.claude', 'skills', 'in-place');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'SKILL.md'), '---\nname: in-place\ndescription: d\n---\n\n# Keep me\n');
 
-    expect(projectSkill(dir, 'in-place', root, ['claude'])).toEqual(['claude']);
+    expect(
+      projectInPlaceSkill({
+        canonicalAbs: dir,
+        canonicalHash: skillHash(dir),
+        canonicalRootRel: '.claude/skills',
+        name: 'in-place',
+        cwd: root,
+        targets: ['claude'],
+      }).hosts,
+    ).toEqual(['claude']);
     expect(lstatSync(dir).isDirectory()).toBe(true);
     expect(lstatSync(dir).isSymbolicLink()).toBe(false);
     expect(readFileSync(join(dir, 'SKILL.md'), 'utf-8')).toContain('# Keep me');
@@ -172,8 +110,17 @@ describe('projectSkill / reverseProjectSkill', () => {
     symlinkSync('../.agents/skills', join(root, '.claude', 'skills'), 'dir');
     symlinkSync('../.agents/skills', join(root, '.cursor', 'skills'), 'dir');
 
-    projectSkill(dir, 'aliased', root, ['claude', 'cursor', 'codex']);
+    const { hosts } = projectInPlaceSkill({
+      canonicalAbs: dir,
+      canonicalHash: skillHash(dir),
+      canonicalRootRel: '.agents/skills',
+      name: 'aliased',
+      cwd: root,
+      targets: ['claude', 'cursor', 'codex'],
+      mode: 'link',
+    });
 
+    expect(hosts).toEqual(['codex']);
     expect(lstatSync(dir).isSymbolicLink()).toBe(false);
     expect(lstatSync(dir).isDirectory()).toBe(true);
     expect(readFileSync(join(dir, 'SKILL.md'), 'utf-8')).toContain('# Keep me');
@@ -181,6 +128,7 @@ describe('projectSkill / reverseProjectSkill', () => {
 
     const codexLink = join(root, '.codex', 'skills', 'aliased');
     expect(lstatSync(codexLink).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(codexLink).startsWith('..')).toBe(true);
     expect(readFileSync(join(codexLink, 'SKILL.md'), 'utf-8')).toContain('# Keep me');
   });
 
@@ -195,7 +143,15 @@ describe('projectSkill / reverseProjectSkill', () => {
     mkdirSync(join(root, '.agents', 'skills'), { recursive: true });
     symlinkSync(realDir, canonical, 'dir');
 
-    projectSkill(canonical, 'aliased-src', root, ['claude'], 'copy');
+    projectInPlaceSkill({
+      canonicalAbs: canonical,
+      canonicalHash: skillHash(realDir),
+      canonicalRootRel: '.agents/skills',
+      name: 'aliased-src',
+      cwd: root,
+      targets: ['claude'],
+      mode: 'copy',
+    });
 
     const dest = join(root, '.claude', 'skills', 'aliased-src');
     expect(lstatSync(dest).isSymbolicLink()).toBe(false);
@@ -206,15 +162,18 @@ describe('projectSkill / reverseProjectSkill', () => {
     expect(existsSync(join(dest, 'SKILL.md'))).toBe(true);
   });
 
-  test('installs a symlink into each editor host dir and reverse removes the link', () => {
+  test('installs a symlink into each editor host dir and removes the link', () => {
     const dir = makeSkill('trip-log', '# Steps');
-    const written = projectSkill(dir, 'trip-log', root, [
-      'claude',
-      'cursor',
-      'codex',
-      'pi',
-      'claude-desktop',
-    ]);
+    const hash = skillHash(dir);
+    const { hosts: written } = projectInPlaceSkill({
+      canonicalAbs: dir,
+      canonicalHash: hash,
+      canonicalRootRel: '.openknowledge/skills',
+      name: 'trip-log',
+      cwd: root,
+      targets: ['claude', 'cursor', 'codex', 'pi', 'claude-desktop'],
+      mode: 'link',
+    });
     expect(written.sort()).toEqual(['claude', 'codex', 'cursor', 'pi']);
     for (const host of ['.claude', '.cursor', '.codex', '.pi']) {
       const link = join(root, host, 'skills', 'trip-log');
@@ -223,39 +182,17 @@ describe('projectSkill / reverseProjectSkill', () => {
       expect(readlinkSync(link).startsWith('..')).toBe(true);
     }
 
-    const removed = reverseProjectSkill('trip-log', root, ['claude', 'cursor', 'codex', 'pi']);
+    const removed = removeInPlaceSkillCopies({
+      canonicalAbs: dir,
+      canonicalHash: hash,
+      name: 'trip-log',
+      cwd: root,
+      targets: ['claude', 'cursor', 'codex', 'pi'],
+    });
     expect(removed.sort()).toEqual(['claude', 'codex', 'cursor', 'pi']);
     expect(existsSync(join(root, '.claude', 'skills', 'trip-log'))).toBe(false);
     expect(existsSync(join(root, '.pi', 'skills', 'trip-log'))).toBe(false);
     expect(existsSync(join(dir, 'SKILL.md'))).toBe(true);
-  });
-
-  test('reverse removes a DANGLING projection symlink (source already gone) — B4', () => {
-    const dir = makeSkill('orphan', '# Steps');
-    projectSkill(dir, 'orphan', root, ['claude', 'cursor', 'codex']);
-    rmSync(dir, { recursive: true, force: true });
-    const link = join(root, '.claude', 'skills', 'orphan');
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(existsSync(link)).toBe(false);
-
-    const removed = reverseProjectSkill('orphan', root, ['claude', 'cursor', 'codex']);
-    expect(removed.sort()).toEqual(['claude', 'codex', 'cursor']);
-    for (const host of ['.claude', '.cursor', '.codex']) {
-      expect(() => lstatSync(join(root, host, 'skills', 'orphan'))).toThrow();
-    }
-  });
-
-  test('install is authoritative — replaces a legacy real-dir copy with a symlink', () => {
-    const dir = makeSkill('s', '# v1');
-    const dest = skillHostDir(root, 'claude', 's') as string;
-    mkdirSync(dest, { recursive: true });
-    writeFileSync(join(dest, 'stale.md'), 'leftover', 'utf-8');
-    expect(lstatSync(dest).isSymbolicLink()).toBe(false);
-
-    projectSkill(dir, 's', root, ['claude']);
-    expect(lstatSync(dest).isSymbolicLink()).toBe(true);
-    expect(existsSync(join(dest, 'stale.md'))).toBe(false);
-    expect(existsSync(join(dest, 'SKILL.md'))).toBe(true);
   });
 
   test('skillHostDir returns null for claude-desktop', () => {
@@ -481,35 +418,6 @@ describe('projectInPlaceSkill / removeInPlaceSkillCopies (in-place fan-out guard
     expect(realpathSync(join(root, '.opencode/skills/foo'))).toBe(realpathSync(canonical));
     expect(realpathSync(join(root, '.codex/skills/foo'))).toBe(realpathSync(unrelated));
   });
-
-  test('relocate collapses a sibling chained through the leave-behind link', () => {
-    const canonical = makeAt('.agents/skills/foo', '# Canonical');
-    mkdirSync(join(root, '.cursor/skills'), { recursive: true });
-    symlinkSync(canonical, join(root, '.cursor/skills/foo'), 'dir');
-    const unrelated = makeAt('vendor/other', '# Someone else');
-    mkdirSync(join(root, '.codex/skills'), { recursive: true });
-    symlinkSync(unrelated, join(root, '.codex/skills/foo'), 'dir');
-
-    const realRoot = realpathSync(root);
-    const moved = relocateInPlaceCanonical({
-      canonicalAbs: canonical,
-      canonicalHash: hashOf(canonical),
-      name: 'foo',
-      cwd: realRoot,
-      newTarget: 'claude',
-      leaveLinkBehind: true,
-    });
-
-    expect(moved.ok).toBe(true);
-    const dest = join(realRoot, '.claude/skills/foo');
-    expect(lstatSync(dest).isSymbolicLink()).toBe(false);
-    expect(lstatSync(canonical).isSymbolicLink()).toBe(true);
-
-    const cursorLink = join(realRoot, '.cursor/skills/foo');
-    expect(resolve(dirname(cursorLink), readlinkSync(cursorLink))).toBe(dest);
-
-    expect(realpathSync(join(root, '.codex/skills/foo'))).toBe(realpathSync(unrelated));
-  });
 });
 
 describe('hostSlotPaths pairs the id list with the root map it was given', () => {
@@ -529,17 +437,6 @@ describe('hostSlotPaths pairs the id list with the root map it was given', () =>
       if (root === null) continue;
       expect(paths).toContain(resolve('/p', root, 'x'));
     }
-  });
-});
-
-describe('resolvedHosts keeps the hosts its scope actually has', () => {
-  test('a global request keeps the user-tier-only hosts a brain request drops', () => {
-    expect(resolvedHosts(['antigravity', 'lm-studio', 'claude'], 'global')).toEqual([
-      'antigravity',
-      'lm-studio',
-      'claude',
-    ]);
-    expect(resolvedHosts(['antigravity', 'lm-studio', 'claude'], 'project')).toEqual(['claude']);
   });
 });
 

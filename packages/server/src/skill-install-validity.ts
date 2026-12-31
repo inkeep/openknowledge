@@ -22,13 +22,10 @@ export interface SkillContentValidity {
   readonly warnings: string[];
 }
 
-export function reservedSkillNameError(
-  name: string,
-  opts?: { allowReservedName?: boolean },
-): string | undefined {
+export function reservedSkillNameError(name: string): string | undefined {
   const usesReservedName =
     hasReservedSkillNamePrefix(name) && RENAMED_PACK_SKILLS[name] === undefined;
-  return !opts?.allowReservedName && usesReservedName
+  return usesReservedName
     ? `"${name}" uses a reserved prefix (${RESERVED_SKILL_NAME_PREFIXES.map((prefix) => `\`${prefix}*\``).join(' and ')} are reserved for OpenKnowledge's shipped skills) — choose another name.`
     : undefined;
 }

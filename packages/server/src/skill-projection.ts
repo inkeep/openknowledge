@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   AGENTS_SKILLS_ROOT,
@@ -18,57 +18,14 @@ import {
   isSkillBundlePathWithheld,
   isSystemSkipFile,
 } from './content-filter.ts';
-import { tracedMkdirSync, tracedRenameSync, tracedRmSync, tracedSymlinkSync } from './fs-traced.ts';
+import { tracedMkdirSync, tracedRmSync, tracedSymlinkSync } from './fs-traced.ts';
 import {
   copyManagedSkillDir,
   isSymlinkNotPermitted,
   removeManagedSkillCopy,
 } from './managed-skill-copy.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
-import { reservedSkillNameError, validateSkillMdForInstall } from './skill-install-validity.ts';
 import { inspectSkillPathEntry } from './skill-path-entry.ts';
-
-export function resolvedHosts(hosts: readonly string[], scope: 'project' | 'global'): EditorId[] {
-  const valid = skillProjectionEditorIds(scope) as readonly string[];
-  return hosts.filter((h): h is EditorId => valid.includes(h));
-}
-
-export interface SkillValidity {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-  hasScripts: boolean;
-}
-
-export function validateSkillForInstall(
-  skillDir: string,
-  name: string,
-  opts?: { allowReservedName?: boolean },
-): SkillValidity {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const skillMd = join(skillDir, 'SKILL.md');
-  const hasScripts =
-    existsSync(join(skillDir, 'scripts')) && statSync(join(skillDir, 'scripts')).isDirectory();
-
-  const reserved = reservedSkillNameError(name, opts);
-  if (reserved !== undefined) errors.push(reserved);
-  if (!existsSync(skillMd)) {
-    errors.push(`No SKILL.md found at ${skillDir}.`);
-    return { ok: errors.length === 0, errors, warnings, hasScripts };
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(skillMd, 'utf-8');
-  } catch (e) {
-    errors.push(`Cannot read SKILL.md: ${(e as Error).message}.`);
-    return { ok: false, errors, warnings, hasScripts };
-  }
-  const content = validateSkillMdForInstall(raw, name);
-  errors.push(...content.errors);
-  warnings.push(...content.warnings);
-  return { ok: errors.length === 0, errors, warnings, hasScripts };
-}
 
 function detectBrainConfiguredTargets(cwd: string): EditorId[] {
   const product = currentDesktopProduct();
@@ -138,15 +95,6 @@ export function hostSkillsRootEscapes(cwd: string, hostRoot: string): boolean {
   }
 }
 
-function isAliasOfCanonicalRoot(hostRoot: string, canonicalRoot: string): boolean {
-  if (!existsSync(hostRoot) || !existsSync(canonicalRoot)) return false;
-  try {
-    return realpathSync(hostRoot) === realpathSync(canonicalRoot);
-  } catch {
-    return false;
-  }
-}
-
 function linkOrCopySkillDir(linkTarget: string, dest: string, source: string): 'link' | 'copy' {
   try {
     tracedSymlinkSync(linkTarget, dest, 'dir');
@@ -164,48 +112,6 @@ function skillLinkTarget(cwd: string, hostRoot: string, skillDir: string): strin
   const fromCwd = relative(resolve(cwd), absSkill);
   const insideBrain = fromCwd !== '' && !fromCwd.startsWith('..') && !isAbsolute(fromCwd);
   return insideBrain ? relative(hostRoot, absSkill) : absSkill;
-}
-
-export function projectSkill(
-  skillDir: string,
-  name: string,
-  cwd: string,
-  targets: readonly EditorId[],
-  mode: 'symlink' | 'copy' = 'symlink',
-  roots: SkillProjectionRoots = EDITOR_PROJECT_SKILL_ROOT,
-): EditorId[] {
-  const written: EditorId[] = [];
-  for (const editor of targets) {
-    const dest = skillHostDir(cwd, editor, name, roots);
-    if (dest === null) continue;
-    const hostRoot = dirname(dest);
-    if (hostSkillsRootEscapes(cwd, hostRoot)) continue;
-    if (isAliasOfCanonicalRoot(hostRoot, dirname(skillDir))) {
-      written.push(editor);
-      continue;
-    }
-    let sameEntry = resolve(dest) === resolve(skillDir);
-    if (!sameEntry && existsSync(dest)) {
-      try {
-        sameEntry = realpathSync(dest) === realpathSync(skillDir);
-      } catch {
-        sameEntry = false;
-      }
-    }
-    if (sameEntry) {
-      written.push(editor);
-      continue;
-    }
-    removeManagedSkillCopy(dest);
-    tracedMkdirSync(hostRoot, { recursive: true });
-    if (mode === 'copy') {
-      copyManagedSkillDir({ source: skillDir, destination: dest, dereference: true });
-    } else {
-      linkOrCopySkillDir(skillLinkTarget(cwd, hostRoot, skillDir), dest, skillDir);
-    }
-    written.push(editor);
-  }
-  return written;
 }
 
 function isStaleBundleProjection(dest: string, name: string): boolean {
@@ -326,79 +232,6 @@ export function projectInPlaceSkill(opts: {
   return { hosts, conflicted, linkFallbacks };
 }
 
-export function relocateInPlaceCanonical(opts: {
-  canonicalAbs: string;
-  canonicalHash: string;
-  name: string;
-  cwd: string;
-  newTarget: SkillHostId;
-  destDirAbs?: string;
-  leaveLinkBehind?: boolean;
-  roots?: SkillProjectionRoots;
-}): { ok: true; newAbs: string } | { ok: false; reason: 'target-unusable' | 'target-missing' } {
-  const { canonicalHash, name, cwd, newTarget } = opts;
-  const roots = opts.roots ?? EDITOR_PROJECT_SKILL_ROOT;
-  let canonicalAbs: string;
-  try {
-    canonicalAbs = realpathSync(opts.canonicalAbs);
-  } catch {
-    return { ok: false, reason: 'target-unusable' };
-  }
-  try {
-    if (lstatSync(canonicalAbs).isSymbolicLink() || !lstatSync(canonicalAbs).isDirectory()) {
-      return { ok: false, reason: 'target-unusable' };
-    }
-  } catch {
-    return { ok: false, reason: 'target-unusable' };
-  }
-  const dest = opts.destDirAbs ?? skillTargetDir(cwd, newTarget, name, roots);
-  if (dest === null) return { ok: false, reason: 'target-missing' };
-  if (resolve(dest) === canonicalAbs) return { ok: true, newAbs: dest };
-  const hostRoot = dirname(dest);
-  if (hostSkillsRootEscapes(cwd, hostRoot)) return { ok: false, reason: 'target-unusable' };
-  switch (classifyInPlaceDest(dest, canonicalAbs, canonicalHash)) {
-    case 'canonical-dir':
-      return { ok: true, newAbs: dest };
-    case 'different':
-      return { ok: false, reason: 'target-unusable' };
-    case 'same-copy':
-      try {
-        if (lstatSync(dest).isSymbolicLink() || !existsSync(join(dest, 'SKILL.md'))) {
-          return { ok: false, reason: 'target-unusable' };
-        }
-      } catch {
-        return { ok: false, reason: 'target-unusable' };
-      }
-      tracedRmSync(canonicalAbs, { recursive: true, force: true });
-      break;
-    case 'link':
-    case 'link-to-canonical':
-      tracedRmSync(dest, { recursive: true, force: true });
-      tracedMkdirSync(hostRoot, { recursive: true });
-      tracedRenameSync(canonicalAbs, dest);
-      break;
-    case 'absent':
-      tracedMkdirSync(hostRoot, { recursive: true });
-      tracedRenameSync(canonicalAbs, dest);
-      break;
-  }
-  if (!existsSync(join(dest, 'SKILL.md')) || lstatSync(dest).isSymbolicLink()) {
-    return { ok: false, reason: 'target-unusable' };
-  }
-  if (opts.leaveLinkBehind === true && !existsSync(canonicalAbs)) {
-    tracedSymlinkSync(skillLinkTarget(cwd, dirname(canonicalAbs), dest), canonicalAbs, 'dir');
-  }
-  repointSiblingLinks({
-    name,
-    cwd,
-    roots,
-    target: dest,
-    skip: [dest, canonicalAbs],
-    alsoClaim: [canonicalAbs, dest],
-  });
-  return { ok: true, newAbs: dest };
-}
-
 function targetHostsFor(roots: SkillProjectionRoots): readonly SkillHostId[] {
   const scope = roots === EDITOR_USER_SKILL_ROOT ? 'global' : 'project';
   return ['agents', ...(skillProjectionEditorIds(scope) as readonly SkillHostId[])];
@@ -415,28 +248,18 @@ function repointSiblingLinks(opts: {
   cwd: string;
   roots: SkillProjectionRoots;
   target: string;
-  slots?: readonly string[];
-  skip?: readonly string[];
-  alsoClaim?: readonly string[];
 }): void {
   const { name, cwd, roots, target } = opts;
-  const skip = new Set((opts.skip ?? []).map((p) => resolve(p)));
-  const claim = new Set((opts.alsoClaim ?? []).map((p) => resolve(p)));
-  const slots = opts.slots ?? hostSlotPaths(cwd, name, roots);
-  for (const sib of slots) {
-    if (skip.has(resolve(sib))) continue;
+  for (const sib of hostSlotPaths(cwd, name, roots)) {
     try {
       if (!lstatSync(sib).isSymbolicLink()) continue;
     } catch {
       continue;
     }
-    let resolved: string | null = null;
     try {
-      resolved = realpathSync(sib);
-    } catch {
-      resolved = null;
-    }
-    if (resolved !== null && !claim.has(resolved)) continue;
+      realpathSync(sib);
+      continue;
+    } catch {}
     tracedRmSync(sib, { recursive: true, force: true });
     tracedSymlinkSync(skillLinkTarget(cwd, dirname(sib), target), sib, 'dir');
   }
@@ -483,30 +306,6 @@ export function removeInPlaceSkillCopies(opts: {
   }
   if (removed.length > 0) {
     repointSiblingLinks({ name, cwd, roots, target: canonicalAbs });
-  }
-  return removed;
-}
-
-export function reverseProjectSkill(
-  name: string,
-  cwd: string,
-  targets: readonly EditorId[],
-  roots: SkillProjectionRoots = EDITOR_PROJECT_SKILL_ROOT,
-): EditorId[] {
-  const removed: EditorId[] = [];
-  for (const editor of targets) {
-    const dest = skillHostDir(cwd, editor, name, roots);
-    if (dest === null) continue;
-    let present = false;
-    try {
-      lstatSync(dest);
-      present = true;
-    } catch {
-      present = false;
-    }
-    if (!present) continue;
-    removeManagedSkillCopy(dest);
-    removed.push(editor);
   }
   return removed;
 }

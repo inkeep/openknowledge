@@ -11,11 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { scanInPlaceSkills } from './in-place-skills.ts';
-import {
-  projectInPlaceSkill,
-  relocateInPlaceCanonical,
-  removeInPlaceSkillCopies,
-} from './skill-projection.ts';
+import { projectInPlaceSkill, removeInPlaceSkillCopies } from './skill-projection.ts';
 
 const HOSTS = ['agents', 'claude', 'cursor', 'codex'] as const;
 const ROOT_OF: Record<(typeof HOSTS)[number], string> = {
@@ -44,8 +40,8 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-function seedSkill(name: string): void {
-  const dir = join(base, '.claude/skills', name);
+function seedSkill(name: string, host: (typeof HOSTS)[number]): void {
+  const dir = join(base, ROOT_OF[host], name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Use for prop.\n---\n# P`);
 }
@@ -102,12 +98,13 @@ describe('skill occurrence state machine (property)', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const rand = rng(seed);
       const name = `prop-${seed}`;
-      seedSkill(name);
-      const trace: string[] = [];
+      const seedHost = HOSTS[(seed - 1) % HOSTS.length] as (typeof HOSTS)[number];
+      seedSkill(name, seedHost);
+      const trace: string[] = [`seed:${seedHost}`];
       for (let step = 0; step < 12; step++) {
         const c = canonicalOf(name);
         const host = HOSTS[Math.floor(rand() * HOSTS.length)] as (typeof HOSTS)[number];
-        const op = Math.floor(rand() * 4);
+        const op = Math.floor(rand() * 3);
         if (op === 0) {
           trace.push(`fanout-copy:${host}`);
           projectInPlaceSkill({
@@ -131,7 +128,7 @@ describe('skill occurrence state machine (property)', () => {
             targets: [host],
             mode: 'link',
           });
-        } else if (op === 2) {
+        } else {
           trace.push(`remove:${host}`);
           removeInPlaceSkillCopies({
             canonicalAbs: c.abs,
@@ -140,46 +137,9 @@ describe('skill occurrence state machine (property)', () => {
             cwd: base,
             targets: [host],
           });
-        } else {
-          trace.push(`promote:${host}`);
-          relocateInPlaceCanonical({
-            canonicalAbs: c.abs,
-            canonicalHash: c.hash,
-            name,
-            cwd: base,
-            newTarget: host,
-            leaveLinkBehind: rand() < 0.5,
-          });
         }
         assertInvariant(name, `seed=${seed} step=${step} trace=[${trace.join(' ')}]`);
       }
     }
-  });
-
-  test('relocate refuses to operate when handed a symlink path (mis-election guard)', () => {
-    const name = 'guardrail';
-    seedSkill(name);
-    const c = canonicalOf(name);
-    projectInPlaceSkill({
-      canonicalAbs: c.abs,
-      canonicalHash: c.hash,
-      canonicalRootRel: c.rootRel,
-      name,
-      cwd: base,
-      targets: ['codex'],
-      mode: 'link',
-    });
-    const linkPath = join(base, '.codex/skills', name);
-    const moved = relocateInPlaceCanonical({
-      canonicalAbs: linkPath,
-      canonicalHash: c.hash,
-      name,
-      cwd: base,
-      newTarget: 'agents',
-      leaveLinkBehind: true,
-    });
-    expect(moved.ok).toBe(true);
-    assertInvariant(name, 'after relocate-with-link-path');
-    expect(lstatSync(join(base, '.agents/skills', name)).isSymbolicLink()).toBe(false);
   });
 });
