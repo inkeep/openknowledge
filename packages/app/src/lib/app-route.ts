@@ -264,8 +264,10 @@ function writeRoute(
       if (position) next[HEADING_SCROLL_STATE_KEY] = position;
     }
   }
-  if (mode === 'replace') rewriteEntry(next, address);
-  else if (settingsOpen && keepsSettings && !keepsPage) {
+  if (mode === 'replace') {
+    const showsAnother = settingsOpen && routeAsShown(route) !== previousRoute;
+    rewriteEntry(showsAnother ? settingsNotOpenedHere(next) : next, address);
+  } else if (settingsOpen && keepsSettings && !keepsPage) {
     closeBrainSettingsInAddress();
     pushEntry(settingsNotOpenedHere(next), address);
   } else pushEntry(next, address);

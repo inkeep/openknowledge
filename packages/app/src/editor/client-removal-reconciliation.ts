@@ -15,8 +15,6 @@ export interface LocalRenameReconciliation {
   additionalRemovedPaths?: readonly string[];
 }
 
-export type RenamedTabRouteWrite = 'push' | 'replace';
-
 export interface LocalRemovalReconciliation {
   tabMountKeys?: ReadonlyMap<string, string>;
   itemKeys?: ReadonlyMap<string, string>;
@@ -71,7 +69,6 @@ export interface ClientRemovalReconciliationPorts {
     renamed: readonly RenamedDocMapping[];
     renamedFolders: readonly RenamedFolderMapping[];
     renamedAssets: readonly RenamedAssetMapping[];
-    routeWrite: RenamedTabRouteWrite;
     sidebarActivation: SidebarActivationKind;
   }): void;
   closeTabs(tabIds: readonly string[]): void;
@@ -123,7 +120,6 @@ export function createClientRemovalReconciler(
         renamed,
         renamedFolders,
         renamedAssets,
-        routeWrite: 'replace',
         sidebarActivation: 'deliberate',
       });
     },
@@ -152,7 +148,6 @@ export function createClientRemovalReconciler(
           renamed: [mapping],
           renamedFolders: [],
           renamedAssets: [],
-          routeWrite: 'push',
           sidebarActivation: 'deliberate',
         }),
       );
@@ -183,7 +178,6 @@ export function createClientRemovalReconciler(
           renamed,
           renamedFolders: [],
           renamedAssets: [],
-          routeWrite: 'push',
           sidebarActivation,
         });
         if (isStillOpen || ports.focusedPaneShows([toDocumentPath])) {
@@ -212,7 +206,6 @@ export function createClientRemovalReconciler(
         renamed,
         renamedFolders: [],
         renamedAssets: [],
-        routeWrite: 'push',
         sidebarActivation,
       });
       if (wasActive || ports.focusedPaneShows([toDocumentPath]))
