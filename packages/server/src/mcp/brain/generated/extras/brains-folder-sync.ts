@@ -18,7 +18,7 @@ const folder = z.string().min(1).meta({
 
 const uploadConsent = z.boolean().optional().meta({
   description:
-    "Pass true only after the user agreed to upload this folder's files to the brain the refusal names. Without it, a folder that holds files is refused with `upload-consent-required`, its file count, its size and `uploadTo`, which names the workspace or brain and who will have access to the files, and nothing is created or synced: tell the user all of it, ask, and call again with true only after a yes. If the refusal has `localBrain`, the folder is already a local brain: tell the user what it says too.",
+    "Pass true only after the user agreed to upload this folder's files to the brain the refusal names. Without it, a folder that holds files is refused with `upload-consent-required`, its file count, its size and `uploadTo`, which names the workspace or brain and who can open and who can edit the files, and nothing is created or synced: tell the user all of it, ask, and call again with true only after a yes. If the refusal has `localBrain`, the folder is already a local brain: tell the user what it says too.",
 });
 
 const waitSeconds = z
@@ -55,7 +55,7 @@ export const createFromFolderBranch = z
   })
   .meta({
     description:
-      "Make a new OpenKnowledge Cloud brain from a folder of notes on this computer, upload the folder's pages and attachments with their paths, and sync the folder and the brain. Checks the folder and its Git branches before creation. A folder another OpenKnowledge app on this computer already syncs is refused. If error.data.approvalExpired is true, omit approvalId and uploadConsent and ask again. A folder with files needs `uploadConsent`; without it, the answer gives the file count, the size and who will have access to the files, to put to the user. `next` says how to keep sync running. For `created-not-synced`, follow `next` and `retry` to finish the existing brain. If a refusal says an earlier call may have made a brain, list brains before binding. A sign-in refusal keeps the brain for the call after signing in, and a `client-outdated` refusal (this app is older than Cloud supports) keeps it for the call after the app is updated.",
+      "Make a new OpenKnowledge Cloud brain from a folder of notes on this computer, upload the folder's pages and attachments with their paths, and sync the folder and the brain. Checks the folder and its Git branches before creation. A folder another OpenKnowledge app on this computer already syncs is refused. If error.data.approvalExpired is true, omit approvalId and uploadConsent and ask again. A folder with files needs `uploadConsent`; without it, the answer gives the file count, the size and who can open and who can edit the files, to put to the user. `next` says how to keep sync running. For `created-not-synced`, follow `next` and `retry` to finish the existing brain. If a refusal says an earlier call may have made a brain, list brains before binding. A sign-in refusal keeps the brain for the call after signing in, and a `client-outdated` refusal (this app is older than Cloud supports) keeps it for the call after the app is updated.",
   });
 
 export const bindFolderBranch = z

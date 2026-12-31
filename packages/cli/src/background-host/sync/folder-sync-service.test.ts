@@ -370,7 +370,7 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(refusal.message).toContain(
     `The folder has 2 files (8 B). Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. Uploading needs the user's consent`,
   );
-  expect(refusal.message).toContain('who will have access to the files');
+  expect(refusal.message).toContain('who can open and who can edit the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
 });
@@ -1019,7 +1019,8 @@ test('in a personal workspace the consent answer says only the user will be able
   ];
   expect(await service(create(false), signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the personal workspace Jane, which only you can open',
+    uploadTo:
+      'a new Cloud brain in the personal workspace Jane, which only you can open and edit until you invite somebody',
   });
   expect(r.created).toEqual([]);
 });
@@ -1409,7 +1410,7 @@ test('a folder that gains files between the check and the bind sends the agent b
   if (created.result !== 'created-not-synced') throw new Error('unreachable');
   expect(created.failure.message).toContain('2 files');
   expect(created.failure.message).toContain(
-    'the others upload to the Cloud brain acme/notes, which everyone in its workspace can open and edit.',
+    'the others upload to the Cloud brain acme/notes, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open.',
   );
   expect(created.retry.command).not.toContain('--op.uploadConsent');
   expect(created.next).toMatch(
@@ -1586,7 +1587,8 @@ test('binding a folder with files to an empty brain without consent uploads noth
     code: 'upload-consent-required',
     files: 2,
     bytes: 8,
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
+    uploadTo:
+      'the Cloud brain acme/notes, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
   });
   expect(r.uploads).toEqual([]);
   expect(reportOf(await service(bind(true), signal))).toMatchObject({ result: 'synced' });
@@ -1598,7 +1600,8 @@ test('binding to a brain only the people added to it can open says so in the con
   r.brainAnswers = [answered({ ...BRAIN, audience: 'restricted' })];
   expect(await service(bind(false), signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'the Cloud brain acme/notes, which only the people added to it can open',
+    uploadTo:
+      'the Cloud brain acme/notes, which only the people added to it can open, and only its Editors and Owners can edit',
   });
   expect(r.uploads).toEqual([]);
 });
@@ -1738,7 +1741,8 @@ test('the consent answer names the workspace the call asks for, not another one 
   });
   expect(await service({ ...create(false), workspaceId: 'jane' }, signal)).toMatchObject({
     code: 'upload-consent-required',
-    uploadTo: 'a new Cloud brain in the personal workspace Jane, which only you can open',
+    uploadTo:
+      'a new Cloud brain in the personal workspace Jane, which only you can open and edit until you invite somebody',
   });
   expect(r.created).toEqual([]);
 });
@@ -2112,7 +2116,9 @@ describe('a brain Cloud accepted and is still setting up', () => {
       result: 'created-not-synced',
       failure: { code: 'upload-consent-required' },
     });
-    expect(report.next).toContain('which everyone in its workspace can open and edit');
+    expect(report.next).toContain(
+      'which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
+    );
     expect(r.uploads).toEqual([]);
   });
 
@@ -2901,25 +2907,29 @@ test.each<{
     where: 'a team workspace whose last slot it took',
     workspace: ACME_AT_LIMIT,
     now: {},
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
+    uploadTo:
+      'the Cloud brain acme/notes, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
   },
   {
     where: 'a team workspace with room for more',
     workspace: ACME,
     now: {},
-    uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
+    uploadTo:
+      'the Cloud brain acme/notes, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
   },
   {
     where: 'a team workspace, whose address has changed since,',
     workspace: ACME,
     now: { name: 'Journal', alias: 'journal' },
-    uploadTo: 'the Cloud brain acme/journal, which everyone in its workspace can open and edit',
+    uploadTo:
+      'the Cloud brain acme/journal, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
   },
   {
     where: 'a personal workspace',
     workspace: JANE,
     now: { audience: 'restricted' },
-    uploadTo: 'the Cloud brain jane/notes, which only the people added to it can open',
+    uploadTo:
+      'the Cloud brain jane/notes, which only the people added to it can open, and only its Editors and Owners can edit',
   },
 ])(
   'the upload question for a brain already made in $where names that brain, and the upload finishes it',
@@ -3050,7 +3060,8 @@ test.each<{ readonly loss: string; readonly lose: (r: Rig) => Promise<void> | vo
     r.creationAnswers = [answered({ status: 'pending' })];
     await service({ ...create(true, 0), ...named }, signal);
     expect(await service({ ...create(false), ...named }, signal)).toMatchObject({
-      uploadTo: 'the Cloud brain acme/notes, which everyone in its workspace can open and edit',
+      uploadTo:
+        'the Cloud brain acme/notes, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open',
     });
     await lose(r);
 

@@ -153,7 +153,7 @@ Start with a table, one row per project:
 | --- | --- |
 | Project | Name and path, with `~` for the home folder |
 | Destination | **Local**, or the cloud workspace by name, with the reason. If two workspaces share that name, add the alias from `openknowledge workspaces list`. If the user isn't signed in yet, give the workspace type: **Personal workspace** or **Team workspace** |
-| Access | For a Team workspace: everyone in the workspace, or only people added to the brain |
+| Access | For a Team workspace: everyone in the workspace can open and edit, or only people added to the brain can open it and only its Editors and Owners can edit it |
 | Upload | For a cloud project: the file count and approximate size from step 1. It's the most that can upload: files that ignore rules skip and files over the limit are counted but stay on this computer |
 | Stays local | Private files, files over the size limits, and why |
 | Notes | Nested projects, Git state, renames, anything blocked |
@@ -194,7 +194,7 @@ Here's the plan, and nothing has changed yet.
 | Project | Destination | Access | Upload | Stays local |
 | --- | --- | --- | --- | --- |
 | notes, `~/code/notes` | **Local**, since only you use it | | | |
-| team-wiki, `~/code/team-wiki` | **Example Team** (Team workspace), since two teammates used Git sync, or Local if you prefer | Everyone in Example Team | Up to 42 files, about 2 MB | `drafts/private.md` and the `.okignore` that hid it |
+| team-wiki, `~/code/team-wiki` | **Example Team** (Team workspace), since two teammates used Git sync, or Local if you prefer | Everyone in Example Team can open and edit | Up to 42 files, about 2 MB | `drafts/private.md` and the `.okignore` that hid it |
 
 - **Backup:** `~/OpenKnowledge v0 backup 2026-12-21/`, about 3 MB of 50 GB free.
 - **Stop v0:** the team-wiki server.
@@ -217,7 +217,7 @@ Use these defaults unless the user told you otherwise:
 | Choice | Default |
 | --- | --- |
 | Destination | **Local**: no account and no sync. **Personal workspace**: private sync across devices. **Team workspace**: shared editing, with access settings. Recommend a cloud workspace only if the user asked for sync across devices or for team editing, or if the project used Git sync with teammates. |
-| Access | Everyone in the workspace, unless the user named who should see the brain. |
+| Access | Everyone in the workspace can open and edit, unless the user named who should see the brain. |
 | Backup folder | `~/OpenKnowledge v0 backup YYYY-MM-DD/`, or with a number added if another migration already uses that folder, with one subfolder per project. It must be outside every project and every folder that syncs. |
 | Not enough space for a full copy | On macOS, copy with `cp -c` so APFS clones the files on the same disk without using more space. Otherwise, ask for another disk in the plan. |
 | Files v0 hid | Keep them out with one exact rule per file, plus the `.okignore` and `.openknowledgeignore` files themselves, in the Git exclude file, so nothing moves. Write each rule as the file's path from the folder with the pages, starting with `/`, and put a `\` before any `*`, `?`, `[`, `\`, a leading `!` or `#`, and a trailing space. A folder whose files are all private can take one rule ending in `/`. Move a file whose path has a character outside plain ASCII, such as `é`, `’` or an emoji, to the backup instead. For a project that already has a v1 brain, move the files to the backup instead, and say so. The move puts each indexed page in the brain's trash, which keeps it for seven days in the cloud, where Viewers can read it, or 30 days locally. Offer to delete those trash entries permanently, which also deletes their history and comments, and say that a credential already uploaded should be changed. If the folder with the pages isn't the root of a Git repository, use a root `.gitignore` instead, and say in the plan that it syncs, so anyone who can open the brain can read the file names in it. In a Personal workspace, say that today that's only the user. If the user wants the names private too, move the files to `Private files/<project>/` in the backup folder instead. |
@@ -399,8 +399,8 @@ openknowledge brains bind_folder --brain "<brain-id>" --op.folder "<folder>" --n
 
 Check the result of `create_from_folder` or `bind_folder` before running `sync_folder`. If the folder contains files, expect `upload-consent-required`. No files have uploaded yet. For a restricted Team project, the empty brain already exists. Reuse its ID.
 
-1. Compare `error.data.uploadTo`, which names the workspace or brain and who can open it, with the plan's destination and access. Compare `files` and `bytes` with the plan's upload count and size. If the destination and access match, `countComplete` is true, the count is no larger than the plan's and the size is within what the plan stated, repeat the same command with `--op.uploadConsent` in place of `--no-op.uploadConsent`. If the response included `error.data.approvalId`, also pass `--op.approvalId ID` with that value. If `error.data.approvalExpired` is true, repeat the check without either approval flag. The plan's approval is the user's consent, unless `error.data.localBrain` is set: then tell the user what it says and ask first.
-2. Otherwise, pause the project and ask the user, showing the folder, the file count, the size and who will be able to open the files. Do the same if the plan named only a workspace type. If `countComplete` is false, say that the count and size are minimums.
+1. Compare `error.data.uploadTo`, which names the workspace or brain and who can open and edit it, with the plan's destination and access. Compare `files` and `bytes` with the plan's upload count and size. If the destination and access match, `countComplete` is true, the count is no larger than the plan's and the size is within what the plan stated, repeat the same command with `--op.uploadConsent` in place of `--no-op.uploadConsent`. If the response included `error.data.approvalId`, also pass `--op.approvalId ID` with that value. If `error.data.approvalExpired` is true, repeat the check without either approval flag. The plan's approval is the user's consent, unless `error.data.localBrain` is set: then tell the user what it says and ask first.
+2. Otherwise, pause the project and ask the user, showing the folder, the file count, the size, and who will be able to open and edit the files. Do the same if the plan named only a workspace type. If `countComplete` is false, say that the count and size are minimums.
 
 If `create_from_folder` returns `created-not-synced`, the brain exists but the folder isn't connected. Save `brain.id` and `retry` in the report. Follow `next` to finish connecting the same brain, using `retry.command`.
 

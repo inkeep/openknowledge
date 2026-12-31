@@ -166,7 +166,7 @@ function sentence(text: string): string {
 
 function newBrainIn(workspace: CloudWorkspace): string {
   if (workspace.kind === 'personal')
-    return `a new Cloud brain in the personal workspace ${workspace.name}, which only you can open`;
+    return `a new Cloud brain in the personal workspace ${workspace.name}, which only you can open and edit until you invite somebody`;
   if (workspace.kind === 'team')
     return `a new Cloud brain in the workspace ${workspace.name}, which everyone in that workspace can open and edit`;
   return `a new Cloud brain in the workspace ${workspace.name}`;
@@ -174,9 +174,9 @@ function newBrainIn(workspace: CloudWorkspace): string {
 
 function existingBrain(qualifiedName: string, audience: CloudBrain['audience']): string {
   if (audience === 'team')
-    return `the Cloud brain ${qualifiedName}, which everyone in its workspace can open and edit`;
+    return `the Cloud brain ${qualifiedName}, which everyone in its workspace and any Guest Editor can open and edit, and any Guest Viewer can open`;
   if (audience === 'restricted')
-    return `the Cloud brain ${qualifiedName}, which only the people added to it can open`;
+    return `the Cloud brain ${qualifiedName}, which only the people added to it can open, and only its Editors and Owners can edit`;
   return `the Cloud brain ${qualifiedName}`;
 }
 
@@ -482,7 +482,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     const localBrain = typeof found === 'string' ? undefined : localBrainNotice(found);
     return refused(
       'upload-consent-required',
-      `The folder has ${folderContents(size)}. Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. ${localBrain === undefined ? '' : `${localBrain} `}Uploading needs the user's consent: tell the user ${localBrain === undefined ? '' : 'about that local brain, '}the folder, the file count, the size and who will have access to the files, ask, and only after a yes call again with uploadConsent.`,
+      `The folder has ${folderContents(size)}. Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. ${localBrain === undefined ? '' : `${localBrain} `}Uploading needs the user's consent: tell the user ${localBrain === undefined ? '' : 'about that local brain, '}the folder, the file count, the size and who can open and who can edit the files, ask, and only after a yes call again with uploadConsent.`,
       {
         folder,
         files: size.files,
@@ -1001,7 +1001,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     brain === null ? brainId : `${brain.workspaceAlias}/${brain.alias}, named ${brain.name},`;
 
   const linkInstructions = (folder: string, brainId: string) =>
-    `Wait until the brain is ready. Check its workspace and who can open it. If the brain and folder both have files, choose an empty folder instead. If at least one is empty, call \`bind_folder\` with brain ${brainId} and folder ${folder}, or run \`${retryOf(brainId, folder, false).command}\`.`;
+    `Wait until the brain is ready. Check its workspace, who can open it and who can edit it. If the brain and folder both have files, choose an empty folder instead. If at least one is empty, call \`bind_folder\` with brain ${brainId} and folder ${folder}, or run \`${retryOf(brainId, folder, false).command}\`.`;
 
   const existingBrainRefusal = (folder: string, brainId: string): FolderSyncRefusal =>
     refused(
