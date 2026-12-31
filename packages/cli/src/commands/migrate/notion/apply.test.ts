@@ -33,13 +33,17 @@ test('removes a partial file after a write runs out of space', async () => {
   expect(readdirSync(root).sort()).toEqual(['Tasks.md', 'Tasks_all.csv']);
 });
 
-test('reports failed undo steps alongside the original error and attempts the rest', () => {
+test('reports failed undo steps alongside the original error and attempts the rest', async () => {
   const root = makeTree(tempDir('ok-undo-'), {
     'First_all.csv': 'Name\nOne\n',
     'Second_all.csv': 'Name\nTwo\n',
   });
   const plan = buildPlan(root, { removeCsv: true });
+  const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+  const originals = plan.deletions.map((path) => [path, readFileSync(path)] as const);
+  expect(originals).toHaveLength(2);
   vi.mocked(unlinkSync)
+    .mockImplementationOnce(fs.unlinkSync)
     .mockImplementationOnce(() => {
       throw new Error('cannot delete CSV');
     })
@@ -49,6 +53,7 @@ test('reports failed undo steps alongside the original error and attempts the re
   expect(() => applyPlan(plan)).toThrow(/cannot delete CSV[\s\S]*cannot undo page/);
   expect(readdirSync(root).filter((name) => name.endsWith('.md'))).toHaveLength(1);
   expect(readdirSync(root).filter((name) => name.endsWith('.csv'))).toHaveLength(2);
+  for (const [path, bytes] of originals) expect(readFileSync(path)).toEqual(bytes);
 });
 
 test.skipIf(process.platform === 'win32')(

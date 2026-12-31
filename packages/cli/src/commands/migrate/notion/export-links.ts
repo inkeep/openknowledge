@@ -88,11 +88,11 @@ export function exportLinks(
           const path = encodeHrefPath(relative(dirname(from), to).split(sep).join('/'));
           return { resolved: true, href: path + suffix };
         }
-        if (kind === 'property' && !redirected && to === target && from === source)
-          return { href, resolved: true };
+        const keepProperty = kind === 'property' && !redirected && to === target && from === source;
+        if (hasFragment && !(keepProperty && notion)) fragmentTargets.add(target);
+        if (keepProperty) return { href, resolved: true };
         if (notion) report.notionLinksFixed++;
         if (caseFixed) report.caseFixed++;
-        if (hasFragment) fragmentTargets.add(target);
         const parentheses = /[()]/.test(base);
         if (parentheses) report.parenthesesEncoded++;
         const directory = rooted ? root : dirname(from);

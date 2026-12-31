@@ -1039,6 +1039,30 @@ test('leaves pages with incoming and local fragments intact regardless of walk o
   expect(splitOnly.changes).toEqual([]);
 });
 
+test('keeps pages referenced by local property fragment links intact and splits external notion fragments until they become local', () => {
+  const block = 'a'.repeat(270000);
+  const long = `${block}\n\n${block}\n\n# Details\n`;
+  const root = makeTree({
+    'GuideRow.md': long,
+    'GuideYaml.md': long,
+    [`External ${ID}.md`]: long,
+    'Row.md': '# Row\n\nNotes: See (GuideRow.md#details)\n',
+    'Yaml.md': '---\nNotes: "[See](GuideYaml.md#details)"\n---\n# Yaml\n',
+    'Remote.md': `# Remote\n\nNotes: See (https://www.notion.so/External-${ID}#details)\n`,
+  });
+  const plan = buildPlan(root);
+  expect(plan.report.unsplittable).toContain(join(root, 'GuideRow.md'));
+  expect(plan.report.unsplittable).toContain(join(root, 'GuideYaml.md'));
+  expect(plan.report.unsplittable).not.toContain(join(root, `External ${ID}.md`));
+  expect(plan.report.splitParts.some((part) => part.endsWith(`External ${ID} - part 2.md`))).toBe(
+    true,
+  );
+  expect(plan.changes.map((change) => change.path)).not.toContain(join(root, 'Remote.md'));
+  expect(plan.report.unresolvedLinks).toEqual([]);
+  const stripped = buildPlan(root, { stripIds: true });
+  expect(stripped.report.unsplittable).toContain(join(root, 'External.md'));
+});
+
 test('reserves empty and planned directories before moving or splitting files', () => {
   const block = 'x'.repeat(270000);
   const root = makeTree({

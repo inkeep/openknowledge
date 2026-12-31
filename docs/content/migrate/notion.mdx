@@ -62,7 +62,7 @@ Replace `<export folder>` with the full path to the unzipped folder. This exampl
 openknowledge migrate notion "<export folder>" --strip-ids
 ```
 
-Check the preview for warnings. If the command fails or lists files it couldn't read, fix the problem and preview again. To write the changes, repeat the command with the same options and add `--apply`.
+Check the preview for warnings. A page listed as `Cannot safely split` stays over the [512 KiB page limit](/docs/cloud/storage-and-limits#page-size-limits), so shorten it after you apply the changes and before importing. If you move a heading to another page, update the links that point to it. If the command fails or lists files it couldn't read, fix the problem and preview again. To write the changes, repeat the command with the same options and add `--apply`.
 
 ```sh
 openknowledge migrate notion "<export folder>" --strip-ids --apply
