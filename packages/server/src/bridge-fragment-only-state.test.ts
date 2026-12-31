@@ -1,6 +1,6 @@
 import type { Document } from '@hocuspocus/server';
 import { COMMENT_THREAD_MARK_NAME, findCommentThreadRange } from '@inkeep/openknowledge-core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -184,8 +184,6 @@ test('changing the step at one break leaves the next break and its numbering in 
 test.each([
   ['closing the gap', '- Red\n- Blue\n- Green\n'],
   ['making the gap one line smaller', '- Red\n\n- Blue\n\n- Green\n'],
-  ['making the gap one line larger', '- Red\n- Blue\n\n\n\n- Green\n'],
-  ['spacing the bullets above it unevenly', '- Rose\n\n- Red\n- Blue\n\n\n- Green\n'],
 ])('%s in the Markdown of two lists joins them on the page', (_, markdown) => {
   const page = seeded('- Red\n- Blue\n\nNote\n\n- Green\n');
   xmlTextContaining(page.fragment, 'Note').delete(0, 4);
@@ -195,7 +193,40 @@ test.each([
   expect(page.projected().childCount).toBe(1);
 });
 
-function bulletsPerList(page: Session): number[] {
+const bullets = (...items: string[]) => parse(items.map((item) => `- ${item}\n`).join('')).child(0);
+const emptyLine = schema.nodes.paragraph.create();
+
+function listsOn(page: Pick<Session, 'projected'>): string[] {
+  const lists: string[] = [];
+  page.projected().descendants(({ type, attrs, children }) => {
+    if (type.name !== 'list') return;
+    const lines = children.map(({ firstChild }) => firstChild?.textContent);
+    lists.push(lines.join(attrs.spread ? '\n\n' : '\n'));
+  });
+  return lists;
+}
+
+function pageWithGaps(markdown: string): Session {
+  const page = seeded(markdown);
+  const touching = page.projected().children.findIndex(({ textContent }) => textContent === 'Cut');
+  if (touching >= 0) page.fragment.delete(touching, 1);
+  for (let note = findXmlTextContaining(page.fragment, 'Note'); note; ) {
+    note.delete(0, 4);
+    note = findXmlTextContaining(page.fragment, 'Note');
+  }
+  return page;
+}
+
+function writeWhileSomebodyTypes(page: Session, markdown: string, words: string): void {
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(page.doc));
+  const text = xmlTextContaining(peer.getXmlFragment('default'), words);
+  text.insert(text.length, ' and Lime');
+  page.doc.transact(() => replaceRawBody(page.doc, markdown));
+  Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(peer));
+}
+
+function bulletsPerList(page: Pick<Session, 'projected'>): number[] {
   const bullets: number[] = [];
   page.projected().descendants((node) => {
     if (node.type.name === 'list') bullets.push(node.childCount);
@@ -227,6 +258,8 @@ test.each([
   ['with a sign that gets a backslash', '- Red\n- ~Rose\n\nNote\n\n- ~Blue\n'],
   ['with a new empty bullet at the end', '- Red\n- Rose\n\nNote\n\n- Blue\n- \n'],
   ['with a new empty to-do at the end', '- [ ] Red\n- [x] Rose\n\nNote\n\n- [ ] Blue\n- [ ] \n'],
+  ['below an empty to-do with an inner list', '- [ ] \n  - Red\n\nNote\n\n- [ ] Blue\n'],
+  ['in a list that a bullet begins with', '- - Red\n  - Rose\n\n  Note\n\n  - Blue\n'],
 ])('the break between two lists %s stays when other words change in the Markdown', (_, lists) => {
   const page = seeded(`${lists}\nEnd\n`);
   xmlTextContaining(page.fragment, 'Note').delete(0, 4);
@@ -263,10 +296,12 @@ test.each([
     written: '\n\n\n- Blue',
     becomes: '\n\n- Pink\n\n\n- Blue',
   },
+  { what: 'a bullet comes first below it', written: '  - Ruby', becomes: '  - Pink\n  - Ruby' },
+  { what: 'the first bullet below it goes', written: '  - Ruby\n', becomes: '' },
 ])(
   'words typed in a bullet with a pasted table stay when $what in the Markdown',
   ({ written, becomes }) => {
-    const page = seeded('Start\n\n- Red\n  - Rose\n\nNote\n\n- Blue\n');
+    const page = seeded('Start\n\n- Red\n  - Ruby\n  - Rose\n\nNote\n\n- Blue\n');
     xmlTextContaining(page.fragment, 'Note').delete(0, 4);
     const [start, red] = page.projected().children;
     const pasted = parse('| Day | Place |\n| --- | --- |\n| Mon | Bern |\n').child(0);
@@ -276,19 +311,355 @@ test.each([
     );
     applyTarget(page.doc, page.fragment, withTable.doc);
     const markdown = page.drained().replace(written, becomes);
-    const peer = new Y.Doc();
-    Y.applyUpdate(peer, Y.encodeStateAsUpdate(page.doc));
-    xmlTextContaining(peer.getXmlFragment('default'), 'Rose').insert(4, ' and Lime');
 
-    page.doc.transact(() => replaceRawBody(page.doc, markdown));
-    Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(peer));
+    writeWhileSomebodyTypes(page, markdown, 'Rose');
 
     expect(page.drained()).toBe(markdown.replace('Rose', 'Rose and Lime'));
   },
 );
 
-const bullet = (text: string) => parse(`- ${text}\n`).child(0);
-const emptyLine = schema.nodes.paragraph.create();
+test.each([
+  {
+    what: 'a spaced bullet comes among close ones',
+    lists: '- Red\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['- Rose', '- Pink\n\n- Rose']],
+    typedBehind: 'Rose',
+    becomes: ['Red\nPink\nRose and Lime', 'Blue'],
+  },
+  {
+    what: 'a close bullet comes among spaced ones',
+    lists: '- Red\n\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['- Rose', '- Pink\n- Rose']],
+    typedBehind: 'Rose',
+    becomes: ['Red\n\nPink\n\nRose and Lime', 'Blue'],
+  },
+  {
+    what: 'a spaced bullet goes and leaves its blank line',
+    lists: '- Red\n\n- Pink\n\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['- Pink\n', '']],
+    typedBehind: 'Rose',
+    becomes: ['Red\n\nRose and Lime', 'Blue'],
+  },
+  {
+    what: 'the first spaced bullet below the gap goes and leaves its blank line',
+    lists: '- Red\n\n- Rose\n\nNote\n\n- Blue\n\n- Green\n',
+    changes: [['- Blue\n', '']],
+    typedBehind: 'Green',
+    becomes: ['Red\n\nRose', 'Green and Lime'],
+  },
+  {
+    what: 'a bullet comes beside one with a sign that gets a backslash',
+    lists: '- Red\n- ~Rose\n\nNote\n\n- Blue\n',
+    changes: [['- Red', '- Red\n- Pink']],
+    typedBehind: '~Rose',
+    becomes: ['Red\nPink\n~Rose and Lime', 'Blue'],
+  },
+  {
+    what: 'the two bullets at the gap change places',
+    lists: '- ~Red\n\nNote\n\n- Blue\n',
+    changes: [
+      ['- \\~Red', '- Other'],
+      ['- Blue', '- \\~Red'],
+      ['- Other', '- Blue'],
+    ],
+    typedBehind: 'Blue',
+    becomes: ['Blue and Lime', '~Red'],
+  },
+  {
+    what: 'the bullet below, between two gaps, goes under it',
+    lists: '- Red\n\nNote\n\n- Rose\n- Pink\n\nNote\n\n- Blue\n',
+    changes: [['- Pink', '  - Pink']],
+    typedBehind: 'Rose',
+    becomes: ['Red', 'Rose and Lime', 'Pink', 'Blue'],
+  },
+  {
+    what: 'the bullet under it, between two gaps, goes below it',
+    lists: '- Red\n\nNote\n\n- Rose\n  - Pink\n\nNote\n\n- Blue\n',
+    changes: [['  - Pink', '- Pink']],
+    typedBehind: 'Rose',
+    becomes: ['Red', 'Rose and Lime\nPink', 'Blue'],
+  },
+  {
+    what: 'the outer bullets get new names and one more comes',
+    lists: '- Red\n  - Ruby\n\nNote\n\n- Blue\n  - Navy\n',
+    changes: [
+      ['- Red', '- Dark red'],
+      ['- Blue', '- Dark blue'],
+      ['  - Navy', '  - Navy\n- Green'],
+    ],
+    typedBehind: 'Navy',
+    becomes: ['Dark red', 'Ruby', 'Dark blue\nGreen', 'Navy and Lime'],
+  },
+  {
+    what: 'a spaced bullet comes and another one gets new signs for bold',
+    lists: '- Red\n- **Rose**\n\nNote\n\n- Blue\n',
+    changes: [['- **Rose**', '- Pink\n\n- __Rose__']],
+    typedBehind: 'Red',
+    becomes: ['Red and Lime\nPink\nRose', 'Blue'],
+  },
+  {
+    what: 'a spaced bullet comes and two other lists on the page touch',
+    lists: '- Red\n- Rose\n\nNote\n\n- Blue\n\nHalf\n\n- Ant\n\nCut\n\n- Bee\n',
+    changes: [['- Rose', '- Pink\n\n- Rose']],
+    typedBehind: 'Rose',
+    becomes: ['Red\nPink\nRose and Lime', 'Blue', 'Ant', 'Bee'],
+  },
+  {
+    what: 'the gap gets one line larger',
+    lists: '- Red\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['\n- Blue', '\n\n- Blue']],
+    typedBehind: 'Blue',
+    becomes: ['Red\nRose', 'Blue and Lime'],
+  },
+  {
+    what: 'Windows line endings come',
+    lists: '- Red\n  and wine\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['\n', '\r\n']],
+    typedBehind: 'wine',
+    becomes: ['Red\nand wine and Lime\nRose', 'Blue'],
+  },
+  {
+    what: 'a spaced bullet comes into a list with a quote in it',
+    lists: '- Red\n- Rose\n\n  > one\n  >\n  > two\n\nNote\n\n- Blue\n',
+    changes: [['- Rose', '- Pink\n\n- Rose']],
+    typedBehind: 'Red',
+    becomes: ['Red and Lime\nPink\nRose', 'Blue'],
+  },
+  {
+    what: 'a blank line comes above an empty quote that ends the list',
+    lists: '- Red\n\nNote\n\n- Blue\n  >\n',
+    changes: [['- Blue', '- Blue\n']],
+    typedBehind: 'Red',
+    becomes: ['Red and Lime', 'Blue'],
+  },
+  {
+    what: 'a bullet comes beside one that ends in the sign the search uses',
+    lists: '- Red\uE000\n- Rose\n\nNote\n\n- Blue\n',
+    changes: [['- Rose', '- Pink\n- Rose']],
+    typedBehind: 'Rose',
+    becomes: ['Red\uE000\nPink\nRose and Lime', 'Blue'],
+  },
+  {
+    what: 'words change below a quote without spaces behind its signs',
+    lists: '>- Red\n>\n> Note\n>\n>- Blue\n\nEnd\n',
+    changes: [['End', 'The end']],
+    typedBehind: 'Red',
+    becomes: ['Red and Lime', 'Blue'],
+  },
+  {
+    what: 'a bullet comes into a quote without spaces behind its signs',
+    lists: '>- Red\n>\n> Note\n>\n>- Blue\n',
+    changes: [['- Blue', '- Blue\n>- Green']],
+    typedBehind: 'Blue',
+    becomes: ['Red', 'Blue and Lime\nGreen'],
+  },
+  {
+    what: 'the only bullet below the gap changes and one more comes',
+    lists: '- Red\n\nNote\n\n- Blue\n',
+    changes: [['- Blue', '- Dark Blue\n- Green']],
+    typedBehind: 'Blue',
+    becomes: ['Red', 'Dark Blue and Lime\nGreen'],
+  },
+  {
+    what: 'a to-do comes that is there twice, once ticked and once not',
+    lists: '- [x] Pack\n\nNote\n\n- [ ] Pack\n',
+    changes: [['- [x] Pack', '- [ ] Pack\n- [x] Pack']],
+    typedBehind: 'Pack',
+    becomes: ['Pack\nPack and Lime', 'Pack'],
+  },
+  {
+    what: 'an inner bullet takes the place of its outer one',
+    lists: '- Red\n\nNote\n\n- Blue\n  - Navy\n- Green\n',
+    changes: [['- Blue\n  - Navy', '- Navy']],
+    typedBehind: 'Green',
+    becomes: ['Red', 'Navy\nGreen and Lime'],
+  },
+])(
+  'what one types in a list with a gap stays there, and the gap too, when $what in the Markdown',
+  ({ lists, changes, typedBehind, becomes }) => {
+    const page = pageWithGaps(lists);
+    const markdown = changes.reduce(
+      (text, [written, now]) => text.replaceAll(written, now),
+      page.drained(),
+    );
+
+    writeWhileSomebodyTypes(page, markdown, typedBehind);
+
+    expect(listsOn(page)).toEqual(becomes);
+  },
+);
+
+test('the numbers an agent gives the steps of a list with a gap stay, and so do words typed in one', () => {
+  const page = pageWithGaps('1. Red\n2. Rose\n\nNote\n\n3. Blue\n');
+  const markdown = '1. Pink\n1. Red\n2. Rose\n\n\n3. Blue\n';
+
+  writeWhileSomebodyTypes(page, markdown, 'Rose');
+
+  expect(page.drained()).toBe(markdown.replace('Rose', 'Rose and Lime'));
+});
+
+test.each([
+  ['a line break', '- Red\n  wine\n', 'Red', 'Red  '],
+  ['spaces at the end of a line of code', '- Red\n\n  ```\n  one  \n  ```\n', 'one  ', 'one'],
+  ['two quotes in place of one', '- Red\n  > one\n  >\n  > two\n', '\n  >\n', '\n\n'],
+])('%s that the Markdown gets in a list with a gap comes to the page', (_, list, from, to) => {
+  const page = pageWithGaps(`${list}\nNote\n\n- Blue\n`);
+  const markdown = page.drained().replace(from, to);
+
+  rederive(page, markdown);
+
+  expect(page.drained()).toBe(markdown);
+});
+
+test('a page that has the same list with a gap twice as often is printed about twice as much', () => {
+  const blocksPrinted = (days: number) => {
+    const day = '# Day\n\n- Check till\n\nNote\n\n- Lock doors\n\n';
+    const page = pageWithGaps(`Start\n\n${day.repeat(days)}`);
+    const markdown = page.drained().replace('Start', 'The start');
+    const serialize = vi.spyOn(mdManager, 'serialize');
+    rederive(page, markdown);
+    const printed = serialize.mock.calls.map(([{ content }]) => content?.length ?? 0);
+    serialize.mockRestore();
+    return printed.reduce((sum, blocks) => sum + blocks, 0);
+  };
+
+  expect(blocksPrinted(40)).toBeLessThan(2.5 * blocksPrinted(20));
+});
+
+test('a blank line that goes from code in a list with a gap goes from the page too', () => {
+  const page = pageWithGaps('- Red\n\n  ```\n  one\n\n  two\n  ```\n- Rose\n\nNote\n\n- Blue\n');
+  const markdown = page.drained().replace('one\n\n', 'one\n').replace('- Rose', '- Pink\n\n- Rose');
+
+  rederive(page, markdown);
+
+  expect(plainTextsContaining(page.fragment, 'one')).toEqual(['one\ntwo']);
+  expect(bulletsPerList(page)).toEqual([3, 1]);
+});
+
+test.each([
+  { what: 'stays when the Markdown never had it', before: '- Red\n\n- Blue\n', becomes: [1, 1] },
+  { what: 'goes when it goes from the Markdown', before: '- Red\n\n\n- Blue\n', becomes: [2] },
+])('the empty line between two spaced bullets $what', ({ before, becomes }) => {
+  const [red, blue] = parse('- Red\n\n- Blue\n').child(0).children;
+  const spaced = (item: PMNode) => schema.nodes.list.create({ spread: true }, [item]);
+  const end = parse('End\n').child(0);
+  const page = seeded(schema.nodes.doc.create(null, [spaced(red), emptyLine, spaced(blue), end]));
+  page.doc.getText('source').insert(0, `${before}\nEnd\n`);
+
+  page.doc.transact(() => replaceRawBody(page.doc, '- Red\n\n- Blue\n\nThe end\n'));
+
+  expect(bulletsPerList(page)).toEqual(becomes);
+});
+
+test.each([
+  {
+    what: 'an embedded file follows it to its new folder',
+    markdown: '- Red\n- ![[kit.png]]\n\n\n- Blue\n',
+    changed: '- Red\n- ![[kit.png]]\n\n\n- Blue\n',
+  },
+  {
+    what: 'a link follows its address at the end of the page',
+    markdown: '- Red\n- [Kit][kit]\n\n\n- Blue\n\n[kit]: old/kit.png\n',
+    changed: '- Red\n- [Kit][kit]\n\n\n- Blue\n\n[kit]: new/kit.png\n',
+  },
+  {
+    what: 'a link follows its address when the links beside it have the same ones',
+    markdown: '- [Red][a]\n- [Kit][b]\n\n\n- [Blue][c]\n\n[a]: old\n[b]: old\n[c]: new/kit.png\n',
+    changed:
+      '- [Red][a]\n- [Kit][b]\n\n\n- [Blue][c]\n\n[a]: old\n[b]: new/kit.png\n[c]: new/kit.png\n',
+  },
+  {
+    what: 'a link follows its title at the end of the page',
+    markdown: '- Red\n- [Kit][kit]\n\n\n- Blue\n\n[kit]: a.md "old"\n',
+    changed: '- Red\n- [Kit][kit]\n\n\n- Blue\n\n[kit]: a.md "new/kit.png"\n',
+  },
+])('in a list with a gap $what', ({ markdown, changed }) => {
+  const readFrom = (folder: string, text: string) =>
+    parse(text, { resolveEmbed: (name) => `${folder}/${name}`, sourcePath: 'page' });
+  const [list, ...rest] = readFrom('old', markdown).children;
+  const part = (from: number, to: number) => list.type.create(null, list.children.slice(from, to));
+  const page = seeded(schema.nodes.doc.create(null, [part(0, 2), emptyLine, part(2, 3), ...rest]));
+
+  const next = readFrom('new', changed);
+  applyTarget(
+    page.doc,
+    page.fragment,
+    withPreservedFragmentOnlyState(page.fragment, schema, next, changed),
+  );
+
+  expect(JSON.stringify(page.projected().child(0))).toContain('new/kit.png');
+  expect(bulletsPerList(page)).toEqual([2, 1]);
+});
+
+test('an empty line that goes from an inner list in the Markdown goes from the page', () => {
+  const inner = [bullets('Red'), emptyLine, bullets('Rose', 'Blue')];
+  const [{ firstChild: colors }] = bullets('Colors').children;
+  const outer = schema.nodes.listItem.create(null, [colors ?? emptyLine, ...inner]);
+  const page = seeded(schema.nodes.doc.create(null, schema.nodes.list.create(null, outer)));
+  expect(page.drained()).toBe('- Colors\n  - Red\n\n  - Rose\n  - Blue\n');
+
+  rederive(page, '- Colors\n  - Red\n  - Rose\n  - Blue\n');
+
+  expect(bulletsPerList(page)).toEqual([1, 3]);
+});
+
+test('the empty line that ends a quoted list with a gap stays when other words change in the Markdown', () => {
+  const [item] = bullets('Blue').children;
+  const lower = schema.nodes.list.create(null, item.copy(item.content.addToEnd(emptyLine)));
+  const quote = schema.nodes.blockquote.create(null, [bullets('Red'), lower]);
+  const page = seeded(schema.nodes.doc.create(null, [parse('Start\n').child(0), quote]));
+
+  rederive(page, page.drained().replace('Start', 'The start'));
+
+  expect(page.projected().child(1).lastChild?.lastChild?.lastChild).toEqual(emptyLine);
+});
+
+test('a new spelling in one of two parted lists that say the same stays with that list', () => {
+  const list = [parse('- Red\n- **Rose**\n').child(0), emptyLine, bullets('Blue')];
+  const half = parse('Half\n').child(0);
+  const page = seeded(schema.nodes.doc.create(null, [...list, half, ...list]));
+  const markdown = page.drained().replace('**Rose**', '__Rose__');
+
+  rederive(page, markdown);
+
+  expect(page.drained()).toBe(markdown);
+});
+
+test.each([
+  {
+    what: 'a new number',
+    becomes: '1. Check till\n\n\n1. Lock doors',
+    typed: '1. Check till\n\n\n1. Lock doors and Lime',
+  },
+  {
+    what: 'no empty lines any more',
+    becomes: '1. Check till\n2. Lock doors',
+    typed: '1. Check till\n2. Lock doors and Lime',
+  },
+])(
+  'one of two days with the same steps keeps $what although the other day still has them as before',
+  ({ becomes, typed }) => {
+    const steps = '1. Check till\n\n\n2. Lock doors';
+    const friday = `\n\n# Friday\n\n${steps}\n`;
+    const page = pageWithGaps(`# Monday\n\n1. Check till\n\nNote\n\n2. Lock doors${friday}`);
+    page.doc.getText('source').insert(0, `# Monday\n\n${steps}${friday}`);
+
+    page.doc.transact(() => replaceRawBody(page.doc, `# Monday\n\n${becomes}${friday}`));
+    typeAtEnd(page, 'Lock doors', ' and Lime');
+
+    expect(page.drained()).toContain(`# Monday\n\n${typed}\n\n# Friday`);
+  },
+);
+
+test('a gap between two bullets that say the same stays when a third one comes', () => {
+  const repeat = (dash: string) => parse(`- Repeat\n\n  ${dash}Note\n`).child(0);
+  const page = seeded(schema.nodes.doc.create(null, [repeat('- '), emptyLine, repeat('-  ')]));
+  const markdown = `${page.drained()}\n- Repeat\n\n  -   Note\n`;
+
+  rederive(page, markdown);
+
+  expect(page.projected().child(1)).toEqual(emptyLine);
+});
 
 test('an empty line that ends a parted list is there once when other words change in the Markdown', () => {
   const [item] = parse('- Blue\n  - Rose\n\n  | Day |\n  | --- |\n').child(0).children;
@@ -297,7 +668,9 @@ test('an empty line that ends a parted list is there once when other words chang
   ]);
   const start = parse('Start\n').child(0);
   const end = parse('End\n').child(0);
-  const page = seeded(schema.nodes.doc.create(null, [start, bullet('Red'), emptyLine, lower, end]));
+  const page = seeded(
+    schema.nodes.doc.create(null, [start, bullets('Red'), emptyLine, lower, end]),
+  );
   const markdown = page.drained().replace('Start', 'The start');
 
   rederive(page, markdown);
@@ -308,25 +681,25 @@ test('an empty line that ends a parted list is there once when other words chang
 test.each([
   {
     what: 'the text below a quote changes',
-    blocks: [schema.nodes.blockquote.create(null, [bullet('Red'), emptyLine, bullet('Blue')])],
+    blocks: [schema.nodes.blockquote.create(null, [bullets('Red'), emptyLine, bullets('Blue')])],
     markdown: '> - Red\n>\n> - Blue\n\nEnd\n',
     lists: [1, 1],
   },
   {
     what: 'the bullet above an earlier break changes',
-    blocks: [bullet('Red'), emptyLine, bullet('Blue'), bullet('Green')],
+    blocks: [bullets('Red'), emptyLine, bullets('Blue'), bullets('Green')],
     markdown: '- Rose\n\n- Blue\n\n- Green\n',
     lists: [2, 1],
   },
   {
     what: 'a blank line comes between two bullets above it',
-    blocks: [parse('- Red\n- Blue\n').child(0), emptyLine, bullet('Green')],
+    blocks: [parse('- Red\n- Blue\n').child(0), emptyLine, bullets('Green')],
     markdown: '- Red\n\n- Blue\n\n\n- Green\n',
     lists: [2, 1],
   },
   {
     what: 'the bullets become numbers',
-    blocks: [bullet('Red'), emptyLine, bullet('Blue')],
+    blocks: [bullets('Red'), emptyLine, bullets('Blue')],
     markdown: '1. Red\n\n\n2. Blue\n',
     lists: [1, 1],
   },
@@ -1140,6 +1513,35 @@ describe('through the real observers a source block someone types in', () => {
   const someoneElse = (observed: ObservedServer) =>
     observed.server.transact(() => observed.server.getText('source').insert(3, '!'), 'source');
 
+  const SPACED = 'Top.\n\n- Red\n\n- Blue\n\n- Green\n\nEnd.\n';
+  const pageOf = (server: Y.Doc) => ({
+    projected: () => yXmlFragmentToProseMirrorRootNode(server.getXmlFragment('default'), schema),
+  });
+  const observeAgain = (server: Y.Doc) => {
+    onTestFinished(
+      setupServerObservers({
+        doc: server,
+        xmlFragment: server.getXmlFragment('default'),
+        ytext: server.getText('source'),
+        mdManager,
+        schema,
+        documentPath: 'all-hands/raw-container-controls',
+      }),
+    );
+  };
+  const openWithLineOnPageAlone = (): Y.Doc => {
+    const { server, dispose } = open(SPACED);
+    dispose();
+    const [top, list, end] = pageOf(server).projected().children;
+    const part = (from: number, to: number) =>
+      list.copy(Fragment.from(list.children.slice(from, to)));
+    const parted = schema.nodes.doc.create(null, [top, part(0, 1), emptyLine, part(1, 3), end]);
+    applyTarget(server, server.getXmlFragment('default'), parted);
+    observeAgain(server);
+    expect(server.getText('source').toString()).toBe(SPACED);
+    return server;
+  };
+
   const openAgainLacking = (observed: ObservedServer, onPage: string, inFile: string): void => {
     const { server, source } = observed;
     const mended = source();
@@ -1152,16 +1554,7 @@ describe('through the real observers a source block someone types in', () => {
     });
     const { forms = [] } = newFormsFor(source(), source(), mended, () => true) ?? {};
     letSpellingWait(server, 'page', source(), forms);
-    onTestFinished(
-      setupServerObservers({
-        doc: server,
-        xmlFragment: server.getXmlFragment('default'),
-        ytext: server.getText('source'),
-        mdManager,
-        schema,
-        documentPath: 'all-hands/raw-container-controls',
-      }),
-    );
+    observeAgain(server);
   };
 
   beforeEach(() => {
@@ -1300,6 +1693,18 @@ describe('through the real observers a source block someone types in', () => {
       const written = `${BLOCK}${typed.join('')}`;
       expect(observed.source()).toBe(page.replace('Top', 'Top!!!!').replace(BLOCK, written));
       expect(sourceBlocks(observed)).toEqual([written]);
+    });
+
+    test('keeps the empty line between two spaced bullets that only the page has', () => {
+      const server = openWithLineOnPageAlone();
+
+      const staged = new Y.Doc();
+      onTestFinished(() => staged.destroy());
+      Y.applyUpdate(staged, Y.encodeStateAsUpdate(server));
+      applyCommittedPublication(server, 'page', stage(server, staged), undefined);
+
+      expect(server.getText('source').toString()).toBe(SPACED.replace('Top', 'Top!'));
+      expect(listsOn(pageOf(server))).toEqual(['Red', 'Blue\n\nGreen']);
     });
   });
 

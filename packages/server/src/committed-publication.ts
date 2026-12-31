@@ -60,7 +60,8 @@ function applyPublication(
       flashed = flashAgentWrite(document, flash && sourceBefore, flash);
       if (!isBridged) return;
       const before = Y.snapshot(document);
-      deriveFragmentFromYtext(document, embeds && { ...embeds, sourcePath: documentPath });
+      const embedResolver = embeds && { ...embeds, sourcePath: documentPath };
+      deriveFragmentFromYtext(document, embedResolver, undefined, sourceBefore);
       derived = returned || !Y.equalSnapshots(before, Y.snapshot(document));
     }, session.origin);
   } finally {

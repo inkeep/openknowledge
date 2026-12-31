@@ -306,11 +306,12 @@ export function withDerivedFragment(
     Y.applyUpdate(fork, Y.encodeStateAsUpdate(live));
     if (holdsPendingFragmentContent(fork, witness)) return update;
     shareWaitingSpelling(live, fork);
+    const sourceBefore = fork.getText('source').toString();
     Y.applyUpdate(fork, update);
     const derived: Uint8Array[] = [];
     fork.on('update', (bytes: Uint8Array) => derived.push(bytes));
     fork.transact(() => {
-      deriveFragmentFromYtext(fork);
+      deriveFragmentFromYtext(fork, undefined, undefined, sourceBefore);
     }, STAGED_DERIVE_ORIGIN);
     if (derived.length === 0) return update;
     return Y.mergeUpdates(seed ? [seed, update, ...derived] : [update, ...derived]);

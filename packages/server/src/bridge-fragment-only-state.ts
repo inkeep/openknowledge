@@ -4,7 +4,6 @@ import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { type ChangeObject, diffArrays } from 'diff';
 import * as Y from 'yjs';
 import { withPreservedCommentThreadMarks } from './comments/mark-bridge.ts';
-import { withoutEscapeMarks } from './escape-marks.ts';
 import { mdManager } from './md-manager.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 
@@ -248,12 +247,13 @@ function withPreservedWhitespaceAndListBreaks(
   schema: Schema,
   derived: PMNode,
   body?: string,
+  bodyBefore?: string,
 ): PMNode {
   const keepsBreaks = body !== undefined && hasListBreak(xmlFragment);
   if (!fragmentHoldsCarriableRun(xmlFragment) && !keepsBreaks) return derived;
   const current = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
   const stripped = withoutCarriableRuns(current);
-  const lists = keepsBreaks ? withListBreaks(stripped, derived, body) : derived;
+  const lists = keepsBreaks ? withListBreaks(stripped, derived, body, bodyBefore) : derived;
   if (current === stripped) return lists;
   const target = carry(current, stripped, lists, false);
   if (!target.eq(lists)) setActiveSpanAttributes({ 'derive.whitespace.carried': true });
@@ -325,8 +325,33 @@ function nodesOf(page: PMNode, name: string): PMNode[] {
   return nodes;
 }
 
-function linesOf(markdown: string): string[] {
-  return markdown.split(/\r\n?|\n/).map(trimTrailingSpacesAndTabs);
+interface Row {
+  readonly whole: string;
+  readonly line: string;
+  readonly text: string;
+  readonly blanksAbove: readonly string[];
+}
+
+function rowsOf(markdown: string): Row[] {
+  const rows: Row[] = [];
+  let blanksAbove: string[] = [];
+  for (const whole of markdown.replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
+    const line = trimTrailingSpacesAndTabs(whole);
+    if (/^[\s>]*$/.test(line)) {
+      blanksAbove.push(line);
+      continue;
+    }
+    const text = line.trim().replace(/^>[\s>]*/, (quote) => quote.replace(/\s/g, ''));
+    rows.push({ whole, line, text, blanksAbove });
+    blanksAbove = [];
+  }
+  return rows;
+}
+
+function isSpacedAs(left: readonly Row[], right: readonly Row[]): boolean {
+  return left.every(
+    ({ blanksAbove }, i) => i === 0 || blanksAbove.length === right[i]?.blanksAbove.length,
+  );
 }
 
 function readsAsOneList(above: PMNode, below: PMNode): boolean {
@@ -336,47 +361,110 @@ function readsAsOneList(above: PMNode, below: PMNode): boolean {
     : (above.attrs.bulletMarker ?? '-') === (below.attrs.bulletMarker ?? '-');
 }
 
-function withReplacedInPlace(
-  own: readonly PMNode[],
-  derived: readonly PMNode[],
-  pairs: ReadonlyMap<PMNode, PMNode>,
+function itemsBelow(node: PMNode): PMNode[] {
+  const items: PMNode[] = [];
+  node.descendants((child) => {
+    const isItem = child.type.name === 'listItem';
+    if (isItem) items.push(child);
+    return !isItem && !child.isTextblock;
+  });
+  return items;
+}
+
+function itemsIn(
+  node: PMNode,
+  outer?: PMNode,
+  found = new Map<PMNode, PMNode | undefined>(),
+): Map<PMNode, PMNode | undefined> {
+  for (const child of node.children) {
+    const isItem = child.type.name === 'listItem';
+    if (isItem) found.set(child, outer);
+    if (!child.isTextblock) itemsIn(child, isItem ? child : outer, found);
+  }
+  return found;
+}
+
+function itemsOnPage(
+  own: PMNode,
+  derived: PMNode,
+  saysTheSame: (left: PMNode, right: PMNode) => boolean,
 ): Map<PMNode, PMNode> {
-  const places = new Map(pairs);
-  let o = 0;
-  let replaced: PMNode[] = [];
-  const pairUntil = (end: number) => {
-    const isSameCount = replaced.length === end - o;
-    if (isSameCount) for (const [i, item] of replaced.entries()) places.set(item, own[o + i]);
-    replaced = [];
-    o = end + 1;
+  const outerBefore = itemsIn(own);
+  const outerAfter = itemsIn(derived);
+  const onPage = new Map<PMNode, PMNode>();
+  const taken = new Set<PMNode>();
+  const pair = (item: PMNode, other: PMNode) => {
+    onPage.set(item, other);
+    taken.add(other);
   };
-  for (const item of derived) {
-    const partner = pairs.get(item);
-    if (partner) pairUntil(own.indexOf(partner, o));
-    else replaced.push(item);
+  const [before, after] = [[...outerBefore.keys()], [...outerAfter.keys()]];
+  const isSame = (left: PMNode, right: PMNode) =>
+    left.attrs.checked === right.attrs.checked && saysTheSame(left, right);
+  for (const comparator of [isSame, saysTheSame]) {
+    const fromTheEnd = pairsInOrder(before.toReversed(), after.toReversed(), comparator);
+    for (const [item, other] of pairsInOrder(before, after, comparator)) {
+      const isCertain = fromTheEnd.get(item) === other;
+      if (isCertain && !onPage.has(item) && !taken.has(other)) pair(item, other);
+    }
   }
-  pairUntil(own.length);
-  return places;
+  for (const [item, other] of onPage) {
+    const [outer, otherOuter] = [outerAfter.get(item), outerBefore.get(other)];
+    if (outer && otherOuter && !onPage.has(outer) && !taken.has(otherOuter))
+      pair(outer, otherOuter);
+  }
+  const pairByPlace = (rowBefore: readonly PMNode[], row: readonly PMNode[]): void => {
+    let unpaired: PMNode[] = [];
+    let from = 0;
+    const pairUntil = (to: number) => {
+      const free = rowBefore.slice(from, to).filter((other) => !taken.has(other));
+      if (free.length === unpaired.length)
+        for (const [i, item] of unpaired.entries()) pair(item, free[i]);
+      unpaired = [];
+      from = to + 1;
+    };
+    for (const item of row) {
+      const other = onPage.get(item);
+      const at = other ? rowBefore.indexOf(other, from) : -1;
+      if (!other) unpaired.push(item);
+      else if (at >= 0) pairUntil(at);
+    }
+    pairUntil(rowBefore.length);
+    for (const item of row) {
+      const other = onPage.get(item);
+      if (other) pairByPlace(itemsBelow(other), itemsBelow(item));
+    }
+  };
+  pairByPlace(itemsBelow(own), itemsBelow(derived));
+  return onPage;
 }
 
-function withListsJoined(node: PMNode): PMNode {
+function evenlySpaced(node: PMNode): PMNode {
   if (node.isLeaf || node.isTextblock) return node;
-  const blocks: PMNode[] = [];
-  for (const block of node.children.map(withListsJoined)) {
-    const above = blocks.at(-1);
-    if (isEmptyLine(block)) continue;
-    if (above?.type.name === 'list' && readsAsOneList(above, block))
-      blocks.splice(-1, 1, above.copy(above.content.append(block.content)));
-    else blocks.push(block);
-  }
-  return node.copy(Fragment.from(blocks));
+  const attrs = {
+    ...node.attrs,
+    ...('spread' in node.attrs && { spread: true }),
+    ...('sourceDirty' in node.attrs && { sourceDirty: true }),
+  };
+  const children = node.children.filter((child) => !isEmptyLine(child)).map(evenlySpaced);
+  return node.type.create(attrs, children, node.marks);
 }
 
-function wordingOf(item: PMNode): string {
-  const reading: unknown = JSON.parse(readingOf(withListsJoined(withoutEscapeMarks(item))));
-  return JSON.stringify(reading, (key, value) =>
-    key === 'spread' || key.startsWith('source') ? undefined : value,
-  );
+const RESOLVED_ATTRS = ['props', 'src', 'resolved', 'resolvedSrc', 'href', 'title'];
+
+function resolvedIn(nodes: readonly PMNode[]): string {
+  const found: string[] = [];
+  const visit = (node: PMNode) => {
+    if (isEmptyLine(node)) return;
+    const resolved = JSON.stringify(
+      [node, ...node.marks].flatMap(({ attrs }) =>
+        RESOLVED_ATTRS.flatMap((name) => attrs[name] ?? []),
+      ),
+    );
+    if (resolved !== found.at(-1)) found.push(resolved);
+    node.children.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return found.join('\n');
 }
 
 function withoutLastEmptyLines(node: PMNode): PMNode {
@@ -388,117 +476,316 @@ function withoutLastEmptyLines(node: PMNode): PMNode {
   return last === lastChild ? node : node.copy(content.replaceChild(childCount - 1, last));
 }
 
-type Gaps = ReadonlyMap<PMNode, readonly PMNode[]>;
+function endingAbove(below: PMNode | null, blocks: readonly PMNode[]): readonly PMNode[] {
+  if (!below || !isEmptyLine(below)) return blocks;
+  return [...blocks.slice(0, -1), ...blocks.slice(-1).map(withoutLastEmptyLines)];
+}
 
-function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
-  const breaks = new Map<PMNode, readonly PMNode[]>();
+const GAP_SIGN = '\uE000';
+
+interface ListBreak {
+  readonly above: PMNode;
+  readonly emptyLines: readonly PMNode[];
+  readonly below: PMNode;
+  readonly pos: number;
+}
+
+interface Gap {
+  readonly listBreak: ListBreak;
+  readonly mayStandAbove: readonly PMNode[];
+}
+
+function itemsToSign(items: readonly PMNode[], gaps: readonly Gap[]): Set<PMNode> {
+  const places = gaps.flatMap(({ mayStandAbove }) =>
+    mayStandAbove.map((item) => items.indexOf(item)),
+  );
+  const ends = places.flatMap((at) => [at - 1, at, at + 1]);
+  return new Set(
+    [1, ...ends, items.length - 1].filter((at) => at > 0).flatMap((at) => items[at] ?? []),
+  );
+}
+
+function withListBreaks(
+  own: PMNode,
+  derived: PMNode,
+  body: string,
+  bodyBefore: string | undefined,
+): PMNode {
+  const { schema } = derived.type;
   const listOf = new Map<PMNode | undefined, PMNode>();
-  own.descendants((node, _pos, parent, i) => {
-    if (!parent || node.type.name !== 'list' || !node.firstChild) return !node.isTextblock;
-    for (const item of node.children) listOf.set(item, node);
+  const breakAbove = new Map<PMNode, ListBreak>();
+  const breakBelow = new Map<PMNode, ListBreak>();
+  const partedBlocks = new Set<number>();
+  own.descendants((below, pos, parent, i) => {
+    if (!parent || below.type.name !== 'list') return !below.isTextblock;
+    for (const item of below.children) listOf.set(item, below);
     let j = i - 1;
     while (j >= 0 && isEmptyLine(parent.child(j))) j--;
-    if (j >= 0 && readsAsOneList(parent.child(j), node)) {
-      breaks.set(node.firstChild, parent.children.slice(j, i + 1));
+    const above = parent.maybeChild(j);
+    if (above && readsAsOneList(above, below)) {
+      const listBreak = { above, emptyLines: parent.children.slice(j + 1, i), below, pos };
+      breakAbove.set(below, listBreak);
+      breakBelow.set(above, listBreak);
+      for (const at of parent === own ? [j, i] : [own.resolve(pos).index(0)]) partedBlocks.add(at);
     }
+    return true;
   });
-  if (breaks.size === 0) return derived;
-  const wordings = new Map<PMNode, string>();
-  const wording = (item: PMNode): string => {
-    const known = wordings.get(item) ?? wordingOf(item);
-    wordings.set(item, known);
-    return known;
+  if (breakAbove.size === 0) return derived;
+
+  const print = (blocks: readonly PMNode[]) =>
+    mdManager.serialize(derived.type.create(null, blocks).toJSON(), { skipFreshnessDerive: true });
+  const textEvenlySpaced = (blocks: readonly PMNode[]) =>
+    print(blocks.filter((block) => !isEmptyLine(block)).map(evenlySpaced)).replace(/\r\n?/g, '\n');
+  const texts = new Map<PMNode, string>();
+  const textOf = (item: PMNode): string => {
+    const text = texts.get(item) ?? textEvenlySpaced(item.children);
+    texts.set(item, text);
+    return text;
   };
-  const isSame = (left: PMNode, right: PMNode) =>
-    sameItem(left, right) || wording(left) === wording(right);
-  const before = nodesOf(own, 'listItem');
-  const after = nodesOf(derived, 'listItem');
-  const pairs = pairsInOrder(before, after, isSame);
-  const reverse = pairsInOrder(before.toReversed(), after.toReversed(), isSame);
-  for (const [item, partner] of pairs) {
-    if (reverse.get(item) !== partner) pairs.delete(item);
+  const saysTheSame = (left: PMNode, right: PMNode) =>
+    left.content.eq(right.content) ||
+    (textOf(left) === textOf(right) && resolvedIn(left.children) === resolvedIn(right.children));
+  const onPage = itemsOnPage(own, derived, saysTheSame);
+  const isSpreadOtherwise = (node: PMNode) =>
+    onPage.has(node) &&
+    onPage.get(node)?.attrs.spread !== node.attrs.spread &&
+    !isEmptyLine(node.child(0));
+
+  const outerOnPage = itemsIn(own);
+  function listAround(item: PMNode | undefined, lists: ReadonlySet<PMNode>): PMNode | undefined {
+    const list = listOf.get(item);
+    if (!item || (list && lists.has(list))) return list;
+    return listAround(outerOnPage.get(item), lists);
   }
-  const places = withReplacedInPlace(before, after, pairs);
+
+  function gapsIn({ children: items }: PMNode): Gap[] {
+    const gaps: Gap[] = [];
+    const lists = new Set(
+      items
+        .flatMap((item) => listOf.get(onPage.get(item)) ?? [])
+        .filter((list) => breakAbove.has(list) || breakBelow.has(list)),
+    );
+    let upper: PMNode | undefined;
+    let next = 1;
+    for (const [i, item] of items.entries()) {
+      const lower = listAround(onPage.get(item), lists);
+      if (!lower) continue;
+      const listBreak = lower === upper ? undefined : breakAbove.get(lower);
+      if (listBreak) gaps.push({ listBreak, mayStandAbove: items.slice(next, i + 1).toReversed() });
+      upper = lower;
+      next = i + 1;
+    }
+    const listBreak = upper && breakBelow.get(upper);
+    if (listBreak) gaps.push({ listBreak, mayStandAbove: items.slice(next) });
+    return gaps.filter(({ mayStandAbove }) => mayStandAbove.length > 0);
+  }
 
   function withChildren(node: PMNode, children: readonly PMNode[]): PMNode {
-    if (children.every((child, i) => child === node.child(i))) return node;
+    const isSame = children.length === node.childCount;
+    if (isSame && children.every((child, i) => child === node.child(i))) return node;
     const attrs = 'sourceDirty' in node.attrs ? { ...node.attrs, sourceDirty: true } : node.attrs;
     return node.type.create(attrs, children, node.marks);
   }
 
-  const behind = new Map([...breaks.values()].map((lists) => [lists[0].lastChild, lists]));
+  let gapSign = GAP_SIGN;
+  while (body.includes(gapSign)) gapSign += GAP_SIGN;
+  const sign = schema.nodes.paragraph.create(null, schema.text(gapSign));
 
-  function gapsBeside(side: 'below' | 'above' | 'both'): Gaps {
-    const partners = side === 'both' ? pairs : places;
-    const gaps = new Map<PMNode, readonly PMNode[]>();
-    for (const { children } of nodesOf(derived, 'list'))
-      for (const [i, item] of children.entries()) {
-        const above = behind.get(partners.get(children[i - 1]) ?? null);
-        const below = breaks.get(partners.get(item) ?? item);
-        const lists = above === below || side === 'below' ? below : side === 'above' && above;
-        if (i > 0 && lists) gaps.set(item, lists);
+  function withSigns(node: PMNode, gaps: Gap[], signed: PMNode[]): PMNode[] {
+    if (node.isLeaf || node.isTextblock) return [node];
+    const found = node.type.name === 'list' ? gapsIn(node) : [];
+    gaps.push(...found);
+    const toSign = new Set(isSpreadOtherwise(node) ? node.children.slice(1) : []);
+    if (found.length > 0) for (const item of itemsToSign(node.children, found)) toSign.add(item);
+    const parts: PMNode[][] = [[]];
+    for (const child of node.children) {
+      if (toSign.has(child)) {
+        signed.push(child);
+        parts.push([]);
       }
-    return gaps;
+      parts[parts.length - 1].push(...withSigns(child, gaps, signed));
+    }
+    const isParted = found.length > 0;
+    let { start } = node.attrs;
+    const shown = parts.flatMap((part, i) => {
+      const list = isParted ? [node.type.create({ ...node.attrs, start }, part)] : part;
+      if (node.attrs.ordered) start += part.length;
+      return i > 0 ? [sign, ...list] : list;
+    });
+    return isParted ? shown : [withChildren(node, shown)];
   }
 
-  function split(node: PMNode, gaps: Gaps, isOnPage = false, isSpread = false): PMNode[] {
-    const own = isOnPage && pairs.get(node);
-    if (own) return [own];
-    if (node.isLeaf || node.isTextblock || !node.firstChild) return [node];
-    const children = node.children.flatMap((child) => split(child, gaps, isOnPage, isSpread));
-    const read = withChildren(node, children);
-    const onPage = isOnPage && (places.get(node) ?? listOf.get(places.get(node.firstChild)));
-    const { spread } = onPage ? onPage.attrs : node.attrs;
-    const joined =
-      spread === node.attrs.spread
-        ? read
-        : node.type.create({ ...read.attrs, spread }, read.content);
-    if (node.type.name !== 'list') return [joined];
+  function withBreaks(
+    node: PMNode,
+    breaks: ReadonlyMap<PMNode, ListBreak>,
+    blanksAbove: ReadonlyMap<PMNode, readonly string[]>,
+  ): readonly PMNode[] {
+    if (node.isLeaf || node.isTextblock) return [node];
+    const isSetOff = (child: PMNode) => (blanksAbove.get(child)?.length ?? 0) > 0;
+    const children = node.children.flatMap((child, i) =>
+      endingAbove(node.maybeChild(i + 1), withBreaks(child, breaks, blanksAbove)),
+    );
+    const joined = withChildren(node, children);
+    const mine = onPage.get(node);
+    if (mine) {
+      const spread = isSpreadOtherwise(node)
+        ? node.children.slice(1).every(isSetOff)
+        : node.attrs.spread;
+      const hasSameLists = nodesOf(mine, 'list').length === nodesOf(joined, 'list').length;
+      const { content } = hasSameLists && saysTheSame(mine, node) ? mine : joined;
+      return [node.type.create({ ...node.attrs, spread }, content)];
+    }
+    if (!node.children.some((item) => breaks.has(item))) return [joined];
     const parts: PMNode[] = [];
     let { start } = node.attrs;
     let from = 0;
-    const addPart = (to: number, onPage: PMNode) => {
-      const attrs = { ...node.attrs, start, spread: isSpread || onPage.attrs.spread };
-      parts.push(node.type.create(attrs, joined.children.slice(from, to)));
+    const addPart = (to: number, shown: PMNode) => {
+      const rows = node.children.slice(from + 1, to).filter((item) => blanksAbove.has(item));
+      const setOff = rows.filter(isSetOff).length;
+      const isEven = rows.length > 0 && (setOff === 0 || setOff === rows.length);
+      const spread = isEven ? setOff > 0 : shown.attrs.spread;
+      parts.push(node.type.create({ ...node.attrs, start, spread }, children.slice(from, to)));
       if (node.attrs.ordered) start += to - from;
       from = to;
     };
-    let below: PMNode | undefined;
+    let last = node;
     for (const [i, item] of node.children.entries()) {
-      const lists = gaps.get(item);
-      if (!lists) continue;
-      const above = lists[0];
-      below = lists[lists.length - 1];
+      const listBreak = breaks.get(item);
+      if (!listBreak) continue;
+      const { above, emptyLines, below } = listBreak;
       addPart(i, above);
-      parts.push(...lists.slice(1, -1));
+      parts.push(...emptyLines);
       const countedOn = below.attrs.start === above.attrs.start + above.childCount;
       if (!countedOn && item.attrs.sourceOrdinal === below.attrs.start) start = below.attrs.start;
+      last = below;
     }
-    if (!below) return [joined];
-    addPart(node.childCount, below);
+    addPart(node.childCount, last);
     return parts;
   }
 
-  const written = linesOf(body.replace(/^\uFEFF/, ''));
-  const isWritten = (blocks: readonly PMNode[]) => {
-    const page = derived.type.create(null, blocks).toJSON();
-    const printed = mdManager.serialize(page, { skipFreshnessDerive: true });
-    return placesOf(written, linesOf(withoutLastLineBreaks(printed))).length > 0;
-  };
-  const guesses = [gapsBeside('below'), gapsBeside('above'), gapsBeside('both')];
-  const blocks = derived.children.flatMap((block) => {
-    for (const gaps of guesses) {
-      if (split(block, gaps)[0] === block) continue;
-      for (const isSpread of [false, true])
-        for (const isOnPage of [true, false]) {
-          const parts = split(block, gaps, isOnPage, isSpread);
-          parts.push(...parts.splice(-1).map(withoutLastEmptyLines));
-          if (isWritten(parts)) return parts;
-        }
+  function blanksPrintedAt({ emptyLines, pos }: ListBreak): number {
+    const { list, listItem, paragraph } = schema.nodes;
+    const line = (word: string) => paragraph.create(null, schema.text(word));
+    const alone = (word: string) => list.create(null, [listItem.create(null, [line(word)])]);
+    const $gap = own.resolve(pos);
+    let blocks = [alone('above'), ...emptyLines, alone('below')];
+    for (let depth = $gap.depth; depth > 0; depth--) {
+      const { type, attrs } = $gap.node(depth);
+      const shown = 'sourceDirty' in attrs ? { ...attrs, sourceDirty: true } : attrs;
+      blocks = [type.create(shown, type === listItem ? [line('outer'), ...blocks] : blocks)];
     }
-    return block;
-  });
-  return withChildren(derived, blocks);
+    const below = rowsOf(print(blocks)).find(({ text }) => text.endsWith('below'));
+    return below?.blanksAbove.length ?? 0;
+  }
+
+  const writtenBefore = bodyBefore === undefined ? [] : rowsOf(bodyBefore);
+  const rowCounts = new Map<PMNode, number>();
+  const rowCount = (block: PMNode): number => {
+    const count = rowCounts.get(block) ?? rowsOf(print([block])).length;
+    rowCounts.set(block, count);
+    return count;
+  };
+
+  function partOf(
+    rows: readonly Row[],
+    part: readonly Row[],
+    by: 'line' | 'text',
+    above: readonly PMNode[],
+  ): readonly Row[] | undefined {
+    const places = placesOf(
+      rows.map((row) => row[by]),
+      part.map((row) => row[by]),
+    );
+    const rowsAbove =
+      places.length > 1 ? above.reduce((sum, block) => sum + rowCount(block), 0) : 0;
+    const [place] = places.toSorted((a, b) => Math.abs(a - rowsAbove) - Math.abs(b - rowsAbove));
+    return place === undefined ? undefined : rows.slice(place, place + part.length);
+  }
+
+  function blanksWrittenBeforeAt({ above, below }: ListBreak, before: readonly Row[]): number {
+    const last = { ...above.attrs, start: above.attrs.start + above.childCount - 1 };
+    const rowAbove = rowsOf(print([above.type.create(last, above.lastChild)])).at(-1);
+    const [rowBelow] = rowsOf(print([below.type.create(below.attrs, below.firstChild)]));
+    const blanks = before
+      .filter(({ text }, i) => text === rowBelow?.text && before[i - 1]?.text === rowAbove?.text)
+      .map(({ blanksAbove }) => blanksAbove.length);
+    return Math.max(...(blanks.length > 0 ? blanks : [Number.POSITIVE_INFINITY]));
+  }
+
+  const written = rowsOf(body);
+  const blockOf = new Map(
+    own.children.flatMap((block, i) => [...itemsIn(block).keys()].map((item) => [item, i])),
+  );
+
+  function isSamePart(rowsShown: readonly Row[], shown: readonly PMNode[], block: PMNode) {
+    const lines = (rows: readonly Row[]) =>
+      rows
+        .flatMap(({ blanksAbove, whole }) => [...new Set(blanksAbove.filter(Boolean)), whole])
+        .join('\n');
+    const letters = (blocks: readonly PMNode[]) =>
+      blocks.map(({ textContent }) => textContent.replace(/\s+/g, '')).join('');
+    const hasSameLines =
+      lines(rowsShown) === lines(rowsOf(print([block]))) && letters(shown) === letters([block]);
+    return (
+      (hasSameLines || textEvenlySpaced(shown) === textEvenlySpaced([block])) &&
+      resolvedIn(shown) === resolvedIn([block])
+    );
+  }
+
+  function parted(block: PMNode, at: number): readonly PMNode[] {
+    const below = derived.maybeChild(at + 1);
+    const blocksAbove = derived.children.slice(0, at);
+    const places = new Set(
+      [...itemsIn(block).keys()].flatMap((item) => blockOf.get(onPage.get(item) ?? item) ?? []),
+    );
+    if (![...places].some((place) => partedBlocks.has(place))) return [block];
+
+    const first = Math.min(...places);
+    const shown = own.children.slice(first, Math.max(...places) + 1);
+    const rowsShown = rowsOf(print(shown));
+    const before = partOf(writtenBefore, rowsShown, 'line', own.children.slice(0, first));
+    const now = partOf(written, rowsShown, 'line', blocksAbove);
+    const isUntouched = now?.every(({ blanksAbove: { length } }, i) => {
+      if (i === 0 || length === rowsShown[i].blanksAbove.length) return true;
+      return length > 0 && length === before?.[i].blanksAbove.length;
+    });
+    if (isUntouched && isSamePart(rowsShown, shown, block)) return endingAbove(below, shown);
+
+    const gaps: Gap[] = [];
+    const signed: PMNode[] = [];
+    const withSign = withSigns(block, gaps, signed);
+    if (gaps.length === 0) return [block];
+    const rowsRead: Row[] = [];
+    const signedRows: number[] = [];
+    for (const row of rowsOf(print(withSign))) {
+      if (row.text.endsWith(gapSign)) signedRows.push(rowsRead.length);
+      else rowsRead.push(row);
+    }
+    const rows = partOf(written, rowsRead, 'text', blocksAbove);
+    if (!rows) return [block];
+    const blanksAbove = new Map(
+      signed.map((item, i) => [item, rows[signedRows[i]]?.blanksAbove ?? []]),
+    );
+    const blanks = (item: PMNode) => blanksAbove.get(item)?.length ?? 0;
+    const breaks = new Map<PMNode, ListBreak>();
+    for (const { listBreak, mayStandAbove } of gaps) {
+      const item = mayStandAbove.reduce((most, other) =>
+        blanks(other) > blanks(most) ? other : most,
+      );
+      const isWritten =
+        blanks(item) > 1 ||
+        blanks(item) >= blanksPrintedAt(listBreak) ||
+        (blanks(item) > 0 &&
+          blanks(item) >= blanksWrittenBeforeAt(listBreak, before ?? writtenBefore));
+      if (isWritten) breaks.set(item, listBreak);
+    }
+    if (breaks.size === 0) return [block];
+    const blocks = endingAbove(below, withBreaks(block, breaks, blanksAbove));
+    const isInQuote = [...blanksAbove.values()].flat().some((line) => line !== '');
+    return isInQuote && !isSpacedAs(rows, rowsOf(print(blocks))) ? [block] : blocks;
+  }
+
+  return withChildren(derived, derived.children.flatMap(parted));
 }
 
 function ownPartnersFor(
@@ -771,6 +1058,7 @@ export function withPreservedFragmentOnlyState(
   schema: Schema,
   pmNode: PMNode,
   body?: string,
+  bodyBefore?: string,
 ): PMNode {
   return withPreservedWhitespaceAndListBreaks(
     xmlFragment,
@@ -781,5 +1069,6 @@ export function withPreservedFragmentOnlyState(
       withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
     ),
     body,
+    bodyBefore,
   );
 }

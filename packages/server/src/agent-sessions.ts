@@ -716,7 +716,7 @@ function applyAgentUndoInner(
       try {
         if (!isTextOnlyDoc(session.documentPath)) {
           returnStrandedProperties(document, before, [transaction], 'undo');
-          deriveFragmentFromYtext(document, embedResolver, detect);
+          deriveFragmentFromYtext(document, embedResolver, detect, before);
         }
       } finally {
         if (start && lostSourceAnchors(source, start)) markReplaced(document);

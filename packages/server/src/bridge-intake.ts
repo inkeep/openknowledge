@@ -230,6 +230,7 @@ export function composeAndWriteRawBody(
         schema,
         pmNode,
         parsedBodyOf(source),
+        parsedBodyOf(currentYText),
       );
 
       if (currentYText !== rawContent) {
@@ -287,14 +288,15 @@ export function replaceRawBody(
 
       const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
 
+      const currentText = ytext.toString();
       const derivedNode = withPreservedFragmentOnlyState(
         xmlFragment,
         schema,
         pmNode,
         parsedBodyOf(source),
+        parsedBodyOf(currentText),
       );
 
-      const currentText = ytext.toString();
       if (currentText !== rawContent) {
         ytext.delete(0, currentText.length);
         ytext.insert(0, rawContent);
@@ -324,6 +326,7 @@ export function deriveFragmentFromYtext(
   document: Y.Doc,
   embedResolver?: EmbedResolverArg,
   detect?: DeriveLossDetectOptions,
+  sourceBefore?: string,
 ): void {
   const xmlFragment = document.getXmlFragment('default');
 
@@ -345,6 +348,7 @@ export function deriveFragmentFromYtext(
     schema,
     pmNode,
     parsedBodyOf(fullMd),
+    sourceBefore === undefined ? undefined : parsedBodyOf(sourceBefore),
   );
 
   const meta = { mapping: new Map(), isOMark: new Map() };

@@ -1976,7 +1976,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         md,
         observerParseOpts,
       );
-      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode, parseBody);
+      const derivedNode = withPreservedFragmentOnlyState(
+        xmlFragment,
+        schema,
+        shownNode,
+        parseBody,
+        parsedBodyOf(lastSyncedYTextBytes),
+      );
 
       doc.transact(() => {
         const meta = { mapping: new Map(), isOMark: new Map() };
