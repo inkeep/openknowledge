@@ -329,16 +329,87 @@ describe('a comment keeps its place when', () => {
     {
       name: 'its sentence is written anew and a longer word with the same letters is added',
       before:
-        'Travelers are encouraged to check the ⟦ferry schedule⟧ before making plans for their return journey.',
+        'Travelers are encouraged to check the ⟦ferry schedule⟧ before making plans for their return journey.\n\nAsk Mina by phone.',
       after:
         'Please check the ⟦ferry schedule⟧ before you buy tickets, as winter sailings are limited.\n\nA ferry scheduler is available by phone.',
     },
     {
-      name: 'its section is written anew except for the word in front of it, and it begins with a blank',
+      name: 'its sentence between two unchanged ones is written anew except for the word in front of it',
+      before:
+        'Before we begin.\n\nShare the ⟦subscription⟧ with Kim at 9 a.m. on Monday.\n\nMore to follow.\n\nThanks.',
+      after:
+        'News for all.\n\nBefore we begin.\n\nEveryone in the office needs the ⟦subscription⟧ once the trial ends.\n\nMore to follow.',
+    },
+    {
+      name: 'its sentence is written anew below a new one, with a third of the words near it',
+      before: 'The kick-off call is on ⟦Monday⟧ at 10:30, so test your camera.',
+      after: 'Hello all.\n\nWe meet on ⟦Monday⟧ at 10:30, by the main door.',
+    },
+    {
+      name: 'its sentence is written anew below a new one, in Chinese',
+      before: '新员工的安全培训将于⟦五月十六日⟧在旧码头的仓库里开始，请提前报名。',
+      after: '大家好！\n\n我们把培训改到⟦五月十六日⟧在旧仓库里举行，大家别忘了带上雨伞和饮用水。',
+    },
+    {
+      name: 'its sentence is written anew below a new one, in Korean',
+      before:
+        '신입 사원의 안전 교육은 창고 옆에서 ⟦오월 십육일⟧ 아침에 시작하니 미리 신청해 주세요.',
+      after:
+        '안녕하세요!\n\n교육은 누구나 ⟦오월 십육일⟧ 아침에 창고 옆에서 들을 수 있고 점심과 음료도 나옵니다.',
+    },
+    {
+      name: 'its Chinese sentence is written anew and it now stands right in front of the full stop',
+      before: '周一安排培训，请带⟦伞⟧来。',
+      after: '明天在户外上课，须带⟦伞⟧。',
+    },
+    {
+      name: 'it is a whole sentence and the ones around it are written anew, with one more in front',
+      before:
+        'Travelers are encouraged to plan their return journey early. ⟦Bring cash for the ferry.⟧ Rooms on the island are few in summer.',
+      after:
+        'Welcome! Winter sailings are limited, so buy tickets well ahead. ⟦Bring cash for the ferry.⟧ Breakfast is served until ten, also on Sundays.',
+    },
+    {
+      name: 'it reaches from one sentence into the next and the ones around them are written anew',
+      before:
+        'Travelers are encouraged to plan their return journey early. Bring ⟦cash. The ferry⟧ to the island sails on Fridays. Rooms are few in summer.',
+      after:
+        'Welcome! Our little island lies in the north, where the seals come to rest. Bring ⟦cash. The ferry⟧ to the island sails on Fridays. Breakfast is served until ten, also on Sundays.',
+    },
+    {
+      name: 'its sentence is written anew after the pattern of the unchanged paragraph above',
+      before:
+        'Lodging arrangements require payment in advance.\n\nPlease arrange the ⟦airport shuttle reservation⟧ with Mina before noon.\n\nBring cash. Keep receipts.',
+      after:
+        'Lodging arrangements require payment in advance.\n\nLodging arrangements for the ⟦airport shuttle reservation⟧ require payment in advance. Contact reception for details.\n\nSave receipts.',
+    },
+    {
+      name: 'it is a whole little sentence and the ones around it are written anew, with one more in front',
+      before:
+        'Travelers are encouraged to plan their return journey early. ⟦Bring cash.⟧ Rooms on the island are few in summer.',
+      after:
+        'Welcome! Winter sailings are limited, so buy tickets well ahead. ⟦Bring cash.⟧ Rooms fill up in June.',
+    },
+    {
+      name: 'its sentence is written anew after the pattern of the only unchanged one of its paragraph',
+      before:
+        'Travelers are encouraged to plan their return journey early. Lodging requires payment in advance. Please arrange the ⟦airport shuttle reservation⟧ with Mina before noon.',
+      after:
+        'Winter sailings are limited, so buy tickets well ahead of your visit. Lodging requires payment in advance. Lodging for the ⟦airport shuttle reservation⟧ requires payment in advance.',
+    },
+    {
+      name: 'its paragraph is written anew and its sentence is joined to the longer one before it',
+      before:
+        'Travelers are encouraged to plan their return journey as early as they possibly can. Tickets for the winter ferry sell out early. Bring ⟦cash⟧ for the crew and the porter.',
+      after:
+        'Welcome to our little island in the north, where the seals come to rest. Tickets for the winter ferry sell out early, so bring ⟦cash⟧ for the crew. Breakfast is served until ten, also on Sundays.',
+    },
+    {
+      name: 'its section is written anew below a new paragraph, and it begins with a blank',
       before:
         '## Arriving\n\nMost people come by bus and leave their bags at the⟦ front desk⟧.\n\nDinner is served from six until nine.\n\n## Leaving',
       after:
-        '## Arriving\n\nThere is room for your car behind the house.\n\nSomebody waits at the ⟦front desk⟧ until ten and shows you around.\n\nThe kitchen closes early in winter.\n\n## Leaving',
+        '## Arriving\n\nThere is room for your car behind the house.\n\nGuests may leave bags at the ⟦front desk⟧, by the door, until ten at night.\n\nThe kitchen closes early in winter.\n\n## Leaving',
     },
   ])('$name', ({ before, after }) => {
     const page = commented(before);
@@ -452,6 +523,137 @@ describe('a comment is on no words when', () => {
       before:
         'Colors.\n\nA palette forces its own ⟦light or dark⟧ variant wherever it sits.\n\nFonts.',
       after: 'Colors.\n\nSystem follows the light or dark setting of your computer.\n\nFonts.',
+    },
+    {
+      name: 'its date passes to the next paragraph when both are written anew',
+      before:
+        'The training for new pilots begins on ⟦16 May 2027⟧ with coffee at the dock.\n\nThe public launch is on 24 May 2027.',
+      after:
+        'We will run the course next month.\n\nCome to the opening on 16 May 2027 with music and dancing.',
+    },
+    {
+      name: 'its date passes to the next sentence of the paragraph when both are written anew',
+      before:
+        'The training begins on ⟦16 May⟧ at the dock. The public launch is on 24 May with a brass band.',
+      after: 'We will run the course next month. Come to the opening on 16 May for music.',
+    },
+    {
+      name: 'its date passes to the next sentence of the paragraph, in Chinese',
+      before: '培训于⟦五月十六日⟧在码头开始。公开活动于五月二十四日举行。',
+      after: '我们下个月上课。请于五月十六日来听开幕音乐。',
+    },
+    {
+      name: 'its date passes to a new sentence that shares only little words with its own',
+      before: 'We go to the sea on ⟦16 May⟧ if it is hot.',
+      after: 'We stay at home.\n\nCome to the fair on 16 May with us.',
+    },
+    {
+      name: 'its date passes to a new sentence built on the same little words',
+      before: 'The training for new pilots is on ⟦16 May⟧ at the dock with coffee.',
+      after: 'We stay at home.\n\nThe opening of the fair is on 16 May at the beach for all.',
+    },
+    {
+      name: 'its date passes to a new sentence that shares only one very long word with its own',
+      before: 'Mandatory internationalization training starts on ⟦16 May⟧ at headquarters.',
+      after:
+        'Notice!\n\nThe new internationalization teams publish a report on 16 May alongside weekly updates from satellite offices.',
+    },
+    {
+      name: 'its date passes to a new sentence that shares only one little word and some dots with its own',
+      before: 'The application should arrive by ⟦16 May⟧ ... Bring identification.',
+      after: 'Everything changed. Please wait.\n\nIt is to be in by 16 May ... Show a pass.',
+    },
+    {
+      name: 'it is a short date marked with the blanks around it, and the date passes to a new sentence',
+      before: 'The orientation begins on⟦ September 26, 2026 ⟧near the west entrance.',
+      after:
+        'We moved the training to winter.\n\nThe concert starts on September 26, 2026 with fireworks downtown.',
+    },
+    {
+      name: 'its date passes to the next paragraph, which gains a sentence while its own loses one',
+      before:
+        'Meeting notes. The training begins on ⟦16 May⟧ at the dock.\n\nPublic launch is on 24 May with a brass band.',
+      after:
+        'New headline.\n\nPublic launch is on 16 May with a brass band. Course resumes next month.',
+    },
+    {
+      name: 'only three letters of a long word are marked and the word passes to another sentence',
+      before: 'The guide to our ⟦int⟧ernationalization is on the second shelf.',
+      after:
+        'Everything has moved.\n\nAsk Mina about our internationalization budget for next year.',
+    },
+    {
+      name: 'its date passes to a sentence that moves into its place from the paragraph above',
+      before:
+        'Introductory note. Public launch is on 24 June with a brass band.\n\nTraining for pilots starts on ⟦16 May⟧ at the remote dock.',
+      after: 'Course deferred indefinitely.\n\nPublic launch is on 16 May with a brass band.',
+    },
+    {
+      name: 'its date passes to one of two equal sentences and the other one stays',
+      before:
+        'Safety training for new pilots starts on ⟦16 May⟧ with detailed instructions at the remote headquarters.\n\nPublic launch starts on 24 June with pop music.\n\nPublic launch starts on 24 June with pop music.',
+      after:
+        'Course deferred indefinitely.\n\nPublic launch starts on 16 May with pop music.\n\nPublic launch starts on 24 June with pop music.',
+    },
+    {
+      name: 'its date becomes a sentence of its own behind another question',
+      before: 'When do applications close? ⟦16 May⟧ is the filing deadline.',
+      after: 'Filing postponed. Concert opening night? 16 May! Tickets available now.',
+    },
+    {
+      name: 'it is a long date and passes to a sentence that keeps all its other words',
+      before:
+        'The orientation begins on ⟦September 26, 2026 at noon⟧ near the west entrance.\n\nThe concert starts on October 3, 2026 with fireworks downtown.',
+      after:
+        'We moved the training to winter.\n\nThe concert starts on September 26, 2026 at noon with fireworks downtown.',
+    },
+    {
+      name: 'its date passes to a sentence that moves into its place in other words',
+      before:
+        'Introductory note. Public launch is on 24 June with a brass band.\n\nTraining for pilots starts on ⟦16 May⟧ at the remote dock.',
+      after: 'Course deferred indefinitely.\n\nCome to the public launch on 16 May.',
+    },
+    {
+      name: 'its date passes to a sentence like its own, between other words',
+      before:
+        'The pilots begin training on ⟦16 May⟧ at the dock.\n\nThe cooks begin training on 24 May.',
+      after: 'The pilots begin later.\n\nTraining the cooks begins 16 May.',
+    },
+    {
+      name: 'its sentence is deleted and the next one takes its date',
+      before:
+        'The training begins on ⟦16 May⟧ at the dock.\n\nThe public launch is on 24 May with a brass band.\n\nBring cash.',
+      after: 'The public launch is on 16 May with a brass band.\n\nBring cash.',
+    },
+    {
+      name: 'its sentence gives way to two new ones and the first has its date',
+      before: 'The training begins on ⟦16 May⟧ at the dock.',
+      after: 'Come to the opening on 16 May for music.\n\nWe stay at home.',
+    },
+    {
+      name: 'its sentence gives way to two new ones in its paragraph and the first has its date',
+      before: 'The training for new pilots begins on ⟦16 May⟧ with coffee at the dock.',
+      after: 'Come to the opening on 16 May for music. We stay at home.',
+    },
+    {
+      name: 'its sentence gives way to two new ones in its paragraph and the second has its date',
+      before: 'The training for new pilots begins on ⟦16 May⟧ with coffee at the dock.',
+      after: 'We stay at home. Come to the opening on 16 May for music.',
+    },
+    {
+      name: 'its amount passes to the next line, which is like its own, and a line is added above',
+      before: '- Rent costs ⟦£450⟧ per month\n- Food costs £300 per month',
+      after: '- Prices for May\n- Rent is now paid by the landlord\n- Food costs £450 per month',
+    },
+    {
+      name: 'its amount passes to the next sentence, which is like its own, and one is added in front',
+      before: 'Rent costs ⟦£450⟧ per month. Food costs £300 per month.',
+      after: 'Prices for May. Rent is now paid by the landlord. Food costs £450 per month.',
+    },
+    {
+      name: 'its amount passes to the line before, which is like its own, and a line is added below',
+      before: '- Food costs £300 per month\n- Rent costs ⟦£450⟧ per month',
+      after: '- Food costs £450 per month\n- Rent is now paid by the landlord\n- Drinks are free',
     },
     {
       name: 'its words open another sentence, with nothing in front of them in either',

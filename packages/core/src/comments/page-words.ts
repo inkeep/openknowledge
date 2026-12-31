@@ -6,6 +6,7 @@ export interface Word {
   readonly start: number;
   readonly end: number;
   readonly line: number;
+  readonly sentence: number;
 }
 
 export interface Line {
@@ -40,7 +41,7 @@ export function offsetAt({ positions }: TextIndex, position: number): number {
   return firstWhere(positions.length, (k) => positions[k] >= position);
 }
 
-function textOf(words: readonly Word[]): string {
+export function textOf(words: readonly Word[]): string {
   return words.map(({ key }) => key).join(' ');
 }
 
@@ -71,18 +72,26 @@ export function readPage(doc: PMNode): Page {
   const index = buildTextIndex(doc);
   const words: Word[] = [];
   const lines: Line[] = [];
+  let sentence = 0;
   const addWords = (text: string, from: number) => {
-    for (const { 0: found, index: at } of text.matchAll(WORD))
+    for (const { 0: found, index: at } of text.matchAll(WORD)) {
       words.push({
         key: found.toLowerCase(),
         start: from + at,
         end: from + at + found.length,
         line: lines.length,
+        sentence,
       });
+      const next = text.slice(at + found.length, at + found.length + 2);
+      if (/[。！？]/u.test(found) || (/[.!?]/u.test(found) && /^\s\P{Ll}/u.test(next)))
+        sentence += 1;
+    }
   };
   const endLine = (leadEnd: number) => {
     const first = lines.at(-1)?.end ?? 0;
-    if (first < words.length) lines.push(toLine(index.text, words.slice(first), first, leadEnd));
+    if (first === words.length) return;
+    lines.push(toLine(index.text, words.slice(first), first, leadEnd));
+    sentence += 1;
   };
   const textIn = (block: PMNode, pos: number) => {
     const from = offsetAt(index, pos);
