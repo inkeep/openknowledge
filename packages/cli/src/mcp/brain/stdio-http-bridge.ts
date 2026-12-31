@@ -43,10 +43,11 @@ export async function bridgeStdioToHttpMcp(
   endpointUrl: string,
   opts: BridgeStdioToHttpMcpOptions,
 ): Promise<{ close: () => Promise<void> }> {
+  const input = opts.stdin ?? process.stdin;
   const stderr = opts.stderr ?? process.stderr;
   const stdio: Transport = opts.createStdioTransport
     ? opts.createStdioTransport(opts.stdin, opts.stdout)
-    : createCappedStdioTransport(opts.stdin ?? process.stdin, opts.stdout, (line) =>
+    : createCappedStdioTransport(input, opts.stdout, (line) =>
         stderr.write(`[mcp-shim] ${line}\n`),
       );
   const http = opts.createHttpTransport(new URL(endpointUrl));
@@ -57,15 +58,22 @@ export async function bridgeStdioToHttpMcp(
   const closeBoth = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    input.off('end', onInputEnd);
+    input.off('close', onInputEnd);
     pending.clear();
     opts.onclose?.();
     await Promise.allSettled([stdio.close(), http.close()]);
   };
 
+  function onInputEnd(): void {
+    void closeBoth();
+  }
+
   stdio.onerror = (err) => {
     stderr.write(`[mcp-shim] stdio error: ${err.message}\n`);
   };
   http.onerror = (err) => {
+    if (closed) return;
     stderr.write(`[mcp-shim] HTTP transport error: ${err.message}\n`);
   };
   stdio.onclose = () => {
@@ -79,6 +87,7 @@ export async function bridgeStdioToHttpMcp(
     try {
       await http.send(message);
     } catch (err) {
+      if (closed) return;
       const id = requestIdOf(message);
       if (id === undefined) {
         stderr.write(
@@ -107,6 +116,7 @@ export async function bridgeStdioToHttpMcp(
   }
 
   stdio.onmessage = (message) => {
+    if (closed) return;
     const cancelledId = CancelledNotificationSchema.safeParse(message).data?.params.requestId;
     if (cancelledId !== undefined && !('id' in message)) {
       if (!pending.delete(cancelledId)) void forward(message);
@@ -117,6 +127,7 @@ export async function bridgeStdioToHttpMcp(
   };
 
   http.onmessage = (message) => {
+    if (closed) return;
     const protocolVersion = maybeProtocolVersion(message);
     if (protocolVersion) http.setProtocolVersion?.(protocolVersion);
     void stdio.send(message).catch((err) => {
@@ -128,7 +139,10 @@ export async function bridgeStdioToHttpMcp(
 
   try {
     await http.start();
+    input.once('end', onInputEnd);
+    input.once('close', onInputEnd);
     await stdio.start();
+    if (input.readableEnded || input.destroyed) await closeBoth();
   } catch (err) {
     await closeBoth();
     throw err;

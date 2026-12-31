@@ -100,7 +100,18 @@ describe('runCloudMcpBridge', () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  async function proxy(env: Record<string, string | undefined> = {}) {
+  function forwarded(id: number): Response {
+    return Response.json({
+      jsonrpc: '2.0',
+      id,
+      result: { content: [{ type: 'text', text: 'forwarded' }] },
+    });
+  }
+
+  async function proxy(
+    env: Record<string, string | undefined> = {},
+    respond: (id: number, init?: RequestInit) => Response | Promise<Response> = forwarded,
+  ) {
     const proxied = `https://cloud.example.com${NATIVE_SIGN_IN_RESOURCE_PATH}`;
     const home = await mkdtemp(join(tmpdir(), 'ok-proxy-'));
     cleanups.push(() => rm(home, { recursive: true, force: true }));
@@ -130,11 +141,7 @@ describe('runCloudMcpBridge', () => {
         params?: { name?: string };
       };
       sent.push({ name: body.params?.name });
-      return Response.json({
-        jsonrpc: '2.0',
-        id: body.id,
-        result: { content: [{ type: 'text', text: 'forwarded' }] },
-      });
+      return respond(body.id, init);
     });
     const stdin = new PassThrough();
     const stdout = new PassThrough();
@@ -203,6 +210,28 @@ describe('runCloudMcpBridge', () => {
     expect(chat.connections).toEqual(['thread-7']);
     expect(chat.identities).toEqual([{ type: 'desktop_acp_mcp', name: 'codex' }]);
     expect(person.identities).toEqual([{ type: 'local_mcp', name: null }]);
+  });
+
+  test('closing stdin aborts the Cloud request in flight and removes the signal handlers', async () => {
+    const signalHandlers = () => [
+      process.listenerCount('SIGINT'),
+      process.listenerCount('SIGTERM'),
+    ];
+    const [sigint = 0, sigterm = 0] = signalHandlers();
+    const requested = Promise.withResolvers<AbortSignal | null | undefined>();
+    const { stdin } = await proxy({}, (_id, init) => {
+      requested.resolve(init?.signal);
+      return new Promise(() => undefined);
+    });
+    expect(signalHandlers()).toEqual([sigint + 1, sigterm + 1]);
+    stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
+    const request = await requested.promise;
+    expect(request?.aborted).toBe(false);
+
+    stdin.end();
+
+    await vi.waitFor(() => expect(request?.aborted).toBe(true));
+    expect(signalHandlers()).toEqual([sigint, sigterm]);
   });
 
   test('an upload by local path is answered here and never sent to Cloud, while other uploads pass through', async () => {

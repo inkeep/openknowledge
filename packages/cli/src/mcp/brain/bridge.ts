@@ -139,7 +139,14 @@ export async function runCloudMcpBridge(
     connectionId: identity.connectionId ?? randomUUID(),
   });
   const endpoint = cloudMcpUrl(url.origin);
+  let ended = false;
   const bridge = await bridgeStdioToHttpMcp(endpoint, {
+    stdin: options.stdin,
+    onclose() {
+      ended = true;
+      process.off('SIGINT', close);
+      process.off('SIGTERM', close);
+    },
     createStdioTransport: () =>
       answeringLocally(
         createCappedStdioTransport(options.stdin ?? process.stdin, options.stdout, (line) =>
@@ -158,9 +165,10 @@ export async function runCloudMcpBridge(
         },
       }) as unknown as HttpTransport,
   });
-  const close = (): void => {
+  function close(): void {
     void bridge.close();
-  };
+  }
+  if (ended) return;
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
 }

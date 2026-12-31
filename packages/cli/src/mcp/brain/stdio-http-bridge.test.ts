@@ -1,4 +1,5 @@
 import { PassThrough } from 'node:stream';
+import { setImmediate as nextLoopTurn } from 'node:timers/promises';
 import { MAX_MCP_REQUEST_BYTES } from '@inkeep/openknowledge-server/brain-mcp-request-body';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -27,6 +28,7 @@ async function startHttpBridge(
   const { stderr, diagnostics } = captureStderr();
   const posts: JSONRPCMessage[] = [];
   const replies: unknown[] = [];
+  const onclose = vi.fn();
   stdout.on('data', (line: Buffer) => {
     replies.push(JSON.parse(line.toString()));
   });
@@ -34,6 +36,7 @@ async function startHttpBridge(
     stdin,
     stdout,
     stderr,
+    onclose,
     createHttpTransport: (url) =>
       new StreamableHTTPClientTransport(url, {
         async fetch(input, init) {
@@ -50,7 +53,7 @@ async function startHttpBridge(
     stdin.write(`${JSON.stringify(message)}\n`);
     return message;
   }
-  return { send, posts, replies, diagnostics };
+  return { send, posts, replies, diagnostics, stdin, onclose };
 }
 
 describe('bridgeStdioToHttpMcp cancellation', () => {
@@ -135,6 +138,31 @@ describe('bridgeStdioToHttpMcp cancellation', () => {
     await vi.waitFor(() => expect(replies).toContainEqual({ jsonrpc: '2.0', id: 3, result: {} }));
     expect(posts).toEqual([...setup, cancel, queued, ping]);
   });
+});
+
+test('closing stdin aborts the request in flight, drops queued work and reports no failure', async () => {
+  const aborted = Promise.withResolvers<void>();
+  const { send, posts, replies, diagnostics, stdin, onclose } = await startHttpBridge(
+    (_message, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(signal.reason);
+          aborted.resolve();
+        });
+      }),
+  );
+  const inFlight = send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  await vi.waitFor(() => expect(posts).toEqual([inFlight]));
+
+  stdin.end();
+  await aborted.promise;
+  await nextLoopTurn();
+
+  expect(onclose).toHaveBeenCalledTimes(1);
+  expect(posts).toEqual([inFlight]);
+  expect(replies).toEqual([]);
+  expect(diagnostics()).toBe('');
 });
 
 describe('bridgeStdioToHttpMcp error paths', () => {
