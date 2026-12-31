@@ -11,6 +11,7 @@ import {
 import { MermaidView } from './Mermaid';
 
 const FLOWCHART = 'flowchart LR\n  A[Start] --> B[Finish]';
+const RELEASES = 'gitGraph\n  commit\n  commit tag: "v1.0"';
 const SEQUENCE =
   'sequenceDiagram\n  autonumber\n  participant Ann\n  participant Bob\n  Ann->>Bob: Hello\n  Note right of Bob: Thinking';
 
@@ -159,6 +160,8 @@ test.each([
   ['class', 'classDiagram\n  class Order {\n    +int id\n  }', 'text.member', 'rect.outer-path'],
   ['state', 'stateDiagram-v2\n  Open --> Closed', 'g.node text', 'g.node rect'],
   ['entity', 'erDiagram\n  STORE ||--o{ ITEM : holds', 'text.name', 'rect.outer-path'],
+  ['Git branch', RELEASES, 'text.branch-label0', 'rect.branchLabelBkg'],
+  ['Git tag', RELEASES, 'text.tag-label', 'polygon.tag-label-bkg'],
 ])(
   '%s labels read on the usual boxes when the diagram asks for white letters',
   async (_, chart, word, box) => {
@@ -199,6 +202,45 @@ sequenceDiagram
   expect(colors('text.actor-man')).toBe('#ffffff');
   expect(colors('.box text')).toBe('#ffffff');
 });
+
+test.each([false, ' false '])(
+  'a release tag on the color of the diagram keeps its white letters when gitNodeColors is %j',
+  async (gitNodeColors) => {
+    const themeVariables = { primaryTextColor: '#fff', primaryColor: '#164e63', gitNodeColors };
+    const colors = await drawColors(
+      `%%{init: ${JSON.stringify({ themeVariables })}}%%\n${RELEASES}`,
+    );
+    expect(colors('.tag-label')).toBe('#ffffff');
+    expect(contrastRatio('#ffffff', colors('.tag-label-bkg'))).toBeGreaterThanOrEqual(4.5);
+  },
+);
+
+test.each([
+  [
+    'a release tag',
+    'the usual look is spelled out',
+    RELEASES,
+    true,
+    '.tag-label',
+    '.tag-label-bkg',
+  ],
+  [
+    'a release tag',
+    'a commit is named "fill: gaps"',
+    `${RELEASES}\n  commit id: "fill: gaps"`,
+    undefined,
+    '.tag-label',
+    '.tag-label-bkg',
+  ],
+  ['a participant', 'a Git setting stands beside', SEQUENCE, false, 'text.actor', 'rect.actor'],
+])(
+  '%s reads although white letters are asked for when %s',
+  async (_word, _when, chart, gitNodeColors, word, box) => {
+    const settings = { themeVariables: { primaryTextColor: '#fff', gitNodeColors } };
+    const colors = await drawColors(`%%{init: ${JSON.stringify(settings)}}%%\n${chart}`);
+    expect(contrastRatio(colors(word), colors(box))).toBeGreaterThanOrEqual(4.5);
+  },
+);
 
 test('a dark group keeps its white title', async () => {
   const colors =

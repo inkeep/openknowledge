@@ -186,10 +186,13 @@ export function configForChart(
   )
     themeVariables.taskBkgColor = '#8f95e0';
 
-  if (!/^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram)\b/i.test(body))
+  if (!/^(?:flowchart|(?:git)?graph|(?:sequence|class|state|er)Diagram)\b/i.test(body))
     return result;
   if (/^sequenceDiagram\b/i.test(body) && /(?:^|;)[ \t]*(?:box|rect)\s/im.test(body)) return result;
-  if (/\bfill\s*:/i.test(body)) return result;
+  const leavesUsualLook = /^gitGraph\b/i.test(body)
+    ? /\bgitNodeColors["']?\s*:(?!\s*["']?true\b)/i.test(own)
+    : /\bfill\s*:/i.test(body);
+  if (leavesUsualLook) return result;
   if (keys.some((key) => /bkg|fill|background|colorArray|scale|palette/i.test(key))) return result;
   const [letters, repeated] = own.matchAll(
     /\bprimaryTextColor["']?\s*:\s*["']?(\w+\([^()]*\)|[^"',}\n]+)/g,
@@ -198,6 +201,7 @@ export function configForChart(
   if (ink && contrastRatio(ink, '#ffffff') < 3) {
     themeVariables.textColor = LIGHT_VARIABLES.signalTextColor;
     themeVariables.actorTextColor = LIGHT_VARIABLES.signalTextColor;
+    themeVariables.tagLabelColor = LIGHT_VARIABLES.signalTextColor;
   }
   return result;
 }
