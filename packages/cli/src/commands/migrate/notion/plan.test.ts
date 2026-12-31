@@ -1001,6 +1001,18 @@ test('does not lift properties from unrelated pages in a shortened folder', () =
   expect(plan.report.rowsLinked).toBe(2);
 });
 
+test('does not match database rows to a similarly named folder outside its parent', () => {
+  const root = makeTree({
+    'Projects Archive/Tasks_all.csv': 'Name,Owner\nOne,\nTwo,',
+    'Projects/One.md': '# One\n\nOwner: Pat',
+    'Projects/Two.md': '# Two\n\nOwner: Tom',
+  });
+  const plan = buildPlan(root);
+  applyPlan(plan);
+  expect(plan.report.rowsLinked).toBe(0);
+  expect(read(root, 'Projects/One.md')).toBe('# One\n\nOwner: Pat');
+});
+
 test('keeps link examples inside inline HTML code and Markdown code spans', () => {
   const example = `[Docs](Docs%20${ID}.md)`;
   const text = `Try <code>${example}</code> or \`${example}\` and then ${example}`;

@@ -28,11 +28,12 @@ export interface DatabaseInfo {
 function rowFolder(
   base: string,
   folders: ReadonlyMap<string, string[]>,
+  byParent: ReadonlyMap<string, string[]>,
 ): Pick<DatabaseInfo, 'folderPath' | 'folderMatch'> {
   if (folders.has(base)) return { folderPath: base, folderMatch: 'exact' };
   const exact = base.replace(TRAILING_ID, '');
   const id = base.match(TRAILING_ID)?.[0].trim();
-  const siblings = [...folders.keys()].filter((dir) => dirname(dir) === dirname(base));
+  const siblings = byParent.get(dirname(base)) ?? [];
   if (id) {
     const suffix = ` ${id.slice(0, 4)}-${id.slice(-4)}`;
     const qualified = siblings.filter(
@@ -59,6 +60,7 @@ export function detectDatabases(
     (path) => dirname(path),
   );
 
+  const byParent = Map.groupBy(byDirectory.keys(), (folder) => dirname(folder));
   const sources = Map.groupBy(
     byDirectory.keys(),
     (folder) => `${dirname(folder)}_${basename(folder)}`,
@@ -86,7 +88,7 @@ export function detectDatabases(
     const { folderPath, folderMatch } =
       nested && byDirectory.has(nested)
         ? { folderPath: nested, folderMatch: 'exact' as const }
-        : rowFolder(base, byDirectory);
+        : rowFolder(base, byDirectory, byParent);
     if (folderMatch === 'short-id') {
       keepIds.add(csvPath);
       keepIds.add(stubPath ?? `${base}.md`);

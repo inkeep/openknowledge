@@ -117,3 +117,34 @@ test('preserves escaped angle brackets in a fragment when changing the destinati
   const text = '[x](<DB_all.csv#a\\>b>)';
   expect(fixLinkTargets(text, { redirectCsv: true })).toBe('[x](<DB.md#a\\>b>)');
 });
+
+test('reports exact 1-based line numbers for unencoded spaced links across frontmatter, CRLF, code fences, and Unicode', () => {
+  const input = [
+    '---',
+    'title: Café',
+    '---',
+    '',
+    'First [one](Dir A/File 1.md) and [two](Dir B/File 2.md)',
+    '```md',
+    '[ignored](Skip Me/Now.md)',
+    '```',
+    'After 日本語 [three](Dir C/File 3.md)',
+    'Last line',
+  ].join('\r\n');
+  const seen: Array<[string, number]> = [];
+  const out = fixLinkTargets(input, {
+    resolve: (href, line) => {
+      seen.push([href, line]);
+      return { href };
+    },
+  });
+  expect(seen).toEqual([
+    ['Dir A/File 1.md', 5],
+    ['Dir B/File 2.md', 5],
+    ['Dir C/File 3.md', 9],
+  ]);
+  expect(out).toContain('[one](<Dir A/File 1.md>)');
+  expect(out).toContain('[two](<Dir B/File 2.md>)');
+  expect(out).toContain('[three](<Dir C/File 3.md>)');
+  expect(out).toContain('[ignored](Skip Me/Now.md)');
+});

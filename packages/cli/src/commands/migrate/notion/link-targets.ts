@@ -103,6 +103,8 @@ export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): 
     }
   }
 
+  let line = 0;
+  let lineEnd = lines[0].length;
   for (const { start, end } of textRanges) {
     const text = visible.slice(start, end);
     for (const match of text.matchAll(
@@ -111,7 +113,8 @@ export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): 
       const raw = match[1];
       if (!/\s/.test(raw) || /^[a-z][\w+.-]*:|^#|^\/\//i.test(raw)) continue;
       const stop = start + match.index + match[0].length - 1;
-      const target = resolve(raw, body.slice(0, stop).split('\n').length);
+      while (lineEnd < stop) lineEnd += 1 + lines[++line].length;
+      const target = resolve(raw, line + 1);
       if (!target) continue;
       edits.push({
         start: stop - raw.length,
