@@ -1162,15 +1162,28 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     cleanup();
   });
 
-  test('a new line in a quote below a colored highlight stays there until words come', () => {
+  const highlight = 'Leave <mark style="background: #FFF3A3A6;">early</mark>\n\n';
+
+  test.each([
+    [
+      'a quote below a colored highlight',
+      `${highlight}> Trailhead`,
+      `${highlight}> Trailhead\n>\n> Maps`,
+    ],
+    ['a note right between its marks', '%%\nTrailhead\n%%', '%%\nTrailhead\n\nMaps\n%%'],
+    [
+      'a note with empty lines at its marks',
+      '%%\n\nTrailhead\n\n%%',
+      '%%\n\nTrailhead\n\nMaps\n\n%%',
+    ],
+    ['an HTML comment on lines of its own', '<!--\nTrailhead\n-->', '<!--\nTrailhead\n\nMaps\n-->'],
+    ['an HTML comment on one line', '<!-- Trailhead -->', '<!--\nTrailhead\n\nMaps\n-->'],
+  ])('a new line in %s stays there until words come', (_where, opened, written) => {
     vi.stubEnv('NODE_ENV', 'production');
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
-    const colored = 'Leave <mark style="background: #FFF3A3A6;">early</mark>\n\n';
-    const { doc, xmlFragment, ytext, cleanup } = observed(
-      `${colored}> Trailhead\n\nReturn home.\n`,
-    );
+    const { doc, xmlFragment, ytext, cleanup } = observed(`${opened}\n\nReturn home.\n`);
     const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
 
     splitBlock(EditorState.create({ doc: page, selection: endOfText(page, 'Trailhead') }), (tr) =>
@@ -1183,7 +1196,7 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     if (!(added instanceof Y.XmlElement)) throw new Error('the new line is gone');
     doc.transact(() => added.insert(0, [new Y.XmlText('Maps')]), 'alice');
 
-    expect(ytext.toString()).toBe(`${colored}> Trailhead\n>\n> Maps\n\nReturn home.\n`);
+    expect(ytext.toString()).toBe(`${written}\n\nReturn home.\n`);
     cleanup();
   });
 
