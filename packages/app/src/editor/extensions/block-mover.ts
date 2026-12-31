@@ -2,11 +2,11 @@ import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
 import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, PluginKey, TextSelection } from '@tiptap/pm/state';
-import { StepMap } from '@tiptap/pm/transform';
+import { ReplaceStep, StepMap } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { isSomebodyElseIn } from '../others-on-page.ts';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
-import { writeToSharedPage } from '../ysync-positions.ts';
+import { writeBeforeDispatch, writeToSharedPage } from '../ysync-positions.ts';
 import { listItemIntersectsSelection, normalizeList } from './list-editing-helpers.ts';
 
 export const blockMoveAnnouncementKey = new PluginKey<'up' | 'down'>('blockMoveAnnouncement');
@@ -144,18 +144,24 @@ function setBrowserSelectionAnew({ dom }: EditorView): void {
   selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
 }
 
-function pageWithoutTheUnwrittenSide(state: EditorState, swap: Swap): PmNode | null {
-  const { start, middle, end } = swap;
+function pageWithOnlyTheKeptSide(
+  state: EditorState,
+  { start, middle, end }: Swap,
+  direction: 'up' | 'down',
+): PmNode | null {
   const isUpperWritten = isSomebodyElseIn(state, start, middle);
-  if (isUpperWritten === isSomebodyElseIn(state, middle, end)) return null;
-  const [from, to] = isUpperWritten ? [middle, end] : [start, middle];
+  const isLowerWritten = isSomebodyElseIn(state, middle, end);
+  if (isUpperWritten && isLowerWritten) return null;
+  const isUpperPassed = direction === 'up';
+  const keepsUpper = isUpperWritten || (isUpperPassed && !isLowerWritten);
+  const [from, to] = keepsUpper ? [middle, end] : [start, middle];
   return state.tr.delete(from, to).doc;
 }
 
 function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): DispatchMove {
   return (tr, swap) => {
     const { state } = view;
-    const between = swap && pageWithoutTheUnwrittenSide(state, swap);
+    const between = swap && pageWithOnlyTheKeptSide(state, swap, direction);
     runAsOwnUndoStep(undoManagerOf(state), () => {
       if (between) writeToSharedPage(state, [between, tr.doc]);
       view.dispatch(tr.setMeta(blockMoveAnnouncementKey, direction));
@@ -164,12 +170,38 @@ function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): Dis
   };
 }
 
+function pageBetweenDrop(state: EditorState, transaction: Transaction): PmNode | null {
+  const [taken, put] = transaction.steps;
+  if (transaction.getMeta('uiEvent') !== 'drop') return null;
+  if (!(taken instanceof ReplaceStep && put instanceof ReplaceStep)) return null;
+  const { from, to, slice } = taken;
+  const $from = state.doc.resolve(from);
+  const isMove = slice.size === 0 && put.from === put.to && put.from !== from;
+  if ($from.parent.inlineContent || !isMove) return null;
+  const isMovedUp = put.from < from;
+  const target = isMovedUp ? put.from : put.from + to - from;
+  const passed = isMovedUp ? { start: target, end: from } : { start: to, end: target };
+  const passesOneBlock = state.doc.nodeAt(passed.start)?.nodeSize === passed.end - passed.start;
+  const isAmongItsSiblings = $from.sameParent(state.doc.resolve(target));
+  if (!passesOneBlock || !isAmongItsSiblings) return transaction.docs[1];
+  return isMovedUp
+    ? pageWithOnlyTheKeptSide(state, { start: target, middle: from, end: to }, 'up')
+    : pageWithOnlyTheKeptSide(state, { start: from, middle: to, end: target }, 'down');
+}
+
 function holdsKeyAtPageEdge({ state }: Editor): boolean {
   return !isMacOS() && !isiOS() && currentTopLevelBlock(state) !== null;
 }
 
 export const BlockMover = Extension.create({
   name: 'blockMover',
+
+  dispatchTransaction({ transaction, next }) {
+    const { state } = this.editor;
+    const between = pageBetweenDrop(state, transaction);
+    if (between) writeBeforeDispatch(state, transaction, between);
+    next(transaction);
+  },
 
   addKeyboardShortcuts() {
     return {

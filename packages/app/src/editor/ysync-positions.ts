@@ -35,6 +35,17 @@ export function writeToSharedPage(state: EditorState, pages: readonly PmNode[]):
   });
 }
 
+export function writeBeforeDispatch(
+  state: EditorState,
+  transaction: Transaction,
+  between: PmNode,
+): void {
+  const isAccepted = state.plugins.every(
+    (plugin) => plugin.spec.filterTransaction?.call(plugin, transaction, state) ?? true,
+  );
+  if (isAccepted) writeToSharedPage(state, [between, transaction.doc]);
+}
+
 export function isYSyncTransaction(tr: Transaction): boolean {
   return tr.getMeta(ySyncPluginKey) !== undefined;
 }

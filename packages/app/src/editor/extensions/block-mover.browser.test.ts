@@ -1,10 +1,11 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Editor, Extension, getSchema } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
+import { NodeSelection } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { createElement } from 'react';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -177,6 +178,47 @@ test.each<{
   },
 );
 
+test.each([
+  {
+    way: 'Up',
+    page: '> [!NOTE]\n> Alpha\n\nBravo\n',
+    becomes: 'Bravo\n\n> [!NOTE]\n> Alpha later\n',
+  },
+  {
+    way: 'Up',
+    page: 'Alpha\n\nBravo\n',
+    becomes: 'Bravo\n\nAlpha later\n',
+  },
+  {
+    way: 'Down',
+    page: 'Bravo\n\n- Alpha\n',
+    becomes: '- Alpha later\n\nBravo\n',
+  },
+  {
+    way: 'Up',
+    page: '- Alpha\n- Bravo\n',
+    becomes: '- Bravo\n- Alpha later\n',
+  },
+])(
+  'what an agent writes in "Alpha" stays whole while somebody moves "Bravo" past it: $way in $page',
+  async ({ way, page, becomes }) => {
+    const { mover, writer, deliver } = twoWindows(page);
+    const end = textPosition(writer.editor, 'Alpha') + 'Alpha'.length;
+    writer.editor.commands.insertContentAt(end, ' la');
+    deliver();
+    writer.editor.commands.insertContentAt(end + ' la'.length, 'ter');
+
+    await typeAt(
+      mover.editor,
+      textPosition(mover.editor, 'Bravo'),
+      `{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}`,
+    );
+    deliver();
+
+    expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+  },
+);
+
 const callout = (text: string) => `<Callout type="note">\n\n${text}\n\n</Callout>`;
 const accordion = (text: string) => `<Accordion title="More">\n\n${text}\n\n</Accordion>`;
 
@@ -333,4 +375,162 @@ test('a paragraph passed by one from which Shift+Down reached for a callout stay
   await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta} more');
 
   expect(saved(editor)).toBe('One\n\nThree more\n\nTwo\n\n> [!NOTE]\n> Box\n');
+});
+
+const CALLOUT = callout('In the callout');
+const ACCORDION = '<Accordion title="More" defaultOpen>\n\nIn the accordion\n\n</Accordion>';
+
+function blockWith({ doc }: Editor['state'], words: string): number {
+  let pos = 0;
+  doc.forEach((node, offset) => {
+    if (node.textContent.includes(words)) pos = offset;
+  });
+  return pos;
+}
+
+function dragBlock({ state, view }: Editor, words: string, to: 'the top' | 'the end' | 'a cell') {
+  const node = NodeSelection.create(state.doc, blockWith(state, words));
+  view.dispatch(state.tr.setSelection(node));
+  view.dragging = Object.assign({ slice: node.content(), move: true }, { node });
+  const block = view.nodeDOM(blockWith(state, to === 'the end' ? 'End' : 'Top'));
+  assert(block instanceof HTMLElement);
+  const edge = to === 'a cell' ? view.dom.querySelector('td p') : block;
+  assert(edge instanceof HTMLElement);
+  const { left, top, bottom } = edge.getBoundingClientRect();
+  const place =
+    to === 'the top'
+      ? { clientX: left + 99, clientY: bottom - 1 }
+      : { clientX: left + 1, clientY: top + 1 };
+  expect(view.posAtCoords({ left: place.clientX, top: place.clientY })).not.toBeNull();
+  const event = { ...place, bubbles: true, cancelable: true, dataTransfer: new DataTransfer() };
+  view.dom.dispatchEvent(new DragEvent('drop', event));
+}
+
+test.each([
+  {
+    boxes: [CALLOUT, ACCORDION],
+    writesIn: 'In the callout',
+    moved: 'In the accordion',
+    to: 'the top',
+    becomes: ['Top', 'In the accordion', 'In the callout later', 'End'],
+  },
+  {
+    boxes: [ACCORDION, CALLOUT],
+    writesIn: 'In the accordion',
+    moved: 'In the accordion',
+    to: 'the end',
+    becomes: ['Top', 'In the callout', 'In the accordion later', 'End'],
+  },
+  {
+    boxes: [CALLOUT, 'Between', ACCORDION],
+    writesIn: 'Between',
+    moved: 'In the accordion',
+    to: 'the top',
+    becomes: ['Top', 'In the accordion', 'In the callout', 'Between later', 'End'],
+  },
+] as const)(
+  'a word being typed after "$writesIn" stays whole when somebody else drags "$moved" to $to',
+  async ({ boxes, writesIn, moved, to, becomes }) => {
+    const { mover, writer, deliver } = twoWindows(['Top', ...boxes, 'End\n'].join('\n\n'));
+    const windows = [mover, writer].map(({ editor }, key) =>
+      createElement(EditorContent, { editor, key }),
+    );
+    renderWithI18n(createElement('div', null, windows));
+    const shows = ({ editor }: Person) => editor.view.dom.textContent.includes(moved);
+    await expect.poll(() => shows(mover) && shows(writer)).toBe(true);
+    const end = textPosition(writer.editor, writesIn) + writesIn.length;
+    await typeAt(writer.editor, end, ' lat{ArrowLeft}');
+    showCursorOf(writer, mover);
+
+    dragBlock(mover.editor, moved, to);
+    deliver();
+    writer.editor.view.focus();
+    await userEvent.keyboard('{ArrowRight}er');
+    deliver();
+
+    for (const { editor } of [mover, writer])
+      expect(editor.state.doc.children.map(({ textContent }) => textContent)).toEqual(becomes);
+  },
+);
+
+test('a callout dropped on a cell, which takes none, stays in the page of everybody', async () => {
+  const { mover, writer, deliver } = twoWindows(
+    `Top\n\n${CALLOUT}\n\n| A | B |\n| --- | --- |\n| cell | last |\n`,
+  );
+  const { editor } = mover;
+  renderWithI18n(createElement(EditorContent, { editor }));
+  await expect.poll(() => editor.view.dom.textContent).toContain('In the callout');
+  const before = saved(editor);
+
+  dragBlock(editor, 'In the callout', 'a cell');
+  deliver();
+
+  expect([saved(editor), saved(writer.editor)]).toEqual([before, before]);
+});
+
+test('what an agent writes in a block stays whole when somebody drags the one above it down past it', async () => {
+  const { mover, writer, deliver } = twoWindows('Top\n\nBravo\n\nAlpha\n\nEnd\n');
+  const end = textPosition(writer.editor, 'Alpha') + 'Alpha'.length;
+  writer.editor.commands.insertContentAt(end, ' la');
+  deliver();
+  writer.editor.commands.insertContentAt(end + ' la'.length, 'ter');
+
+  dragBlock(mover.editor, 'Bravo', 'the end');
+  deliver();
+
+  const becomes = 'Top\n\nAlpha later\n\nBravo\n\nEnd\n';
+  expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+});
+
+test('what an agent writes in one of the blocks that are passed stays whole, also with a colleague in the one that is dragged', async () => {
+  const { mover, writer, deliver } = twoWindows('Top\n\nAlpha\n\nCharlie\n\nBravo\n\nEnd\n');
+  const alpha = textPosition(writer.editor, 'Alpha') + 'Alpha'.length;
+  await typeAt(writer.editor, textPosition(writer.editor, 'Bravo'), '{End}');
+  showCursorOf(writer, mover);
+  writer.editor.commands.insertContentAt(alpha, ' later');
+
+  dragBlock(mover.editor, 'Bravo', 'the top');
+  deliver();
+
+  const becomes = 'Top\n\nBravo\n\nAlpha later\n\nCharlie\n\nEnd\n';
+  expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+});
+
+test('one goes on in the box that somebody drags up although a third cursor stands in the one it passes', async () => {
+  const { mover, writer, deliver } = twoWindows(
+    `Top\n\n${CALLOUT}\n\n${callout('Bravo')}\n\nEnd\n`,
+  );
+  const windows = [mover, writer].map(({ editor }, key) =>
+    createElement(EditorContent, { editor, key }),
+  );
+  renderWithI18n(createElement('div', null, windows));
+  await expect.poll(() => writer.editor.view.dom.textContent).toContain('Bravo');
+  placePeerCaret(mover, 'In the callout');
+  await typeAt(writer.editor, textPosition(writer.editor, 'Bravo') + 'Bravo'.length, '!');
+  showCursorOf(writer, mover);
+  deliver();
+
+  dragBlock(mover.editor, 'Bravo', 'the top');
+  deliver();
+  writer.editor.view.focus();
+  await userEvent.keyboard(' later');
+  deliver();
+
+  for (const { editor } of [mover, writer]) {
+    const texts = editor.state.doc.children.map(({ textContent }) => textContent);
+    expect(texts).toEqual(['Top', 'Bravo! later', 'In the callout', 'End']);
+  }
+});
+
+test('a block dropped where it was keeps the words that somebody else is writing in it', async () => {
+  const { mover, writer, deliver } = twoWindows('Top\n\nBravo\n\nEnd\n');
+  writer.editor.commands.insertContentAt(textPosition(writer.editor, 'Bravo') + 5, ' later');
+
+  dragBlock(mover.editor, 'Bravo', 'the top');
+  deliver();
+
+  expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([
+    'Top\n\nBravo later\n\nEnd\n',
+    'Top\n\nBravo later\n\nEnd\n',
+  ]);
 });

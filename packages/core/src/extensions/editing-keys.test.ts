@@ -131,6 +131,12 @@ describe('Backspace and Delete in a list', () => {
       becomes: '- top\n  - child\n\n    ```\n    fence^next\n    ```\n',
     },
     {
+      name: 'Backspace moves a line into the quote that ends the list above it',
+      page: '- top\n\n  > said\n\n^next',
+      keys: '{Backspace}',
+      becomes: '- top\n\n  > said\n  >\n  > ^next\n',
+    },
+    {
       name: 'Backspace keeps the second paragraph of the item it joins',
       page: '- top\n  - child\n- ^next\n\n  second para',
       keys: '{Backspace}',

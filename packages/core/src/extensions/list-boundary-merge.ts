@@ -114,6 +114,12 @@ function emptyLineAtCursor(state: EditorState): Range | null {
   return next?.$from.parent.content.size ? line : null;
 }
 
+function endOfWordsAbove($block: ResolvedPos): number {
+  let index = $block.index() - 1;
+  while (!$block.parent.child(index).isTextblock) index -= 1;
+  return $block.posAtIndex(index + 1) - 1;
+}
+
 function goBackToItemEndingInBlock(state: EditorState): Transaction | null {
   const $cursor = cursorOf(state);
   if ($cursor?.parentOffset !== 0) return null;
@@ -131,9 +137,10 @@ function goBackToItemEndingInBlock(state: EditorState): Transaction | null {
   if (!above || above.isTextblock || above.type.name === 'blockquote') return null;
   const { tr } = state;
   const block = end - above.nodeSize;
-  if (isEmptyLine) tr.delete($cursor.before(depth), $cursor.after(depth));
-  const label = isEmptyLine ? Selection.findFrom(tr.doc.resolve(block), -1, true) : null;
-  return tr.setSelection(label ?? NodeSelection.create(tr.doc, block)).scrollIntoView();
+  if (!isEmptyLine) return tr.setSelection(NodeSelection.create(tr.doc, block)).scrollIntoView();
+  tr.delete($cursor.before(depth), $cursor.after(depth));
+  const wordsOfItem = TextSelection.create(tr.doc, endOfWordsAbove(tr.doc.resolve(block)));
+  return tr.setSelection(wordsOfItem).scrollIntoView();
 }
 
 function takeBackInputRule(editor: Editor): boolean {

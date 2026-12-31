@@ -299,6 +299,20 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '1. Pacx\n\n   | A | B |\n   | --- | --- |\n   | cell | last |\n',
   },
   {
+    name: 'Backspace takes back a new item below a table and a picture, and goes back to the label',
+    page: '- Pack\n\n  | A | B |\n  | --- | --- |\n  | cell | last |\n\n  ![Tent](tent.png)\n',
+    caretBefore: 'Pack',
+    keys: '{End}{Enter}{Backspace}x',
+    becomes: '- Packx\n\n  | A | B |\n  | --- | --- |\n  | cell | last |\n\n  ![Tent](tent.png)\n',
+  },
+  {
+    name: 'a second Backspace in front of words below a list deletes the callout that ends the list',
+    page: '- Pack\n\n  > [!NOTE]\n  > Dry it\n\nBehind\n',
+    caretBefore: 'Behind',
+    keys: '{Backspace}{Backspace}',
+    becomes: '- Pack\n\nBehind\n',
+  },
+  {
     name: 'Backspace in front of words below a list leaves them and the callout that ends the list',
     page: '- Pack\n  - Tent\n\n    > [!NOTE]\n    > Dry it\n\nBehind\n',
     caretBefore: 'Behind',
