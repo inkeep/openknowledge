@@ -29,6 +29,7 @@ import {
 } from '@/components/file-tree-icon-sprite';
 import {
   cancelClickOnAnotherRow,
+  keepSearchOpenForMenu,
   noteFileTreeKey,
   noteFileTreePress,
 } from '@/components/file-tree-press';
@@ -498,7 +499,12 @@ export function ShellBrainTree<Row>({
     : rowsHeight;
 
   return (
-    <div ref={host} data-slot="shell-project-tree" className="flex flex-col">
+    <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- a right-click keeps the search field focused; the menu key works from there.
+      ref={host}
+      data-slot="shell-project-tree"
+      className="flex flex-col"
+      onMouseDown={(event) => keepSearchOpenForMenu(event, model)}
+    >
       <PierreFileTree
         model={model}
         className="h-(--ok-brain-tree-height)"

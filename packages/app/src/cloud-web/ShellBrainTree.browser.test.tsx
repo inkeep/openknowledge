@@ -390,6 +390,21 @@ test('a Find with no matches shows no brains under No brains match, to sight or 
     .not.toBeInTheDocument();
 });
 
+test('a right-click on "No brains match" keeps the Find open and opens no menu of a brain it hides', async () => {
+  await showNumberedBrains();
+  await openFindABrain();
+  await userEvent.keyboard('zzz');
+  const status = page.getByText('No brains match');
+  await expect.element(status).toBeVisible();
+
+  await status.click({ button: 'right' });
+
+  await expect
+    .element(page.getByRole('textbox', { name: 'Find a brain', exact: true }))
+    .toHaveValue('zzz');
+  expect(page.getByRole('menu').elements()).toEqual([]);
+});
+
 test('after a Find with no matches, Find stays focused and editing the query brings the brains back', async () => {
   await showNumberedBrains();
   await openFindABrain();

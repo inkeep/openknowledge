@@ -66,6 +66,14 @@ export function noteFileTreeKey(event: ReactKeyboardEvent, identityOf = byPath):
   if (key === ' ' && !event.repeat) hold(event, KEYBOARD, identityOf, ['keyup', 'blur']);
 }
 
+export function keepSearchOpenForMenu(
+  event: ReactMouseEvent,
+  model: { isSearchOpen: () => boolean },
+): void {
+  const opensMenu = event.button === 2 || (event.ctrlKey && /Mac/.test(navigator.platform));
+  if (opensMenu && model.isSearchOpen()) event.preventDefault();
+}
+
 // UPSTREAM(@pierre/trees@1.0.0-beta.4): a row's button is reused for another path during a press; 1.2.0 cancels that click by path, not by brain id.
 export function cancelClickOnAnotherRow(event: ReactMouseEvent, identityOf = byPath): boolean {
   const press = presses.get(event.currentTarget);

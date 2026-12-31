@@ -589,6 +589,55 @@ test('a file search with no match says so right below the search box and shows n
   }
 });
 
+const BESIDE_THE_RESULTS = [
+  {
+    place: 'on "No files match"',
+    query: 'needlezzz',
+    press: (button: 'left' | 'right') =>
+      page.getByRole('status').filter({ hasText: 'No files match' }).click({ button }),
+  },
+  {
+    place: 'below the one result',
+    query: 'Plan-00',
+    press: async (button: 'left' | 'right') => {
+      const scroller = await treeScroller();
+      const { top } = scroller.getBoundingClientRect();
+      const result = treeRow('Plan-00.md').element().getBoundingClientRect();
+      const position = { x: 40, y: result.bottom + result.height / 2 - top };
+      await userEvent.click(scroller, { button, position });
+    },
+  },
+];
+
+async function searchFiles(query: string) {
+  await openTreeWindow(numbered('Plan', 6));
+  await expect.element(treeRow('Plan-05.md')).toBeVisible();
+  await page.getByRole('button', { name: 'Search files', exact: true }).click();
+  await eventually(focusedInTree).toBe('Search files');
+  await userEvent.keyboard(query);
+  await expect.element(treeRow('Plan-05.md')).not.toBeInTheDocument();
+}
+
+test.each(BESIDE_THE_RESULTS)(
+  'a right-click $place opens the menu of Files, not of a file the search hides',
+  async ({ query, press }) => {
+    await searchFiles(query);
+
+    await press('right');
+
+    await expect.element(page.getByRole('menuitem', { name: 'New file' })).toBeVisible();
+    expect(page.getByRole('menuitem', { name: 'Rename' }).elements()).toEqual([]);
+  },
+);
+
+test.each(BESIDE_THE_RESULTS)('a left-click $place ends the search', async ({ query, press }) => {
+  await searchFiles(query);
+
+  await press('left');
+
+  await expect.element(treeRow('Plan-05.md')).toBeVisible();
+});
+
 const SHORT_WINDOW = { width: 1600, height: 480 };
 
 function hidingUntilListed(path: string) {

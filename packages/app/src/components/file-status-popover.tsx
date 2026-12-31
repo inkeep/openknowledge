@@ -44,7 +44,7 @@ export function FileStatusPopover({
   rows,
   children,
   ...props
-}: Pick<ComponentProps<'div'>, 'children' | 'ref' | 'className'> & {
+}: Pick<ComponentProps<'div'>, 'children' | 'ref' | 'className' | 'onMouseDown'> & {
   rows: ReadonlyMap<string, FileRowStatus>;
 }) {
   const titleId = useId();

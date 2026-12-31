@@ -169,6 +169,7 @@ import {
 } from '@/components/file-tree-pending-uploads';
 import {
   cancelClickOnAnotherRow,
+  keepSearchOpenForMenu,
   noteFileTreeKey,
   noteFileTreePress,
 } from '@/components/file-tree-press';
@@ -5925,6 +5926,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       {renameHint && <FileTreeRenameHint hint={renameHint} />}
       <FileStatusPopover
         rows={rowStatuses}
+        onMouseDown={(event) => keepSearchOpenForMenu(event, model)}
         ref={(host) => {
           fileTreeHostRef.current = host;
           if (host === null) return;
