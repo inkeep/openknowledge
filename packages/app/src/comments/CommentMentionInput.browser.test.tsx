@@ -281,6 +281,15 @@ test.each<[string, string, () => unknown, string]>([
     'See the [plan](https://example.com) now',
   ],
   [
+    'typed without a space after a pasted address stay outside it',
+    '',
+    async () => {
+      pasteText('https://maps.example');
+      await userEvent.keyboard('地図');
+    },
+    '<https://maps.example>地図',
+  ],
+  [
     'typed behind an address that became a link by itself join it',
     '',
     () => userEvent.keyboard('https://example.com {ArrowLeft}/docs'),

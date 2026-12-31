@@ -1339,6 +1339,294 @@ describe('the end of a link is closed', () => {
     expect(saved(editor)).toBe(`${PAGE}${typed}\n`);
   });
 
+  test.each([
+    ['https://maps.example', '地図'],
+    ['https://maps.example/atlas', '，打开'],
+    ['https://maps.example/atlas', '。'],
+    ['https://maps.example/a_b', '」'],
+    ['https://maps.example/atlas', '）'],
+    ['https://maps.example/atlas', '지도'],
+    ['https://maps.example/?q=', '東京'],
+    ['https://maps.example/atlas', 'ไทย'],
+    ['https://maps.example/東京', 'です'],
+  ])(
+    'text starting with no space after a pasted %s stays outside the address: %s',
+    async (url, suffix) => {
+      const { editor } = openPage('参照');
+      pastePlain(editor, url);
+
+      await type(suffix);
+
+      const reopened = openPage(saved(editor)).editor;
+      for (const view of [editor, reopened]) {
+        expect(shown(view)).toEqual([
+          '参照',
+          expect.objectContaining({ text: url, href: url }),
+          suffix,
+        ]);
+      }
+    },
+  );
+
+  test.each([
+    [GUIDE, 'に'],
+    [`<${GUIDE}>`, 'に'],
+    [GUIDE, 'ni'],
+  ])(
+    'a word composed after %s from %s stays outside, even after a space',
+    async (source, start) => {
+      const { editor } = openPage(source);
+
+      await compose(start, '日本');
+      await type(' next');
+
+      const file = saved(editor);
+      const expected = [expect.objectContaining({ text: GUIDE, href: GUIDE }), '日本 next'];
+      expect([shown(editor), shown(openPage(file).editor)]).toEqual([expected, expected]);
+    },
+  );
+
+  test('a word composed with a space between its sounds stays outside the address', async () => {
+    const { editor } = openPage(GUIDE);
+
+    await compose('d', 'da', 'da k', 'da ka', 'da kai', '打开');
+    await type(' next');
+
+    const file = saved(editor);
+    const expected = [expect.objectContaining({ text: GUIDE, href: GUIDE }), '打开 next'];
+    expect([shown(editor), shown(openPage(file).editor)]).toEqual([expected, expected]);
+  });
+
+  test('a word that the input method selects while it converts it stays outside the address', async () => {
+    const { editor } = openPage(GUIDE);
+
+    for (const text of ['ni', '你']) {
+      const all = { selectionStart: 0, selectionEnd: text.length };
+      await cdp().send('Input.imeSetComposition', { text, ...all });
+    }
+    await handOver('你');
+    await type('好');
+
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: GUIDE, href: GUIDE }), '你好']);
+  });
+
+  test.each<[string, string, (editor: Editor) => unknown]>([
+    ['typed', ',', () => type(',日本')],
+    ['typed', '.', () => type('.日本')],
+    ['pasted', ')', (editor) => pastePlain(editor, ')日本')],
+  ])('words %s behind a "%s" stay outside the address after a space', async (_how, mark, write) => {
+    const { editor } = openPage('');
+    pastePlain(editor, GUIDE);
+
+    await write(editor);
+    await type(' next');
+
+    const file = saved(editor);
+    const expected = [expect.objectContaining({ text: GUIDE, href: GUIDE }), `${mark}日本 next`];
+    expect([shown(editor), shown(openPage(file).editor)]).toEqual([expected, expected]);
+  });
+
+  describe('an address that ends in Japanese', () => {
+    const OSAKA = 'https://maps.example/大阪';
+    const OTSU = 'https://maps.example/大津';
+
+    test.each<[string, string, () => Promise<void>]>([
+      ['typed', OSAKA, () => press('{Backspace}津')],
+      ['composed', OSAKA, () => press('{Backspace}').then(() => compose('tsu', 'つ', '津'))],
+      ['typed after Delete', OSAKA, () => press('{ArrowLeft}{Delete}津')],
+      [
+        'composed in angle brackets',
+        `<${OSAKA}>`,
+        () => press('{Backspace}').then(() => compose('つ', '津')),
+      ],
+    ])('keeps its last letter when that is put right: %s', async (_how, source, correct) => {
+      const { editor } = openPage(source);
+
+      await correct();
+      await type(' next');
+
+      const file = saved(editor);
+      const expected = [expect.objectContaining({ text: OTSU, href: OTSU }), ' next'];
+      expect([shown(editor), shown(openPage(file).editor)]).toEqual([expected, expected]);
+    });
+
+    test('keeps its last letter when another is composed over it', async () => {
+      const { editor } = openPage(OSAKA);
+
+      await press('{Shift>}{ArrowLeft}{/Shift}');
+      await compose('津');
+
+      expect(shown(editor)).toEqual([expect.objectContaining({ text: OTSU, href: OTSU })]);
+    });
+
+    test.each<[string, string, () => Promise<void>, string]>([
+      ['typed', OSAKA, () => press('{Backspace}津市'), 'https://maps.example/大津市'],
+      [
+        'typed behind an underscore',
+        'https://maps.example/a_阪',
+        () => press('{Backspace}津'),
+        'https://maps.example/a_津',
+      ],
+      [
+        'typed behind a colon',
+        'https://maps.example/Category:東京',
+        () => press('{Backspace}{Backspace}大阪'),
+        'https://maps.example/Category:大阪',
+      ],
+      [
+        'composed after a slash',
+        'https://maps.example/wiki/To',
+        () => press('{Backspace}{Backspace}').then(() => compose('t', 'と', '東京')),
+        'https://maps.example/wiki/東京',
+      ],
+      [
+        'composed with a space between its sounds',
+        'https://maps.example/wiki/To',
+        () => press('{Backspace}{Backspace}').then(() => compose('da', 'da k', 'da kai', '打开')),
+        'https://maps.example/wiki/打开',
+      ],
+      [
+        'typed behind a dot',
+        'https://maps.中国',
+        () => press('{Backspace}{Backspace}香港'),
+        'https://maps.香港',
+      ],
+      [
+        'typed after a slip',
+        'https://maps.example/東京x',
+        () => press('{Backspace}駅'),
+        'https://maps.example/東京駅',
+      ],
+      [
+        'typed behind a question mark',
+        '<https://maps.example/?東>',
+        () => press('{Backspace}津'),
+        'https://maps.example/?津',
+      ],
+    ])(
+      'takes in all of the word %s in place of its last letters',
+      async (_how, source, correct, url) => {
+        const { editor } = openPage(source);
+
+        await correct();
+        await type(' next');
+
+        const file = saved(editor);
+        const expected = [expect.objectContaining({ text: url, href: url }), ' next'];
+        expect([shown(editor), shown(openPage(file).editor)]).toEqual([expected, expected]);
+      },
+    );
+
+    test.each<[string, () => Promise<void>]>([
+      ['typed', () => type('東京都')],
+      ['composed', () => compose('t', 'と', '東京都')],
+      ['composed without Latin letters', () => compose('と', 'とう', '東京都')],
+    ])('takes in what is %s over its last word', async (_how, write) => {
+      const { editor } = openPage('https://maps.example/city');
+      select(editor, 'city');
+
+      await write();
+
+      const url = 'https://maps.example/東京都';
+      expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url })]);
+    });
+
+    test('takes no words that follow after a number in it is put right', async () => {
+      const { editor } = openPage('https://maps.example/1');
+      select(editor, '1');
+
+      await type('2です。');
+
+      const url = 'https://maps.example/2';
+      expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url }), 'です。']);
+    });
+
+    test('leaves the address in front of it alone when it is deleted whole', async () => {
+      const { editor } = openPage(`<${GUIDE}>[東京](https://maps.example/tokyo)`);
+      select(editor, '東京');
+
+      await press('{Backspace}');
+      await compose('大阪');
+
+      expect(shown(editor)).toEqual([
+        expect.objectContaining({ text: GUIDE, href: GUIDE }),
+        '大阪',
+      ]);
+    });
+
+    test('leaves the address in front of a label alone when text is pasted into the label', async () => {
+      const { editor } = openPage(`<${GUIDE}>[東京](https://maps.example/tokyo)`);
+      select(editor, '東');
+
+      await press('{Backspace}');
+      pastePlain(editor, '北');
+
+      expect(shown(editor)[0]).toEqual(expect.objectContaining({ text: GUIDE, href: GUIDE }));
+    });
+
+    test('takes no words that follow after other letters are deleted', async () => {
+      const { editor } = openPage(`${GUIDE}/`);
+
+      await press('{Backspace}');
+      await compose('に', '日本');
+
+      expect(shown(editor)).toEqual([
+        expect.objectContaining({ text: GUIDE, href: GUIDE }),
+        '日本',
+      ]);
+    });
+  });
+
+  test('a rare character begins the words behind an address as any other does', async () => {
+    const { editor } = openPage(GUIDE);
+
+    await cdp().send('Input.insertText', { text: '𠮷野家' });
+
+    expect(shown(editor)).toEqual([
+      expect.objectContaining({ text: GUIDE, href: GUIDE }),
+      '𠮷野家',
+    ]);
+  });
+
+  test('an address written by hand with Japanese in it is linked whole', async () => {
+    const { editor } = openPage('');
+
+    await type('https://maps.example/');
+    await compose('t', '東京');
+    await type(' next');
+
+    const url = 'https://maps.example/東京';
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url }), ' next']);
+  });
+
+  test('a pasted path with Japanese in it goes on an address whole', () => {
+    const { editor } = openPage('https://maps.example');
+
+    pastePlain(editor, '/東京/map');
+
+    const url = 'https://maps.example/東京/map';
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url })]);
+  });
+
+  test('a path with Japanese in it joins an address whole when the space between them goes', async () => {
+    const { editor } = openPage('https://maps.example/ wiki/東京');
+    editor.commands.setTextSelection(1 + 'https://maps.example/ '.length);
+
+    await press('{Backspace}');
+
+    const url = 'https://maps.example/wiki/東京';
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url })]);
+  });
+
+  test('a Catalan middle dot does not end an address', async () => {
+    const { editor } = openPage('https://maps.example/col');
+
+    await type('·legi ');
+
+    const url = 'https://maps.example/col·legi';
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url }), ' ']);
+  });
+
   test('words behind it, after someone else changed the line', async () => {
     const { editor, page } = openPage(PAGE);
 
@@ -2640,6 +2928,16 @@ describe('the end of a link is closed', () => {
     await press('{Backspace}');
 
     expect(shown(editor)).toEqual(shows);
+  });
+
+  test('deleting a space before Japanese keeps the word outside the address', async () => {
+    const { editor } = openPage(`${GUIDE} です`);
+    editor.commands.setTextSelection(1 + GUIDE.length);
+
+    await press('{Delete}');
+
+    const expected = [expect.objectContaining({ text: GUIDE, href: GUIDE }), 'です'];
+    expect([shown(editor), shown(openPage(saved(editor)).editor)]).toEqual([expected, expected]);
   });
 
   test('a word joins a bare address without the space between them until the space returns', async () => {

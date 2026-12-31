@@ -19,12 +19,21 @@ import { dispatchAsOwnUndoStep } from './undo-isolation';
 
 const WHITESPACE_CLASS = '\\u0000-\\u0020\\u00A0\\u1680\\u180E\\u2000-\\u2029\\u205F\\u3000';
 export const WHITESPACE = new RegExp(`[${WHITESPACE_CLASS}]`);
+export const WRITTEN_WITHOUT_SPACES =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}、-〿・ー！-／：-＠［-｀｛-･]/u;
+const ENDS_A_CLAUSE = /^[!"'),.;\]}]*$/;
 const TRAILING_WHITESPACE = new RegExp(`[${WHITESPACE_CLASS}]$`);
 
 const LINK_MARK = 'link';
 const GFM_AUTOLINK_STYLE: LinkStyle = 'gfm-autolink';
 
 export const PREVENT_AUTOLINK_META = 'preventAutolink';
+
+export function restOfAddress(behind: string): string {
+  const [rest] = behind.split(WHITESPACE, 1);
+  const [lead, ...words] = rest.split(WRITTEN_WITHOUT_SPACES);
+  return words.length > 0 && ENDS_A_CLAUSE.test(lead) ? '' : rest;
+}
 
 const gfmAutolinkPluginKey = new PluginKey('gfmAutolink');
 
@@ -124,7 +133,10 @@ function gfmAutolinkPlugin(): Plugin {
       if (view.state.doc.textBetween(from, to) !== text) continue;
       const isLinked = getMarksBetween(from, to, view.state.doc).some(
         ({ mark, to: linkEnd }) =>
-          mark.type === markType && (mark.attrs.linkStyle !== GFM_AUTOLINK_STYLE || linkEnd >= to),
+          mark.type === markType &&
+          (mark.attrs.linkStyle !== GFM_AUTOLINK_STYLE ||
+            linkEnd >= to ||
+            restOfAddress(text.slice(linkEnd - from)) === ''),
       );
       if (isLinked) continue;
       if (rangeHasCodeMark(view.state, from, to)) continue;

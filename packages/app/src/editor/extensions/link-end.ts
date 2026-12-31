@@ -13,7 +13,7 @@ import {
 import { RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/anchored-range';
-import { WHITESPACE } from '../gfm-autolink-plugin';
+import { restOfAddress, WHITESPACE, WRITTEN_WITHOUT_SPACES } from '../gfm-autolink-plugin';
 import { detectGfmLinkToken } from '../gfm-link-detector';
 import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
 
@@ -38,6 +38,7 @@ const CUT_OFF_A_BARE_ADDRESS = /[*_~]$/;
 const NOT_IN_AN_EMAIL_ADDRESS = /[^\p{L}\w.+@-]/u;
 const NOT_IN_THE_HEAD_OF_A_WEB_ADDRESS = /(?<!https?:?\/?)[^\p{L}\w.-]/iu;
 const LETTERS = /^[\p{L}\p{M}\p{N}'’]+$/u;
+const ENDS_IN_A_SIGN = /[^\p{L}\p{M}\p{N}]$/u;
 const LEADING_OUT = /^(?:Arrow|End$)/;
 const SIDES = ['nodeBefore', 'nodeAfter'] as const;
 
@@ -76,10 +77,10 @@ function linksTouching(doc: PmNode, { from, to }: Range): LinkRun[] {
   return [...runs.values()];
 }
 
-function linkOfWords(doc: PmNode, { from, to }: Range): Mark | undefined {
+function linkOfWords(doc: PmNode, { from, to }: Range): LinkRun | undefined {
   const run = linksTouching(doc, { from, to }).find((link) => link.from <= from && from < link.to);
   const beyond = run && run.to < to ? doc.textBetween(run.to, to) : '';
-  return beyond.trim() === '' ? run?.link : undefined;
+  return beyond.trim() === '' ? run : undefined;
 }
 
 function isAddress({ link, words }: LinkRun): boolean {
@@ -261,7 +262,7 @@ function extendAddresses(tr: Transaction): void {
     if (linkStyle !== BARE_ADDRESS && linkStyle !== bareStyle(href)) continue;
     const formats = run.link.removeFromSet(withoutThreads(nodeBefore));
     if (markIn(formats, 'code')) continue;
-    const [behind] = textBehind(tr.doc, end, formats).split(WHITESPACE, 1);
+    const behind = restOfAddress(textBehind(tr.doc, end, formats));
     const address = detectGfmLinkToken(run.words + behind);
     const added = address?.text.slice(run.words.length);
     if (!address || !added || address.href !== href + added) continue;
@@ -274,17 +275,23 @@ function followAddresses(
   tr: Transaction,
   { from, to }: Range,
   typed: string,
+  isPutRight: boolean,
   addresses: readonly LinkRun[],
 ): void {
   for (const run of linksTouching(tr.doc, { from, to })) {
     const { link } = run;
     if (!addresses.some((address) => address.link.eq(link))) continue;
     const upTo = (end: number) => tr.doc.textBetween(run.from, end, ' ', ' ');
-    const typedOn = from < run.to ? 0 : typed.split(WHITESPACE, 1)[0].length;
     const before = detectGfmLinkToken(upTo(from));
-    const grows = typedOn > 0 && (before?.text.length ?? 0) <= run.words.length;
-    const words = upTo(grows ? from + typedOn : run.to);
-    if (addresses.some((address) => address.words === words)) continue;
+    const behind = upTo(from).slice(before?.text.length);
+    const typedOn = isPutRight
+      ? typed.split(WHITESPACE, 1)[0]
+      : restOfAddress(behind + typed).slice(behind.length);
+    const grows = from >= run.to && typedOn && (before?.text.length ?? 0) <= run.words.length;
+    const endsInComposedWord =
+      before && to === run.to && tr.getMeta('composition') !== undefined && typedOn !== typed;
+    const words = upTo(grows || endsInComposedWord ? from + typedOn.length : run.to);
+    if (run.words === words && addresses.some((address) => address.words === words)) continue;
     const address = detectGfmLinkToken(words.split(WHITESPACE, 1)[0]);
     const href: string = address?.href ?? link.attrs.href;
     let linkStyle: LinkStyle = link.attrs.linkStyle;
@@ -303,27 +310,37 @@ function linkBeside({ selection }: Pick<Transaction, 'selection'>, side: OpenEnd
   return selection.empty ? markIn(selection.$from[side]?.marks, 'link') : undefined;
 }
 
-function settleLinks({ state }: Editor, tr: Transaction, isTyped: boolean): void {
+interface Writing {
+  isTyping: boolean;
+  composesOver: boolean;
+}
+
+function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writing>): void {
   const open = openEndKey.getState(state);
   const openLink = open ? linkBeside(state, open.side) : undefined;
+  const isComposing = tr.getMeta('composition') !== undefined;
+  const isTyped = writing.isTyping;
   const last = tr.steps.findLastIndex((step) => step instanceof ReplaceStep);
   for (const [index, step] of [...tr.steps].entries()) {
     if (!(step instanceof ReplaceStep || step instanceof RemoveMarkStep)) continue;
     const doc = tr.docs[index];
     const from = tr.mapping.slice(index + 1).map(step.from, -1);
     const to = tr.mapping.slice(index).map(step.to);
-    const addresses = linksTouching(doc, step).filter(
-      (run) => isAddress(run) && !(run.link.attrs.linkStyle === 'inline' && openLink?.eq(run.link)),
-    );
+    const addresses = linksTouching(doc, step).filter((run) => {
+      const { href, linkStyle } = run.link.attrs;
+      const isLabel = linkStyle === 'inline' && bareStyle(href) !== linkStyle;
+      return isAddress(run) && !(isLabel && openLink?.eq(run.link));
+    });
     const written = step instanceof ReplaceStep ? step.slice.content : null;
     const text =
       written?.childCount === 1 && written.firstChild?.isText ? written.firstChild : null;
     const typed = text?.text ?? '';
     const isLinked = markIn(text?.marks, 'link') !== undefined;
     const isReplacing = step.from < step.to;
-    const isWord = tr.getMeta('composition') !== undefined || LETTERS.test(typed);
+    const isWord = isComposing || LETTERS.test(typed);
     const goesOn = isTyped && (isWord || open?.goesOnWith === 'words');
-    const opened = isReplacing ? linkOfWords(doc, step) : markIn(state.storedMarks, 'link');
+    const changed = isReplacing ? linkOfWords(doc, step) : undefined;
+    const opened = isReplacing ? changed?.link : markIn(state.storedMarks, 'link');
     const link = opened ?? (goesOn ? openLink : undefined);
     if (text && !isLinked) {
       const isInserted = !state.storedMarks && !tr.getMeta('paste');
@@ -334,12 +351,29 @@ function settleLinks({ state }: Editor, tr: Transaction, isTyped: boolean): void
     const typedOn = isLinked || markIn(text?.marks, 'code') ? '' : typed;
     const isAtCaret = index === last && tr.selection.empty && to === tr.selection.from;
     const belongsBehind = isAtCaret && linkWordAt(tr, to, addresses);
-    followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, addresses);
+    const isLastPart = changed && changed.from < step.from;
+    const gone = isLastPart ? doc.textBetween(step.from, step.to, ' ', ' ') : '';
+    const left = isLastPart ? doc.textBetween(changed.from, step.from, ' ', ' ') : '';
+    const isCutBack =
+      typed === '' && (WRITTEN_WITHOUT_SPACES.test(left + gone) || ENDS_IN_A_SIGN.test(left));
+    const isPutRight =
+      isCutBack ||
+      WRITTEN_WITHOUT_SPACES.test(gone) ||
+      (isComposing && writing.composesOver && gone !== '') ||
+      (open?.side === 'nodeBefore' && typed + gone !== '');
+    followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, isPutRight, addresses);
     const isHere = to === tr.selection.from && (written?.size === 0 || !isReplacing);
     if (!isTyped && !isHere) continue;
-    const side = link && SIDES.find((at) => linkBeside(tr, at)?.attrs.href === link.attrs.href);
+    const isGoingOn = isPutRight || WRITTEN_WITHOUT_SPACES.test(typedOn);
+    const side = SIDES.find((at) => {
+      const beside = linkBeside(tr, at);
+      if (!beside) return false;
+      return beside.attrs.href === link?.attrs.href || (isGoingOn && at === 'nodeBefore');
+    });
     const goesOnWith = open?.goesOnWith ?? (text ? 'words' : 'letters');
-    tr.setMeta(openEndKey, side ? { side, goesOnWith } : null);
+    const staysOpen = isCutBack || (isPutRight && isComposing);
+    if (side) tr.setMeta(openEndKey, { side, goesOnWith });
+    else tr.setMeta(openEndKey, staysOpen ? { side: 'nodeBefore', goesOnWith } : null);
   }
 }
 
@@ -351,10 +385,10 @@ function closeEnd({ state, dispatch }: EditorView): void {
   if (openEndKey.getState(state)) dispatch(leaveLinkAsWritten(state.tr));
 }
 
-export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
+export const LinkEnd = Extension.create<object, Writing>({
   name: 'linkEnd',
 
-  addStorage: () => ({ isTyping: false }),
+  addStorage: () => ({ isTyping: false, composesOver: false }),
 
   dispatchTransaction({ transaction, next }) {
     const { storedMarks } = transaction;
@@ -370,7 +404,7 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
         const kept = detectGfmLinkToken(split.head)?.text.length ?? 0;
         transaction.removeMark(split.from + kept, split.to, split.link);
       }
-      settleLinks(this.editor, transaction, this.storage.isTyping);
+      settleLinks(this.editor, transaction, this.storage);
       if (split) {
         const { to, words, head, link } = split;
         const from = to - words.length + head.length;
@@ -428,6 +462,7 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
             compositionstart(view) {
               const { doc, storedMarks, tr } = view.state;
               const caret = view.dom.ownerDocument.getSelection();
+              storage.composesOver = caret?.isCollapsed === false;
               if (storedMarks || !caret?.isCollapsed || !caret.focusNode) return false;
               const $caret = doc.resolve(view.posAtDOM(caret.focusNode, caret.focusOffset));
               // UPSTREAM(prosemirror-view@1.44.3): text composed with no text before it goes inside the marks behind the caret and takes a non-inclusive one off its words
