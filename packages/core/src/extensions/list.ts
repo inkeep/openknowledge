@@ -837,7 +837,10 @@ export const ListItemNode = Node.create<ListItemOptions>({
           .chain()
           .splitListItem(this.name, startsNewTask ? { checked: false } : {})
           .command(({ tr }) => {
-            if (opensLineAbove) tr.setNodeAttribute($from.before(-1), 'checked', false);
+            if (opensLineAbove) {
+              const { storedMarks } = tr;
+              tr.setNodeAttribute($from.before(-1), 'checked', false).setStoredMarks(storedMarks);
+            }
             const { $from: $now } = tr.selection;
             const leavesSublist = $now.depth < $from.depth && $now.depth >= 2;
             if (leavesSublist && isTask($now.node(-2).maybeChild($now.index(-2) - 1)))

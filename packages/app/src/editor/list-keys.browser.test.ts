@@ -120,6 +120,13 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- Kitchen\n  - [ ] Mugs\n- Tent\n',
   },
   {
+    name: 'two Enters in a task that is a note go on in the note',
+    page: '- [ ] %% Pay deposit %%\n',
+    caretBefore: ' deposit',
+    keys: '{Enter}{Enter}today',
+    becomes: '- [ ] %% Pay%%\n- [ ] \n- [ ] %%today deposit %%\n',
+  },
+  {
     name: 'Enter over the last word of a done task adds an open one',
     page: '- [x] Pay deposit today\n- [ ] Sign\n',
     caretBefore: ' today',
