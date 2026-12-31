@@ -7,6 +7,7 @@ import { afterEach, expect, onTestFinished } from 'vitest';
 import { page, server } from 'vitest/browser';
 import {
   brainDocumentSocket,
+  type ServedDocuments,
   servedDocuments,
 } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
 import {
@@ -47,6 +48,7 @@ export interface BrainWindowOptions {
   readonly documents: readonly string[];
   readonly items?: readonly StoredItem[];
   readonly documentText?: (path: string) => string;
+  readonly served?: ServedDocuments;
   readonly documentOpened?: Parameters<typeof brainDocumentSocket>[4];
   readonly address?: DocumentPath;
   readonly threads?: readonly ThreadInfo[];
@@ -150,7 +152,7 @@ export async function openBrainWindow(options: BrainWindowOptions) {
     [...options.documents.map((path) => documentItem(path)), ...(options.items ?? [])],
     seededText,
   );
-  const served = servedDocuments();
+  const served = options.served ?? servedDocuments();
   const brain = {
     agentThreads: threadServer !== undefined,
     files,

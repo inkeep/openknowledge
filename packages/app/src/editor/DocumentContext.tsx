@@ -84,6 +84,7 @@ import {
   hashFromFolderPath,
   hashFromSkillFile,
   hashFromSkillPreview,
+  hashNamesDocument,
   isSameHash,
   navigateToHash,
   pageNameFromHash,
@@ -1669,6 +1670,25 @@ export function DocumentProvider({
     syncedPageExtensionsRef.current = listing.pageExtensions;
   }
 
+  function movedTabOfOpeningLink(
+    remap: (tabId: string) => string | null,
+    remapped: EditorWorkspaceState,
+    route: string,
+  ): RemapTabOptions['activateTab'] | null {
+    const linked = openingTabIdRef.current;
+    const linkedPath = linked === null ? null : documentPathForTabId(linked);
+    if (
+      linked === null ||
+      linkedPath === null ||
+      linked === focusedPane(workspaceRef.current).activeTabId ||
+      !hashNamesDocument(route, linkedPath)
+    )
+      return null;
+    const tabId = remap(linked);
+    const pane = tabId === null || tabId === linked ? null : findPaneOwningTab(remapped, tabId);
+    return tabId === null || pane === null ? null : { paneId: pane.id, tabId };
+  }
+
   function commitTabRemap(
     remap: (tabId: string) => string | null,
     options: RemapTabOptions | undefined,
@@ -1713,8 +1733,11 @@ export function DocumentProvider({
       remap,
       preservePreview: options?.preservePreview,
     }).workspace;
-    const activateTab = options?.activateTab;
     const openRoute = options?.openRoute;
+    const linkedTab =
+      openRoute === undefined ? movedTabOfOpeningLink(remap, remappedWorkspace, route) : null;
+    if (linkedTab) openingTabIdRef.current = linkedTab.tabId;
+    const activateTab = options?.activateTab ?? linkedTab;
     let nextWorkspace = remappedWorkspace;
     if (openRoute !== undefined) {
       nextWorkspace = transitionEditorWorkspace(remappedWorkspace, {
@@ -1732,19 +1755,23 @@ export function DocumentProvider({
       }).workspace;
     }
     const nextFocusedTabId = focusedPane(nextWorkspace).activeTabId;
-    const hashWrite = remappedTabHashWrite(
-      routeWrite,
-      routeAddressedFocusedTab &&
-        (movedTabId === nextFocusedTabId ||
-          (routeWrite === 'replace-or-keep' && movedTabId === null)),
-    );
+    const hashWrite =
+      linkedTab !== null
+        ? 'replace'
+        : remappedTabHashWrite(
+            routeWrite,
+            routeAddressedFocusedTab &&
+              (movedTabId === nextFocusedTabId ||
+                (routeWrite === 'replace-or-keep' && movedTabId === null)),
+          );
     if (hashWrite === 'keep')
       commitWorkspace(nextWorkspace, false, 'push', options?.sidebarActivation);
     else
       recordAutomaticDocumentSelection(() =>
         commitWorkspace(
           nextWorkspace,
-          previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId,
+          linkedTab !== null ||
+            (previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId),
           hashWrite,
           options?.sidebarActivation,
         ),
