@@ -3,6 +3,7 @@ import { type ComponentType, createContext } from 'react';
 export interface PaletteSettingsProps {
   readonly query: string;
   readonly brainPages?: boolean;
+  readonly belowPage?: HTMLElement | null;
   readonly onChosen: () => void;
   readonly onCount: (count: number) => void;
 }

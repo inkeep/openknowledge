@@ -447,6 +447,19 @@ test('typing in: over an open brain picks another one, and then pages, tags and 
   await shownAt('/acme/wiki/~/Runbook.md');
 });
 
+test('taking the brain off a typed search leaves the marked row at the top', async () => {
+  const text = 'We asked support.';
+  await openAt('/acme/handbook/', [brain('Handbook', { 'Support.md': {}, 'Memo.md': { text } })]);
+  const { dialog, input, row, badge } = await openSearch('Workspace Command Palette');
+  await input.fill('support');
+  await expect.element(row('Search', 'Memo.md')).toBeVisible();
+
+  await badge('Handbook').click();
+  await expect.element(row('Handbook', 'Memo.md')).toBeInTheDocument();
+  const marked = dialog.getByRole('option', { selected: true });
+  await expect.poll(() => dialog.getByRole('option').elements().indexOf(marked.element())).toBe(0);
+});
+
 test('By tag over every brain counts a tag once, says when the list can be incomplete while a brain still searches, and names the brain of each page', async () => {
   const more = Array.from({ length: 2_000 }, (_, index) => `zz-${index}`);
   const crowded = brain('Archive', {

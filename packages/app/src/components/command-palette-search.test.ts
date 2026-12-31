@@ -29,6 +29,7 @@ import {
   documentEntryHash,
   EMPTY_QUERY_NAV_LIMIT,
   fetchBrainSearchEntries,
+  firstWordIn,
   isFoundByName,
   mentionPagesRequest,
   rankCommandQuery,
@@ -477,6 +478,32 @@ describe('rankRows', () => {
       ]);
     },
   );
+
+  test.each([
+    ['feedba', 'Send feedback', true],
+    ['send idea', 'Send feedback', true],
+    ['survey s', 'Send feedback', false],
+    ['end', 'Send feedback', false],
+    ['反馈', '发送反馈', true],
+  ])('finds the first word of "%s" in "%s": %s', (query, seen, isFound) => {
+    expect(firstWordIn(query)(seen)).toBe(isFound);
+  });
+
+  test('counts a word that stands beside a name as one that is seen', () => {
+    const brain = { label: 'Launch', keywords: ['Globex'], beside: 'Globex' };
+    expect(rankRows([brain], 'glob', (row) => row)).toMatchObject([{ isNamed: true }]);
+  });
+
+  test('of rows that match alike, the one with the first typed word in its name comes first', () => {
+    const commands = [
+      { label: 'Hide sidebar', keywords: ['toggle panel'] },
+      { label: 'Hide document panel', keywords: ['toggle'] },
+    ];
+    expect(rankRows(commands, 'panel toggle', (row) => row).map(({ row }) => row.label)).toEqual([
+      'Hide document panel',
+      'Hide sidebar',
+    ]);
+  });
 
   test('keeps every row in source order on an empty query', () => {
     expect(rankRows(rows, '', (row) => row).map(({ row }) => row.label)).toEqual(

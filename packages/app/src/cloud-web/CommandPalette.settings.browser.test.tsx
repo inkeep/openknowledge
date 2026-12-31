@@ -6,9 +6,10 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake, SettingsApiOperation } from '@/lib/data/settings-api.test-helper';
 import { systemChannelState } from '@/lib/system-channel-liveness';
+import { openCloudBrainWindow } from './cloud-brain-window.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
-import { ACME, GLOBEX, handbook } from './settings-search.test-helper';
+import { ACME, GLOBEX, HANDBOOK_ID, handbook } from './settings-search.test-helper';
 
 const SEARCH_NAME = /^Search(\s|$)/;
 
@@ -120,6 +121,42 @@ test('the palette offers no setting a brain page would not show the person', asy
   await expect.element(palette.getByRole('option', { name: /Workspace capacity/ })).toBeVisible();
   expect(palette.getByRole('option', { name: /Transfer to another workspace/ }).query()).toBeNull();
 });
+
+test.each([
+  { typed: 'leav', path: 'Leave requests.md', setting: /^Your workspaces/, first: 'the page' },
+  {
+    typed: 'rec',
+    path: 'Recipes.md',
+    setting: /^Record detailed diagnostics/,
+    first: 'the setting',
+  },
+  {
+    typed: 'trash',
+    path: 'Trash day.md',
+    setting: /^Deleted items.*› Trash/,
+    first: 'the setting',
+  },
+])(
+  'for "$typed", with the page $path in the brain, Enter goes to $first',
+  async ({ typed, path, setting, first }) => {
+    await openCloudBrainWindow({
+      brainId: HANDBOOK_ID,
+      name: 'Handbook',
+      alias: 'handbook',
+      pages: [path],
+    });
+    await page.getByRole('banner').getByRole('button', { name: SEARCH_NAME }).click();
+    const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+    await palette.getByRole('combobox').fill(typed);
+    const pageRow = palette.getByTestId(`command-palette-nav-file-${path}`);
+    const settingRow = palette.getByRole('option', { name: setting });
+    await expect.element(pageRow).toBeVisible();
+    await expect.element(settingRow).toBeVisible();
+    const leads = first === 'the page' ? pageRow : settingRow;
+    await expect.element(leads).toHaveAttribute('aria-selected', 'true');
+    expect(palette.getByRole('option').elements().indexOf(leads.element())).toBe(0);
+  },
+);
 
 test("Hide sidebar run from the palette hides the brain's files, and the palette then offers Show sidebar", async () => {
   const { palette } = await openPaletteInBrain('editor');

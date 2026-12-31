@@ -5,8 +5,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { SettingsIcon } from 'lucide-react';
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   COMMAND_RANK_LABEL_WORD_START,
+  firstWordIn,
   rankCommandQuery,
 } from '@/components/command-palette-search';
 import type { PaletteSettingsProps } from '@/components/palette-settings';
@@ -254,6 +256,7 @@ function usePaletteBackground(): PaletteBackground | null | undefined {
 function PaletteSettingsItems({
   query,
   brainPages: _brainPages,
+  belowPage,
   pages,
   gate,
   onChosen,
@@ -265,26 +268,35 @@ function PaletteSettingsItems({
   const { t } = useLingui();
   const layerLabel = useSettingsLayerLabel();
   const listing = isSettingsSearchQuery(query) && gate.background !== undefined;
+  const holdsFirstWord = firstWordIn(query);
   const items = listing
-    ? pages.flatMap((page) => {
-        const key = settingsSearchPageKey(page.section);
-        const label = t(page.section.label);
-        const named = rankCommandQuery(label, query) === COMMAND_RANK_LABEL_WORD_START;
-        const matches = (entry: SettingsSearchEntryId) =>
-          matchesSettingsSearch(query, settingsSearchEntry(entry), t);
-        return SETTINGS_SEARCH_RESULT_ENTRY_IDS.filter((entry) => {
-          if (settingsSearchPageKey(settingsSearchEntryPage(entry)) !== key) return false;
-          if (!OFFERED[entry](gate)) return false;
-          const heading = settingsSearchSectionHeading(entry);
-          return named || matches(entry) || (heading !== undefined && matches(heading));
-        }).map((entry) => ({
-          key: `${key}:${entry}`,
-          entry,
-          page,
-          level: layerLabel(page.section.layer),
-          label,
-        }));
-      })
+    ? pages
+        .flatMap((page) => {
+          const key = settingsSearchPageKey(page.section);
+          const label = t(page.section.label);
+          const level = layerLabel(page.section.layer);
+          const named = rankCommandQuery(label, query) === COMMAND_RANK_LABEL_WORD_START;
+          const matches = (entry: SettingsSearchEntryId) =>
+            matchesSettingsSearch(query, settingsSearchEntry(entry), t);
+          return SETTINGS_SEARCH_RESULT_ENTRY_IDS.filter((entry) => {
+            if (settingsSearchPageKey(settingsSearchEntryPage(entry)) !== key) return false;
+            if (!OFFERED[entry](gate)) return false;
+            const heading = settingsSearchSectionHeading(entry);
+            return named || matches(entry) || (heading !== undefined && matches(heading));
+          }).map((entry) => {
+            const name = t(settingsSearchEntry(entry).label);
+            return {
+              key: `${key}:${entry}`,
+              entry,
+              name,
+              page,
+              level,
+              label,
+              isNamed: holdsFirstWord(`${name} ${level} ${label}`),
+            };
+          });
+        })
+        .sort((a, b) => Number(b.isNamed) - Number(a.isNamed))
     : [];
   const count = items.length;
   useEffect(() => {
@@ -292,9 +304,9 @@ function PaletteSettingsItems({
     return () => onCount(0);
   }, [onCount, count]);
   if (count === 0) return null;
-  return (
+  const group = (
     <CommandGroup heading={t`Settings`}>
-      {items.map(({ key, entry, page, level, label }) => (
+      {items.map(({ key, entry, name, page, level, label }) => (
         <CommandItem
           key={key}
           value={`settings:${key}`}
@@ -304,7 +316,7 @@ function PaletteSettingsItems({
           }}
         >
           <SettingsIcon />
-          <span className="truncate">{t(settingsSearchEntry(entry).label)}</span>
+          <span className="truncate">{name}</span>
           <span className="ms-auto truncate text-muted-foreground text-xs">
             {t`${level} › ${label}`}
           </span>
@@ -312,6 +324,8 @@ function PaletteSettingsItems({
       ))}
     </CommandGroup>
   );
+  if (items[0]?.isNamed || belowPage === undefined) return group;
+  return belowPage && createPortal(group, belowPage);
 }
 
 function usePalettePages() {

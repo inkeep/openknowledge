@@ -531,21 +531,40 @@ export function rankCommandQuery(
   return rank;
 }
 
+export function firstWordIn(query: string): (seen: string) => boolean {
+  const [first] = normalize(query).split(/\s+/);
+  const match = nameWordMatcher(first);
+  return (seen) => ['whole', 'prefix'].includes(match({ name: seen, path: '' }) ?? '');
+}
+
 export function rankRows<T>(
   rows: readonly T[],
   query: string,
-  matchText: (row: T) => { label: string; keywords: readonly string[] },
-): { row: T; rank: number }[] {
+  matchText: (row: T) => { label: string; keywords: readonly string[]; beside?: string },
+): { row: T; rank: number; isNamed: boolean }[] {
   const typed = normalize(query).normalize('NFC');
+  const holdsFirstWord = firstWordIn(query);
   return rows
     .flatMap((row) => {
-      const { label, keywords } = matchText(row);
+      const { label, keywords, beside = '' } = matchText(row);
       const rank = rankCommandQuery(label, query, keywords);
       return rank === null
         ? []
-        : [{ row, rank, exact: normalize(label).normalize('NFC') === typed }];
+        : [
+            {
+              row,
+              rank,
+              exact: normalize(label).normalize('NFC') === typed,
+              isNamed: holdsFirstWord(`${label} ${beside}`),
+            },
+          ];
     })
-    .sort((a, b) => a.rank - b.rank || Number(b.exact) - Number(a.exact));
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        Number(b.isNamed) - Number(a.isNamed) ||
+        Number(b.exact) - Number(a.exact),
+    );
 }
 
 export function filterNames<T>(

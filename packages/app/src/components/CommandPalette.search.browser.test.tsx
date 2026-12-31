@@ -1140,6 +1140,84 @@ test('a label match in View leads a keyword-only match in an earlier group, and 
   await expect.element(input).toHaveAttribute('aria-activedescendant', hidden.element().id);
 });
 
+test.each([
+  { typed: 'surve', path: 'River survey.md', first: 'the page' },
+  { typed: 'end', path: 'Endings.md', first: 'the page' },
+  { typed: 'survey s', path: 'Survey summary.md', first: 'the page' },
+  { typed: 'surve', path: 'Walk.md', first: 'the command' },
+  { typed: 'feedba', path: 'Feedback.md', first: 'the command' },
+  { typed: 'send idea', path: 'Send ideas to Ann.md', first: 'the command' },
+])(
+  'for "$typed", with "Send feedback" and the page $path found, Enter goes to $first',
+  async ({ typed, path, first }) => {
+    listing = pageListDouble({ pages: new Set([path]) });
+    stubBrainSearch(() =>
+      Response.json({
+        items: [{ kind: 'document', path, title: path.slice(0, -3), snippet: `A ${typed}.` }],
+      }),
+    );
+    const dialog = await typeInPalette(typed);
+    const row = dialog.getByTestId(`command-palette-nav-file-${path}`);
+    const command = dialog.getByRole('option', { name: 'Send feedback' });
+    await expect.element(row).toBeVisible();
+    await expect.element(command).toBeVisible();
+    const leads = first === 'the page' ? row : command;
+    await expect.element(leads).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => dialog.getByRole('option').elements().indexOf(leads.element())).toBe(0);
+  },
+);
+
+test('pages found only by their text come in below a command that a hidden word found', async () => {
+  listing = pageListDouble({ pages: new Set(['River survey.md']) });
+  const answer = Promise.withResolvers<Response>();
+  onTestFinished(() => answer.resolve(Response.json({ items: [] })));
+  stubBrainSearch(() => answer.promise);
+  const dialog = await typeInPalette('surve');
+  const pages = dialog.getByTestId(/^command-palette-nav-file-/);
+  const command = dialog.getByRole('option', { name: 'Send feedback' });
+  const placeOf = (row: typeof command) =>
+    dialog.getByRole('option').elements().indexOf(row.element());
+  await expect.element(pages).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => placeOf(command)).toBe(1);
+
+  answer.resolve(
+    Response.json({
+      items: ['River survey', 'Memo', 'Diary'].map((title) => ({
+        kind: 'document',
+        path: `${title}.md`,
+        title,
+        snippet: 'The survey went out.',
+      })),
+    }),
+  );
+  await expect.element(pages).toHaveLength(3);
+  expect(placeOf(pages.first())).toBe(0);
+  expect(placeOf(command)).toBe(1);
+});
+
+test('a command keeps its place when a page of that name is found only after the rows stand, until the next letter', async () => {
+  const answer = Promise.withResolvers<Response>();
+  onTestFinished(() => answer.resolve(Response.json({ items: [] })));
+  const found = () =>
+    Response.json({
+      items: [{ kind: 'document', path: 'River survey.md', title: 'River survey' }],
+    });
+  stubBrainSearch((_call, query) => (query === 'surve' ? answer.promise : found()));
+  const dialog = await typeInPalette('surve');
+  const command = dialog.getByRole('option', { name: 'Send feedback' });
+  await expect.element(command).toHaveAttribute('aria-selected', 'true');
+
+  answer.resolve(found());
+  const row = dialog.getByTestId('command-palette-nav-file-River survey.md');
+  await expect.element(row).toBeVisible();
+  expect(dialog.getByRole('option').elements().indexOf(command.element())).toBe(0);
+  await expect.element(command).toHaveAttribute('aria-selected', 'true');
+
+  await userEvent.type(dialog.getByRole('combobox'), 'y');
+  await expect.element(row).toHaveAttribute('aria-selected', 'true');
+  expect(dialog.getByRole('option').elements().indexOf(row.element())).toBe(0);
+});
+
 test('running Show hidden files dispatches its command, and it and Escape return focus to the file row', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ items: [], skills: [], truncated: false }));
   const ran = vi.fn();

@@ -1266,6 +1266,7 @@ function CommandPaletteBody({
   const rankedSwitchBrains = rankRows(paletteBrainSwitch?.brains ?? [], deferredQuery, (row) => ({
     label: row.name,
     keywords: ['switch project', row.workspaceName ?? ''],
+    beside: row.workspaceName,
   })).slice(0, 10);
   const showSwitchBrains = !inExclusiveMode && rankedSwitchBrains.length > 0;
   const isEmbedded = useIsEmbedded();
@@ -1349,7 +1350,7 @@ function CommandPaletteBody({
         }),
         deferredQuery,
         ({ cmd, label }) => ({ label, keywords: cmd.keywords }),
-      ).map(({ row, rank }) => ({ ...row, rank }));
+      ).map(({ row, ...match }) => ({ ...row, ...match }));
   const hasVisibleFixedCommand = visibleFixedCommands.length > 0;
   const footerHintMode: OmnibarSearchHintMode =
     searchHintMode === 'empty' && (showSwitchBrains || hasVisibleFixedCommand || settingsShown)
@@ -1465,18 +1466,20 @@ function CommandPaletteBody({
     setRetryGeneration((generation) => generation + 1);
   });
 
-  const firstRank = (rows: readonly { rank: number }[]) =>
-    rows[0]?.rank ?? Number.POSITIVE_INFINITY;
+  const matchOf = (rows: readonly { rank: number; isNamed: boolean }[]) => ({
+    rank: rows[0]?.rank ?? Number.POSITIVE_INFINITY,
+    isNamed: rows.some(({ isNamed }) => isNamed),
+  });
   const commandGroupBlock = (group: PaletteCommandGroup) => ({
     key: group,
-    rank: firstRank(visibleFixedCommands.filter((row) => row.cmd.group === group)),
+    ...matchOf(visibleFixedCommands.filter((row) => row.cmd.group === group)),
     node: renderCommandGroup(group),
   });
   const rankedCommandBlocks = [
     commandGroupBlock('commands'),
     {
       key: 'open-with-ai',
-      rank: firstRank(rankedAgentTargets),
+      ...matchOf(rankedAgentTargets),
       node: showAgentGroup ? (
         <CommandGroup heading={t`Open with AI`}>
           {rankedAgentTargets.map(({ row: target }) => {
@@ -1523,7 +1526,7 @@ function CommandPaletteBody({
     commandGroupBlock('project'),
     {
       key: 'switch-projects',
-      rank: firstRank(rankedSwitchBrains),
+      ...matchOf(rankedSwitchBrains),
       node: showSwitchBrains ? (
         <CommandGroup heading={t`Switch brain`}>
           {rankedSwitchBrains.map(({ row }) => (
@@ -1554,7 +1557,7 @@ function CommandPaletteBody({
     },
     {
       key: 'recent-projects',
-      rank: firstRank(rankedBrains),
+      ...matchOf(rankedBrains),
       node:
         showBrainRecents && recentLanding !== undefined ? (
           <CommandGroup heading={t`Open recent brain`}>
@@ -1609,6 +1612,35 @@ function CommandPaletteBody({
     commandGroupBlock('terminal'),
     commandGroupBlock('app'),
   ].sort((a, b) => a.rank - b.rank);
+  const firstByName =
+    showNavigation && searchesShownBrain
+      ? visibleSearchResults.find((entry) => leadsByName(entry, trimmedDeferredQuery))
+      : undefined;
+  const [order, setOrder] = useState<{ key: string; pageLeads: boolean }>();
+  if (order?.key !== resetHighlightKey)
+    setOrder({ key: resetHighlightKey, pageLeads: firstByName !== undefined });
+  const leader = order?.pageLeads ? firstByName : undefined;
+  const otherSearchResults = visibleSearchResults.filter((entry) => entry !== leader);
+  const standsBelowPage = ({ isNamed }: { readonly isNamed: boolean }) =>
+    leader !== undefined && !isNamed;
+  const [belowPage, setBelowPage] = useState<HTMLElement | null>(null);
+  const searchGroup = (entries: readonly BrainSearchEntry[], className?: string) => (
+    <CommandGroup
+      heading={t`Search`}
+      className={className}
+      data-search-result={!isAnswerOutdated && searchStatus === 'success'}
+    >
+      {entries.map((entry) => (
+        <NavigationItem
+          key={makeOmnibarRecentKey(entry.kind, entry.path)}
+          entry={entry}
+          query={trimmedDeferredQuery}
+          waitForAnswer={isSearchPending && !leadsByName(entry, trimmedDeferredQuery)}
+          onSelect={() => navigateToEntry(entry, trimmedDeferredQuery)}
+        />
+      ))}
+    </CommandGroup>
+  );
 
   const inputPlaceholder = pickingBrain
     ? t`Find a brain`
@@ -1893,9 +1925,9 @@ function CommandPaletteBody({
           </CommandGroup>
         ) : null}
 
-        {rankedCommandBlocks.map((block) => (
-          <Fragment key={block.key}>{block.node}</Fragment>
-        ))}
+        {rankedCommandBlocks.map((block) =>
+          standsBelowPage(block) ? null : <Fragment key={block.key}>{block.node}</Fragment>,
+        )}
 
         {wantsBrainResults && brainSearch !== null && searchedBrains !== null ? (
           <CommandPaletteBrainResults
@@ -1924,6 +1956,7 @@ function CommandPaletteBody({
               <PaletteSettings
                 query={deferredQuery}
                 brainPages={searchesShownBrain || brainScope.kind !== 'brain'}
+                belowPage={leader ? belowPage : undefined}
                 onChosen={() => onOpenChange(false)}
                 onCount={setSettingsCount}
               />
@@ -1937,22 +1970,20 @@ function CommandPaletteBody({
               capNoticeSlot,
             )
           : null}
-        {showNavigation ? (
-          <CommandGroup
-            heading={t`Search`}
-            data-search-result={!isAnswerOutdated && searchStatus === 'success'}
-          >
-            {visibleSearchResults.map((entry) => (
-              <NavigationItem
-                key={makeOmnibarRecentKey(entry.kind, entry.path)}
-                entry={entry}
-                query={trimmedDeferredQuery}
-                waitForAnswer={isSearchPending && !leadsByName(entry, trimmedDeferredQuery)}
-                onSelect={() => navigateToEntry(entry, trimmedDeferredQuery)}
-              />
-            ))}
-          </CommandGroup>
-        ) : null}
+        {leader === undefined ? null : searchGroup([leader])}
+        <div role="presentation" className="peer/below *:pt-0">
+          {rankedCommandBlocks.filter(standsBelowPage).map((block) => (
+            <Fragment key={block.key}>{block.node}</Fragment>
+          ))}
+          <div ref={setBelowPage} role="presentation" className="*:pt-0" />
+        </div>
+        {showNavigation && otherSearchResults.length > 0
+          ? searchGroup(
+              otherSearchResults,
+              leader &&
+                'peer-not-has-[[role=group]]/below:-mt-1 peer-not-has-[[role=group]]/below:pt-0 peer-not-has-[[role=group]]/below:*:data-[slot=command-group-heading]:hidden',
+            )
+          : null}
       </CommandList>
 
       <div
