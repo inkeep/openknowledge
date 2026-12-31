@@ -354,6 +354,10 @@ function publicationKey(key: DocKey): string {
   return `${key.workspaceId}\u0000${key.docId}`;
 }
 
+function agreedBeside(file: Uint8Array): string {
+  return `agreed-beside:${sha256Bytes(file)}`;
+}
+
 export class CustodyStore {
   readonly #db: CustodyDatabase;
   readonly #borrowed: boolean;
@@ -903,9 +907,14 @@ export class CustodyStore {
   }
 
   #dropCreationCopy(receipt: RecoveryOperation): void {
+    const reason = `original-creation:${receipt.operationId}`;
+    this.#dropCopies(receipt.workspaceId, receipt.docId, reason);
+  }
+
+  #dropCopies(workspaceId: string, docId: string, reason: string): void {
     this.#prep(
       'DELETE FROM recovery_version WHERE workspace_id = ? AND doc_id = ? AND reason = ?',
-    ).run(receipt.workspaceId, receipt.docId, `original-creation:${receipt.operationId}`);
+    ).run(workspaceId, docId, reason);
   }
 
   recordRecoveryIncident(
@@ -1134,6 +1143,19 @@ export class CustodyStore {
       row.outcome,
       JSON.stringify(row.checkpointRefs),
     );
+  }
+
+  noteAgreedBytes(key: DocKey, relPath: string, file: Uint8Array, agreed: Uint8Array): void {
+    this.#dropCopies(key.workspaceId, key.docId, agreedBeside(file));
+    this.captureFile(key, relPath, agreed, agreedBeside(file));
+  }
+
+  readAgreedBytes(key: DocKey, file: Uint8Array): Uint8Array {
+    if (!file.includes(0)) return file;
+    const agreed = this.#prep(
+      'SELECT bytes FROM recovery_version WHERE workspace_id = ? AND doc_id = ? AND reason = ?',
+    ).get(key.workspaceId, key.docId, agreedBeside(file));
+    return agreed === undefined ? file : new Uint8Array(reqBytes(agreed.bytes));
   }
 
   captureFile(key: DocKey, relPath: string, bytes: Uint8Array, reason: string): void {

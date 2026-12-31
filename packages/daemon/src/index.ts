@@ -7,6 +7,7 @@ export {
   droppedOursLines,
   isSuspectEmptying,
   isSuspectLocalEmptying,
+  isZeroed,
   type LocalPushDecision,
   type QuarantineStatus,
 } from './apply-decision.ts';

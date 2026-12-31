@@ -6,6 +6,7 @@ import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
 import {
   CustodyStore,
   equalPublicationBytes,
+  isZeroed,
   type PublicationRecord,
   publicationArtifactPath,
   standsBesideAsAPage,
@@ -30,6 +31,7 @@ interface HiddenText {
   readonly bytes: Uint8Array;
   readonly startedFrom: Uint8Array;
   readonly mayBeUnfinished: boolean;
+  readonly zeroed: boolean;
 }
 
 const NO_SUCH_FILE = new Set(['ENOENT', 'ENAMETOOLONG', 'ELOOP']);
@@ -75,6 +77,7 @@ export function unreadHiddenText(
     startedFrom,
     mayBeUnfinished:
       Date.now() - Number(file.ctimeMs) < SLOWEST_WRITE_MS && endsBefore(bytes, startedFrom),
+    zeroed: isZeroed(bytes, [startedFrom], Number(file.mtimeMs)),
   };
 }
 
@@ -154,7 +157,8 @@ export function takeInHiddenText(
       : unreadHiddenText(root, publication, publication.relPath));
   if (hidden === undefined) return NO_HIDDEN_TEXT;
   if (hidden.mayBeUnfinished) return WAITS;
-  const [since, text, standing] = [hidden.startedFrom, hidden.bytes, base.baseBytes].map(decode);
+  const agreed = custody.readAgreedBytes(key, base.baseBytes);
+  const [since, text, standing] = [hidden.startedFrom, hidden.bytes, agreed].map(decode);
   if (since === undefined || text === undefined || standing === undefined) return WAITS;
   const headSeq = readLogHead(tx, docId, page.current_epoch);
   const attempt = `${createHash('sha256').update(hidden.bytes).digest('hex')}:${page.current_epoch}:${headSeq}`;
@@ -187,12 +191,13 @@ export function takeInHiddenText(
   const kind = lexicalDocClass(mapping.relPath);
   const joined = kind === 'excalidraw' ? undefined : joinLines(since, text, standing);
   const takeInJoinedOrAlone = (): LocalFileDecision => {
-    const together = joined === undefined ? undefined : takeIn(Buffer.from(joined), base.baseBytes);
+    const together = joined === undefined ? undefined : takeIn(Buffer.from(joined), agreed);
     return together === undefined || wasRefused(kind, together)
       ? takeIn(hidden.bytes, hidden.startedFrom)
       : together;
   };
-  const decision = holdsAdditions(standing, since, text) ? undefined : takeInJoinedOrAlone();
+  const holdsNothingNew = hidden.zeroed || holdsAdditions(standing, since, text);
+  const decision = holdsNothingNew ? undefined : takeInJoinedOrAlone();
   if (decision !== undefined && wasRefused(kind, decision)) throw new HiddenTextRefused(attempt);
   if (isRecorded) custody.writePublication(key, { ...publication, takenBytes: hidden.bytes });
   return { kind: 'read', decision, leftOver: isRecorded ? undefined : hidden.path };

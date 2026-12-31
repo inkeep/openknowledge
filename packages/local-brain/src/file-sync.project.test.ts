@@ -5,6 +5,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   realpath,
@@ -1415,6 +1416,229 @@ async function agentSaves(f: Folder, name: string, text: string) {
   const projected = await f.runtime.files.nothingToProject();
   return { before, readFirst, settled, fileWhenAnswered, inExec, projected };
 }
+
+async function cutPower(f: Folder, name: string, saved: string, from = 0): Promise<void> {
+  const path = join(f.folder, name);
+  const lastSaved = new Date('2020-01-01');
+  await writeFile(path, Buffer.from(saved).fill(0, from));
+  await utimes(path, lastSaved, lastSaved);
+}
+
+async function cutPowerOnceAndSave(
+  f: Folder,
+  name: string,
+  atTheCut: string,
+  later: string,
+): Promise<void> {
+  await cutPower(f, name, atTheCut);
+  await f.runtime.files.reconcile();
+  await writeFile(join(f.folder, name), later);
+  await f.runtime.files.reconcile();
+}
+
+test.each([
+  ['a Markdown page', 'note.md', 0],
+  ['the second half of a Markdown page', 'note.md', 20],
+  ['a code file', 'index.ts', 0],
+])(
+  'zero bytes that a power cut left in place of %s give way to its text',
+  async (_, name, from) => {
+    const text = 'const size = 12;\nconst count = 5;\n';
+    const f = await openFolder({ [name]: text });
+    await cutPower(f, name, text, from);
+
+    await f.runtime.files.reconcile();
+
+    expect(await f.head(storedDocumentPath(name))).toMatchObject({ content: text });
+    expect(await f.read(name)).toBe(text);
+  },
+);
+
+test.each([
+  ['before', 'milk\neggs\n'],
+  ['with', 'bread\nmilk\neggs\n'],
+])(
+  'a line that was being saved at a power cut stays when the file holds a part of the text %s it',
+  async (_, saved) => {
+    const path = storedDocumentPath('list.txt');
+    const typed = 'bread\nmilk\neggs\n';
+    const f = await openFolder({ 'list.txt': 'milk\neggs\n' });
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(path, typed);
+    await cutPower(f, 'list.txt', saved, 7);
+
+    await f.runtime.files.reconcile();
+
+    expect(await f.head(path)).toMatchObject({ content: typed });
+    expect(await f.read('list.txt')).toBe(typed);
+  },
+);
+
+test('an agent that saves a page over zero bytes hears that they were not kept', async () => {
+  const f = await openFolder({ 'note.md': 'First.\n' });
+  await cutPower(f, 'note.md', 'First.\n');
+
+  const save = await agentSaves(f, 'note.md', 'First.\n\nSecond.\n');
+
+  expect(save.before).toMatchObject({ mergeOutcome: 'kept-live' });
+  expect(save.fileWhenAnswered).toBe('First.\n\nSecond.\n');
+});
+
+describe.each(['note.md', 'list.txt'])(
+  'while %s holds zero bytes after a third power cut',
+  (name) => {
+    const path = storedDocumentPath(name);
+
+    async function damagedPage(typed: string) {
+      const f = await openFolder({ [name]: 'First.\n' });
+      await cutPowerOnceAndSave(f, name, 'First.\n', 'Older.\n');
+      await cutPowerOnceAndSave(f, name, 'Older.\n', 'First.\n');
+      f.holdSavesOutsideAPass();
+      await cutPower(f, name, 'First.\n');
+      await f.writeThroughApp(path, typed);
+      expect(await f.runtime.files.takeInBeforeAgentWrite(path, 30_000)).toMatchObject({
+        mergeOutcome: 'kept-live',
+      });
+      return f;
+    }
+
+    test.each([
+      ['another text', '# Title\n\nFirst.\n', '# Title\n\nFirst.\n\nTyped.\n'],
+      ['the text from before', 'First.\n', 'First.\n\nTyped.\n'],
+    ])('a program that saves %s into it leaves a typed line in place', async (_, saved, both) => {
+      const f = await damagedPage('First.\n\nTyped.\n');
+      await writeFile(join(f.folder, name), saved);
+
+      await f.runtime.files.reconcile();
+
+      expect(await f.head(path)).toMatchObject({ content: both });
+      expect(await f.read(name)).toBe(both);
+    });
+
+    test('its page can get another name', async () => {
+      const f = await damagedPage('First.\n\nTyped.\n');
+      const moved = storedDocumentPath(`moved-${name}`);
+      await f.runtime.storage.docRegistry.rename({
+        scope: 'doc',
+        from: path,
+        to: moved,
+        attribution,
+      });
+
+      await f.runtime.files.reconcile();
+
+      expect(await f.read(`moved-${name}`)).toBe('First.\n\nTyped.\n');
+      expect(await readdir(f.folder)).not.toContain(name);
+    });
+
+    test('its page can be deleted', async () => {
+      const f = await damagedPage('First.\n\nTyped.\n');
+      await f.runtime.storage.docRegistry.delete({ scope: 'doc', path, attribution });
+
+      await f.runtime.files.reconcile();
+
+      expect(await readdir(f.folder)).not.toContain(name);
+    });
+  },
+);
+
+test.each(['note.md', 'list.txt'])(
+  'a title typed anew stays while %s still holds a part of the save that a power cut broke off',
+  async (name) => {
+    const path = storedDocumentPath(name);
+    const [atTheCut, now] = ['Monday.\n\nFirst.\n\nLast.\n', 'Tuesday.\n\nFirst.\n\nLast.\n'];
+    const f = await openFolder({ [name]: 'First.\n\nLast.\n' });
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(path, atTheCut);
+    await cutPower(f, name, atTheCut, atTheCut.indexOf('Last.'));
+    await f.runtime.files.takeInBeforeAgentWrite(path, 30_000);
+    await f.writeThroughApp(path, now);
+
+    await f.runtime.files.reconcile();
+
+    expect(await f.head(path)).toMatchObject({ content: now });
+    expect(await f.read(name)).toBe(now);
+  },
+);
+
+test('a zero byte that a program writes itself is read as before, also in a page that a power cut damaged once', async () => {
+  const path = storedDocumentPath('list.txt');
+  const f = await openFolder({ 'list.txt': 'First.\n' });
+  await cutPower(f, 'list.txt', 'First.\n');
+  await f.runtime.files.reconcile();
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(path, 'Second.\n');
+  await writeFile(join(f.folder, 'list.txt'), 'First\0.\n');
+  await f.runtime.files.takeInBeforeAgentWrite(path, 30_000);
+  await writeFile(join(f.folder, 'list.txt'), 'First\0.\nThird.\n');
+
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('list.txt')).toBe('Second.\nThird.\n');
+});
+
+test.each([
+  { page: 'a page with a zero byte of its own', older: 'First\0.\n', isCut: false },
+  { page: 'a page that a power cut damaged', older: 'First.\n', isCut: true },
+])('an older copy put back over $page leaves a typed line in place', async ({ older, isCut }) => {
+  const typed = `${older}Typed.\n`;
+  const f = await openFolder({ 'list.txt': 'Before.\n' });
+  await writeFile(join(f.folder, 'list.txt'), older);
+  await f.runtime.files.reconcile();
+  f.holdSavesOutsideAPass();
+  if (isCut) await cutPower(f, 'list.txt', older);
+  await f.writeThroughApp(storedDocumentPath('list.txt'), typed);
+  await f.runtime.files.reconcile();
+  expect(await f.read('list.txt')).toBe(typed);
+
+  await writeFile(join(f.folder, 'list.txt'), older);
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('list.txt')).toBe(typed);
+});
+
+test('a line that waited for its first save at a power cut stays when a program saves the file anew', async () => {
+  const path = storedDocumentPath('note.md');
+  const f = await openFolder({ 'note.md': 'First.\n\nLast.\n' });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(path, 'First.\n\nLast.\n\nTyped.\n');
+  await writeFile(join(f.folder, 'note.md'), 'Changed.\n\nLast.\n');
+  await f.runtime.files.takeInBeforeAgentWrite(path, 30_000);
+  await cutPower(f, 'note.md', 'Changed.\n\nLast.\n');
+  await f.runtime.files.takeInBeforeAgentWrite(path, 30_000);
+  await writeFile(join(f.folder, 'note.md'), '# Title\n\nChanged.\n\nLast.\n');
+
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('note.md')).toBe('# Title\n\nChanged.\n\nLast.\n\nTyped.\n');
+});
+
+test.each([
+  { name: 'note.md', cuts: 0 },
+  { name: 'list.txt', cuts: 0 },
+  { name: 'note.md', cuts: 1 },
+  { name: 'list.txt', cuts: 1 },
+])(
+  'what a program writes into $name after it filled the file with zero bytes comes in, power cuts before: $cuts',
+  async ({ name, cuts }) => {
+    const [first, written] = ['Monday, written by a person\n', 'Second, by another program.\n'];
+    const f = await openFolder({ [name]: first });
+    if (cuts > 0) await cutPowerOnceAndSave(f, name, first, 'Later.\n');
+    const program = await open(join(f.folder, name), 'r+');
+    onTestFinished(() => program.close());
+    const save = async (bytes: Buffer): Promise<void> => {
+      await program.write(bytes, 0, bytes.length, 0);
+      await program.utimes(new Date(), new Date());
+      await f.runtime.files.reconcile();
+    };
+
+    await save(Buffer.alloc(written.length));
+    await save(Buffer.from(written));
+
+    expect(await f.head(storedDocumentPath(name))).toMatchObject({ content: written });
+    expect(await f.read(name)).toBe(written);
+  },
+);
 
 const SAVED_IN_FULL = {
   before: { kind: 'none' },

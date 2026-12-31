@@ -6,6 +6,7 @@ import fs, {
   lstatSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import {
@@ -2399,6 +2400,37 @@ test('a hidden file that is not UTF-8 goes back to the name of its page when the
   for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
 
   expect(await readFile(f.target)).toEqual(foreign);
+});
+
+test('a hidden file that a power cut filled with zero bytes leaves the page as it is, and the page saves again', async () => {
+  const lastSaved = new Date('2020-01-01');
+  const { f, projector } = await heldWithHiddenChange((page) => {
+    writeFileSync(page, '\0'.repeat(dividedBase.length));
+    utimesSync(page, lastSaved, lastSaved);
+  });
+  laterBy(2 * tenSeconds);
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedIncoming}Second.\n`);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test('a hidden change is read when a power cut filled the visible file with zero bytes', async () => {
+  const { f, projector } = await heldWithHiddenChange((page) =>
+    writeFileSync(page, `Outside title.\n\n${dividedBase}`),
+  );
+  const lastSaved = new Date('2020-01-01');
+  await writeFile(f.target, '\0'.repeat(dividedIncoming.length));
+  utimesSync(f.target, lastSaved, lastSaved);
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  laterBy(2 * tenSeconds);
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(`Outside title.\n\n${dividedIncoming}`);
+  expect(await f.publication()).toBeNull();
 });
 
 test('a page whose file is deleted right after it has read a hidden change gets its file back with every line once', async () => {

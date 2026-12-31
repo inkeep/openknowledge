@@ -4,6 +4,7 @@ import {
   bringsConflictMarkers,
   CustodyStore,
   type DocMapping,
+  isZeroed,
   type KeepBothInput,
   type KeepBothOutcome,
   mergeKeepingBoth,
@@ -278,10 +279,8 @@ export function reconcileLocalFile(
   } catch {
     return { kind: 'conflict', reason: 'invalid-utf8' };
   }
-  const baseText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-    base.baseBytes,
-  );
-  if (baseText === theirs) return holdsBase();
+  const agreed = custody.readAgreedBytes(key, base.baseBytes);
+  const baseText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(agreed);
   const canonical = new Y.Doc();
   try {
     replayDocStateInTransaction(tx, canonical, proposal.docId, doc.current_epoch, head);
@@ -303,14 +302,18 @@ export function reconcileLocalFile(
       bringsConflictMarkers(proposal.relPath, synced, theirs)
     )
       return { kind: 'conflict', reason: 'conflict-markers' };
-    const result = olderCopy
-      ? ({ kind: 'older-copy', newContent: ours } as const)
-      : mergeFile(
-          tx,
-          { relPath: proposal.relPath, base: synced, ours, theirs },
-          { operationId: base.seq, docId: proposal.docId, epoch: doc.current_epoch },
-          embedResolverFor(embeds, proposal.relPath),
-        );
+    const zeroed = isZeroed(proposal.bytes, [agreed, ours], proposalMtimeMs(proposal));
+    const keepsPage = olderCopy || zeroed;
+    const result = keepsPage
+      ? ({ kind: zeroed ? 'zeroed' : 'older-copy', newContent: ours } as const)
+      : theirs === baseText
+        ? ({ kind: 'clean', newContent: ours } as const)
+        : mergeFile(
+            tx,
+            { relPath: proposal.relPath, base: synced, ours, theirs },
+            { operationId: base.seq, docId: proposal.docId, epoch: doc.current_epoch },
+            embedResolverFor(embeds, proposal.relPath),
+          );
     if (result.kind === 'noop') return { kind: 'unchanged' };
     const startsEntry =
       result.newContent !== ours &&
@@ -365,9 +368,13 @@ export function reconcileLocalFile(
     ).rows[0];
     if (!obligation) throw new Error('Accepted file has no canonical publication obligation');
     const operationId =
-      olderCopy && obligation.settled_at !== null
+      keepsPage && obligation.settled_at !== null
         ? LocalProjectionJournal.requeue(tx, obligation.operation_id)
         : obligation.operation_id;
+    if (proposal.bytes.includes(0)) {
+      const agreedNow = zeroed ? agreed : proposal.bytes;
+      custody.noteAgreedBytes(key, proposal.relPath, proposal.bytes, agreedNow);
+    }
     custody.commit({
       key,
       seq: operationId,

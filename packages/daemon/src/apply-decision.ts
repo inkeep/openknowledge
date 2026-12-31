@@ -1,3 +1,4 @@
+import { uptime } from 'node:os';
 import { EMPTIED_CONFLICT_DETAIL } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { ReconcileInput, ReconcileOutcome } from './guarded-merge.ts';
 
@@ -38,6 +39,25 @@ function trimmedLength(text: string): number {
 function emptiedOrShrunk(from: string, to: string): boolean {
   if (trimmedLength(to) === 0) return trimmedLength(from) > 0;
   return to.length < from.length * SUSPECT_SHRINK_RATIO;
+}
+
+const bytesOf = (text: string | Uint8Array): Uint8Array =>
+  typeof text === 'string' ? Buffer.from(text) : text;
+
+export function isZeroed(
+  file: string | Uint8Array,
+  knownTexts: readonly (string | Uint8Array)[],
+  modifiedMs: number | null | undefined,
+): boolean {
+  const bytes = bytesOf(file);
+  if (!bytes.includes(0)) return false;
+  const isDamaged = (known: Uint8Array): boolean =>
+    bytes.every((byte, at) => byte === 0 || byte === known[at]) &&
+    bytes.some((byte, at) => byte === 0 && known[at] !== 0);
+  const computerStartedMs = Date.now() - uptime() * 1_000;
+  return (
+    knownTexts.map(bytesOf).some(isDamaged) && modifiedMs != null && modifiedMs < computerStartedMs
+  );
 }
 
 export function isSuspectEmptying(base: string, ours: string, result: string): boolean {
@@ -125,8 +145,12 @@ export type LocalPushDecision =
   | { readonly kind: 'push'; readonly content: string }
   | { readonly kind: 'conflict'; readonly record: ConflictRecord };
 
-export function decideLocalPush(base: string, localRead: string): LocalPushDecision {
-  if (isSuspectLocalEmptying(base, localRead)) {
+export function decideLocalPush(
+  base: string,
+  localRead: string,
+  zeroed = false,
+): LocalPushDecision {
+  if (zeroed || isSuspectLocalEmptying(base, localRead)) {
     return {
       kind: 'conflict',
       record: { reason: EMPTIED_CONFLICT_DETAIL, base, ours: localRead, theirs: base },

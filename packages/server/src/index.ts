@@ -257,6 +257,7 @@ export {
   reportReconcileBothKept,
   reportReconcileCheckFailed,
   reportReconcileKeptLive,
+  reportZeroedFileReplaced,
 } from './external-change.ts';
 export {
   createFileIntakeDeriveLossObserver,

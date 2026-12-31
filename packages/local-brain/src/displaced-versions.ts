@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DISPLACED_VERSION_TTL_MS } from '@inkeep/openknowledge-core';
+import { CustodyStore } from '@inkeep/openknowledge-daemon';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 
 interface DisplacedDocument {
@@ -25,7 +26,8 @@ export function recordDisplacedVersion(
     [now - DISPLACED_VERSION_TTL_MS, document.workspaceId, document.docId, writtenHash],
   );
   if (displaced === undefined) return;
-  const displacedHash = contentHash(displaced);
+  const olderText = CustodyStore.fromTransaction(tx).readAgreedBytes(document, displaced);
+  const displacedHash = contentHash(olderText);
   if (displacedHash === writtenHash) return;
   tx.query(
     `INSERT INTO local_displaced_versions (workspace_id, doc_id, content_hash, displaced_at)

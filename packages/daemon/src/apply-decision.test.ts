@@ -1,5 +1,5 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { reconcile } from '@inkeep/openknowledge-server/merge';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -10,6 +10,7 @@ import {
   droppedOursLines,
   isSuspectEmptying,
   isSuspectLocalEmptying,
+  isZeroed,
   startsAfresh,
 } from './apply-decision.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
@@ -98,9 +99,36 @@ describe('decideLocalPush guards a local emptying before it is pushed to the ser
     expect(decision.record.theirs).toBe(substantial);
   });
 
+  test('a short page whose file holds zero bytes escalates too', () => {
+    expect(decideLocalPush('Hi\n', '\0\0\0', true)).toMatchObject({
+      kind: 'conflict',
+      record: { reason: 'suspect-emptying', ours: '\0\0\0', theirs: 'Hi\n' },
+    });
+  });
+
   test('a trustworthy local edit is pushed verbatim', () => {
     const edited = `${substantial}\n\nAppended locally.`;
     expect(decideLocalPush(substantial, edited)).toEqual({ kind: 'push', content: edited });
+  });
+});
+
+describe('isZeroed tells what a power cut left in a file from an edit', () => {
+  const computerStarted = Date.now() - uptime() * 1_000;
+  const before = computerStarted - 60_000;
+  const after = computerStarted + 60_000;
+
+  test.each([
+    ['nothing but zero bytes', '\0\0\0', 'Buy milk\n', before, true],
+    ['the page text with a hole', 'Buy \0\0\0\0\n', 'Buy milk\n', before, true],
+    ['the page text with a hole in a letter', 'Caf\0\0\n', 'Café\n', before, true],
+    ['the page text and zero bytes behind it', 'Buy milk\n\0\0\0', 'Buy milk\n', before, true],
+    ['other words beside a hole', 'Buy bread\0\0\0\0', 'Buy milk\n', before, false],
+    ['other words of the same length', 'Buy tea\0\0', 'Buy milk\n', before, false],
+    ['a shorter text with the zero byte of its page', 'Tea\0\n', 'Tea\0\nMilk\n', before, false],
+    ['zero bytes since the computer started', '\0\0\0', 'Buy milk\n', after, false],
+    ['zero bytes without a known time', '\0\0\0', 'Buy milk\n', null, false],
+  ])('%s', (_, file, page, modifiedMs, expected) => {
+    expect(isZeroed(file, [page], modifiedMs)).toBe(expected);
   });
 });
 

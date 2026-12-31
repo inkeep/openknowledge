@@ -97,7 +97,7 @@ import type {
   SettlerTimers,
 } from './activity-settler.ts';
 import { AdmissionReplicaRetentionError } from './admission-retention.ts';
-import { decideApply, decideLocalPush, startsAfresh } from './apply-decision.ts';
+import { decideApply, decideLocalPush, isZeroed, startsAfresh } from './apply-decision.ts';
 import type { ApprovedBatchRunner } from './approved-batch.ts';
 import {
   handoffBase,
@@ -8122,10 +8122,17 @@ export class SyncCoordinator {
       throw new CollaborationUnavailableError(binding.documentPath);
     }
 
+    let modifiedMs: number | null = null;
+    if (content.includes('\0')) {
+      const found = await this.#readLocal(relPath);
+      if (found?.text !== content) return this.#carry([relPath]);
+      modifiedMs = observationHints(found.file).mtimeMs;
+    }
     const baseText = this.#agreedBase(key, binding);
     const server = binding.conn.readSource();
-    if (baseText === null || server === baseText) {
-      const decision = decideLocalPush(baseText ?? server, content);
+    const zeroed = isZeroed(content, [baseText ?? server, server], modifiedMs);
+    if (baseText === null || server === baseText || zeroed) {
+      const decision = decideLocalPush(server, content, zeroed);
       setActiveSpanAttributes({
         'edit.path': decision.kind === 'push' ? 'push' : 'emptying-conflict',
       });
@@ -8149,7 +8156,7 @@ export class SyncCoordinator {
       return;
     }
     setActiveSpanAttributes({ 'edit.path': 'merge' });
-    await this.#merge(key, binding, relPath, baseText, content, server, readOrder);
+    await this.#merge(key, binding, relPath, baseText, content, server, readOrder, modifiedMs);
   }
 
   async #discoverMissingCloudDocument(
@@ -8894,7 +8901,10 @@ export class SyncCoordinator {
     ours: string,
     theirs: string,
     readOrder: number | null,
+    modifiedMs: number | null,
   ): Promise<void> {
+    if (isZeroed(ours, [base, theirs], modifiedMs))
+      return this.#handleEdit(key.docId, relPath, ours, readOrder);
     const input: ReconcileInput = { documentPath: binding.documentPath, base, ours, theirs };
     return withSpan(
       'daemon.merge',
@@ -9110,7 +9120,8 @@ export class SyncCoordinator {
           );
         } else {
           span.setAttributes({ 'server_change.action': 'merge' });
-          await this.#merge(key, binding, relPath, base, local.text, server, readOrder);
+          const { mtimeMs } = observationHints(local.file);
+          await this.#merge(key, binding, relPath, base, local.text, server, readOrder, mtimeMs);
         }
         this.#clearIfSettled(docId, 'server');
         return !this.#custody.hasPublicationAbsence(key);
@@ -12413,6 +12424,8 @@ export class SyncCoordinator {
     const ancestor = decoder.decode(laterSave ? held.local : publication.incomingBytes);
     const theirs = binding.conn.readSource();
     if (laterSave && theirs !== ancestor) throw new CollaborationUnavailableError(documentPath);
+    if (isZeroed(local.bytes, [ancestor, theirs], observationHints(local.file).mtimeMs))
+      return held;
     let content: string;
     if (theirs === ancestor) {
       const decision = decideLocalPush(ancestor, local.text);
@@ -12937,7 +12950,8 @@ export class SyncCoordinator {
     }
     if (local === server && this.#outstandingPush.has(key.docId))
       return !this.#custody.hasPublicationAbsence(key);
-    if (server === base) {
+    const mtimeMs = onDisk === null ? null : observationHints(onDisk.file).mtimeMs;
+    if (server === base && !isZeroed(local, [base], mtimeMs)) {
       const decision = decideLocalPush(base, local);
       if (decision.kind === 'push') {
         this.#pushSource(binding, relPath, local);
@@ -12958,7 +12972,7 @@ export class SyncCoordinator {
       }
       return !this.#custody.hasPublicationAbsence(key);
     }
-    await this.#merge(key, binding, relPath, base, local, server, readOrder);
+    await this.#merge(key, binding, relPath, base, local, server, readOrder, mtimeMs);
     return !this.#custody.hasPublicationAbsence(key);
   }
 

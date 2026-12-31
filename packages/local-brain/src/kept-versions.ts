@@ -7,6 +7,7 @@ import {
   reportReconcileBothKept,
   reportReconcileCheckFailed,
   reportReconcileKeptLive,
+  reportZeroedFileReplaced,
 } from '@inkeep/openknowledge-server';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { type KeptVersionTarget, recordKeptVersionNotice } from './document-notices.ts';
@@ -29,7 +30,7 @@ export const NOTHING_KEPT: KeptVersions = {
 export function noticeKeptVersions(
   tx: BrainTransaction,
   document: KeptVersionTarget,
-  outcome: Exclude<KeepBothOutcome, { kind: 'noop' }> | { readonly kind: 'older-copy' },
+  outcome: Exclude<KeepBothOutcome, { kind: 'noop' }> | { readonly kind: 'older-copy' | 'zeroed' },
   site: KeptVersionSite,
 ): KeptVersions {
   switch (outcome.kind) {
@@ -64,6 +65,11 @@ export function noticeKeptVersions(
       return {
         mergeOutcome: 'kept-live',
         report: () => reportOlderCopyKeptOut(document.documentPath, site),
+      };
+    case 'zeroed':
+      return {
+        mergeOutcome: 'kept-live',
+        report: () => reportZeroedFileReplaced(document.documentPath, site),
       };
     case 'lines-collided':
       return { mergeOutcome: 'kept-live', report: NO_REPORT };

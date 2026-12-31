@@ -60,6 +60,14 @@ export function reportReconcileKeptLive(
   );
 }
 
+export function reportZeroedFileReplaced(documentPath: string, site: ReconcileCheckSite): void {
+  incrementReconcileKeptLive();
+  getLogger('reconcile').warn(
+    { documentPath, site, reason: 'zeroed' },
+    `[reconcile] ${site} ${documentPath} holds zero bytes where its text was, as after a power cut; the page keeps its text`,
+  );
+}
+
 export function reportOlderCopyKeptOut(documentPath: string, site: ReconcileCheckSite): void {
   incrementStaleExternalWriteRefused();
   getLogger('reconcile').info(
