@@ -239,7 +239,7 @@ function handleDropOrPaste(
           return true;
         }
       }
-      const gfmToken = detectLoneGfmUrl(plain);
+      const gfmToken = plain.includes('%%') ? null : detectLoneGfmUrl(plain);
       if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
@@ -651,56 +651,144 @@ function takesSeveralParagraphs($pos: ResolvedPos): boolean {
 }
 
 const MAX_PASTE_ESCAPES = 2048;
-const INLINE_OPENERS = /([{`$]+|%%|==|\[\[|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>))/;
+const SIGNS = String.raw`[{\`$]+|%%|==|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>)`;
+const SIGNS_IN_BACKTICKS = new RegExp(String.raw`(\[\[|${SIGNS})`);
+const SIGNS_OF_CODE = new RegExp(String.raw`(\`[^\`\n]+\`|\[\[[^[\]\r\n]+\]\]|${SIGNS})`);
+const LINKS_FORMULAS_AND_NOTES = /(\[\[[^[\]\r\n]+\]\]|\$[^$\r\n]*[^$\s]\$|%%)/;
 
-const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)/;
+const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)|[-+*/=.,:;|&<>([{@]$/;
 const NEXT_SHELL_NAME = /^(?!(?:s|st|nd|rd|th)\b)[A-Za-z_{(]/;
+const ONLY_IN_CODE = /"|^(?:'|\.[a-z]|\|[^|]*$)/i;
 
 function isShellVariable(formula: string, next = ''): boolean {
-  return /["']/.test(formula) || (SHELL_NAME.test(formula) && NEXT_SHELL_NAME.test(next));
+  if (ONLY_IN_CODE.test(formula)) return true;
+  const isShort = /^(?:\d+|\w)$/.test(formula) && !next.startsWith('(');
+  return (isShort || SHELL_NAME.test(formula)) && NEXT_SHELL_NAME.test(next);
 }
 
-function needsEscapes(text: string): boolean {
-  if (text.includes('\\}')) return true;
-  if (!/<\S|[`$]|%%|==|\[\[|^[ \t]*\{/m.test(text)) return false;
-  const { content = [] } = getEditorContentMarkdownManager().parseWithFallback(text);
-  return content.some(
-    (block) =>
-      block.type !== 'paragraph' ||
-      block.content?.some(({ type, attrs, marks }, at, line) => {
-        if (type === 'mathInline') {
-          const formula = String(attrs?.formula);
-          return isShellVariable(formula, line[at + 1]?.text) || !/\\[a-zA-Z]+|[_^]/.test(formula);
-        }
-        if (type === 'wikiLink')
-          return !/^[\p{L}][\p{L}\p{M}\p{N} ./_-]*$/u.test(String(attrs?.target));
-        return (
-          type !== 'text' ||
-          marks?.some((mark) => ['code', 'highlight', 'comment'].includes(mark.type))
-        );
-      }),
+function hasMark(node: JSONContent | undefined, name: string): boolean {
+  return !!node?.marks?.some(({ type }) => type === name);
+}
+
+const WORDS: ReadonlySet<string | undefined> = new Set([
+  'blockquote',
+  'commentBlock',
+  'heading',
+  'list',
+  'listItem',
+  'paragraph',
+  'text',
+  'wikiLink',
+  'wikiLinkEmbed',
+]);
+
+function holdsCode(nodes: readonly JSONContent[]): boolean {
+  return nodes.some((node, at) => {
+    if (node.type === 'mathInline')
+      return isShellVariable(String(node.attrs?.formula), nodes[at + 1]?.text);
+    return !WORDS.has(node.type) || hasMark(node, 'code') || holdsCode(node.content ?? []);
+  });
+}
+
+function holdsComparison(nodes: readonly JSONContent[]): boolean {
+  return nodes.some((node, at) => {
+    if (!hasMark(node, 'highlight')) return holdsComparison(node.content ?? []);
+    const before = nodes[at - 1];
+    return !hasMark(before, 'highlight') && /[\w)\]]["'`]?$/.test(before?.text ?? '');
+  });
+}
+
+function holdsNote(nodes: readonly JSONContent[]): boolean {
+  return nodes.some(
+    (node) =>
+      node.type === 'commentBlock' || hasMark(node, 'comment') || holdsNote(node.content ?? []),
   );
+}
+
+function formulasAmong(nodes: readonly JSONContent[]): string[] {
+  return nodes.flatMap(({ type, attrs, content = [] }) =>
+    type === 'mathInline' ? [`$${attrs?.formula}$`] : formulasAmong(content),
+  );
+}
+
+const FREE_NOTE_OR_SIGN_ALONE =
+  /(?<=^|[ ([{]|[^ -~])%%(?!%)((?:(?!%%)[\s\S])+)%%(?=$|[ .,;:!?)\]}]|[^ -~])|^[ \t]*%%[ \t]*$/gm;
+const SETTINGS_OF_A_DIAGRAM = /^\{(?:config|init|wrap)\b/;
+
+function signsOfNotes(text: string): ReadonlySet<number> {
+  const signs = new Set<number>();
+  for (const { 0: found, 1: words = '', index } of text.matchAll(FREE_NOTE_OR_SIGN_ALONE)) {
+    const divides = /^\s\d/.test(words) && /^\s\d/.test(text.slice(index + found.length));
+    if (divides || SETTINGS_OF_A_DIAGRAM.test(words)) continue;
+    signs.add(index + found.indexOf('%%')).add(index + found.lastIndexOf('%%'));
+  }
+  return signs;
 }
 
 function plainTextSlice(state: EditorState, text: string): Slice {
   const { schema } = state;
   const marks = formatsAtCursor(state);
   const escaped = schema.marks.escapeMark.create().addToSet(marks);
+  const inBackticks = (code: string) =>
+    code
+      .split(SIGNS_IN_BACKTICKS)
+      .flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : marks)] : []));
+  const read = (written: string) =>
+    getEditorContentMarkdownManager().parseWithFallback(written).content ?? [];
   const parts = partsBetweenBlankLines(text);
+  const whole = /%%|<!--/.test(text) ? read(text) : undefined;
+  const keepsNotes = holdsNote(whole ?? []);
   let left = MAX_PASTE_ESCAPES;
+  const nodesOf = (part: string): readonly JSONContent[] => {
+    if (left === 0 || !/<\S|[`$]|==|^[ \t]*\{/m.test(part)) return [];
+    return whole && parts.length === 1 ? whole : read(part);
+  };
   const runsOf = (part: string) => {
-    const runs = left > 0 && needsEscapes(part) ? part.split(INLINE_OPENERS, 2 * left + 3) : [part];
+    const nodes = nodesOf(part);
+    const formulas = new Set(formulasAmong(nodes));
+    const notes = keepsNotes && part.includes('%%') ? signsOfNotes(part) : undefined;
+    const comparesValues = holdsComparison(nodes);
+    const isCode =
+      comparesValues || holdsCode(nodes) || /\\\}/.test(part.replace(/\$[^$\n]*[^$\s]\$/g, ''));
+    const isSplit = left > 0 && (isCode || notes || formulas.size > 0 || part.includes('[['));
+    const runs = isSplit
+      ? part.split(isCode ? SIGNS_OF_CODE : LINKS_FORMULAS_AND_NOTES, 2 * left + 3)
+      : [part];
     const escapes = (runs.length - 1) / 2;
     if (escapes > left) {
       left = 0;
       return [schema.text(part, marks)];
     }
     left -= escapes;
-    return runs.flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : marks)] : []));
+    const isMeant = (value: string, start: number, next: string) => {
+      if (value === '%%') return notes ? notes.has(start) : !isCode;
+      if (value === '==') return !comparesValues;
+      return !isCode || (keepsNotes && next.startsWith('!--'));
+    };
+    let end = 0;
+    return runs.flatMap((value, i) => {
+      const start = end;
+      end += value.length;
+      if (!value) return [];
+      if (i % 2 === 0) return [schema.text(value, marks)];
+      if (value.startsWith('[[') || (!isCode && formulas.has(value))) {
+        const asPasted = schema.marks.sourceLiteral.create({ sourceRaw: value });
+        return [schema.text(value, asPasted.addToSet(marks))];
+      }
+      if (isMeant(value, start, runs[i + 1])) return [schema.text(value, marks)];
+      return value.startsWith('`') ? inBackticks(value) : [schema.text(value, escaped)];
+    });
   };
-  if (parts.length === 1) return new Slice(Fragment.fromArray(runsOf(text)), 0, 0);
-  const paragraphs = parts.map((part) => schema.nodes.paragraph.create(null, runsOf(part)));
-  return new Slice(Fragment.fromArray(paragraphs), 1, 1);
+  const isNoteOverLines = (node: JSONContent | undefined) =>
+    node?.type === 'commentBlock' && node.attrs?.sourceLayout !== 'inline';
+  const opensNote = isNoteOverLines(whole?.[0]);
+  const endsNote = isNoteOverLines(whole?.at(-1));
+  if (parts.length === 1 && !opensNote && !endsNote)
+    return new Slice(Fragment.fromArray(runsOf(text)), 0, 0);
+  const { paragraph } = schema.nodes;
+  const paragraphs = parts.map((part) => paragraph.create(null, runsOf(part)));
+  if (endsNote) paragraphs.push(paragraph.create());
+  return new Slice(Fragment.fromArray(paragraphs), opensNote ? 0 : 1, 1);
 }
 
 function insertPlainText(view: EditorView, text: string): void {

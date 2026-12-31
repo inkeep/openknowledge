@@ -220,7 +220,8 @@ describe('what is pasted into a hidden note stays hidden', () => {
   test.each([
     ['50%', '<!-- ask Ana about 50% -->'],
     ['half %% done', '<!-- ask Ana about half %% done -->'],
-    ['a %%b%% c', '%%ask Ana about a \\%\\%b\\%\\% c%%'],
+    ['a %%b%% c', '<!-- ask Ana about a %%b%% c -->'],
+    ['a %%b%% c --> d', '<!-- ask Ana about a %%b%% c -\\-> d -->'],
   ])('%s at the end of a note, in the form that can hold it', async (text, note) => {
     const pasted = await pastedOver(['it', 'it'], clipboardWith({ 'text/plain': text }));
 

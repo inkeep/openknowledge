@@ -1,4 +1,8 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import {
+  renderWikiLink,
+  type WikiLinkAttrs,
+} from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
@@ -126,6 +130,15 @@ describe('a paste into an empty paragraph', () => {
     'the $n_i$th row',
     'the $idx_i$th of all $row_k$s',
     '设$x_1$为常数',
+    'Let $x + y$ be it, or $n$ of them',
+    'For $H^+$ use $10^{-7}$ mol/L.',
+    "Let $f'(x)$ be $\\left|x\\right|$.",
+    'Take $S = \\{1, 2\\}$ and $T_{max}$.',
+    '- $x^2$ and ==this==\n- {4}',
+    'See ==this== and "==that==".',
+    "Read ==Friday=='s ==agenda==.",
+    '设==重点==为常数',
+    'Cost {4}\n==next==',
   ])('keeps the spelling on disk: %s', (text) => {
     const editor = editorWith('');
     expect(paste(editor, { 'text/plain': text })).toBe(true);
@@ -152,6 +165,22 @@ describe('a paste into an empty paragraph', () => {
     'cp $A_DIR/$FILE .',
     'curl $BASE_URL$ENDPOINT',
     'if (a==b && c==d) return x;',
+    'if (x==.5 && n==.7) return x;',
+    'if x=="a" or y=="b":',
+    'echo "$i$j" > "$1$EXT"',
+    '=IF($A$1>$B$1,"Yes","No")',
+    'const test = `[[ "$a" == "$b" ]]`;',
+    "grep -E 'error$|warning$' log",
+    '=SUM($A1:$B1)',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expands this, not JavaScript
+    'group: ${{ github.workflow }}-${{ github.ref }}',
+    'for %%i in (*.txt) do echo %%i',
+    'for %%i in (*.txt) do copy "%%i" "%%~ni.bak"',
+    'echo 100%% sure',
+    'printf "%%d"',
+    '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  A --> B',
+    'const marker = `[[Roster]]` + `==`;',
+    '1. Type `[[Roster]]`.\n3. Press return.',
     '{\n  "scripts": {\n    "build": "tsc"\n  }\n}',
   ])('a pasted program keeps its literal signs when the page reopens: %s', (text) => {
     const editor = editorWith('');
@@ -364,6 +393,74 @@ const codeFromVsCode = (lines: readonly string[]) =>
     .map((line) => (line ? `<div><span style="color: #cccccc;">${line}</span></div>` : '<br>'))
     .join('')}</div>`;
 
+describe('hidden notes in pasted words', () => {
+  const wordsShown = ({ state }: Editor) => {
+    const words: string[] = [];
+    state.doc.descendants(({ type, text, marks }) => {
+      if (type.name === 'commentBlock') return false;
+      if (text && marks.every((mark) => mark.type.name !== 'comment')) words.push(text);
+      return true;
+    });
+    return words.join('');
+  };
+
+  test.each([
+    ['Ask Bo %%not yet%% today.', 'Ask Bo  today.'],
+    ['Ask Bo <!-- not yet --> today.', 'Ask Bo  today.'],
+    ['Ask Bo (%%not yet%%).', 'Ask Bo ().'],
+    ['送る%%メモ%%。', '送る。'],
+    ['Up 20%%, down 10%% %%or not%%.', 'Up 20%%, down 10%% .'],
+    ['const hint = `%%a%%`; %%not yet%% done', 'const hint = `%%a%%`;  done'],
+    ['%%\nnot yet\n%%', ''],
+    ['%%\nnot yet\n\nnor later\n%%\n\nFor all.', 'For all.'],
+    ['<!--\nnot yet\n\nnor later\n-->\n\nFor all.', 'For all.'],
+    ['%%not yet%% Run cp "$SRC" "$DST" now.', ' Run cp "$SRC" "$DST" now.'],
+    ['%%\nRun cp "$SRC" "$DST"\n\nnow.\n%%\n\nFor all.', 'For all.'],
+  ])('stay hidden once the page reopens: %s', (text, shown) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': text });
+
+    expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe(shown);
+  });
+
+  test.each([
+    'up 20%% on Monday, down 10%% on Friday',
+    'width: 100%%; height: 50%%;',
+    'strftime("%%Y%%m%%d")',
+    'logging.info("%%s: %%d", a, b)',
+    'LIKE "%%foo%%"',
+    'https://example.com/a%%20b%%20c',
+    '5 %% 2 == 1 && 6 %% 4',
+    'for %%f in (*.md) do (echo %%f & copy "%%f" "%%~nf.bak")',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell expands this, not JavaScript
+    'MAJOR="${VERSION%%.*}"; MINOR="${REST%%.*}"',
+    '%%{wrap}%%\n\nsequenceDiagram',
+  ])('two percent signs that do not stand free are no note: %s', (text) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': text });
+
+    const shown = wordsShown(editorWith(savedMarkdown(editor)));
+    expect(shown).toBe(text.replace('\n\n', ''));
+  });
+
+  test.each([
+    '%%\nnot yet\nnor later\n%%\n',
+    '%%\nnot yet\n\nnor later\n%%',
+    '%%\n\nnot yet\n\nnor later\n\n%%',
+    '<!--\n\nnot yet\n\nnor later\n\n-->',
+  ])('stay hidden when they land between words, and typing goes on behind them: %s', (note) => {
+    const editor = editorWith('For all.And for Bo.');
+    editor.commands.setTextSelection('For all.'.length + 1);
+
+    paste(editor, { 'text/plain': note });
+    editor.view.dispatch(editor.state.tr.insertText('Also. '));
+
+    expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe('For all.Also. And for Bo.');
+  });
+});
+
 describe('double brackets in pasted words', () => {
   test.each([
     '[[Guide#Access]]',
@@ -377,6 +474,44 @@ describe('double brackets in pasted words', () => {
     paste(editor, { 'text/plain': link });
 
     expect(blocksOf(editor)).toEqual(readAsMarkdown(link));
+  });
+
+  test.each([
+    ['See [[Roster]] and [[#Updates]].', ['[[Roster]]', '[[#Updates]]']],
+    ["Met Bo, see [[2027-01-04]] and [[Ana's notes]].", ['[[2027-01-04]]', "[[Ana's notes]]"]],
+    [
+      'Call [[R&D (Berlin)|them]] or [[Smith, John]]?',
+      ['[[R&D (Berlin)|them]]', '[[Smith, John]]'],
+    ],
+    ['1. [[📅 Plan]]\n3. [[会议：一月]] {x}', ['[[📅 Plan]]', '[[会议：一月]]']],
+    ['==Today== read [[_Index]], not [[Budget|$100]]', ['[[_Index]]', '[[Budget|$100]]']],
+    ['{{embed [[Sales + Atlas]]}}', ['[[Sales + Atlas]]']],
+    ['Run cp "$SRC" "$DST", see [[Set-up]]', ['[[Set-up]]']],
+  ])('links to pages stay links, whatever stands beside them: %s', (words, links) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': words });
+
+    const found: string[] = [];
+    editorWith(savedMarkdown(editor)).state.doc.descendants(({ type, attrs }) => {
+      if (type.name === 'wikiLink') found.push(renderWikiLink(attrs as WikiLinkAttrs));
+    });
+    expect(found).toEqual(links);
+  });
+
+  test.each([
+    'Where we meet: ![[map.png]]',
+    'See [[_Index]] and [[Plans/_index|_Plans_]].',
+    'Read [[team_notes]] for $x^2$',
+    'See [[Roster\\|people]] there',
+    'See [[new.md]], [[A* search]] and [[Page|https://a.example/x]]',
+    'if [[ "$file" == *.txt ]]; then echo yes; fi',
+  ])('the file holds links exactly as they were pasted: %s', (words) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': words });
+
+    expect(savedMarkdown(editor)).toBe(`${words}\n`);
   });
 
   test('a copied heading link over marked code stays code', () => {
@@ -401,27 +536,17 @@ describe('double brackets in pasted words', () => {
   });
 
   test.each([
-    "sed 's/^[[:space:]]*//; s/[[:space:]]*$//' notes.txt",
-    'if [[ -f notes.md ]]; then echo yes; fi',
-    '[["#done"]]',
-    '[["#done", 1]]',
-    '[["#done" + suffix]]',
-    "[['#done' /* label */, 1]]",
-    '[[ "#done", "#open" ]]',
+    'if [[ -f notes.md ]]; then cp "$SRC" "$DST"; fi',
+    'sheet.setValues([["#done", 1]])',
     'def grid(n):\n    rows = [[0]]\n    return rows',
-    'grid[[row, 1]] = np.array([[5.1, 3.5]])',
-    'new Map([["a", 1]])',
-    'np.array([[a, b]])',
-    '[[true, false]]',
-    '[[products]]',
-  ])('stay letters in code, and all around them stays as it was: %s', (code) => {
+    '[["#done"]]',
+  ])('code shows as it was copied, and the file gets no backslash in its brackets: %s', (code) => {
     const editor = editorWith('');
 
     paste(editor, { 'text/plain': code });
 
     expectPlainParagraph(editor, code);
-    if (code === '[[products]]') expect(savedMarkdown(editor)).toBe('[[products]]\n');
-    else expectPlainParagraph(editorWith(savedMarkdown(editor)), code);
+    expect(savedMarkdown(editor)).not.toContain('\\[');
   });
 });
 

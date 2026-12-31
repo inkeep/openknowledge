@@ -47,7 +47,9 @@ async function pastedWithoutFormatting(copied: string, html?: string): Promise<s
     expect(block.type.name).toBe('paragraph');
     for (const run of block.children) {
       expect(run.isText).toBe(true);
-      for (const mark of run.marks) expect(mark.type.name).toBe('escapeMark');
+      for (const mark of run.marks) {
+        expect(['escapeMark', 'sourceLiteral']).toContain(mark.type.name);
+      }
     }
     return block.textContent;
   });
