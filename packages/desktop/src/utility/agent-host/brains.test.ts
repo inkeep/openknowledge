@@ -42,6 +42,7 @@ import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import { psQuoteArg } from '@inkeep/openknowledge-core/handoff';
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
 import {
+  isAtomicTempOf,
   openKnowledgeAgentsDir,
   openKnowledgeUserHomeDir,
 } from '@inkeep/openknowledge-core/server';
@@ -3300,8 +3301,9 @@ test("a Codex terminal session folder holds the skills in .agents/skills with no
     const host = mainProcessAgentHost(rig.brains);
     const earlier = await host.terminalSession(project, 'claude', mintTerminalSessionId());
     await writeFile(join(earlier, 'notes.md'), 'from the earlier session');
-    const snapshot = 'skill-snapshot.json';
-    const stateBefore = (await pathsUnder(project.stateDir)).filter((path) => path !== snapshot);
+    const isSnapshot = (path: string) =>
+      path === 'skill-snapshot.json' || isAtomicTempOf(path, 'skill-snapshot.json');
+    const stateBefore = (await pathsUnder(project.stateDir)).filter((path) => !isSnapshot(path));
     const sessionId = mintTerminalSessionId();
 
     const folder = await host.terminalSession(project, 'codex', sessionId);
@@ -3314,7 +3316,7 @@ test("a Codex terminal session folder holds the skills in .agents/skills with no
     const session = `terminal-sessions/${sessionId}`;
     expect(
       (await pathsUnder(project.stateDir)).filter(
-        (path) => path !== snapshot && path !== session && !path.startsWith(`${session}/`),
+        (path) => !isSnapshot(path) && path !== session && !path.startsWith(`${session}/`),
       ),
     ).toEqual(stateBefore);
     expect(homeBefore).toEqual(['.claude.json', '.codex', '.codex/config.toml']);

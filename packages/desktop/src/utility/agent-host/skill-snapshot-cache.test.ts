@@ -4,6 +4,7 @@ import fs, { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate as eventLoopTurn } from 'node:timers/promises';
 import { afterEach, expect, type TestContext, test, vi } from 'vitest';
 import type { AgentBrain } from '../../shared/agent-host.ts';
 import { prepareThreadWorkbench } from './brains.ts';
@@ -742,4 +743,126 @@ test('a reused snapshot lands in the new thread’s workbench while its refresh 
   expect(
     await readFile(join(second?.scratch ?? '', '.claude/skills/brewing/SKILL.md'), 'utf8'),
   ).toBe('Follow brewing.');
+});
+
+test('a cold read that finishes late never rolls back a newer cold read in memory or on disk', async () => {
+  const brain = await fixture();
+  const { read, answers } = scriptedRead();
+  const log = recordingLog();
+  const reader = reuseLastSkillSnapshot(read, log);
+
+  const older = reader(brain, noSkips, new AbortController().signal, log);
+  await waitFor(() => answers.length === 1);
+  const newer = reader(brain, noSkips, new AbortController().signal, log);
+  await waitFor(() => answers.length === 2);
+
+  answers[1]?.resolve([skill('v2')]);
+  expect((await newer).map(({ name }) => name)).toEqual(['v2']);
+  expect(
+    JSON.parse(await readFile(join(brain.stateDir, 'skill-snapshot.json'), 'utf8')),
+  ).toMatchObject({ skills: [{ name: 'v2' }] });
+
+  answers[0]?.resolve([skill('v1')]);
+  await older;
+  expect(
+    JSON.parse(await readFile(join(brain.stateDir, 'skill-snapshot.json'), 'utf8')),
+  ).toMatchObject({ skills: [{ name: 'v2' }] });
+
+  const reused = await reader(brain, noSkips, new AbortController().signal, log);
+  expect(reused.map(({ name }) => name)).toEqual(['v2']);
+
+  await waitFor(() => answers.length === 3);
+  answers[2]?.reject(new Error('stopped'));
+  await reader.close();
+
+  const nextStart = reuseLastSkillSnapshot(scriptedRead().read, log);
+  const loaded = await nextStart(brain, noSkips, new AbortController().signal, log);
+  expect(loaded.map(({ name }) => name)).toEqual(['v2']);
+});
+
+test('an earlier cold read is still accepted when a later cold read fails or aborts', async () => {
+  const brain = await fixture();
+  const { read, answers } = scriptedRead();
+  const log = recordingLog();
+  const reader = reuseLastSkillSnapshot(read, log);
+
+  const older = reader(brain, noSkips, new AbortController().signal, log);
+  await waitFor(() => answers.length === 1);
+  const aborted = new AbortController();
+  const newer = reader(brain, noSkips, aborted.signal, log);
+  await waitFor(() => answers.length === 2);
+
+  aborted.abort();
+  answers[1]?.resolve([skill('partial')]);
+  await newer;
+  await waitFor(() => answers.length === 3);
+  answers[2]?.reject(new Error('offline'));
+  await reader.refreshing(brain);
+
+  answers[0]?.resolve([skill('v1')]);
+  expect((await older).map(({ name }) => name)).toEqual(['v1']);
+  expect(
+    JSON.parse(await readFile(join(brain.stateDir, 'skill-snapshot.json'), 'utf8')),
+  ).toMatchObject({ skills: [{ name: 'v1' }] });
+  await reader.close();
+});
+
+test('closing while two cold reads are being saved leaves the newer one for the next start', async ({
+  onTestFinished,
+}) => {
+  const brain = await fixture();
+  const { read, answers } = scriptedRead();
+  const log = recordingLog();
+  const reader = reuseLastSkillSnapshot(read, log);
+  const older = reader(brain, noSkips, new AbortController().signal, log);
+  await waitFor(() => answers.length === 1);
+  const newer = reader(brain, noSkips, new AbortController().signal, log);
+  await waitFor(() => answers.length === 2);
+
+  const snapshotPath = join(brain.stateDir, 'skill-snapshot.json');
+  const olderSaveHeld = Promise.withResolvers<void>();
+  const releaseOlderSave = Promise.withResolvers<void>();
+  const renameOnDisk = fs.rename;
+  let saves = 0;
+  const listing = vi.spyOn(fs, 'readdir');
+  const savesStarted = () => listing.mock.calls.filter(([dir]) => dir === brain.stateDir).length;
+  const rename = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (to === snapshotPath) {
+      saves += 1;
+      if (saves === 1) {
+        olderSaveHeld.resolve();
+        await releaseOlderSave.promise;
+      }
+    }
+    return renameOnDisk(from, to);
+  });
+  syncBuiltinESMExports();
+  onTestFinished(async () => {
+    releaseOlderSave.resolve();
+    answers[1]?.resolve([]);
+    listing.mockRestore();
+    rename.mockRestore();
+    syncBuiltinESMExports();
+    await Promise.allSettled([older, newer]);
+  });
+
+  answers[0]?.resolve([skill('v1')]);
+  await Promise.race([olderSaveHeld.promise, older]);
+  expect(log.warnings).toEqual([]);
+  answers[1]?.resolve([skill('v2')]);
+  await eventLoopTurn();
+  expect(savesStarted()).toBe(1);
+
+  let closed = false;
+  const closing = reader.close().then(() => {
+    closed = true;
+  });
+  await eventLoopTurn();
+  expect(closed).toBe(false);
+  releaseOlderSave.resolve();
+  await closing;
+
+  expect(JSON.parse(await readFile(snapshotPath, 'utf8'))).toMatchObject({
+    skills: [{ name: 'v2' }],
+  });
 });

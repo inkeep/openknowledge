@@ -93,10 +93,13 @@ export function reuseLastSkillSnapshot(
   close(): Promise<void>;
 } {
   const snapshots = new Map<string, SkillSnapshot>();
+  const acceptedOrder = new Map<string, number>();
+  const diskWrites = new Map<string, Promise<void>>();
   const refreshes = new Map<string, Promise<void>>();
   const stopping = new AbortController();
   const bridges = new Set<Promise<void>>();
   const refreshFailures = new Map<string, unknown>();
+  let nextOrder = 0;
 
   const remembered = async (brain: AgentBrain): Promise<SkillSnapshot | null> => {
     const held = snapshots.get(brain.key);
@@ -120,20 +123,37 @@ export function reuseLastSkillSnapshot(
       );
       return null;
     }
+    const current = snapshots.get(brain.key);
+    if (current) return current;
     snapshots.set(brain.key, loaded);
     return loaded;
   };
 
-  const remember = async (brain: AgentBrain, snapshot: SkillSnapshot): Promise<void> => {
+  const remember = async (
+    brain: AgentBrain,
+    snapshot: SkillSnapshot,
+    order: number,
+  ): Promise<void> => {
+    if (order < (acceptedOrder.get(brain.key) ?? 0)) return;
+    acceptedOrder.set(brain.key, order);
     snapshots.set(brain.key, snapshot);
-    try {
-      await atomicWriteFile(join(brain.stateDir, SNAPSHOT_FILE), serializeSnapshot(snapshot));
-    } catch (err) {
-      log.warn(
-        { event: 'brain-skill-snapshot-save-failed', brainKey: brain.key, err },
-        'project skill snapshot could not be saved for the next start',
-      );
-    }
+    const prior = diskWrites.get(brain.key) ?? Promise.resolve();
+    const write = prior.then(async () => {
+      if (acceptedOrder.get(brain.key) !== order) return;
+      try {
+        await atomicWriteFile(join(brain.stateDir, SNAPSHOT_FILE), serializeSnapshot(snapshot));
+      } catch (err) {
+        log.warn(
+          { event: 'brain-skill-snapshot-save-failed', brainKey: brain.key, err },
+          'project skill snapshot could not be saved for the next start',
+        );
+      }
+    });
+    const tracked = write.finally(() => {
+      if (diskWrites.get(brain.key) === tracked) diskWrites.delete(brain.key);
+    });
+    diskWrites.set(brain.key, tracked);
+    await tracked;
   };
 
   const readTracked = (brain: AgentBrain, signal: AbortSignal, onSkipped: SkippedSkill) =>
@@ -147,6 +167,7 @@ export function reuseLastSkillSnapshot(
     signal: AbortSignal,
     onSkipped: SkippedSkill,
   ): Promise<{ readonly snapshot: SkillSnapshot; readonly complete: boolean }> => {
+    const order = ++nextOrder;
     const skipped: SkillRef[] = [];
     const bundles = await readTracked(brain, signal, (skill, err) => {
       skipped.push({ name: skill.name, path: skill.path });
@@ -154,7 +175,7 @@ export function reuseLastSkillSnapshot(
     });
     const snapshot = { bundles, skipped, takenAt: Date.now() };
     if (signal.aborted) return { snapshot, complete: false };
-    await remember(brain, snapshot);
+    await remember(brain, snapshot, order);
     return { snapshot, complete: true };
   };
 
@@ -264,6 +285,7 @@ export function reuseLastSkillSnapshot(
     async close() {
       stopping.abort();
       await Promise.allSettled(refreshes.values());
+      await Promise.allSettled(diskWrites.values());
       await Promise.allSettled(bridges);
     },
   });

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readlinkSync, statSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readlinkSync,
+  statSync,
+} from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, win32 } from 'node:path';
 import type { WindowsTerminalShell } from '@inkeep/openknowledge-core';
@@ -168,6 +176,16 @@ export function windowsShellExistsReportingOncePerCode(
     });
 }
 
+function defaultLinuxShellExists(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isFalseStyleShell(shell: string): boolean {
   const command = basename(shell);
   return command === 'false' || command === 'nologin';
@@ -294,7 +312,7 @@ export function resolveShellWithDetails(
       : { shell: '/bin/sh', rung: 'platform-fallback' };
   }
 
-  const shellExists = options.shellExists ?? existsSync;
+  const shellExists = options.shellExists ?? defaultLinuxShellExists;
   if (isUsableShell(configuredShell, shellExists)) {
     return { shell: configuredShell, rung: 'env-shell' };
   }
