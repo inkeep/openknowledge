@@ -11,7 +11,7 @@
 //! holds the thin marshalling wrappers.
 
 use serde_json::Value as JsonValue;
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Key, Table, Value as TomlValue};
+use toml_edit::{Array, Decor, DocumentMut, InlineTable, Item, Key, Table, Value as TomlValue};
 use toml_writer::ToTomlValue as _;
 
 use crate::document_helpers::{ensure_table_for_write, new_implicit_table, preserve_decor};
@@ -52,24 +52,13 @@ pub fn upsert_mcp_server(
             .insert("mcp_servers", Item::Table(new_implicit_table()));
     }
 
-    let mcp_item = doc
-        .as_table_mut()
-        .get_mut("mcp_servers")
-        .ok_or_else(|| "mcp_servers missing after insert".to_string())?;
-
     // A whole-table inline `mcp_servers = { ... }` is upserted in place so the
     // other servers keep their inline form; migrating it to explicit headers
     // would re-serialize siblings we don't own.
-    let is_inline_whole = mcp_item.as_value().is_some_and(TomlValue::is_inline_table);
-
-    if is_inline_whole {
-        let inline = mcp_item
-            .as_value_mut()
-            .and_then(TomlValue::as_inline_table_mut)
-            .ok_or_else(|| "mcp_servers inline table vanished".to_string())?;
+    if let Some(Item::Value(TomlValue::InlineTable(inline))) = doc.get_mut("mcp_servers") {
         upsert_into_inline(inline, server_name, &desired);
     } else {
-        let mcp_table = ensure_table_for_write(mcp_item)
+        let mcp_table = mcp_table_for_write(doc.as_table_mut(), "mcp_servers")
             .ok_or_else(|| "mcp_servers is not a table".to_string())?;
         upsert_into_table(mcp_table, server_name, &desired);
     }
@@ -193,6 +182,25 @@ fn parse_document(toml_text: &str) -> Result<DocumentMut, String> {
         .map_err(|_| "invalid TOML".to_string())
 }
 
+fn mcp_table_for_write<'a>(parent: &'a mut Table, name: &str) -> Option<&'a mut Table> {
+    let position = parent.position();
+    let (mut key, item) = parent.get_key_value_mut(name)?;
+    let Item::Value(value) = item else {
+        return ensure_table_for_write(item);
+    };
+    let mut header = std::mem::take(key.leaf_decor_mut());
+    header.set_suffix(value.decor().suffix().cloned().unwrap_or_default());
+    key.dotted_decor_mut().clear();
+
+    let table = ensure_table_for_write(item)?;
+    table.set_position(position);
+    if header != Decor::new("", "") {
+        table.set_implicit(false);
+        *table.decor_mut() = header;
+    }
+    Some(table)
+}
+
 /// Reconcile the desired keys into an explicit-table-hosted entry, migrating an
 /// inline or scalar value in place and preserving existing decor + hand-added
 /// keys on update; insert a fresh explicit table when absent.
@@ -201,36 +209,16 @@ fn upsert_into_table(mcp_table: &mut Table, server_name: &str, desired: &Table) 
         mcp_table.insert(server_name, Item::Table(desired.clone()));
         return;
     }
-
-    let was_table = matches!(mcp_table.get(server_name), Some(Item::Table(_)));
-    {
-        let Some(existing_item) = mcp_table.get_mut(server_name) else {
-            return;
-        };
-        let Some(entry_table) = ensure_table_for_write(existing_item) else {
-            return;
-        };
-        // The entry owns a header line of its own; without this an inline->table
-        // migration would render headerless and orphan our keys.
-        entry_table.set_implicit(false);
-        for (key, value_item) in desired.iter() {
-            let mut replacement = value_item.clone();
-            if let Some(existing) = entry_table.get(key) {
-                preserve_decor(existing, &mut replacement);
-            }
-            entry_table[key] = replacement;
+    let Some(entry_table) = mcp_table_for_write(mcp_table, server_name) else {
+        return;
+    };
+    entry_table.set_implicit(false);
+    for (key, value_item) in desired.iter() {
+        let mut replacement = value_item.clone();
+        if let Some(existing) = entry_table.get(key) {
+            preserve_decor(existing, &mut replacement);
         }
-    }
-
-    // A migrated inline/dotted key carries a trailing-space decor from its old
-    // `name = ` form; cleared so the new header renders as
-    // `[mcp_servers.<name>]`, not `[mcp_servers.<name> ]`. An entry that was
-    // already an explicit table keeps its decor (and any leading comment).
-    if !was_table {
-        if let Some(mut key) = mcp_table.key_mut(server_name) {
-            key.leaf_decor_mut().set_suffix("");
-            key.dotted_decor_mut().set_suffix("");
-        }
+        entry_table[key] = replacement;
     }
 }
 
@@ -357,9 +345,7 @@ mod tests {
         assert!(!out.text.contains("[mcp_servers.openknowledge.env]"));
         assert!(out.text.contains("command = \"npx\"  # keep"));
         assert!(out.text.contains("# interior note"));
-        assert!(out
-            .text
-            .contains("[mcp_servers.openknowledge.tools.shell]"));
+        assert!(out.text.contains("[mcp_servers.openknowledge.tools.shell]"));
         let doc = parse(&out.text);
         assert_eq!(
             doc["mcp_servers"]["openknowledge"]["cwd"].as_str(),
@@ -523,6 +509,89 @@ mcp_servers.openknowledge = { command = "/old/sh" }
             Some("/bin/sh")
         );
         assert!(out.text.contains("run-ok"));
+    }
+
+    #[test]
+    fn promotes_commented_server_values_to_valid_table_headers() {
+        for (input, header) in [
+            (
+                "[mcp_servers]\n# launch\nopenknowledge = { command = \"old\", args = [] }\n",
+                "# launch\n[mcp_servers.openknowledge]\n",
+            ),
+            (
+                "# launch\nmcp_servers.openknowledge = { command = \"old\" }  # local\n",
+                "# launch\n[mcp_servers.openknowledge]  # local\n",
+            ),
+            (
+                "[mcp_servers]\n# launch\nopenknowledge = false  # local\n",
+                "# launch\n[mcp_servers.openknowledge]  # local\n",
+            ),
+            (
+                "[mcp_servers]\n# launch\nopenknowledge = [\"old\"]  # local\n",
+                "# launch\n[mcp_servers.openknowledge]  # local\n",
+            ),
+        ] {
+            let out = upsert_mcp_server(input, "openknowledge", ENTRY).unwrap();
+            let doc = parse(&out.text);
+            assert_eq!(
+                doc["mcp_servers"]["openknowledge"]["command"].as_str(),
+                Some("/bin/sh")
+            );
+            assert!(out.text.contains(header), "{}", out.text);
+            let again = upsert_mcp_server(&out.text, "openknowledge", ENTRY).unwrap();
+            assert_eq!(again.text, out.text);
+            assert!(!again.changed);
+        }
+    }
+
+    #[test]
+    fn keeps_the_trailing_comment_when_promoting_an_inline_server() {
+        let input = "[mcp_servers]\nopenknowledge = { cwd = \"/notes\" }  # local\n";
+        let out = upsert_mcp_server(input, "openknowledge", ENTRY).unwrap();
+        assert!(out.text.contains("[mcp_servers.openknowledge]  # local\n"));
+        let doc = parse(&out.text);
+        assert_eq!(
+            doc["mcp_servers"]["openknowledge"]["cwd"].as_str(),
+            Some("/notes")
+        );
+    }
+
+    #[test]
+    fn keeps_comments_when_replacing_a_scalar_mcp_servers_container() {
+        let input = "# servers\nmcp_servers = false  # local\n";
+        let out = upsert_mcp_server(input, "openknowledge", ENTRY).unwrap();
+        assert!(!out.existed);
+        assert!(out.text.starts_with("# servers\n[mcp_servers]  # local\n"));
+        let doc = parse(&out.text);
+        assert_eq!(
+            doc["mcp_servers"]["openknowledge"]["command"].as_str(),
+            Some("/bin/sh")
+        );
+    }
+
+    #[test]
+    fn updates_command_in_place_without_reformatting_existing_tables() {
+        for input in [
+            "# servers\n[ mcp_servers.openknowledge ]  # local\ncommand = \"old\" # launch\n",
+            "[mcp_servers]\n# launch\nopenknowledge.command = \"old\"  # local\n",
+            "# servers\nmcp_servers = { openknowledge = { command = \"old\" } }  # local\n",
+        ] {
+            let out = upsert_mcp_server(input, "openknowledge", r#"{"command":"new"}"#).unwrap();
+            assert_eq!(out.text, input.replace("\"old\"", "\"new\""));
+        }
+    }
+
+    #[test]
+    fn promotes_an_inline_server_between_explicit_siblings() {
+        let before = "# alpha\n[mcp_servers.a]\ncommand=\"a\"  # first\n\n[mcp_servers]\n";
+        let after = "\n# beta\n[mcp_servers.b]\ncommand = \"b\" # second\n";
+        let input = format!("{before}# launch\nopenknowledge = {{}}  # local\n{after}");
+        let out = upsert_mcp_server(&input, "openknowledge", ENTRY).unwrap();
+        assert!(out.text.starts_with(before), "{}", out.text);
+        assert!(out
+            .text
+            .contains("# launch\n[mcp_servers.openknowledge]  # local\n"));
+        assert!(out.text.ends_with(after));
     }
 
     #[test]

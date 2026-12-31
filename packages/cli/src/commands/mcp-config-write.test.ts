@@ -440,6 +440,34 @@ describe('writeUserMcpConfigs', () => {
     expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual(CANONICAL);
   });
 
+  it('keeps comments, siblings and CRLF when updating an inline Codex server', async () => {
+    const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
+    const before = 'alpha  = { command="a" }  # first';
+    const after = 'beta = { command = "b" } # second';
+    const notes = '\r\n# launch\r\n\r\n# local\r\n';
+    const server =
+      'openknowledge = { command = "/bin/sh", args = ["-l", "-c", "# ok-mcp-v1\\nexit 127"], cwd = "/notes" }  # keep';
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, ['[mcp_servers]', before, notes + server, after, ''].join('\r\n'));
+    const options: UserMcpConfigsOptions = { editors: ['codex'], home: fakeHome };
+
+    const [first] = await writeUserMcpConfigs(options);
+    expect(first.action).toBe('overwritten');
+    const written = readFileSync(path, 'utf-8');
+    expect(written).toContain(`${notes}[mcp_servers.openknowledge]  # keep\r\n`);
+    expect(written).toContain(before);
+    expect(written).toContain(after);
+    expect(written.replaceAll('\r\n', '')).not.toContain('\n');
+    expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual({
+      ...CANONICAL,
+      cwd: '/notes',
+    });
+
+    const [second] = await writeUserMcpConfigs(options);
+    expect(second.action).toBe('overwritten');
+    expect(readFileSync(path, 'utf-8')).toBe(written);
+  });
+
   it('updates a Codex server table and preserves its bytes on an identical write', async () => {
     const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
     mkdirSync(dirname(path), { recursive: true });
