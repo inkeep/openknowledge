@@ -99,10 +99,92 @@ test('shows progress for pending diagrams and draws the next fence after malform
       page.getByRole('alert').getByText('Mermaid diagram failed to render.', { exact: true }),
     )
     .toBeVisible();
+  await expect.element(page.getByRole('alert').getByText('UNCLOSED')).toBeVisible();
+  await expect.element(page.getByRole('alert').getByText('Line 2, column 2')).toBeVisible();
   await expect.element(page.getByText('Next station', { exact: true })).toBeInTheDocument();
   expect(pending[1]?.querySelector('.mw-svg-host > svg')?.textContent).toContain('Harbor');
   expect(pendingFeedback).toContain('Loading preview');
 });
+
+test('a pending editor does not hold up unrelated diagrams on the page', async () => {
+  const { DiagramEditor } = await import('@visimer/core/base');
+  const pending = Promise.withResolvers<boolean>();
+  const firstStarted = Promise.withResolvers<void>();
+  const nextStarted = Promise.withResolvers<Document>();
+  const firstLayout = Promise.withResolvers<void>();
+  const nextLayout = Promise.withResolvers<void>();
+  const prepare = vi.spyOn(DiagramEditor.prototype, 'prepare').mockReturnValueOnce(pending.promise);
+  onTestFinished(() => {
+    prepare.mockRestore();
+    pending.resolve(false);
+    firstLayout.resolve();
+    nextLayout.resolve();
+  });
+  const owners: Document[] = [];
+  observeRenders((chart, owner) => {
+    if (chart.includes('Harbor')) {
+      firstStarted.resolve();
+      return firstLayout.promise;
+    }
+    owners.push(owner);
+    nextStarted.resolve(owner);
+    return nextLayout.promise;
+  });
+  const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Harbor]'));
+  await firstStarted.promise;
+  await renderDiagramPage(fence('sequenceDiagram\nA->>B: Signal'));
+  firstLayout.resolve();
+  const frame = await nextStarted.promise;
+  expect(frame).not.toBe(document);
+  const first = editor.state.doc.firstChild;
+  if (!first) throw new Error('Missing first diagram');
+  await act(async () => {
+    editor.view.dispatch(editor.state.tr.delete(0, first.nodeSize));
+  });
+  expect(editor.view.dom.querySelector('.mermaid')).toBeNull();
+  expect(frame.defaultView?.frameElement?.isConnected).toBe(true);
+  nextLayout.resolve();
+  await expect.element(page.getByText('Signal', { exact: true })).toBeVisible();
+  expect(owners).not.toContain(document);
+});
+
+test.each([true, false])(
+  'a failed editor download keeps the drawing and offers Reload (initially editable: %s)',
+  async (canEdit) => {
+    const { DiagramEditor } = await import('@visimer/core/base');
+    const pending = Promise.withResolvers<boolean>();
+    const prepare = vi
+      .spyOn(DiagramEditor.prototype, 'prepare')
+      .mockReturnValueOnce(pending.promise);
+    onTestFinished(() => {
+      prepare.mockRestore();
+      pending.resolve(false);
+    });
+    const file = (canEdit: boolean) => (
+      <MermaidView
+        chart="flowchart LR; A[Harbor]"
+        editBinding={{ canEdit, commitChart: (next) => next }}
+      />
+    );
+    const preview = renderWithI18n(file(canEdit));
+    onTestFinished(() => preview.unmount());
+    await expect.poll(() => prepare.mock.calls.length).toBe(1);
+    if (!canEdit) {
+      await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+      preview.rerender(file(true));
+    }
+    pending.reject(new Error('Failed to fetch dynamically imported module'));
+    await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await cdp().send('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Couldn't load part of the app")).not.toBeVisible();
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { media: '' });
+    }
+  },
+);
 
 test('Escape cancels a held connection before leaving diagram navigation', async () => {
   const { editor } = await renderDiagramPage(
@@ -254,7 +336,7 @@ test('dragging an editable diagram background follows the pointer without draggi
   expect(editor.state.doc.eq(original)).toBe(true);
 });
 
-const VENN = fence('venn-beta\n  set Frontend\n  set Backend');
+const VENN = fence('venn-beta\n  title Teams\n  set Frontend\n  set Backend');
 
 function readable(viewport: HTMLElement) {
   viewport.classList.add(DOCUMENT_SCROLL_HOST_CLASS);
@@ -266,7 +348,7 @@ test.each([
   ['dblClick', 'the text'],
   ['click', 'a list beside the page'],
 ] as const)(
-  'a %s on a diagram whose labels have no field takes the keys from %s to the page',
+  'a %s on a diagram title with no field takes the keys from %s to the page',
   async (press, from) => {
     const { editor, viewport } = await renderDiagramPage(
       `Monday coverage.\n\n${VENN}\n\nReview Friday.`,
@@ -283,7 +365,9 @@ test.each([
     }
     const original = editor.state.doc;
 
-    await page.getByText('Frontend', { exact: true }).first()[press]();
+    const title = editor.view.dom.querySelector('svg text.venn-title');
+    if (!title) throw new Error('Missing Venn diagram title');
+    await page.elementLocator(title)[press]();
     await expect.element(viewport).toHaveFocus();
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Trains');
 
@@ -578,6 +662,10 @@ test('a Gantt chart keeps task names readable and dates apart in the page column
     Number.parseFloat(getComputedStyle(label).fontSize) * (label.getScreenCTM()?.a ?? 0),
   ).toBeGreaterThanOrEqual(10);
 
+  expectSeparatedDates(editor);
+});
+
+function expectSeparatedDates(editor: Editor) {
   const dates = [...editor.view.dom.querySelectorAll('.tick text')]
     .filter((date) => date.checkVisibility({ visibilityProperty: true }))
     .map((date) => date.getBoundingClientRect());
@@ -585,6 +673,30 @@ test('a Gantt chart keeps task names readable and dates apart in the page column
   for (const [i, date] of dates.slice(1).entries()) {
     expect(date.left).toBeGreaterThan(dates[i].right);
   }
+}
+
+test('a read-only Gantt spaces dates and follows its column before editing loads', async () => {
+  const { DiagramEditor } = await import('@visimer/core/base');
+  const loading = Promise.withResolvers<boolean>();
+  const prepare = vi.spyOn(DiagramEditor.prototype, 'prepare').mockReturnValue(loading.promise);
+  onTestFinished(() => {
+    prepare.mockRestore();
+    loading.resolve(false);
+  });
+  await page.viewport(1280, 860);
+  const { editor } = await renderDiagramPage(
+    fence(schedule),
+    '.mermaid { width: 275px }',
+    undefined,
+    false,
+  );
+  const task = page.getByText('Survey readers', { exact: true });
+  await expect.element(task).toBeVisible();
+  expectSeparatedDates(editor);
+  const original = drawnWidth(task.element());
+  for (const shell of diagramShells(editor)) shell.style.width = '845px';
+  await expect.element(task).toSatisfy((chart) => drawnWidth(chart) > original);
+  expectSeparatedDates(editor);
 });
 
 test('a Gantt task name stays inside the page even when it is wider than the column', async () => {
@@ -929,6 +1041,153 @@ describe('a label edited in the diagram', () => {
   const openLabels = (editor: Editor) =>
     editor.view.dom.querySelectorAll('.ok-mermaid-svg [contenteditable="true"]').length;
 
+  test.each([
+    ['Wardley', 'wardley-beta\n component API [0.5, 0.4]', 'API', 'Cache'],
+    ['ZenUML', 'zenuml\nAlice\nBob\nAlice->Bob: Hello\nBob->Alice: Reply', 'Hello', 'Draft'],
+    [
+      'C4 beta',
+      'c4-beta context\nperson user "Customer"\nsoftwareSystem app "App"\nuser --> app',
+      'Customer',
+      'Editor',
+    ],
+    ['JSON', 'json\n{"note":"Harbor"}', 'Harbor', '   '],
+    ['YAML', "yaml\nnote: 'Harbor'", 'Harbor', '   '],
+  ])(
+    'a conflicting %s rename leaves the draft available to copy',
+    async (_, chart, original, typed) => {
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      const input = await openLabel(label(original));
+      await cdp().send('Input.insertText', { text: typed });
+      const before = input.textContent;
+      const peer = chart.replace(original, 'Park');
+      await changeChart(editor, peer);
+      expect(draft()).toBe(input);
+      expect(input.textContent).toBe(before);
+      expect(statusText()).toContain('Someone else changed this label');
+      await userEvent.keyboard('{Escape}');
+      expect(pageChart(editor)).toBe(peer);
+    },
+  );
+
+  test.each(['json', 'yaml'])(
+    'a restored %s string does not swallow a draft with a literal escape',
+    async (kind) => {
+      const chart = kind === 'json' ? 'json\n{"note":"a\\tb"}' : 'yaml\nnote: "a\\tb"';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      const value = editor.view.dom.querySelector('text.json-value');
+      if (!value) throw new Error('Missing JSON value');
+      await openLabel(page.elementLocator(value));
+      await cdp().send('Input.insertText', { text: 'a\\\\tb' });
+      await changeChart(editor, chart.replace('a\\tb', 'changed'));
+      await changeChart(editor, chart);
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => pageChart(editor)).toBe(chart.replace('a\\tb', 'a\\\\tb'));
+    },
+  );
+
+  test('shows Mermaid warnings and errors for the current source without losing the drawing', async () => {
+    const clean = 'flowchart LR\n A[Harbor] --> B[Road]';
+    const warning = `${clean}\n click A callback`;
+    const { editor } = await renderDiagramPage(fence(warning));
+    await expect.element(label('Harbor')).toBeVisible();
+    await expect.element(page.getByText('CALLBACK_IGNORED')).toBeVisible();
+    await expect.element(page.getByText('Line 3, column 2')).toBeVisible();
+    await expect.element(page.getByText('Warning', { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/are ignored: install/)).toBeVisible();
+
+    await changeChart(editor, 'flowchart LR\n  A[Draft');
+    await expect.element(page.getByText('UNCLOSED')).toBeVisible();
+    await expect.element(page.getByText('Line 2, column 4')).toBeVisible();
+    await expect.element(label('Harbor')).toBeVisible();
+    const failed = page.getByText('Mermaid diagram failed to render.', { exact: true });
+    await expect.element(failed).toBeVisible();
+    await expect.element(page.getByText('render error:', { exact: false })).not.toBeVisible();
+    await cdp().send('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      await expect.element(failed).toBeVisible();
+      await expect.element(label('Harbor')).not.toBeVisible();
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { media: '' });
+    }
+    await expect.element(page.getByText('CALLBACK_IGNORED')).not.toBeInTheDocument();
+
+    const pending = Promise.withResolvers<void>();
+    onTestFinished(() => pending.resolve());
+    const incomplete = 'flowchart LR\n  A[Draft route';
+    const started = Promise.withResolvers<void>();
+    observeRenders((code) => {
+      if (code !== incomplete) return;
+      started.resolve();
+      return pending.promise;
+    });
+    await changeChart(editor, incomplete);
+    await started.promise;
+    await expect.element(page.getByText('UNCLOSED')).toBeVisible();
+    await expect.element(page.getByText('render error:', { exact: false })).not.toBeVisible();
+    pending.resolve();
+
+    await changeChart(editor, warning);
+    await expect.element(page.getByText('CALLBACK_IGNORED')).toBeVisible();
+    await expect.element(page.getByText('UNCLOSED')).not.toBeInTheDocument();
+    const list = page.getByRole('list', { name: 'Mermaid diagram' });
+    const notices = list.element();
+    if (!(notices instanceof HTMLElement)) throw new Error('No diagram notices');
+    notices.focus();
+    await expect.element(list).toHaveFocus();
+    await changeChart(editor, clean);
+    await expect.element(page.getByText('CALLBACK_IGNORED')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(editor.view.dom.querySelector('.mw-canvas'));
+  });
+
+  test('the printed preview uses a corrected drawing while the new editor is still loading', async () => {
+    const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Harbor]'));
+    await waitForCamera(editor);
+    await changeChart(editor, 'flowchart LR\nA[Broken');
+    await expect.element(page.getByText('UNCLOSED')).toBeVisible();
+    const { DiagramEditor } = await import('@visimer/core/base');
+    const pending = Promise.withResolvers<boolean>();
+    const prepare = vi
+      .spyOn(DiagramEditor.prototype, 'prepare')
+      .mockReturnValueOnce(pending.promise);
+    onTestFinished(() => {
+      prepare.mockRestore();
+      pending.resolve(false);
+    });
+    await changeChart(editor, 'json\n{"north":17}');
+    await expect.element(label('17')).toBeVisible();
+    await cdp().send('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      await expect.element(label('17')).toBeVisible();
+      await expect.element(page.getByText('UNCLOSED')).not.toBeVisible();
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { media: '' });
+    }
+  });
+
+  test('typing in a Venn label changes the set name without replacing the page text', async () => {
+    const { editor } = await renderDiagramPage(`Monday coverage.\n\n${VENN}\n\nReview Friday.`);
+    await waitForCamera(editor);
+    await page.getByText('Review Friday.', { exact: true }).click();
+    await openLabel(label('Frontend'));
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Trains{Enter}');
+    await expect.poll(() => pageChart(editor)).toContain('set Frontend["Trains"]');
+    expect(editor.state.doc.firstChild?.textContent).toBe('Monday coverage.');
+    expect(editor.state.doc.lastChild?.textContent).toBe('Review Friday.');
+  });
+
+  test('switches a page diagram from a flowchart to JSON and edits just the chosen value', async () => {
+    const { editor } = await renderDiagramPage(fence('flowchart LR\n A[Harbor] --> B'));
+    await expect.element(label('Harbor')).toBeVisible();
+    const chart = 'json\n{"north":17, "south":21}';
+    await changeChart(editor, chart);
+    await expect.element(label('17')).toHaveAttribute('data-mw-entity', 'json:north');
+    await openLabel(label('17'));
+    await userEvent.keyboard('42{Enter}');
+    await expect.poll(() => pageChart(editor)).toBe('json\n{"north":42, "south":21}');
+  });
+
   test('typing follows a phrase inserted after a space in a diagram label', async () => {
     const { editor } = await renderDiagramPage(fence('sequenceDiagram\nGuide->>Reader: Signal'));
     await openLabel(label('Signal'));
@@ -990,6 +1249,7 @@ describe('a label edited in the diagram', () => {
     ['flowchart', 'flowchart LR\nA[Harbor] --> B[Road]'],
     ['class', 'classDiagram\nclass Harbor\nHarbor --> Road'],
     ['sequence', 'sequenceDiagram\nGuide->>Reader: Harbor'],
+    ['TreeView', 'treeView\n  Harbor/\n    notes.md'],
   ])(
     'a %s label still being typed is saved when its tab is hidden, and shown on return',
     async (_, chart) => {
@@ -1014,6 +1274,7 @@ describe('a label edited in the diagram', () => {
     ['flowchart', 'flowchart LR\nA[Harbor] --> B[Road]'],
     ['class', 'classDiagram\nclass Harbor\nHarbor --> Road'],
     ['sequence', 'sequenceDiagram\nGuide->>Reader: Harbor'],
+    ['YAML', "yaml\nlocation: 'Harbor' # keep"],
   ])(
     'a %s label still being typed is saved when a diagram file changes to its source',
     async (kind, chart) => {

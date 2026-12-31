@@ -2,7 +2,7 @@ import type { PanzoomObject } from '@panzoom/panzoom';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -225,8 +225,8 @@ describe('MermaidView controls', () => {
       createPanzoom.mockReset();
     });
 
-    const { MermaidWysiwygEditor } = await import('@visimer/core');
-    const setCode = vi.spyOn(MermaidWysiwygEditor.prototype, 'setCode');
+    const { DiagramEditor } = await import('@visimer/core/base');
+    const setCode = vi.spyOn(DiagramEditor.prototype, 'setCode');
     onTestFinished(() => setCode.mockRestore());
 
     const fonts = Promise.withResolvers<FontFaceSet>();
@@ -289,6 +289,13 @@ describe('MermaidView controls', () => {
     redraw.resolve();
 
     await expect.element(page.getByText('render error: invalid mermaid')).toBeVisible();
+    await cdp().send('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      await expect.element(page.getByText('Graph', { exact: true })).not.toBeVisible();
+      await expect.element(page.getByText('render error: invalid mermaid')).toBeVisible();
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { media: '' });
+    }
     expect(renderMermaid).toHaveBeenLastCalledWith(expect.any(String), pendingChart);
     await waitFor(() => {
       const { svg, viewport } = readViewport();

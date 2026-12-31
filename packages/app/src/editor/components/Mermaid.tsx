@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { PanzoomObject } from '@panzoom/panzoom';
-import type { MermaidWysiwygEditor, TextEdit } from '@visimer/core';
-import type { MermaidCanvasView, MermaidLike } from '@visimer/dom';
+import type { Diagnostic, TextEdit } from '@visimer/core';
+import type { CanvasEditor, MermaidCanvasView, MermaidLike } from '@visimer/dom';
 import { AlertTriangle } from 'lucide-react';
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
@@ -72,9 +72,7 @@ export function compensatedMaxScale(paintedWidth: number, viewBoxWidth: number):
   return Math.max(MERMAID_ZOOM_MAX, MERMAID_ZOOM_MAX / displayScale);
 }
 
-const loadWysiwyg = createRetryingLoader(() =>
-  Promise.all([import('@visimer/core'), import('@visimer/dom')]),
-);
+const loadWysiwyg = createRetryingLoader(() => import('@visimer/dom'));
 
 export const loadPanzoom = createRetryingLoader(() =>
   import('@panzoom/panzoom').then((mod) => mod.default),
@@ -98,7 +96,11 @@ interface MermaidRenderInputs {
   theme: unknown;
 }
 
-function trackMermaidRenderInputs(mermaid: MermaidLike, container: HTMLElement) {
+function trackMermaidRenderInputs(
+  mermaid: MermaidLike,
+  container: HTMLElement,
+  onInstalled: () => void,
+) {
   let config: Record<string, unknown> = {};
   let candidate: MermaidRenderInputs | undefined;
   let installed: MermaidRenderInputs | undefined;
@@ -130,7 +132,10 @@ function trackMermaidRenderInputs(mermaid: MermaidLike, container: HTMLElement) 
         ...diagram,
         bindFunctions(host) {
           diagram.bindFunctions?.(host);
-          if (container.contains(host)) installed = inputs;
+          if (container.contains(host)) {
+            installed = inputs;
+            onInstalled();
+          }
         },
       };
     },
@@ -147,7 +152,7 @@ interface MermaidPanzoom {
 }
 
 interface MermaidCanvas {
-  editor: MermaidWysiwygEditor;
+  editor: CanvasEditor;
   view: MermaidCanvasView;
   gantt: ReturnType<typeof ganttLayout> | undefined;
   surfaces: MermaidSurfaces;
@@ -205,6 +210,9 @@ export function MermaidView({
   onDone,
 }: MermaidProps) {
   const [state, setState] = useState<RenderState>({ status: 'rendering' });
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[] | null>(null);
+  const [staleDrawing, setStaleDrawing] = useState(false);
+  const noticesRef = useRef<HTMLDivElement>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const surfaces = useMermaidSurfaces();
   const host = useJsxComponentHost();
@@ -435,6 +443,22 @@ export function MermaidView({
     function bind(target: MermaidCanvas): void {
       canvas = target;
       activeCanvasRef.current = target;
+      const showDiagnostics = () => {
+        const details = target.editor.diagnostics.filter(
+          (entry) => entry.severity === 'warning' || entry.code || entry.errorCode || entry.span,
+        );
+        if (!details.length && noticesRef.current?.contains(document.activeElement)) {
+          container?.focus({ preventScroll: true });
+        }
+        setDiagnostics(details.length ? details : null);
+        setStaleDrawing(target.view.renderError !== null);
+      };
+      showDiagnostics();
+      offs.push(
+        target.editor.on('diagnostics', (entries) => {
+          if (entries.some((entry) => entry.source === 'core')) showDiagnostics();
+        }),
+      );
       if (target.gantt) offs.push(target.gantt.watch(target.view));
       if (container) {
         trackDiagramCanvas(container, {
@@ -464,6 +488,7 @@ export function MermaidView({
       offs.push(
         target.view.on('render', ({ ok, error }) => {
           if (disposed) return;
+          showDiagnostics();
           coldLayout.current?.finish(container ?? undefined);
           finishAdmission?.();
           if (ok) {
@@ -502,14 +527,20 @@ export function MermaidView({
       const start = () => {
         void loadPanzoom().catch(() => undefined);
         Promise.all([loadMermaid(container.ownerDocument), loadWysiwyg(), layout?.prepare()])
-          .then(([mermaid, [core, dom]]) => {
+          .then(([mermaid, dom]) => {
             if (disposed) return;
-            const editor = new core.MermaidWysiwygEditor({ code: chartRef.current });
+            const editor = dom.createEditor({ code: chartRef.current });
             const canvasSurfaces = surfacesRef.current;
             const gantt = shell ? ganttLayout(shell, editor) : undefined;
             const { renderer, resolveInstalledRender } = trackMermaidRenderInputs(
               layout ? layout.renderer(mermaid, inline ? gantt?.measure : undefined) : mermaid,
               container,
+              () => {
+                if (activeCanvasRef.current?.editor !== editor) return;
+                layout?.finish(container);
+                finishAdmission?.();
+                setStaleDrawing(false);
+              },
             );
             const view = new dom.MermaidCanvasView({
               editor,
@@ -706,7 +737,7 @@ export function MermaidView({
         'mermaid',
         inline && state.status === 'rendering' && 'grid min-h-64 place-items-center',
         showCanvas &&
-          'mermaid-ready flex h-full min-h-64 w-full overflow-hidden rounded-md border border-border/60 bg-background',
+          'mermaid-ready flex h-full min-h-64 w-full flex-col overflow-hidden rounded-md border border-border/60 bg-background',
         failed && 'mermaid-error',
         state.status === 'rendering' && 'mermaid-rendering',
         className,
@@ -732,9 +763,13 @@ export function MermaidView({
                   <div className="font-medium">
                     <Trans>Mermaid diagram failed to render.</Trans>
                   </div>
-                  <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] opacity-90">
-                    {state.error}
-                  </pre>
+                  {diagnostics ? (
+                    <DiagramDiagnostics entries={diagnostics} />
+                  ) : (
+                    <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] opacity-90">
+                      {state.error}
+                    </pre>
+                  )}
                 </>
               ) : (
                 <StaleChunkNotice />
@@ -749,6 +784,8 @@ export function MermaidView({
         className={cn(
           'relative min-h-0 flex-1 overflow-hidden bg-muted/20',
           showCanvas ? 'flex' : 'hidden',
+          diagnostics?.some((entry) => entry.severity === 'error') && '[&_.mw-error-badge]:hidden!',
+          staleDrawing && 'print:[&_.mw-svg-host]:hidden!',
         )}
       >
         <div ref={canvasRef} className="ok-mermaid-svg flex min-h-0 flex-1" />
@@ -772,7 +809,73 @@ export function MermaidView({
           />
         )}
       </div>
+      <div
+        ref={noticesRef}
+        aria-live="polite"
+        aria-atomic="true"
+        contentEditable={false}
+        className={cn('shrink-0', !staleDrawing && 'print:hidden')}
+      >
+        {showCanvas && diagnostics && <DiagramDiagnostics entries={diagnostics} underDrawing />}
+      </div>
     </div>
+  );
+}
+
+function DiagramDiagnostics({
+  entries,
+  underDrawing = false,
+}: {
+  entries: Diagnostic[];
+  underDrawing?: boolean;
+}) {
+  const { t } = useLingui();
+  return (
+    <ul
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to scroll long lists of diagram diagnostics.
+      tabIndex={underDrawing ? 0 : undefined}
+      aria-label={t`Mermaid diagram`}
+      className={cn(
+        'space-y-1 text-xs text-foreground',
+        underDrawing &&
+          'subtle-scrollbar max-h-24 overflow-auto border-t border-border/60 px-3 py-2 print:max-h-none print:overflow-visible',
+      )}
+    >
+      {entries.map((entry) => (
+        <li
+          key={`${entry.line}:${entry.column}:${entry.code}:${entry.message}`}
+          className="flex items-start gap-2"
+        >
+          <AlertTriangle
+            aria-hidden
+            className={cn(
+              'mt-0.5 size-3.5 shrink-0',
+              entry.severity === 'error' ? 'text-destructive' : 'text-warning',
+            )}
+          />
+          <div className="min-w-0 break-words">
+            <span className="me-2 font-medium">
+              {entry.severity === 'warning'
+                ? t`Warning`
+                : underDrawing
+                  ? t`Mermaid diagram failed to render.`
+                  : t`Error`}
+            </span>
+            {entry.line && entry.column && (
+              <span className="me-2 font-medium">{t`Line ${entry.line}, column ${entry.column}`}</span>
+            )}
+            {entry.source === 'core' && isChunkLoadMessage(entry.message) ? (
+              <StaleChunkNotice />
+            ) : (
+              entry.message
+            )}
+            {(entry.code || entry.errorCode) && (
+              <code className="ms-2 text-muted-foreground">{entry.code ?? entry.errorCode}</code>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

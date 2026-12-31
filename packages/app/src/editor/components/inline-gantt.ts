@@ -1,5 +1,4 @@
-import type { MermaidWysiwygEditor } from '@visimer/core';
-import type { MermaidCanvasView } from '@visimer/dom';
+import type { CanvasEditor, MermaidCanvasView } from '@visimer/dom';
 
 const REDRAW_DELAY_MS = 150;
 
@@ -38,12 +37,12 @@ export function fitGantt(svg: SVGSVGElement) {
   if (svg.dataset.columnWidth) spaceDates(svg);
 }
 
-export function ganttLayout(shell: HTMLElement, editor: MermaidWysiwygEditor) {
+export function ganttLayout(shell: HTMLElement, editor: CanvasEditor) {
   let fitted: SVGSVGElement | undefined;
   let requestedWidth: number | undefined;
+  const isGantt = () => editor.result.typeInfo?.id === 'gantt';
   function width() {
-    const { gantt } = editor.result;
-    if (!gantt) return undefined;
+    if (!isGantt()) return undefined;
     return Math.min(
       shell.ownerDocument.documentElement.clientWidth,
       Math.max(380, shell.clientWidth),
@@ -52,7 +51,7 @@ export function ganttLayout(shell: HTMLElement, editor: MermaidWysiwygEditor) {
   const drawing = () => shell.querySelector<SVGSVGElement>('.mw-svg-host > svg');
   function fitLabels() {
     const svg = drawing();
-    if (!svg?.clientWidth || svg === fitted || !editor.result.gantt) return;
+    if (!svg?.clientWidth || svg === fitted || !isGantt()) return;
     fitted = svg;
     fitGantt(svg);
   }
@@ -81,7 +80,7 @@ export function ganttLayout(shell: HTMLElement, editor: MermaidWysiwygEditor) {
         clearTimeout(timer);
         observer.disconnect();
         const svg = drawing();
-        if (!svg || !editor.result.gantt) return;
+        if (!svg || !isGantt()) return;
         const { x, width: drawn } = svg.viewBox.baseVal;
         if (requestedWidth && Math.abs(x + drawn - requestedWidth) <= 1) {
           svg.dataset.columnWidth = String(requestedWidth);

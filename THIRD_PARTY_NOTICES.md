@@ -13182,12 +13182,12 @@ Homepage: https://github.com/vimeo/player.js
 
 Copyright (c) 2016 [Vimeo](https://vimeo.com)
 
-### `@visimer/core@2.1.2`
+### `@visimer/core@2.2.0`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep
 
-### `@visimer/dom@2.1.2`
+### `@visimer/dom@2.2.0`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep
@@ -18945,7 +18945,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `@tiptap/extension-drag-handle@3.30.5` | `patches/@tiptap%2Fextension-drag-handle@3.30.5.patch` |
 | `@tiptap/react@3.30.5` | `patches/@tiptap%2Freact@3.30.5.patch` |
 | `@tiptap/y-tiptap@3.0.7` | `patches/@tiptap%2Fy-tiptap@3.0.7.patch` |
-| `@visimer/dom@2.1.2` | `patches/@visimer__dom@2.1.2.patch` |
+| `@visimer/dom@2.2.0` | `patches/@visimer__dom@2.2.0.patch` |
 | `@vitest/browser@5.1.2` | `patches/@vitest__browser@5.1.2.patch` |
 | `@xterm/xterm@6.0.0` | `patches/@xterm%2Fxterm@6.0.0.patch` |
 | `chokidar@5.0.0` | `patches/chokidar@5.0.0.patch` |

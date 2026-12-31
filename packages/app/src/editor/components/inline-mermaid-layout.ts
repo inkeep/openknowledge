@@ -242,11 +242,9 @@ export function registerFirstLayout(owner: Document | HTMLElement) {
                   child.location.pathname +
                   child.location.search,
               );
-              return { svg: result.svg };
+              return { svg: result.svg, warnings: result.warnings };
             } catch (error) {
               check();
-              if (error && typeof error === 'object' && 'message' in error)
-                throw new Error(String(error.message), { cause: error });
               throw error;
             }
           });

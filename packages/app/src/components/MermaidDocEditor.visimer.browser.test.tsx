@@ -1,8 +1,9 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { act, cleanup, waitFor } from '@testing-library/react';
-import type { ChangeEvent, MermaidWysiwygEditor } from '@visimer/core';
+import { act, cleanup } from '@testing-library/react';
+import type { ChangeEvent } from '@visimer/core';
+import type { MermaidCanvasView } from '@visimer/dom';
 import type { ComponentProps } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -15,13 +16,14 @@ vi.doMock('next-themes', async (importOriginal) => {
   };
 });
 
+const drawing = { svg: '<svg viewBox="0 0 100 100"></svg>' };
+const renderDiagram = vi.fn(async () => drawing);
+
 vi.doMock('@/lib/mermaid-renderer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/mermaid-renderer')>();
   const loadMermaid = async () => ({
     initialize() {},
-    async render() {
-      return { svg: '<svg viewBox="0 0 100 100"></svg>' };
-    },
+    render: renderDiagram,
   });
   return { ...actual, loadMermaid, loadMermaidInstance: loadMermaid };
 });
@@ -36,7 +38,7 @@ vi.doMock('@panzoom/panzoom', async (importOriginal) => {
   };
 });
 
-let producer: MermaidWysiwygEditor | undefined;
+let producer = Promise.withResolvers<MermaidCanvasView['editor']>();
 let boundChart: string | undefined;
 
 vi.doMock('@/editor/components/Mermaid', async () => {
@@ -59,7 +61,7 @@ vi.doMock('@visimer/dom', async (importOriginal) => {
     MermaidCanvasView: class extends actual.MermaidCanvasView {
       constructor(options: ConstructorParameters<typeof actual.MermaidCanvasView>[0]) {
         super(options);
-        producer = options.editor;
+        producer.resolve(options.editor);
       }
     },
   };
@@ -98,18 +100,23 @@ function mountDiagram(initial: string) {
 
 afterEach(() => {
   cleanup();
-  producer = undefined;
+  producer = Promise.withResolvers<MermaidCanvasView['editor']>();
   boundChart = undefined;
 });
+
+async function readyFlowchart() {
+  const editor = await producer.promise;
+  expect(await editor.prepare()).toBe(true);
+  expect(editor.diagram?.id).toBe('flowchart');
+  return editor;
+}
 
 test('a real diagram insertion uses the source CRLF envelope', async () => {
   const initial = '\uFEFFflowchart TD\r\n    A[Start] --> B[Center]\r\n    B --> C[End]\r\n';
   const expected = `${initial}    D[Added]\r\n`;
   const { provider, ytext, dispose } = mountDiagram(initial);
 
-  await waitFor(() => expect(producer).toBeDefined());
-  const editor = producer;
-  if (!editor) throw new Error('the real Visimer producer did not initialize');
+  const editor = await readyFlowchart();
   let change: ChangeEvent | undefined;
   const off = editor.on('change', (event) => {
     if (event.origin === 'canvas') change = event;
@@ -137,9 +144,7 @@ test('a real multi-span diagram edit preserves untouched mixed line endings', as
     transactions.push({ delta: event.delta, origin: transaction.origin });
   });
 
-  await waitFor(() => expect(producer).toBeDefined());
-  const editor = producer;
-  if (!editor) throw new Error('the real Visimer producer did not initialize');
+  const editor = await readyFlowchart();
   const changes: ChangeEvent[] = [];
   const off = editor.on('change', (event) => {
     changes.push(event);
@@ -178,9 +183,7 @@ test('a real multi-selection delete reaches the source as one aligned step', asy
   const afterDeleteEditor = 'graph TD\n    A\n    Y\n    C\n';
   const { provider, ytext, dispose } = mountDiagram(initial);
 
-  await waitFor(() => expect(producer).toBeDefined());
-  const editor = producer;
-  if (!editor) throw new Error('the real Visimer producer did not initialize');
+  const editor = await readyFlowchart();
   const sourceAcknowledgements: string[] = [];
   const census: Array<{
     eventCode: string;
@@ -236,6 +239,12 @@ test('a real multi-selection delete reaches the source as one aligned step', asy
 });
 
 test('a stale real canvas event preserves a newer peer source snapshot', async () => {
+  const firstDraw = Promise.withResolvers<typeof drawing>();
+  renderDiagram.mockReturnValueOnce(firstDraw.promise);
+  onTestFinished(() => {
+    firstDraw.resolve(drawing);
+    renderDiagram.mockReset();
+  });
   const initial = '\uFEFFgraph TD\r\n    A --> B\r\n    B --> C\r\n';
   const peerSource = '\uFEFFgraph TD\r\n    Peer --> A\r\n    A --> B\r\n    B --> C\r\n';
   const peerEditor = 'graph TD\n    Peer --> A\n    A --> B\n    B --> C\n';
@@ -245,9 +254,7 @@ test('a stale real canvas event preserves a newer peer source snapshot', async (
     if (transaction.origin === MERMAID_DIAGRAM_EDIT_ORIGIN) diagramTransactions.push(event);
   });
 
-  await waitFor(() => expect(producer).toBeDefined());
-  const editor = producer;
-  if (!editor) throw new Error('the real Visimer producer did not initialize');
+  const editor = await readyFlowchart();
   const changes: Array<{
     origin: ChangeEvent['origin'];
     producerCode: string;
@@ -261,6 +268,7 @@ test('a stale real canvas event preserves a newer peer source snapshot', async (
     document.transact(() => {
       ytext.insert('\uFEFFgraph TD\r\n'.length, '    Peer --> A\r\n');
     }, Symbol('peer'));
+    expect(editor.code).toBe('graph TD\n    A --> B\n    B --> C\n');
     editor.dispatch({ type: 'deleteNode', id: 'B' });
   });
 

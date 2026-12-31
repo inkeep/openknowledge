@@ -413,6 +413,30 @@ test.each([
   },
 );
 
+test.each([
+  ['same key', 'yaml', 'owner', 'owner', false],
+  ['different keys', 'yaml', 'owner', 'reviewer', true],
+  ['direction', 'yaml\ndirection LR', 'owner', 'reviewer', true],
+  ['existing duplicate', 'yaml\nold: A\nold: B', 'owner', 'reviewer', true],
+  ['header comment', 'yaml%% note', 'owner', 'owner', false],
+  ['key spelling', 'yaml-beta', '1', '"1"', false],
+] as const)(
+  'crossed YAML additions keep independent keys but do not introduce duplicates: %s',
+  async (_, header, myKey, theirKey, keepBoth) => {
+    const { mine, theirs, synchronize } = await sharedPage();
+    const base = `${header}\nteam:\n  name: Maps`;
+    renameIn(mine, CHART, base);
+    synchronize();
+    const added = `  ${myKey}: Alex`;
+    const peer = `  ${theirKey}: Sam`;
+    renameIn(mine, base, [base, added].join('\n'));
+    renameIn(theirs, base, [base, peer].join('\n'));
+    synchronize();
+    const expected = (keepBoth ? [base, peer, added] : [base, peer]).join('\n');
+    expect([chartIn(mine), chartIn(theirs)]).toEqual([expected, expected]);
+  },
+);
+
 test('of two names for one label the one that arrived stays, and so does everything else that was renamed', async () => {
   const { mine, theirs, synchronize } = await sharedPage();
   renameIn(mine, 'B[Beta]', 'B[Beta]\n  B --> C[Gamma]');

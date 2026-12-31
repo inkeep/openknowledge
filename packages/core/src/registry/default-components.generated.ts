@@ -717,7 +717,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     category: 'content',
     icon: 'Workflow',
     description:
-      'A Mermaid diagram: flowchart, sequence, class, state, ER, gantt or pie. In Markdown it is a `mermaid` code fence.\n\nIn sequence diagrams, a raw `;` or `#` ends the message or label text. A comma, or the escapes `#59;` and `#35;`, keeps the text whole. A flowchart label with punctuation needs quotes: `A["label (with) punctuation"]`. A label can hold `<br/>`, `$$math$$`, Font Awesome icons such as `fa:fa-car`, and text styles such as `<b>`, `<i>`, `<u>`, `<s>`, `<sub>` and `<sup>`, or Markdown between backticks: ``A["`**Bold**`"]``. Other tags, such as `<small>`, `<code>`, `<span>` and `<img>`, show as text. Slides use Mermaid 11, so newer syntax can fail there.\n\nIf a write returns a Mermaid parse warning, fix the fence and write it again.',
+      'A Mermaid diagram, such as a flowchart, sequence diagram, Gantt chart or JSON tree. In Markdown it is a `mermaid` code fence.\n\nIn sequence diagrams, a raw `;` or `#` ends the message or label text. A comma, or the escapes `#59;` and `#35;`, keeps the text whole. A flowchart label with punctuation needs quotes: `A["label (with) punctuation"]`. A label can hold `<br/>`, `$$math$$`, Font Awesome icons such as `fa:fa-car`, and text styles such as `<b>`, `<i>`, `<u>`, `<s>`, `<sub>` and `<sup>`, or Markdown between backticks: ``A["`**Bold**`"]``. Other tags, such as `<small>`, `<code>`, `<span>` and `<img>`, show as text. Slides use Mermaid 11, so newer syntax can fail there.\n\nIf a write returns a Mermaid parse warning, fix the fence and write it again.',
     example: '```mermaid\ngraph LR\n  A[Start] --> B[End]\n```',
     props: [
       {

@@ -443,8 +443,8 @@ export const defaultComponents = {
    */
   Math: MathBlock,
   /**
-   * A Mermaid diagram: flowchart, sequence, class, state, ER, gantt or pie. In Markdown it is a
-   * `mermaid` code fence.
+   * A Mermaid diagram, such as a flowchart, sequence diagram, Gantt chart or JSON tree.
+   * In Markdown it is a `mermaid` code fence.
    *
    * In sequence diagrams, a raw `;` or `#` ends the message or label text. A comma, or the
    * escapes `#59;` and `#35;`, keeps the text whole. A flowchart label with punctuation needs

@@ -1,6 +1,6 @@
 ---
 title: "Mermaid"
-description: "A Mermaid diagram: flowchart, sequence, class, state, ER, gantt or pie. In Markdown it is a `mermaid` code fence"
+description: "A Mermaid diagram, such as a flowchart, sequence diagram, Gantt chart or JSON tree. In Markdown it is a `mermaid` code fence"
 keywords: "mermaid, diagram, flowchart, graph, sequence, sequencediagram, class, state, er, erdiagram, gantt, pie"
 ---
 
@@ -32,4 +32,6 @@ Type `/mermaid` and enter the diagram in the source dialog, or write a `mermaid`
 
 If the brain has `.mmd` or `.mermaid` files, the source dialog shows **Copy from a file**. It copies a file's diagram into the block. A later edit to the file does not change the copy.
 
-To change a label in the diagram itself, double-click it. Press Enter or click away to keep the change, or press Escape to discard it. If someone else changes the same label, your draft stays open to copy. If Mermaid cannot draw the new text, a notice says so and the text stays open to correct.
+Double-click a label to edit it. For example, you can rename a TreeView folder or change a value in a JSON or YAML diagram. Press Enter or click away to keep the change, or press Escape to discard it. If someone else changes the same label, your draft stays open to copy. If Mermaid cannot draw the new text, the field stays open for corrections. If a label cannot be edited on the canvas, edit the source instead.
+
+A warning below the diagram explains what Mermaid could not draw as written. When Mermaid reports a line and column, use them to find the problem in the source. While the source is incomplete, the preview keeps the last drawing it could render.

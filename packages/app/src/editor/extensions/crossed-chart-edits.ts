@@ -1,4 +1,5 @@
 import { mergeTextLines } from '@inkeep/openknowledge-core/utils/text-line-merge';
+import { parseYamlDiagram } from '@mermaid-js/diagram-json/language';
 import { type Editor, Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -23,8 +24,27 @@ function diagramKind(chart: string): string | undefined {
     .map((line) => line.trim())
     .filter((line) => line !== '' && !line.startsWith('%%'));
   const header = lines[0] === '---' ? lines.indexOf('---', 1) + 1 : 0;
-  const kind = lines[header]?.split(/\s/, 1)[0];
+  const kind = lines[header]?.split(/\s|%%/, 1)[0];
   return kind === 'graph' ? 'flowchart' : kind;
+}
+
+function repeatedYamlKeys(chart: string): Set<string> {
+  const { root } = parseYamlDiagram(chart).model;
+  const pending = root ? [root] : [];
+  const repeated = new Set<string>();
+  for (const node of pending) {
+    if (node.type === 'array') {
+      for (const item of node.items) pending.push(item);
+    } else if (node.type === 'object') {
+      const seen = new Set<string>();
+      for (const { key, value } of node.members) {
+        if (seen.has(key)) repeated.add(value.ast);
+        seen.add(key);
+        pending.push(value);
+      }
+    }
+  }
+  return repeated;
 }
 
 function lineCounts(chart: string): ReadonlyMap<string, number> {
@@ -98,11 +118,18 @@ function stylesALostLink(both: string, arrived: string, mine: string): boolean {
 
 function joinCharts(base: string, arrived: string, mine: string): JoinedCharts {
   const refused = { chart: arrived, keepsMine: false };
-  const kinds = new Set([base, arrived, mine].map(diagramKind));
-  if (kinds.size > 1) return refused;
+  const kind = diagramKind(base);
+  if (diagramKind(arrived) !== kind || diagramKind(mine) !== kind) return refused;
   const merge = mergeTextLines(base, arrived, mine, MERGE_BUDGET, { joinsWords: true });
   if (merge.kind === 'over-budget') return refused;
   const { text } = merge;
+  if ((kind === 'yaml' || kind === 'yaml-beta') && text !== arrived && text !== mine) {
+    const repeated = repeatedYamlKeys(text);
+    if (repeated.size) {
+      const existing = repeatedYamlKeys(base);
+      for (const key of repeated) if (!existing.has(key)) return refused;
+    }
+  }
   if (!keepsLinesBothKept(base, arrived, mine, text) || stylesALostLink(text, arrived, mine))
     return refused;
   return { chart: text, keepsMine: merge.kind === 'merged' || !merge.losesTheirs };
