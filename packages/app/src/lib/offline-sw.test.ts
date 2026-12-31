@@ -28,6 +28,7 @@ interface OpenPage {
 function loadWorker(
   network: (url: string) => Promise<Response>,
   pages: Readonly<Record<string, OpenPage>> = {},
+  keptByBrowser: Readonly<Record<string, Response>> = {},
 ) {
   const asked: string[] = [];
   const listeners = new Map<string, Listener>();
@@ -84,7 +85,13 @@ function loadWorker(
     },
   };
   const requested: string[] = [];
-  const browserFetch = async (url: string, redirect: RequestRedirect): Promise<Response> => {
+  const browserFetch = async (
+    url: string,
+    redirect: RequestRedirect,
+    cache?: RequestCache,
+  ): Promise<Response> => {
+    const kept = cache === 'force-cache' ? keptByBrowser[new URL(url).pathname] : undefined;
+    if (kept !== undefined) return kept.clone();
     requested.push(new URL(url).pathname);
     const response = await network(url);
     const location = response.headers.get('location');
@@ -96,8 +103,8 @@ function loadWorker(
   };
   const fetchImpl = vi.fn(async (input: string | Request, init?: RequestInit) =>
     typeof input === 'string'
-      ? browserFetch(new URL(input, ORIGIN).href, init?.redirect ?? 'follow')
-      : browserFetch(input.url, init?.redirect ?? input.redirect),
+      ? browserFetch(new URL(input, ORIGIN).href, init?.redirect ?? 'follow', init?.cache)
+      : browserFetch(input.url, init?.redirect ?? input.redirect, init?.cache ?? input.cache),
   );
   new Function('self', 'caches', 'fetch', SCRIPT)(self, caches, fetchImpl);
 
@@ -533,6 +540,61 @@ describe('the offline service worker', () => {
     online = false;
     expect(await text(worker.navigate('/acme/notes'))).toContain('/assets/index.js');
     expect(await text(worker.load('/assets/App.js'))).toBe('editor');
+  });
+
+  test('a first visit saves the files its page has just loaded without asking the server for them again', async () => {
+    const cloud = deployedCloud();
+    cloud.deploy();
+    const [startFile = '', laterFile = ''] = savedBuildFiles(1);
+    const worker = loadWorker(
+      cloud.network,
+      {},
+      {
+        [startFile]: new Response('chunk'),
+        [laterFile]: new Response('chunk'),
+      },
+    );
+    await worker.visit('/acme/notes', [laterFile]);
+    expect(worker.requested).not.toContain(startFile);
+    expect(worker.requested).not.toContain(laterFile);
+    cloud.goOffline();
+
+    expect(await text(worker.navigate('/acme/notes'))).toContain(startFile);
+    expect(await text(worker.load(startFile))).toBe('chunk');
+    expect(await text(worker.load(laterFile))).toBe('chunk');
+  });
+
+  test('an app page the browser kept in place of a hashed file is not saved, the file from the server is', async () => {
+    const cloud = deployedCloud();
+    cloud.deploy();
+    const [startFile = ''] = savedBuildFiles(1);
+    const worker = loadWorker(
+      cloud.network,
+      {},
+      {
+        [startFile]: htmlResponse('<html>app page</html>'),
+      },
+    );
+    await worker.visit('/acme/notes');
+    cloud.goOffline();
+
+    expect(await text(worker.navigate('/acme/notes'))).toContain(startFile);
+    expect(await text(worker.load(startFile))).toBe('chunk');
+  });
+
+  test('a file without a content hash in its name is saved as the server has it now, not as the browser kept it', async () => {
+    let online = true;
+    const worker = loadWorker(
+      async () => (online ? new Response('new') : offline()),
+      {},
+      {
+        '/favicon.svg': new Response('old'),
+      },
+    );
+    await worker.register('/acme/notes/', [`${ORIGIN}/favicon.svg`]);
+    online = false;
+
+    expect(await text(worker.load('/favicon.svg'))).toBe('new');
   });
 
   test('files no saved page has needed for two weeks are removed', async () => {

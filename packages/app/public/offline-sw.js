@@ -356,9 +356,16 @@ async function warmAsset(cache, value) {
   }
   if (!isStaticAsset(url)) return false;
   if (await cache.match(url.href)) return true;
+  const saveFrom = async (browserCache) => {
+    const request = new Request(url.href, {
+      cache: browserCache,
+      credentials: 'same-origin',
+      redirect: 'manual',
+    });
+    return saveAsset(request, await fetch(request));
+  };
   try {
-    const request = new Request(url.href, { credentials: 'same-origin', redirect: 'manual' });
-    return await saveAsset(request, await fetch(request));
+    return (isHashedFile(url) && (await saveFrom('force-cache'))) || (await saveFrom('default'));
   } catch {
     return false;
   }
