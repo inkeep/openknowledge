@@ -2323,6 +2323,31 @@ describe('EditorArea editor card rows', () => {
     expect(innerSetLayoutCalls.length).toBeGreaterThan(0);
   });
 
+  test.each([
+    { start: 'on the divider', moves: [320, 480] },
+    { start: 'on the divider', moves: [380, 320] },
+    { start: 'beside the divider', moves: [480] },
+  ])(
+    'a drag begun $start keeps the width of its last move when it ends before the size report ($moves)',
+    ({ start, moves }) => {
+      docCtx = DOC_LIVE_CTX;
+      innerLayout = innerRowWithDoc(320, innerRowPx());
+      render(<EditorArea {...rowProps} agentsVisible />);
+      if (start === 'on the divider') fireEvent.pointerDown(docHandle(), { pointerId: 1 });
+      else docHandle().setAttribute('data-separator', 'active');
+      act(() => {
+        for (const [index, widthPx] of moves.entries()) {
+          if (index > 0) panelOnResizeById.get('doc-panel')?.(docPanelSizeFromRow());
+          innerLayout = innerRowWithDoc(widthPx, innerRowPx());
+          innerOnLayoutChange?.(innerLayout);
+        }
+      });
+      docHandle().removeAttribute('data-separator');
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      expect(docPanelSizeFromRow().inPixels).toBeCloseTo(moves.at(-1) ?? 0, 3);
+    },
+  );
+
   test('every side-panel drag end re-pins the side panel width', async () => {
     docCtx = DOC_LIVE_CTX;
     innerLayout = innerRowWithDoc(320, 1360);

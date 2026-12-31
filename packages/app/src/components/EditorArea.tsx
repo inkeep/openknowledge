@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useGroupRef, usePanelRef } from 'react-resizable-panels';
+import { type Layout, useGroupRef, usePanelRef } from 'react-resizable-panels';
 import { CommentOutboxCoordinator } from '@/comments/CommentOutboxCoordinator';
 import { CommentsAwaitingDocumentSender } from '@/comments/CommentsAwaitingDocumentSender';
 import { AssetPreview } from '@/components/AssetPreview';
@@ -1150,14 +1150,24 @@ function EditorAreaInner({
       () => setPreferredDocPanelWidthPx(docPanelWidthPxRef.current),
     );
   }
-  function adoptLibraryDrag() {
-    const active = innerContainerElRef.current?.querySelector(
-      ':scope > [data-group] > [data-separator="active"]',
-    );
-    if (!(active instanceof HTMLElement)) return;
-    if (active.hasAttribute('data-doc-panel-handle') && !isDraggingDocHandleRef.current) {
+  function dockedDocPanelWidthPx(layout: Layout): number | null {
+    const percent = layout[DOC_PANEL_ID];
+    const space = resolveInnerGroupPxWidth();
+    if (!(percent > 0) || space === null) return null;
+    const chosenPx = Math.round((space * percent) / 100);
+    const widestDockedPx = (liveInnerWidthPxRef.current ?? Infinity) - DOCUMENT_MIN_WIDTH_PX - 1;
+    return Math.floor(Math.min(chosenPx, widestDockedPx));
+  }
+  function handleInnerLayoutChange(layout: Layout) {
+    if (!isDraggingDocHandleRef.current) {
+      const active = innerContainerElRef.current?.querySelector(
+        ':scope > [data-group] > [data-doc-panel-handle][data-separator="active"]',
+      );
+      if (!active) return;
       beginDocHandleDrag(null);
     }
+    const widthPx = dockedDocPanelWidthPx(layout);
+    if (widthPx !== null) rememberDocPanelWidth(widthPx);
   }
   useEffect(() => () => endHandleDragRef.current?.(), []);
 
@@ -2270,8 +2280,6 @@ function EditorAreaInner({
         if (docSlotPresent) {
           setIsCollapsed(size.asPercentage === 0);
         }
-        if (size.inPixels > 0 && isDraggingDocHandleRef.current)
-          rememberDocPanelWidth(size.inPixels);
         reclaimHiddenDocPanel(docSlotPresent, size.inPixels);
       }}
       inert={mismatch || !docSlotPresent || (isCollapsed && !docPanelCover)}
@@ -2413,22 +2421,17 @@ function EditorAreaInner({
             orientation="horizontal"
             groupRef={innerGroupRef}
             data-editor-row="inner"
-            onLayoutChange={adoptLibraryDrag}
+            onLayoutChange={handleInnerLayoutChange}
             onLayoutChanged={(layout, { isUserInteraction }) => {
               if (!isUserInteraction || isDraggingDocHandleRef.current) return;
-              const percent = layout[DOC_PANEL_ID];
-              if (percent === 0) {
+              if (layout[DOC_PANEL_ID] === 0) {
                 writeDocPanelIntent(false);
                 const reopener = document.querySelector<HTMLElement>('[data-doc-panel-toggle]');
                 (reopener ?? terminalEditorRegion)?.focus({ preventScroll: true });
                 return;
               }
-              const space = resolveInnerGroupPxWidth();
-              if (space === null) return;
-              const chosenPx = Math.round((space * percent) / 100);
-              const widestDockedPx =
-                (liveInnerWidthPxRef.current ?? Infinity) - DOCUMENT_MIN_WIDTH_PX - 1;
-              rememberDocPanelWidth(Math.floor(Math.min(chosenPx, widestDockedPx)));
+              const widthPx = dockedDocPanelWidthPx(layout);
+              if (widthPx !== null) rememberDocPanelWidth(widthPx);
             }}
             data-dragging={isDraggingDocHandle || undefined}
           >

@@ -653,7 +653,7 @@ test.each([
     command: 'Search files beside its heading',
     start: pressFilesButton('Search files'),
     field: () => page.getByRole('textbox', { name: 'Search files' }),
-    shows: 'plans',
+    shows: 'Plans',
   },
   {
     command: 'Rename in the app menu',

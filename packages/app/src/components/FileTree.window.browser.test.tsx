@@ -324,8 +324,8 @@ test('typing on a row searches every folder, Delete edits the typed text, and En
   await pageIsOpen('haystack.md');
   await focusRow('haystack.md');
 
-  await userEvent.keyboard('xneedle');
-  await expect.element(search).toHaveValue('xneedle');
+  await userEvent.keyboard('Xneedle');
+  await expect.element(search).toHaveValue('Xneedle');
   await expect
     .element(page.getByRole('status').filter({ hasText: 'results can be incomplete' }))
     .toBeVisible();

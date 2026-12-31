@@ -108,6 +108,7 @@ test('sidebars the reader widened give way one by one as the window narrows, and
   const informationBefore = widthOf(informationPanel());
   await dragSideways(page.getByRole('button', { name: 'Hide Files', exact: true }), [40, 60]);
   await expect.poll(() => widthOf(filesPanel())).toBeGreaterThan(filesBefore + 50);
+  await expectWidth(informationPanel(), informationBefore);
   await dragSideways(informationDivider, [-60, -160]);
   await expect.poll(() => widthOf(informationPanel())).toBeGreaterThan(informationBefore + 150);
   const chosen = { files: widthOf(filesPanel()), information: widthOf(informationPanel()) };
@@ -490,12 +491,24 @@ test('a keyboard collapse keeps focus in the window when no control reopens the 
   expect(part('[data-editor-region]')).toHaveFocus();
 });
 
+const widenWithTheKeyboard = async () => {
+  informationDivider.element().focus();
+  await userEvent.keyboard('{End}');
+  expect(informationDivider.element()).toHaveFocus();
+};
+
 test.each([
-  { width: 1150, inset: 0 },
-  { width: 1150, inset: 0.4 },
+  { way: 'the keyboard', widen: widenWithTheKeyboard, width: 1150, inset: 0 },
+  { way: 'the keyboard', widen: widenWithTheKeyboard, width: 1150, inset: 0.4 },
+  {
+    way: 'a drag',
+    widen: () => dragSideways(informationDivider, [-60, -700]),
+    width: 1150,
+    inset: 0.4,
+  },
 ])(
-  'the widest panel the keyboard can choose stays open ($width px window, $inset px inset)',
-  async ({ width, inset }) => {
+  'the widest panel $way can choose stays open ($width px window, $inset px inset)',
+  async ({ widen, width, inset }) => {
     const { style } = document.body;
     style.paddingRight = `${inset}px`;
     onTestFinished(() => {
@@ -506,10 +519,8 @@ test.each([
     await page.viewport(width, HEIGHT);
     await expectDocked('both');
     const before = widthOf(informationPanel());
-    informationDivider.element().focus();
-    await userEvent.keyboard('{End}');
+    await widen();
     await expect.poll(readDocPanelWidth).toBeGreaterThan(before);
     await expectWidth(informationPanel(), readDocPanelWidth());
-    expect(informationDivider.element()).toHaveFocus();
   },
 );

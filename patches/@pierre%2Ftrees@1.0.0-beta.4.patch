@@ -182,7 +182,7 @@ index 9dc5225312bad2fe59a2478c4117f51a5a586f6c..6122cc476884a1a5a9a46a485acfe23a
  					foundDirectory = false;
  					break;
 diff --git a/dist/render/FileTreeView.js b/dist/render/FileTreeView.js
-index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e2327919e469 100644
+index 648639b4b65c1dd797434e3afe189848426f4d53..4861439c439f0b97df3fe342441f707fe0f10779 100644
 --- a/dist/render/FileTreeView.js
 +++ b/dist/render/FileTreeView.js
 @@ -11,15 +11,23 @@ import { classifyFileTreeRenameHandoff } from "./renameHandoff.js";
@@ -190,10 +190,11 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  import { computeFileTreeRowElementAttributes } from "./rowAttributes.js";
  import { computeFileTreeRowClickPlan } from "./rowClickPlan.js";
 -import { Fragment } from "preact";
++import { normalizeSearchQuery } from "../model/searchHelpers.js";
 +import { Component, Fragment } from "preact";
  import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
  import { jsx, jsxs } from "preact/jsx-runtime";
- 
+-
  //#region src/render/FileTreeView.tsx
 +const RENAME_NON_TYPING_KEYS = new Set([
 +	"Alt",
@@ -393,7 +394,9 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			domId: row.isFocused ? getFileTreeFocusedRowDomId(instanceId, targetPath, isParked) : void 0,
  			extraStyle: style,
  			features: {
-@@ -481,12 +564,31 @@ function renderStyledRow(frame, row, key, options = {}) {
+@@ -479,14 +562,33 @@ function renderStyledRow(frame, row, key, options = {}) {
+ 		onKeyDown: !isSticky ? onKeyDown : void 0,
+ 		ref: (element) => {
  			registerButton(targetPath, element);
 +			if (element instanceof HTMLButtonElement) element.onclick = (event) => {
 +				onRowClick(event, row, targetPath, mode);
@@ -425,7 +428,10 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		type: "button",
  		draggable: dragAndDropEnabled && !isParked,
  		onDragEnd: dragAndDropEnabled && !isParked ? handleRowDragEnd : void 0,
-@@ -506,20 +608,33 @@ function renderStyledRow(frame, row, key, options = {}) {
+@@ -503,23 +605,36 @@ function renderStyledRow(frame, row, key, options = {}) {
+ 		onTouchStart: dragAndDropEnabled && !isParked ? (event) => {
+ 			handleRowTouchStart(event, row, targetPath);
+ 		} : void 0,
 -		onClick: (event) => {
 -			onRowClick(event, row, targetPath, mode);
 -		},
@@ -605,7 +611,14 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			if (event.key === "Escape") {
  				restoreTreeFocusAfterSearchCloseRef.current = false;
  				restoreTreeFocusViewportOffsetRef.current = null;
-@@ -1084,7 +1235,6 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1078,13 +1229,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+ 			return;
+ 		}
+ 		if (searchEnabled && isSearchOpenSeedKey(event)) {
++			if (searchInputRef.current != null) searchInputRef.current.value = event.key;
+ 			controller.openSearch(event.key);
+ 			setControllerRevision((revision) => revision + 1);
+ 			event.preventDefault();
  			event.stopPropagation();
  			return;
  		}
@@ -613,7 +626,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		const shouldInspectStickyKeyboardState = canKeyUseStickyKeyboardState(event, contextMenuEnabled);
  		const activeTreeElement = shouldInspectStickyKeyboardState && rootRef.current != null ? getActiveTreeElement(rootRef.current) : null;
  		const mountedStickyRowPathSet = shouldInspectStickyKeyboardState ? new Set(getMountedStickyRowPaths(rootRef.current)) : /* @__PURE__ */ new Set();
-@@ -1190,6 +1340,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1190,6 +1341,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  					previousRenamingPathRef.current = renamingPath;
  					focusElement(input);
  					input.select();
@@ -624,7 +637,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  				}
  				return;
  		}
-@@ -1198,6 +1352,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1198,6 +1353,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		range.start,
  		renamingPath,
  		revealCanonicalRowAtStickyOffset,
@@ -632,7 +645,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		stickyRowPathSet
  	]);
  	useLayoutEffect(() => {
-@@ -1258,6 +1413,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1258,6 +1414,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  	}, [layoutSnapshot.physical.scrollTop]);
  	useLayoutEffect(() => {
  		let scrollTimer = null;
@@ -640,7 +653,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		const scrollElement = scrollRef.current;
  		const listElement = listRef.current;
  		const rootElement = rootRef.current;
-@@ -1293,18 +1449,29 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1293,18 +1450,29 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  			else hasSeenInitialControllerSnapshot = true;
  			update();
  		});
@@ -676,7 +689,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			}, 50);
  		};
  		let overlayRevealTimer = null;
-@@ -1325,6 +1492,8 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1325,6 +1493,8 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  			}, 200);
  		};
  		const onScroll = () => {
@@ -685,7 +698,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			update();
  			if (scrollElement.scrollTop > 0) clearOverlayReveal();
  			if (contextMenuStateRef.current != null && isScrollingRef.current) closeContextMenuRef.current();
-@@ -1333,9 +1502,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1333,9 +1503,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  				return;
  			}
  			setContextHoverPath((previousPath) => previousPath == null ? previousPath : null);
@@ -697,7 +710,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			markScrolling();
  			markOverlayReveal();
  		};
-@@ -1352,7 +1522,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1352,7 +1523,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  			"Spacebar"
  		]);
  		const onKeyDownPreScroll = (event) => {
@@ -706,7 +719,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			onPreScroll();
  		};
  		scrollElement.addEventListener("scroll", onScroll, { passive: true });
-@@ -1372,12 +1542,15 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1372,12 +1543,15 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  			scrollElement.removeEventListener("touchmove", onPreScroll);
  			scrollElement.removeEventListener("keydown", onKeyDownPreScroll);
  			if (scrollTimer != null) clearTimeout(scrollTimer);
@@ -722,7 +735,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  			isScrollingRef.current = false;
  			measuredViewportHeightRef.current = null;
  			resizeObserver?.disconnect();
-@@ -1398,6 +1571,9 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1398,6 +1572,9 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		contextMenuState
  	]);
  	const activeContextMenuKey = useMemo(() => contextMenuState == null ? null : `${contextMenuState.path}::${contextMenuState.source}`, [contextMenuState]);
@@ -732,7 +745,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  	useLayoutEffect(() => {
  		if (activeContextMenuKey == null) {
  			slotHost?.clearSlotContent(CONTEXT_MENU_SLOT_NAME);
-@@ -1508,7 +1684,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1508,7 +1685,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		const shouldRestoreStickyKeyboardViewportOffset = !shouldSuppressDomFocusForScrollRequest && pendingStickyKeyboardViewportOffset != null && pendingStickyKeyboardViewportOffset.path === focusedPath && scrollFocusedRowToViewportOffset(scrollElement, focusedIndex, itemHeight, resolvedViewportHeight, totalScrollableHeight, pendingStickyKeyboardViewportOffset.viewportOffset);
  		const shouldRestoreStickyKeyboardScrollTop = !shouldSuppressDomFocusForScrollRequest && pendingStickyKeyboardScrollTop != null && pendingStickyKeyboardScrollTop.path === focusedPath && scrollElement.scrollTop !== pendingStickyKeyboardScrollTop.scrollTop;
  		if (shouldRestoreStickyKeyboardScrollTop) scrollElement.scrollTop = pendingStickyKeyboardScrollTop.scrollTop;
@@ -747,7 +760,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		if (shouldSuppressDomFocusForScrollRequest) {
  			previousFocusedPathRef.current = focusedPath;
  			return;
-@@ -1552,6 +1734,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1552,6 +1735,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		isRenaming,
  		isSearchOpen,
  		range,
@@ -755,7 +768,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		resolvedViewportHeight,
  		searchEnabled,
  		scrollRequest,
-@@ -1640,13 +1823,14 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1640,13 +1824,14 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  	const windowOffsetTop = layoutSnapshot.window.offsetTop;
  	const windowStickyTopInset = Math.min(0, resolvedViewportHeight - windowHeight);
  	const windowStickyBottomInset = Math.min(0, resolvedViewportHeight - windowHeight - stickyOverlayHeight);
@@ -774,7 +787,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  	const guideStyleText = getFileTreeGuideStyleText((focusedIndex >= 0 ? visibleRows[focusedIndex] ?? controller.getVisibleRows(focusedIndex, focusedIndex)[0] ?? null : null)?.ancestorPaths.at(-1) ?? null);
  	const activeDescendantId = isSearchOpen && focusedPath != null ? getFileTreeFocusedRowDomId(instanceId, focusedPath, !focusedRowIsMounted) : void 0;
  	const visualFocusPath = contextMenuState?.path ?? (isSearchOpen ? focusedPath : activeItemPath);
-@@ -1678,6 +1862,11 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1678,6 +1863,11 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		const mountedDirectoryPath = shouldToggleDirectory ? controller.resolveMountedDirectoryPathFromInput(targetPath) : null;
  		if (shouldToggleDirectory && mountedDirectoryPath == null) return;
  		const actionTargetPath = mountedDirectoryPath ?? targetPath;
@@ -786,7 +799,10 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		switch (plan.selection.kind) {
  			case "range":
  				controller.selectPathRange(actionTargetPath, plan.selection.additive);
-@@ -1698,13 +1887,15 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1695,16 +1885,18 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+ 		controller.focusMountedPathFromInput(actionTargetPath);
+ 		if (shouldExposeFocusedTrigger) {
+ 			domFocusOwnerRef.current = true;
 +			if (!clickedElement.isConnected || clickedElement.dataset.itemPath !== actionTargetPath) previousFocusedPathRef.current = null;
  			setActiveItemPath((previousPath) => previousPath === actionTargetPath ? previousPath : actionTargetPath);
  			setLastContextMenuInteraction("focus");
@@ -804,7 +820,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		layoutSnapshot.visible.startIndex,
  		revealCanonicalRowAtStickyOffset
  	]);
-@@ -1728,6 +1919,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1728,6 +1920,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		});
  	};
  	const flowRowFrame = {
@@ -812,7 +828,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		contextHoverPath: visualContextHoverPath,
  		contextMenuButtonTriggerEnabled,
  		contextMenuButtonVisibility,
-@@ -1753,6 +1945,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1753,6 +1946,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		openContextMenuForRow,
  		registerButton: registerRowButton,
  		registerRenameInput,
@@ -820,16 +836,17 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		renameView,
  		renderDecorationForRow,
  		resolveIcon,
-@@ -1763,7 +1956,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1763,7 +1957,8 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		...flowRowFrame,
  		registerButton: registerStickyRowButton
  	};
 -	return /* @__PURE__ */ jsxs("div", {
++	const inputValue = searchInputRef.current?.value;
 +	const tree = jsxs("div", {
  		ref: rootRef,
  		id: treeDomId,
  		"data-file-tree-context-menu-button-visibility": contextMenuEnabled && contextMenuButtonTriggerEnabled ? contextMenuButtonVisibility : void 0,
-@@ -1771,9 +1964,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1771,9 +1966,13 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  		"data-file-tree-has-context-menu-action-lane": contextMenuEnabled && contextMenuButtonTriggerEnabled ? "true" : void 0,
  		"data-file-tree-has-git-lane": gitLaneActive ? "true" : void 0,
  		"data-file-tree-virtualized-root": "true",
@@ -843,11 +860,13 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  		onKeyDown: handleTreeKeyDown,
  		onPointerLeave: contextMenuEnabled ? handleTreePointerLeave : void 0,
  		onPointerOver: contextMenuEnabled ? handleTreePointerOver : void 0,
-@@ -1803,8 +2000,24 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1802,9 +2001,25 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+ 					placeholder: "Search…",
  					"data-file-tree-search-input": true,
  					"data-file-tree-search-input-fake-focus": fakeSearchFocusActive ? "true" : void 0,
- 					value: searchValue,
+-					value: searchValue,
 -					onBlur: () => {
++					value: isSearchOpen && inputValue != null && normalizeSearchQuery(inputValue) === searchValue ? inputValue : searchValue,
 +					onBlur: (event) => {
  						if (searchBlurBehavior === "retain" && !searchInputUserInteractedRef.current) return;
 +						if (searchBlurBehavior === "retain-on-menu" && event.currentTarget.value.trim() !== "") {
@@ -869,7 +888,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  						controller.closeSearch();
  					},
  					onFocus: markSearchInputInteracted,
-@@ -1852,9 +2065,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1852,9 +2067,10 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  							bottom: `${windowStickyBottomInset}px`
  						},
  						children: [
@@ -881,7 +900,7 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..70d2488b8c835fc137069475a434e232
  								style: {
  									left: "0",
  									opacity: "0",
-@@ -1932,6 +2146,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
+@@ -1932,6 +2148,7 @@ function FileTreeView({ composition, controller, gitStatusByPath, ignoredGitDire
  			}) : null
  		]
  	});

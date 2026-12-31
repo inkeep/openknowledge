@@ -290,6 +290,16 @@ test('Find a brain matches accents in either Unicode spelling without dropping t
   await expect.element(page.getByText('No brains match')).toBeVisible();
 });
 
+test('Find a brain keeps the space between words when the highlight moves', async () => {
+  await showNumberedBrains();
+  await openFindABrain();
+
+  await userEvent.keyboard('brain {ArrowDown}1');
+
+  expect(deepActiveElement()).toHaveValue('brain 1');
+  await expect.poll(sidebarBrainNames).toEqual(NUMBERED_BRAINS.slice(9, 19));
+});
+
 test('Shift+F10 opens the highlighted brain menu without losing Find', async () => {
   await showNumberedBrains();
   await openFindABrain();
