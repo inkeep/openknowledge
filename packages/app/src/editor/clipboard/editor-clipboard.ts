@@ -16,6 +16,7 @@ import {
 import { takeHiddenWordsInFields } from './hidden-fields.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import { createClipboardMarkdownManager } from './markdown.ts';
+import { sliceAsMarked, withoutStoredWords } from './marked-source.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
 import {
   codeOfOneBlock,
@@ -167,7 +168,8 @@ export function createEditorClipboard(deps: {
     editorProps: {
       clipboardTextParser: (text, _context, _plain, { state }) =>
         new Slice(Fragment.from(state.schema.text(text)), 0, 0),
-      clipboardTextSerializer: (slice, view) => {
+      clipboardTextSerializer: (copied, view) => {
+        const slice = sliceAsMarked(copied);
         const { schema, selection } = view.state;
         const isHidden =
           standsInOmitted(selection.$from, selection.$to) ||
@@ -176,7 +178,8 @@ export function createEditorClipboard(deps: {
         return text(slice, view) || (isHidden ? '\n' : '');
       },
       clipboardSerializer: html.serializer,
-      transformCopied: withoutTouchedHeadings,
+      transformCopied: (slice) =>
+        withoutStoredWords(withoutTouchedHeadings(slice), (page) => mdManager.serialize(page)),
       handlePaste: renewingCaret(paste),
       handleDrop: renewingCaret(createHandleDrop({ mdManager, selectDropPoint })),
       handleDOMEvents: {
@@ -190,6 +193,9 @@ export function createEditorClipboard(deps: {
           ) {
             event.preventDefault();
             return true;
+          }
+          if (view.dragging) {
+            view.dragging = { ...view.dragging, slice: sliceAsMarked(view.dragging.slice) };
           }
           carryCodeAsWords(view, event);
           return false;

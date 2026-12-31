@@ -93,8 +93,12 @@ export interface CopiedCommand {
   readonly markdown: string;
 }
 
+export function isNamedCopy(html: string): boolean {
+  return COPY_NAME_RE.test(html);
+}
+
 export function copiedCommand(html: string, plain: string): CopiedCommand | undefined {
-  if (!plain || html.length > HTML_MAX_BYTES || !html.includes('<code') || !COPY_NAME_RE.test(html))
+  if (!plain || html.length > HTML_MAX_BYTES || !html.includes('<code') || !isNamedCopy(html))
     return;
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   const line = body.querySelector(':scope > p:only-child');

@@ -83,6 +83,7 @@ import {
   copiedCommand,
   isLastCopiedCells,
   isLastCopiedMarkdown,
+  isNamedCopy,
   lastEditorCopy,
   pageOfLastCopy,
   withUnixLineEndings,
@@ -272,7 +273,14 @@ function handleDropOrPaste(
   const isValueForCells =
     isLiteralForCells || (item && startsInTable(view.state) && wordsOfLoneItem(item));
   const plainIsMarkdown = isFromEditor
-    ? !isValueForCells && ((item && LIST_MARKER_RE.test(plain)) || hasEnoughSigns(plain))
+    ? !isValueForCells &&
+      ((item && LIST_MARKER_RE.test(plain)) ||
+        hasEnoughSigns(plain) ||
+        (!copy &&
+          copiedSlice &&
+          isNamedCopy(html) &&
+          !startsInTable(view.state) &&
+          namesMoreBlocks(plain, copiedSlice, deps)))
     : isFromMarkdownView ||
       isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
@@ -1179,6 +1187,20 @@ const BLOCKS_OF_TEXT: ReadonlySet<string | undefined> = new Set([
 function showsNothing({ type, attrs, content = [] }: JSONContent): boolean {
   const showsSomething = typeof attrs?.checked === 'boolean' || attrs?.language;
   return BLOCKS_OF_TEXT.has(type) && !showsSomething && content.every(showsNothing);
+}
+
+function blocksAroundWords({ type, content = [] }: JSONContent): number {
+  const own = type === 'jsxComponent' && content.length > 0 ? 1 : 0;
+  return content.reduce((count, child) => count + blocksAroundWords(child), own);
+}
+
+function namesMoreBlocks(
+  markdown: string,
+  { content }: Slice,
+  { mdManager }: PasteDispatcherDeps,
+): boolean {
+  const inHtml = blocksAroundWords({ content: content.toJSON() ?? [] });
+  return blocksAroundWords(mdManager.parseWithFallback(markdown)) > inHtml;
 }
 
 function hasClosedFence({ attrs, content = [] }: JSONContent): boolean {
