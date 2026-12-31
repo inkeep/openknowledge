@@ -481,7 +481,7 @@ test('the window that started an earlier move stays on the refused-open page whe
 });
 
 test.each(['already ready', 'poll', 'resume'] as const)(
-  'the source offers the finished brain without a window target (%s)',
+  'Open in cloud opens the finished brain in the source window (%s)',
   async (when) => {
     const source = await sourceWindow(
       when === 'already ready'
@@ -506,15 +506,56 @@ test.each(['already ready', 'poll', 'resume'] as const)(
     await expect
       .element(page.getByText('This brain moved to the cloud', { exact: true }), { timeout: 5000 })
       .toBeVisible();
-    await expect
-      .element(page.getByRole('link', { name: 'Open in cloud' }))
-      .toHaveAttribute('href', DESTINATION);
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    serveMovedBrain(source.shell);
+    await page.getByRole('link', { name: 'Open in cloud' }).click();
+    await source.shell.shownAt('/acme/notes/');
   },
 );
 
-async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
-  const { shell } = source;
+async function movedBrainPage(windowKind: 'main' | 'note', projectUrl: string) {
+  const shell = await openDesktopWindow({
+    windowKind,
+    startAddress: `/this-device/${crypto.randomUUID()}/#/note.md`,
+    prepare: signedOutThisComputer,
+    answers: {
+      open: () => ({
+        kind: 'failed',
+        failure: { kind: 'moved-to-cloud', conversion: { state: 'converted', projectUrl } },
+      }),
+    },
+  });
+  return { shell, link: page.getByRole('link', { name: 'Open in cloud' }) };
+}
+
+function movedBrainOn(server: string) {
+  return { kind: 'brain', brain: { host: 'cloud', server, brainId: BRAIN_ID } };
+}
+
+test.each([DESKTOP_CLOUD_SERVER, 'https://other-cloud.example'])(
+  'Open in cloud in a note window asks for a window of its own on the saved server (%s)',
+  async (server) => {
+    const { shell, link } = await movedBrainPage('note', cloudBrainBaseUrl(server, BRAIN_ID));
+    await link.click();
+    expect(shell.bridge.requests.openWindow).toEqual([movedBrainOn(server)]);
+    await expect.element(link).toBeVisible();
+  },
+);
+
+test('Open in cloud in a main window opens a new window on Cmd or middle click and shows sign-in on a plain click when signed out', async () => {
+  const { shell, link } = await movedBrainPage('main', DESTINATION);
+  const target = movedBrainOn(DESKTOP_CLOUD_SERVER);
+  await link.click({ modifiers: ['Meta'] });
+  expect(shell.bridge.requests.openWindow).toEqual([target]);
+  await link.click({ button: 'middle' });
+  expect(shell.bridge.requests.openWindow).toEqual([target, target]);
+  await expect.element(link).toBeVisible();
+  await link.click();
+  await expect.element(page.getByRole('heading', { name: "You're signed out" })).toBeVisible();
+  expect(shell.bridge.requests.openWindow).toEqual([target, target]);
+});
+
+function serveMovedBrain(shell: OpenedDesktopWindow) {
   const [workspace] = READY_PREVIEW.workspaces;
   const record = {
     ...cloudBrainAnswer({ brainId: BRAIN_ID, workspaceId: workspace.workspaceId, alias: 'notes' }),
@@ -532,8 +573,10 @@ async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
     ...BRAIN_SERVER_FACTS,
     protocolVersion: PROTOCOL_VERSION,
   }));
-  shell.endpoint.answerCloud('brains.get', () =>
-    Response.json({ ...record, url: 'https://cloud.example/acme/notes/' }),
+  shell.endpoint.answerCloud('brains.get', (request) =>
+    new URL(request.url).pathname === `/v1/brains/${BRAIN_ID}`
+      ? Response.json({ ...record, url: 'https://cloud.example/acme/notes/' })
+      : new Response(null, { status: 404 }),
   );
   shell.endpoint.answerCloud('workspaces.brains.get', () => record);
   shell.endpoint.answerLocal('cloudRelease.get', () => ({ kind: 'current' }));
@@ -545,6 +588,10 @@ async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
     items: [record],
     nextCursor: null,
   }));
+}
+
+async function startNoteMove(source: Awaited<ReturnType<typeof sourceWindow>>) {
+  serveMovedBrain(source.shell);
   await page.getByRole('link', { name: /^note Edited/ }).click();
   await expect.element(page.getByText('Source note', { exact: true })).toBeVisible();
   await source.startMove();

@@ -1,16 +1,20 @@
-import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { parseCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { CloudBrainIdentitySchema, type DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
 import { msg } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
-import { useRouter } from '@tanstack/react-router';
+import { useRouteContext, useRouter } from '@tanstack/react-router';
 import { CircleAlertIcon } from 'lucide-react';
 import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { useUpdateChecksAvailable } from '@/lib/desktop-about-watch';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { isPlainActivation } from '../brain-switch';
+import { brainLinkMarker, openBrainInNewWindow } from '../new-window-gesture';
 import { ShellPageState } from '../ShellPageState';
 import { usePresentedRoute } from '../use-shell-location';
 import { BackgroundProcessRetry } from './BackgroundProcessRetry';
+import { cloudBrainHref } from './brain-arrival';
 import { brainOpenFailureMessage, brainOpenFailureTitle } from './brain-open-failure-copy';
 import { UnavailableBrainDeleteButton, useWindowDeletesBrains } from './UnavailableBrainDeleteHost';
 import { goToWindowTarget } from './window-targets';
@@ -32,6 +36,10 @@ export function LocalBrainOpenFailed({
 }) {
   const { brainPath } = usePresentedRoute();
   const router = useRouter();
+  const mainWindow = useRouteContext({
+    from: '__root__',
+    select: (context) => context.windowKind === 'main',
+  });
   const deletesBrains = useWindowDeletesBrains();
   const cause = failure.kind === 'cannot-open' ? failure.unopenableCause : undefined;
   const newer = cause === 'newer-version';
@@ -47,6 +55,18 @@ export function LocalBrainOpenFailed({
       failure.recordRefusal !== 'unbound' &&
       (!failure.lockRefusal || failure.lockRefusal.reason === 'busy'));
   const message = brainOpenFailureMessage(failure);
+  const destination =
+    failure.kind === 'moved-to-cloud' && failure.conversion.state === 'converted'
+      ? parseCloudBrainUrl(failure.conversion.projectUrl)
+      : null;
+  const movedBrain =
+    destination === null
+      ? null
+      : CloudBrainIdentitySchema.parse({
+          host: 'cloud',
+          server: destination.origin,
+          brainId: destination.projectId,
+        });
   return (
     <ShellPageState
       kind="recovery"
@@ -123,11 +143,16 @@ export function LocalBrainOpenFailed({
         {failure.kind === 'background-process-needs-you' ? (
           <BackgroundProcessRetry afterTryAgain={() => tryAgain(false)} />
         ) : null}
-        {failure.kind === 'moved-to-cloud' && failure.conversion.state === 'converted' ? (
+        {movedBrain !== null ? (
           <a
-            href={failure.conversion.projectUrl}
-            target="_blank"
-            rel="noreferrer"
+            href={cloudBrainHref(movedBrain, undefined)}
+            {...brainLinkMarker(movedBrain)}
+            onClick={(event) => {
+              if (!isPlainActivation(event)) return;
+              event.preventDefault();
+              if (mainWindow) void goToWindowTarget(router, { kind: 'brain', brain: movedBrain });
+              else openBrainInNewWindow(movedBrain);
+            }}
             className={buttonVariants()}
           >
             <Trans>Open in cloud</Trans>
