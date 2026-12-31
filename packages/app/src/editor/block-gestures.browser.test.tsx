@@ -753,7 +753,7 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
   expect(saved()).toBe('Second\n\nThird\n\nFirst\n');
 });
 
-test('the open accordions of a page stay the open ones when one of them is dragged to the top, to the end and copied', async () => {
+test('the open accordions of a page stay the open ones when one of them is dragged to the top, back and forth with Undo, to the end and copied', async () => {
   await page.viewport(1200, 1200);
   const titles = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
   await open(
@@ -773,6 +773,10 @@ test('the open accordions of a page stay the open ones when one of them is dragg
   await dragTo((boxes) => boxes[0].top - 4);
   const atTheTop = ['Eight', ...titles.slice(0, -1)].map(isOpen);
   await vi.waitFor(() => expect(details().map(opened)).toEqual(atTheTop));
+  await undo();
+  expect(details().map(opened)).toEqual(titles.map(isOpen));
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(details().map(opened)).toEqual(atTheTop);
 
   await dragTo((boxes) => boxes[7].bottom + 4);
   await vi.waitFor(() => expect(details().map(opened)).toEqual(titles.map(isOpen)));
@@ -784,6 +788,15 @@ test('the open accordions of a page stay the open ones when one of them is dragg
   );
   await userEvent.keyboard(`{/${copyKey}}`);
   await vi.waitFor(() => expect(details().map(opened)).toEqual(['Eight', ...titles.map(isOpen)]));
+});
+
+test('an open accordion stays open when a copy of it comes in above it', async () => {
+  await open('<Accordion title="One">\n\nIn\n\n</Accordion>\n');
+  const accordions = () => [...editor.view.dom.querySelectorAll('details')];
+  accordions()[0].open = true;
+
+  editor.commands.insertContentAt(0, editor.getJSON().content[0]);
+  await vi.waitFor(() => expect(accordions().map(({ open }) => open)).toEqual([false, true]));
 });
 
 test('an embedded page is not loaded again when the paragraph beside it is moved past it', async () => {

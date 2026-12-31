@@ -347,6 +347,24 @@ test.each<{
   expect(blocks(peer)).toEqual(leaves);
 });
 
+test.each<[string, (peer: Editor) => unknown, string[]]>([
+  ['Enter', () => userEvent.keyboard('{Enter}'), ['', 'KAlpha', 'Bravo', 'Delta', 'South']],
+  [
+    'someone else adds a paragraph above',
+    (peer) => peer.commands.insertContentAt(0, '<p>North</p>'),
+    ['North', 'KAlpha', 'Bravo', 'Delta', 'South'],
+  ],
+])('the next letter stays with the first word of the page after %s', async (_, edit, leaves) => {
+  const { writer, peer } = openForTwoWriters(WORDS);
+  expect(writer.state.selection.from).toBe(textPosition(writer, 'Alpha'));
+
+  await edit(peer);
+  await userEvent.keyboard('K');
+
+  expect(blocks(writer)).toEqual(leaves);
+  expect(blocks(peer)).toEqual(leaves);
+});
+
 function paste(editor: Editor, html: string): void {
   const data = new DataTransfer();
   data.setData('text/html', html);

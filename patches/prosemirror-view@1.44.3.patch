@@ -83,7 +83,7 @@ index 92c83e9..7f85cca 100644
 +    }
 +  }, {
      key: "updateNodeAt",
-@@ -1970,2 +2017,26 @@
+@@ -1970,2 +2017,33 @@
  }();
 +function selectedChild(top, _ref2, pos) {
 +  var from = _ref2.from,
@@ -100,21 +100,28 @@ index 92c83e9..7f85cca 100644
 +  if (nodes.indexOf(child) != nodes.lastIndexOf(child)) return null;
 +  var desc = children.find(function (desc) {
 +    return desc.node == child;
-+  });
++  }) || rebuiltAs(child, children, nodes);
 +  return desc ? {
 +    index: index,
 +    desc: desc
 +  } : null;
 +}
++function rebuiltAs(child, children, nodes) {
++  var equal = children.filter(function (_ref3) {
++    var node = _ref3.node;
++    return node && node.nodeSize == child.nodeSize && node.eq(child) && nodes.indexOf(node) < 0;
++  });
++  return equal.length == 1 ? equal[0] : null;
++}
 +function moveDOM(parent, dom, before) {
 +  if (parent.moveBefore && dom.parentNode == parent) parent.moveBefore(dom, before);else parent.insertBefore(dom, before);
 +}
  function preMatch(frag, parentDesc) {
-@@ -3134,2 +3205,3 @@
+@@ -3134,2 +3212,3 @@
    this.lastFocus = 0;
 +  this.pendingNavigation = null;
    this.lastTouch = 0;
-@@ -3231,6 +3303,21 @@
+@@ -3231,6 +3310,21 @@
    }
 -  if (event.keyCode != 229) view.domObserver.forceFlush(true);
 -  if (dispatchKey(view, event) || captureKeyDown(view, event)) event.preventDefault();else setSelectionOrigin(view, "key");
@@ -138,13 +145,13 @@ index 92c83e9..7f85cca 100644
 +    view.input.pendingNavigation = null;
 +  }
    if (event.keyCode == 16) view.input.shiftKey = false;
-@@ -3361,3 +3448,4 @@
+@@ -3361,3 +3455,4 @@
  } catch (_a) {}
 -function getWordAt(doc, pos) {
 +function getWordAt(doc, hit) {
 +  var pos = hit.pos, affinity = hit.affinity;
    var $pos = doc.resolve(pos),
-@@ -3395,5 +3483,4 @@
+@@ -3395,5 +3490,4 @@
    if (Intl.Segmenter) {
 -    var _iterator2 = _createForOfIteratorHelper(new Intl.Segmenter(undefined, {
 -        granularity: "word"
@@ -152,15 +159,15 @@ index 92c83e9..7f85cca 100644
 +    var words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(context);
 +    var _iterator2 = _createForOfIteratorHelper(words),
        _step2;
-@@ -3405,2 +3492,3 @@
+@@ -3405,2 +3499,3 @@
              _end2 = _start2 + segment.segment.length;
 +          if (_end2 == pos && affinity > 0 && pos < to && words.containing(pos - from).isWordLike) continue;
            if (_end2 < pos) lastBefore = _end2;else if (_start2 > pos) {
-@@ -3487,2 +3575,3 @@
+@@ -3487,2 +3582,3 @@
      this.didMove = false;
 +    this.lastAffinity = 0;
      this.lastPos = -1;
-@@ -3596,7 +3685,7 @@ var MouseDown = function () {
+@@ -3596,7 +3692,7 @@ var MouseDown = function () {
          this.didMove = true;
          this.mightDrag = false;
        }
@@ -169,7 +176,7 @@ index 92c83e9..7f85cca 100644
          var pos = this.view.posAtCoords(eventCoords(event));
          if (pos) this.select(pos);
        }
-@@ -3607,5 +3696,6 @@
+@@ -3607,5 +3703,6 @@
      value: function select(pos) {
 -      if (pos.pos == this.lastPos) return;
 +      if (pos.pos == this.lastPos && (this.type != "doubleClick" || pos.affinity == this.lastAffinity)) return;
@@ -177,30 +184,30 @@ index 92c83e9..7f85cca 100644
        if (!first) this.didMove = true;
 +      this.lastAffinity = pos.affinity;
        this.lastPos = pos.pos;
-@@ -3613,3 +3703,3 @@
+@@ -3613,3 +3710,3 @@
          doc = view.state.doc;
 -      var selection = this.type == "singleClick" ? clickedRange(view, doc, pos) : this.type == "doubleClick" ? getWordAt(doc, pos.pos) : selectionForTripleClick(doc, pos.inside, first);
 +      var selection = this.type == "singleClick" ? clickedRange(view, doc, pos) : this.type == "doubleClick" ? getWordAt(doc, pos) : selectionForTripleClick(doc, pos.inside, first);
        if (!selection) return;
-@@ -3639,3 +3729,3 @@
+@@ -3639,3 +3736,3 @@
          var _doc = this.view.state.doc;
 -        this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, _doc, pos) : this.type == "doubleClick" ? getWordAt(_doc, pos.pos) : selectionForTripleClick(_doc, pos.inside, false);
 +        this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, _doc, pos) : this.type == "doubleClick" ? getWordAt(_doc, !this.extend && pos.pos == this.startPos.pos ? this.startPos : pos) : selectionForTripleClick(_doc, pos.inside, false);
          this.anchorDoc = this.view.state.doc;
-@@ -3699,2 +3789,3 @@
+@@ -3699,2 +3796,3 @@
      view.domObserver.flush();
 +    view.input.pendingNavigation = null;
      var state = view.state,
-@@ -3975,2 +4066,3 @@
+@@ -3975,2 +4073,3 @@
    view.input.lastFocus = Date.now();
 +  view.input.pendingNavigation = null;
    if (!view.focused) {
-@@ -3985,3 +4077,3 @@
+@@ -3985,3 +4084,3 @@
          var curSel = view.domSel.readRange();
 -        if (curSel && startSel.eq(curSel)) view.domSel.sync();
 +        if (curSel && startSel.eq(curSel) && !navigationPending(view)) view.domSel.sync();
        }, 20);
-@@ -4197,6 +4289,7 @@ var DecorationSet = function () {
+@@ -4197,6 +4296,7 @@ var DecorationSet = function () {
    function DecorationSet(local, children) {
      _classCallCheck(this, DecorationSet);
      this.local = local.length ? local : none;
@@ -208,7 +215,7 @@ index 92c83e9..7f85cca 100644
      this.children = children.length ? children : none;
    }
    return _createClass(DecorationSet, [{
-@@ -4331,6 +4424,7 @@ var DecorationSet = function () {
+@@ -4331,6 +4431,7 @@ var DecorationSet = function () {
            break;
          }
        }
@@ -216,7 +223,7 @@ index 92c83e9..7f85cca 100644
        var start = offset + 1,
          end = start + node.content.size;
        for (var i = 0; i < this.local.length; i++) {
-@@ -4380,7 +4474,14 @@ var DecorationSet = function () {
+@@ -4380,7 +4481,14 @@ var DecorationSet = function () {
    }], [{
      key: "create",
      value: function create(doc, decorations) {
@@ -232,7 +239,7 @@ index 92c83e9..7f85cca 100644
      }
    }]);
  }();
-@@ -5149,4 +5250,6 @@
+@@ -5149,4 +5257,6 @@
        }
 +      var navigating = navigationPending(view);
 +      if (selChange) view.input.pendingNavigation = null;
@@ -240,7 +247,7 @@ index 92c83e9..7f85cca 100644
 -      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
 +      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && !navigating && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
          view.input.lastFocus = 0;
-@@ -5171,7 +5274,7 @@ var DOMObserver = function () {
+@@ -5171,7 +5281,7 @@ var DOMObserver = function () {
        for (var scan = mut.target; scan; scan = scan.parentNode) {
          if (desc = this.view.docView.getDesc(scan)) break;
        }
@@ -249,7 +256,7 @@ index 92c83e9..7f85cca 100644
        if (!desc || desc.ignoreMutation(mut)) return null;
        if (mut.type == "childList") {
          for (var i = 0; i < mut.addedNodes.length; i++) {
-@@ -5376,9 +5479,11 @@ var EditorView = function () {
+@@ -5376,9 +5486,11 @@ var EditorView = function () {
          outerDeco = computeDocDeco(this);
        var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
        var updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -262,9 +269,10 @@ index 92c83e9..7f85cca 100644
          var forceSelUpdate = updateDoc && chrome && !_this14.composing && !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
          if (updateDoc) {
            var chromeKludge = chrome ? _this14.trackWrites = _this14.domSel.range.focusNode : null;
-@@ -5390,7 +5495,8 @@ var EditorView = function () {
+@@ -5390,7 +5502,8 @@ var EditorView = function () {
            }
-           if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites))) forceSelUpdate = true;
+-          if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites))) forceSelUpdate = true;
++          if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites) || !_this14.composing && leavesStart(prev.selection, state.selection))) forceSelUpdate = true;
          }
 -        _this14.domSel.sync(forceSelUpdate);
 +        if (!pending || _this14.domSel.range.eq(pending) || !pending.eq(_this14.domSel.readRange()))
@@ -272,6 +280,12 @@ index 92c83e9..7f85cca 100644
        });
        this.updatePluginViews(prev);
        if (((_a = this.dragging) === null || _a === void 0 ? void 0 : _a.node) && !prev.doc.eq(state.doc)) this.updateDraggedNode(this.dragging, prev);
+@@ -5641,2 +5754,5 @@
+ }
++function leavesStart(prev, now) {
++  return prev.empty && now.empty && now.from > prev.from && now.$from.parentOffset == 0 && prev.from == prosemirrorState.Selection.atStart(prev.$from.doc).from;
++}
+ function selectionContextChanged(sel1, sel2) {
 diff --git a/dist/index.js b/dist/index.js
 index c6d4a18..a2049ae 100644
 --- a/dist/index.js
@@ -352,7 +366,7 @@ index c6d4a18..a2049ae 100644
 +        this.changed = true;
 +    }
      updateNodeAt(node, outerDeco, innerDeco, index, view, pos) {
-@@ -1952,2 +1993,20 @@
+@@ -1952,2 +1993,24 @@
  }
 +function selectedChild(top, { from, to }, pos) {
 +    let { node, children } = top, nodes = node.content.content;
@@ -363,8 +377,12 @@ index c6d4a18..a2049ae 100644
 +        return null;
 +    if (nodes.indexOf(child) != nodes.lastIndexOf(child))
 +        return null;
-+    let desc = children.find(desc => desc.node == child);
++    let desc = children.find(desc => desc.node == child) || rebuiltAs(child, children, nodes);
 +    return desc ? { index, desc } : null;
++}
++function rebuiltAs(child, children, nodes) {
++    let equal = children.filter(({ node }) => node && node.nodeSize == child.nodeSize && node.eq(child) && nodes.indexOf(node) < 0);
++    return equal.length == 1 ? equal[0] : null;
 +}
 +function moveDOM(parent, dom, before) {
 +    if (parent.moveBefore && dom.parentNode == parent)
@@ -373,11 +391,11 @@ index c6d4a18..a2049ae 100644
 +        parent.insertBefore(dom, before);
 +}
  // Iterate from the end of the fragment and array of descs to find
-@@ -3248,2 +3307,3 @@
+@@ -3248,2 +3311,3 @@
          this.lastFocus = 0;
 +        this.pendingNavigation = null;
          this.lastTouch = 0;
-@@ -3372,10 +3432,23 @@
+@@ -3372,10 +3436,23 @@
      }
 -    if (event.keyCode != 229)
 +    if (event.keyCode != 229) {
@@ -403,12 +421,12 @@ index c6d4a18..a2049ae 100644
 +        view.input.pendingNavigation = null;
 +    }
      if (event.keyCode == 16)
-@@ -3499,3 +3572,3 @@
+@@ -3499,3 +3576,3 @@
  catch (_a) { }
 -function getWordAt(doc, pos) {
 +function getWordAt(doc, { pos, affinity }) {
      let $pos = doc.resolve(pos), parent = $pos.node();
-@@ -3538,5 +3611,7 @@
+@@ -3538,5 +3615,7 @@
      if (Intl.Segmenter) {
 -        for (let segment of new Intl.Segmenter(undefined, { granularity: "word" }).segment(context)) {
 +        let words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(context);
@@ -417,11 +435,11 @@ index c6d4a18..a2049ae 100644
                  let start = segment.index + from, end = start + segment.segment.length;
 +                if (end == pos && affinity > 0 && pos < to && words.containing(pos - from).isWordLike) continue;
                  if (end < pos)
-@@ -3628,2 +3703,3 @@
+@@ -3628,2 +3707,3 @@
          this.didMove = false;
 +        this.lastAffinity = 0;
          this.lastPos = -1;
-@@ -3729,7 +3805,8 @@ class MouseDown {
+@@ -3729,7 +3809,8 @@ class MouseDown {
              this.didMove = true;
              this.mightDrag = false;
          }
@@ -431,39 +449,39 @@ index c6d4a18..a2049ae 100644
              let pos = this.view.posAtCoords(eventCoords(event));
              if (pos)
                  this.select(pos);
-@@ -3739,3 +3816,3 @@
+@@ -3739,3 +3820,3 @@
      select(pos) {
 -        if (pos.pos == this.lastPos)
 +        if (pos.pos == this.lastPos && (this.type != "doubleClick" || pos.affinity == this.lastAffinity))
              return;
-@@ -3744,2 +3821,3 @@
+@@ -3744,2 +3825,3 @@
              this.didMove = true;
 +        this.lastAffinity = pos.affinity;
          this.lastPos = pos.pos;
-@@ -3747,3 +3825,3 @@
+@@ -3747,3 +3829,3 @@
          let selection = this.type == "singleClick" ? clickedRange(view, doc, pos)
 -            : this.type == "doubleClick" ? getWordAt(doc, pos.pos)
 +            : this.type == "doubleClick" ? getWordAt(doc, pos)
                  : selectionForTripleClick(doc, pos.inside, first);
-@@ -3777,3 +3855,3 @@
+@@ -3777,3 +3859,3 @@
              this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, doc, pos)
 -                : this.type == "doubleClick" ? getWordAt(doc, pos.pos)
 +                : this.type == "doubleClick" ? getWordAt(doc, !this.extend && pos.pos == this.startPos.pos ? this.startPos : pos)
                      : selectionForTripleClick(doc, pos.inside, false);
-@@ -3837,2 +3915,3 @@
+@@ -3837,2 +3919,3 @@
          view.domObserver.flush();
 +        view.input.pendingNavigation = null;
          let { state } = view, $pos = state.selection.$to;
-@@ -4174,2 +4253,3 @@
+@@ -4174,2 +4257,3 @@
      view.input.lastFocus = Date.now();
 +    view.input.pendingNavigation = null;
      if (!view.focused) {
-@@ -4182,3 +4262,3 @@
+@@ -4182,3 +4266,3 @@
                  let curSel = view.domSel.readRange();
 -                if (curSel && startSel.eq(curSel))
 +                if (curSel && startSel.eq(curSel) && !navigationPending(view))
                      view.domSel.sync();
-@@ -4415,6 +4495,7 @@ class DecorationSet {
+@@ -4415,6 +4499,7 @@ class DecorationSet {
      */
      constructor(local, children) {
          this.local = local.length ? local : none;
@@ -471,7 +489,7 @@ index c6d4a18..a2049ae 100644
          this.children = children.length ? children : none;
      }
      /**
-@@ -4423,7 +4504,14 @@ class DecorationSet {
+@@ -4423,7 +4508,14 @@ class DecorationSet {
      you must make a copy if you want need to preserve that.
      */
      static create(doc, decorations) {
@@ -487,7 +505,7 @@ index c6d4a18..a2049ae 100644
      }
      /**
      Find all decorations in this set which touch the given range
-@@ -4593,6 +4681,7 @@ class DecorationSet {
+@@ -4593,6 +4685,7 @@ class DecorationSet {
                  break;
              }
          }
@@ -495,17 +513,17 @@ index c6d4a18..a2049ae 100644
          let start = offset + 1, end = start + node.content.size;
          for (let i = 0; i < this.local.length; i++) {
              let dec = this.local[i];
-@@ -5459,2 +5548,4 @@
+@@ -5459,2 +5552,4 @@
          }
 +        let navigating = navigationPending(view);
 +        if (selChange) view.input.pendingNavigation = null;
          let newSel = null;
-@@ -5464,3 +5555,4 @@
+@@ -5464,3 +5559,4 @@
          if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 &&
 +            !navigating &&
              view.input.lastTouch < Date.now() - 300 &&
              selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) &&
-@@ -5495,6 +5587,7 @@ class DOMObserver {
+@@ -5495,6 +5591,7 @@ class DOMObserver {
          }
          if (mut.type == "attributes" &&
              (desc == this.view.docView || mut.attributeName == "contenteditable" ||
@@ -513,7 +531,7 @@ index c6d4a18..a2049ae 100644
                  // Firefox sometimes fires spurious events for null/empty styles
                  (mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))))
              return null;
-@@ -5762,7 +5855,7 @@ class EditorView {
+@@ -5762,7 +5859,7 @@ class EditorView {
          let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
              : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
          let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -522,7 +540,7 @@ index c6d4a18..a2049ae 100644
              updateSel = true;
          let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
          if (updateSel)
-@@ -5771,6 +5864,8 @@ class EditorView {
+@@ -5771,6 +5868,8 @@ class EditorView {
                  // an active selection puts it into a broken state where the
                  // thing the user sees differs from the selection reported by
                  // the Selection object (#710, #973, #1011, #1013, #1035).
@@ -531,8 +549,10 @@ index c6d4a18..a2049ae 100644
                  let forceSelUpdate = updateDoc && chrome && !this.composing &&
                      !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
                  if (updateDoc) {
-@@ -5789,7 +5884,8 @@ class EditorView {
-                     if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
+@@ -5789,7 +5888,9 @@ class EditorView {
+-                    if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
++                    if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites) ||
++                        !this.composing && leavesStart(prev.selection, state.selection)))
                          forceSelUpdate = true;
                  }
 -                this.domSel.sync(forceSelUpdate);
@@ -541,6 +561,13 @@ index c6d4a18..a2049ae 100644
              });
          this.updatePluginViews(prev);
          if (((_a = this.dragging) === null || _a === void 0 ? void 0 : _a.node) && !prev.doc.eq(state.doc))
+@@ -6110,2 +6211,6 @@
+ }
++function leavesStart(prev, now) {
++    return prev.empty && now.empty && now.from > prev.from && now.$from.parentOffset == 0 &&
++        prev.from == Selection.atStart(prev.$from.doc).from;
++}
+ function selectionContextChanged(sel1, sel2) {
 diff --git a/src/decoration.ts b/src/decoration.ts
 index 9c9dec7..e8dc37f 100644
 --- a/src/decoration.ts
@@ -629,14 +656,27 @@ index 2ee3a86..0c3daeb 100644
        let forceSelUpdate = updateDoc && browser.chrome && !this.composing &&
            !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection)
        if (updateDoc) {
-@@ -207,5 +209,6 @@ export class EditorView {
+@@ -207,5 +209,7 @@ export class EditorView {
          }
-         if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites))) forceSelUpdate = true
+-        if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites))) forceSelUpdate = true
++        if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites) ||
++                             !this.composing && leavesStart(prev.selection, state.selection))) forceSelUpdate = true
        }
 -      this.domSel.sync(forceSelUpdate)
 +      if (!pending || this.domSel.range.eq(pending) || !pending.eq(this.domSel.readRange()))
 +        this.domSel.sync(forceSelUpdate)
      })
+@@ -523,2 +527,10 @@
+ 
++// Chrome can keep a cursor at the very start of the document as the
++// start of the whole field, while its Selection object names the text.
++// The next letter then goes into whatever is put in front of that text.
++function leavesStart(prev: Selection, now: Selection) {
++  return prev.empty && now.empty && now.from > prev.from && now.$from.parentOffset == 0 &&
++    prev.from == Selection.atStart(prev.$from.doc).from
++}
++
+ function selectionContextChanged(sel1: Selection, sel2: Selection) {
 diff --git a/src/input.ts b/src/input.ts
 index a1d7480..426182b 100644
 --- a/src/input.ts
@@ -809,7 +849,7 @@ diff --git a/src/viewdesc.ts b/src/viewdesc.ts
 +  }
 +
    updateNodeAt(node: Node, outerDeco: readonly Decoration[], innerDeco: DecorationSource,
-@@ -1330,4 +1367,22 @@
+@@ -1330,4 +1367,28 @@
    }
 +}
 +
@@ -820,8 +860,14 @@ diff --git a/src/viewdesc.ts b/src/viewdesc.ts
 +  if (!child || to > pos + offset + child.nodeSize) return null
 +  // A copy can be the same object as the node it was made from
 +  if (nodes.indexOf(child) != nodes.lastIndexOf(child)) return null
-+  let desc = children.find(desc => desc.node == child)
++  let desc = children.find(desc => desc.node == child) || rebuiltAs(child, children, nodes)
 +  return desc ? {index, desc} : null
++}
++
++// An undo can bring a block back as another object with the same content.
++function rebuiltAs(child: Node, children: readonly ViewDesc[], nodes: readonly Node[]) {
++  let equal = children.filter(({node}) => node && node.nodeSize == child.nodeSize && node.eq(child) && nodes.indexOf(node) < 0)
++  return equal.length == 1 ? equal[0] : null
  }
  
 +// Keep what the browser holds in the node, such as an embedded page,
