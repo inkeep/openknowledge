@@ -761,4 +761,107 @@ describe('a name that a Mac folds onto a sibling once case is fully folded, as S
       expect(registry.list()).toEqual([]);
     },
   );
+
+  test('renaming a page onto an existing folder or a folder onto an existing page is refused as a duplicate', async () => {
+    const target = storedDocumentPath('notes.md');
+    const source = storedDocumentPath('source.md');
+    expect(await registry.create(source, attribution)).toMatchObject({ ok: true });
+    expect(await registry.createFolder({ path: target, attribution })).toEqual({ ok: true });
+
+    expect(registry.checkDocumentRename(source, target)).toEqual({
+      ok: false,
+      reason: 'duplicate',
+    });
+    expect(await registry.rename({ scope: 'doc', from: source, to: target, attribution })).toEqual({
+      ok: false,
+      reason: 'duplicate',
+    });
+    expect(
+      await registry.rename({ scope: 'subtree', from: target, to: source, attribution }),
+    ).toEqual({
+      ok: false,
+      reason: 'duplicate',
+    });
+
+    const reopened = await createSqliteDocRegistry({ db, brainId });
+    expect(reopened.list()).toEqual([source]);
+    expect(reopened.folderGraph().map((folder) => folder.path)).toEqual(['', target]);
+  });
+
+  test.each([
+    { deleted: 'doc', live: 'folder', path: 'notes.md' },
+    { deleted: 'subtree', live: 'doc', path: 'notes.md' },
+    { deleted: 'doc', live: 'asset', path: 'notes.md' },
+    { deleted: 'subtree', live: 'asset', path: 'archive.png' },
+    { deleted: 'subtree', live: 'upload', path: 'archive.png' },
+  ] as const)(
+    'restoring a deleted $deleted onto a live $live at $path is refused as a duplicate',
+    async ({ deleted, live, path }) => {
+      if (deleted === 'doc') {
+        expect(await registry.create(storedDocumentPath(path), attribution)).toMatchObject({
+          ok: true,
+        });
+      } else {
+        expect(
+          await registry.create(storedDocumentPath(`${path}/child.md`), attribution),
+        ).toMatchObject({ ok: true });
+      }
+      const removed =
+        deleted === 'doc'
+          ? await registry.delete({
+              scope: 'doc',
+              path: storedDocumentPath(path),
+              attribution,
+            })
+          : await registry.delete({ scope: 'subtree', path, attribution });
+      if (!removed.ok || removed.tombstone === undefined)
+        throw new Error('the delete left no tombstone');
+
+      if (live === 'folder') {
+        expect(await registry.createFolder({ path, attribution })).toEqual({ ok: true });
+      } else if (live === 'doc') {
+        expect(await registry.create(storedDocumentPath(path), attribution)).toMatchObject({
+          ok: true,
+        });
+      } else if (live === 'upload') {
+        expect(await reserveCreate('', path, 'a'.repeat(64))).toMatchObject({
+          kind: 'created',
+          path,
+        });
+      } else {
+        const ext = path.slice(path.lastIndexOf('.') + 1);
+        expect(
+          await registry.createAsset({
+            folder: '',
+            filename: path,
+            ext,
+            sha256: (marker++).toString(16).padStart(64, '0'),
+            byteLength: 1,
+            contentType: ext === 'png' ? 'image/png' : 'text/markdown',
+            uploadedBy: 'tester',
+            uploadedVia: 'case-clash-test',
+            now: new Date(10),
+          }),
+        ).toMatchObject({ ok: true, record: { path } });
+      }
+
+      expect(await registry.restoreDeleted({ tombstone: removed.tombstone, attribution })).toEqual({
+        ok: false,
+        reason: 'duplicate',
+      });
+
+      const reopened = await createSqliteDocRegistry({ db, brainId });
+      expect(reopened.list()).toEqual(live === 'doc' ? [storedDocumentPath(path)] : []);
+      expect(reopened.folderGraph().map((folder) => folder.path)).toEqual(
+        live === 'folder' ? ['', path] : [''],
+      );
+      expect(
+        reopened
+          .folderGraph()
+          .flatMap((node) => node.assets ?? [])
+          .map((asset) => asset.path)
+          .sort(),
+      ).toEqual(live === 'asset' || live === 'upload' ? [path] : []);
+    },
+  );
 });

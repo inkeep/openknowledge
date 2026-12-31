@@ -1875,7 +1875,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     const { parentPath, leaf } = splitPath(to);
     const ancestors = this.resolveOrPlanAncestors(parentPath);
     const { parentFolderId, missingFolders } = ancestors;
-    const exactOccupant = this.replica.resolveDoc(to);
+    const exactOccupant = this.replica.resolveNode(to);
     if (exactOccupant && exactOccupant !== source) return { ok: false, reason: 'duplicate' };
 
     if (movesIntoSecretPath(from, to)) return { ok: false, reason: 'secret-path' };
@@ -1950,7 +1950,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     const source = this.replica.resolveFolder(request.from);
     if (!source || !occupiedBy(source.folderId, request.expectedId))
       return { ok: false, reason: 'not-found' };
-    const exactOccupant = this.replica.resolveFolder(request.to);
+    const exactOccupant = this.replica.resolveNode(request.to);
     if (exactOccupant && exactOccupant !== source) return { ok: false, reason: 'duplicate' };
 
     if (foldCatalogName(request.from) === foldCatalogName(request.to)) {
@@ -2310,8 +2310,9 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     ).rows[0];
     if (row === undefined) return false;
     if (
-      tombstone.scope === 'doc' &&
-      this.replica.docOccupants(row.parent_folder_id, row.name).length > 0
+      this.fileHolds(row.parent_folder_id, row.name) ||
+      this.replica.docOccupants(row.parent_folder_id, row.name).length > 0 ||
+      this.replica.folderOccupants(row.parent_folder_id, row.name).length > 0
     )
       return true;
     return this.replica.clashingSibling(row.parent_folder_id, row.name) !== undefined;
