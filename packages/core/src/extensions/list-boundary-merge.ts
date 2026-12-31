@@ -8,7 +8,13 @@ import { type Editor, Extension } from '@tiptap/core';
 import { listHelpers } from '@tiptap/extension-list';
 import { joinTextblockBackward, joinTextblockForward } from '@tiptap/pm/commands';
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
-import { type EditorState, Selection, TextSelection } from '@tiptap/pm/state';
+import {
+  type EditorState,
+  NodeSelection,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 
 function listItemDepth($pos: ResolvedPos): number | null {
   for (let d = $pos.depth; d > 0; d--) {
@@ -110,6 +116,28 @@ function emptyTaskAtCursor(state: EditorState): Range | null {
   return next?.$from.parent.content.size ? task : null;
 }
 
+function goBackToItemEndingInBlock(state: EditorState): Transaction | null {
+  const $cursor = cursorOf(state);
+  if ($cursor?.parentOffset !== 0) return null;
+  const isEmptyLine = $cursor.parent.content.size === 0;
+  const holder = $cursor.node(-1);
+  const isEmptyItem = isEmptyLine && holder.type.name === 'listItem' && holder.childCount === 1;
+  const depth = isEmptyItem ? $cursor.depth - 1 : $cursor.depth;
+  let end = $cursor.before(depth);
+  let above = state.doc.resolve(end).nodeBefore;
+  if (above?.type.name !== 'list' && above?.type.name !== 'listItem') return null;
+  while (above?.type.name === 'list' || above?.type.name === 'listItem') {
+    above = above.lastChild;
+    end -= 1;
+  }
+  if (!above || above.isTextblock || above.type.name === 'blockquote') return null;
+  const { tr } = state;
+  const block = end - above.nodeSize;
+  if (isEmptyLine) tr.delete($cursor.before(depth), $cursor.after(depth));
+  const label = isEmptyLine ? Selection.findFrom(tr.doc.resolve(block), -1, true) : null;
+  return tr.setSelection(label ?? NodeSelection.create(tr.doc, block)).scrollIntoView();
+}
+
 function takeBackInputRule(editor: Editor): boolean {
   const { state } = editor;
   const applied = state.plugins.find(({ spec }) => spec.isInputRules)?.getState(state);
@@ -139,6 +167,11 @@ export const ListBoundaryMerge = Extension.create({
       const { editor } = this;
       if (takeBackInputRule(editor)) return true;
       if (takeOut(emptyTaskAbove(editor.state))) return true;
+      const backToItem = goBackToItemEndingInBlock(editor.state);
+      if (backToItem) {
+        editor.view.dispatch(backToItem);
+        return true;
+      }
       const previousItem = previousItemAtStart(editor.state);
       if (!previousItem) return listHelpers.handleBackspace(editor, 'listItem', ['list']);
       if (!itemContainsSublist(previousItem)) return editor.commands.joinItemBackward();
