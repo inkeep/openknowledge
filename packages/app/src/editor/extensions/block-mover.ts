@@ -1,13 +1,14 @@
 import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
-import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PmNode, type ResolvedPos } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
-import { NodeSelection, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceStep, StepMap } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
-import { isSomebodyElseIn } from '../others-on-page.ts';
+import { isSomebodyElseIn, lastWrittenByOthers, noteWritingOfOthers } from '../others-on-page.ts';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { writeBeforeDispatch, writeToSharedPage } from '../ysync-positions.ts';
 import { listItemIntersectsSelection, normalizeList } from './list-editing-helpers.ts';
+import { isInTabs } from './tab-selection.ts';
 
 export const blockMoveAnnouncementKey = new PluginKey<'up' | 'down'>('blockMoveAnnouncement');
 
@@ -85,26 +86,51 @@ function moveListItems(
   return true;
 }
 
-export function currentTopLevelBlock(state: EditorState): { from: number; to: number } | null {
-  const { $from } = state.selection;
-  if ($from.depth === 0) return state.selection instanceof NodeSelection ? state.selection : null;
-  const from = $from.before(1);
-  const to = $from.after(1);
-  return { from, to };
+function markedBlocks({ doc, selection }: EditorState): { from: number; to: number } | null {
+  const { $from, $to, to } = selection;
+  if ($from.depth === 0) return selection instanceof NodeSelection ? selection : null;
+  const first = { from: $from.before(1), to: $from.after(1) };
+  if ($to.depth === 0 || to <= first.to) return first;
+  const last = $to.before(1);
+  const marksNothingInLast = Selection.findFrom(doc.resolve(last + 1), 1, true)?.from === to;
+  return { from: first.from, to: marksNothingInLast ? last : $to.after(1) };
 }
 
-function moveSelection({ selection }: EditorState, tr: Transaction, offset: number): void {
-  tr.setSelection(
-    selection instanceof TextSelection
-      ? TextSelection.near(tr.doc.resolve(selection.from + offset))
-      : selection.map(tr.doc, StepMap.offset(offset)),
-  );
+function endOfMovedText($behind: ResolvedPos): number | null {
+  const { pos, nodeBefore, nodeAfter } = $behind;
+  const text = Selection.findFrom($behind, -1, true);
+  const endsInTab = text !== null && isInTabs(text.$to);
+  if ((nodeBefore?.isLeaf || endsInTab) && nodeAfter?.type.name === 'paragraph') return pos + 1;
+  return text === null || endsInTab ? null : text.to;
+}
+
+function moveSelection(
+  { doc, selection }: EditorState,
+  tr: Transaction,
+  { from, to }: { from: number; to: number },
+  offset: number,
+): void {
+  if (!(selection instanceof TextSelection)) {
+    tr.setSelection(selection.map(tr.doc, StepMap.offset(offset)));
+    return;
+  }
+  const isOneBlock = doc.nodeAt(from)?.nodeSize === to - from;
+  const end =
+    selection.to < to ? selection.to + offset : endOfMovedText(tr.doc.resolve(to + offset));
+  const $start = tr.doc.resolve(selection.from + offset);
+  if (isOneBlock || end === null) {
+    tr.setSelection(TextSelection.near($start));
+    return;
+  }
+  const $end = tr.doc.resolve(end);
+  const isForward = selection.anchor < selection.head;
+  tr.setSelection(TextSelection.between(isForward ? $start : $end, isForward ? $end : $start));
 }
 
 export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefined): boolean {
   const movedItems = moveListItems(state, dispatch, -1);
   if (movedItems !== null) return movedItems;
-  const block = currentTopLevelBlock(state);
+  const block = markedBlocks(state);
   if (!block) return false;
 
   const { from, to } = block;
@@ -114,7 +140,7 @@ export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefin
 
   const moving = state.doc.slice(from, to).content;
   const tr = state.tr.replaceWith(from - above.nodeSize, to, moving.addToEnd(above));
-  moveSelection(state, tr, -above.nodeSize);
+  moveSelection(state, tr, block, -above.nodeSize);
   dispatch(tr.scrollIntoView(), { start: from - above.nodeSize, middle: from, end: to });
   return true;
 }
@@ -122,7 +148,7 @@ export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefin
 export function moveBlockDown(state: EditorState, dispatch: DispatchMove | undefined): boolean {
   const movedItems = moveListItems(state, dispatch, 1);
   if (movedItems !== null) return movedItems;
-  const block = currentTopLevelBlock(state);
+  const block = markedBlocks(state);
   if (!block) return false;
 
   const { from, to } = block;
@@ -132,7 +158,7 @@ export function moveBlockDown(state: EditorState, dispatch: DispatchMove | undef
 
   const moving = state.doc.slice(from, to).content;
   const tr = state.tr.replaceWith(from, to + below.nodeSize, moving.addToStart(below));
-  moveSelection(state, tr, below.nodeSize);
+  moveSelection(state, tr, block, below.nodeSize);
   dispatch(tr.scrollIntoView(), { start: from, middle: to, end: to + below.nodeSize });
   return true;
 }
@@ -144,24 +170,24 @@ function setBrowserSelectionAnew({ dom }: EditorView): void {
   selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
 }
 
-function pageWithOnlyTheKeptSide(
-  state: EditorState,
-  { start, middle, end }: Swap,
-  direction: 'up' | 'down',
-): PmNode | null {
-  const isUpperWritten = isSomebodyElseIn(state, start, middle);
-  const isLowerWritten = isSomebodyElseIn(state, middle, end);
-  if (isUpperWritten && isLowerWritten) return null;
-  const isUpperPassed = direction === 'up';
-  const keepsUpper = isUpperWritten || (isUpperPassed && !isLowerWritten);
-  const [from, to] = keepsUpper ? [middle, end] : [start, middle];
+const CURSOR = Number.POSITIVE_INFINITY;
+
+function claimOfOthers(state: EditorState, from: number, to: number): number {
+  return isSomebodyElseIn(state, from, to) ? CURSOR : lastWrittenByOthers(state, from, to);
+}
+
+function pageWithOnlyTheKeptSide(state: EditorState, { start, middle, end }: Swap): PmNode | null {
+  const upper = claimOfOthers(state, start, middle);
+  const lower = claimOfOthers(state, middle, end);
+  if (upper === CURSOR && lower === CURSOR) return null;
+  const [from, to] = upper > lower ? [middle, end] : [start, middle];
   return state.tr.delete(from, to).doc;
 }
 
 function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): DispatchMove {
   return (tr, swap) => {
     const { state } = view;
-    const between = swap && pageWithOnlyTheKeptSide(state, swap, direction);
+    const between = swap && pageWithOnlyTheKeptSide(state, swap);
     runAsOwnUndoStep(undoManagerOf(state), () => {
       if (between) writeToSharedPage(state, [between, tr.doc]);
       view.dispatch(tr.setMeta(blockMoveAnnouncementKey, direction));
@@ -184,13 +210,14 @@ function pageBetweenDrop(state: EditorState, transaction: Transaction): PmNode |
   const passesOneBlock = state.doc.nodeAt(passed.start)?.nodeSize === passed.end - passed.start;
   const isAmongItsSiblings = $from.sameParent(state.doc.resolve(target));
   if (!passesOneBlock || !isAmongItsSiblings) return transaction.docs[1];
-  return isMovedUp
-    ? pageWithOnlyTheKeptSide(state, { start: target, middle: from, end: to }, 'up')
-    : pageWithOnlyTheKeptSide(state, { start: from, middle: to, end: target }, 'down');
+  const swap = isMovedUp
+    ? { start: target, middle: from, end: to }
+    : { start: from, middle: to, end: target };
+  return pageWithOnlyTheKeptSide(state, swap);
 }
 
 function holdsKeyAtPageEdge({ state }: Editor): boolean {
-  return !isMacOS() && !isiOS() && currentTopLevelBlock(state) !== null;
+  return !isMacOS() && !isiOS() && markedBlocks(state) !== null;
 }
 
 export const BlockMover = Extension.create({
@@ -202,6 +229,8 @@ export const BlockMover = Extension.create({
     if (between) writeBeforeDispatch(state, transaction, between);
     next(transaction);
   },
+
+  onTransaction: ({ transaction }) => noteWritingOfOthers(transaction),
 
   addKeyboardShortcuts() {
     return {

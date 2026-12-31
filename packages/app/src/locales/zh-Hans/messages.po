@@ -10169,8 +10169,8 @@ msgstr "将 Terminal 移到窗口右边缘"
 msgid "Move Terminal to the top edge of the window"
 msgstr "将 Terminal 移到窗口顶部边缘"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "向上或向下移动当前块。在列表中，移动当前项或所选项。"
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "向上或向下移动当前块或所选块。在列表中，移动当前项或所选项。"
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "通过 CodeMirror 标准的源码编辑器导航按键映射移动光标或扩展选区。"

@@ -10169,8 +10169,8 @@ msgstr "Terminal को विंडो के दाएँ किनारे �
 msgid "Move Terminal to the top edge of the window"
 msgstr "Terminal को विंडो के ऊपरी किनारे पर ले जाएँ"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "मौजूदा ब्लॉक को ऊपर या नीचे ले जाएँ। सूचियों में, मौजूदा आइटम या चुने हुए आइटम ले जाएँ।"
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "मौजूदा ब्लॉक या चुने हुए ब्लॉक को ऊपर या नीचे ले जाएँ। सूचियों में, मौजूदा आइटम या चुने हुए आइटम ले जाएँ।"
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "CodeMirror के मानक स्रोत-संपादक नेविगेशन कीमैप से कर्सर हिलाएँ या चयन बढ़ाएँ।"

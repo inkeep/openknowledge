@@ -1,6 +1,7 @@
 import type { HeadingEntry } from '@inkeep/openknowledge-core';
 import { cleanup, fireEvent } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -455,6 +456,18 @@ test('a / typed over the whole selected page opens the commands', async () => {
 
   await expect.poll(options).not.toEqual([]);
   expect(editor.getText()).toBe('/');
+});
+
+test.each([
+  { where: 'above the table a page begins with', markdown: '| A |\n| --- |\n| b |\n', at: 0 },
+  { where: 'below the divider a page ends with', markdown: 'A\n\n---\n', at: 4 },
+])('a / typed $where, where there is no line yet, opens the commands', async ({ markdown, at }) => {
+  const { editor } = await openPage(markdown, 'A');
+  const gap = new GapCursor(editor.state.doc.resolve(at));
+  editor.view.dispatch(editor.state.tr.setSelection(gap));
+  await userEvent.keyboard('/');
+
+  await expect.poll(options).not.toEqual([]);
 });
 
 test('a / typed over a selection from a list item into the paragraph below opens the commands', async () => {

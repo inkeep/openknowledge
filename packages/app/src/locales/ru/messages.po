@@ -10171,8 +10171,8 @@ msgstr "Переместить терминал к правому краю ок�
 msgid "Move Terminal to the top edge of the window"
 msgstr "Переместить терминал к верхнему краю окна"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "Переместить текущий блок вверх или вниз. В списках — переместить текущий или выбранные пункты."
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "Переместить текущий блок или выбранные блоки вверх или вниз. В списках — переместить текущий или выбранные пункты."
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "Перемещать курсор или расширять выделение с помощью стандартных сочетаний клавиш навигации CodeMirror в редакторе исходного текста."

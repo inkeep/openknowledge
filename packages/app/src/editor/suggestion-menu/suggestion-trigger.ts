@@ -47,9 +47,9 @@ function insertsText(step: Step, { selection }: EditorState): boolean {
   const { content } = step.slice;
   if (content.firstChild?.isText) return true;
   const replacedTo = step instanceof ReplaceAroundStep ? step.gapFrom : step.to;
-  const replacesSelection =
-    !selection.empty && step.from === selection.from && replacedTo === selection.to;
-  return replacesSelection && content.textBetween(0, content.size) !== '';
+  const isInLine = selection.empty && selection.$from.parent.inlineContent;
+  const replacesSelection = step.from === selection.from && replacedTo === selection.to;
+  return !isInLine && replacesSelection && content.textBetween(0, content.size) !== '';
 }
 
 export function suggestionTrigger<Item>({

@@ -10169,8 +10169,8 @@ msgstr "Move Terminal to the right edge of the window"
 msgid "Move Terminal to the top edge of the window"
 msgstr "Move Terminal to the top edge of the window"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "Move the current block up or down. In lists, move the current item or selected items."
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."

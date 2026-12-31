@@ -10169,8 +10169,8 @@ msgstr "نقل Terminal إلى الحافة اليمنى للنافذة"
 msgid "Move Terminal to the top edge of the window"
 msgstr "نقل Terminal إلى الحافة العلوية للنافذة"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "انقل الكتلة الحالية إلى أعلى أو أسفل. في القوائم، انقل العنصر الحالي أو العناصر المحددة."
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "انقل الكتلة الحالية أو الكتل المحددة إلى أعلى أو أسفل. في القوائم، انقل العنصر الحالي أو العناصر المحددة."
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "حرّك المؤشر أو وسّع التحديد عبر خريطة مفاتيح التنقل القياسية لمحرر مصدر CodeMirror."

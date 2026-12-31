@@ -34,6 +34,10 @@ function panelDepths($pos: ResolvedPos, shared: number): number[] {
   return panels;
 }
 
+export function isInTabs($pos: ResolvedPos): boolean {
+  return panelDepths($pos, 0).length > 0;
+}
+
 function pieceBetween($from: ResolvedPos, $to: ResolvedPos): SelectionRange {
   const { doc } = $from;
   while ($from.pos < $to.pos && !$from.parent.inlineContent && $from.pos === $from.end()) {
@@ -270,8 +274,7 @@ function showSelection({ view }: Editor): void {
   const hidden = [anchor, head]
     .map((end) => view.domAtPos(end).node)
     .filter((node) => !(node instanceof Element ? node : node.parentElement)?.checkVisibility());
-  const isInTabs = [$anchor, $head].some(($end) => panelDepths($end, 0).length > 0);
-  if (!hidden.length && !isInTabs) return;
+  if (!hidden.length && ![$anchor, $head].some(isInTabs)) return;
   for (const node of hidden) revealEditorTarget(node, view.dom);
   if (hidden.length) selectAnew(view);
   view.dispatch(view.state.tr.scrollIntoView());

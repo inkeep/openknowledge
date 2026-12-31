@@ -180,44 +180,191 @@ test.each<{
 
 test.each([
   {
+    moved: 'Bravo',
     way: 'Up',
     page: '> [!NOTE]\n> Alpha\n\nBravo\n',
     becomes: 'Bravo\n\n> [!NOTE]\n> Alpha later\n',
   },
   {
+    moved: 'Bravo',
     way: 'Up',
     page: 'Alpha\n\nBravo\n',
     becomes: 'Bravo\n\nAlpha later\n',
   },
   {
+    moved: 'Bravo',
     way: 'Down',
     page: 'Bravo\n\n- Alpha\n',
     becomes: '- Alpha later\n\nBravo\n',
   },
   {
+    moved: 'Bravo',
     way: 'Up',
     page: '- Alpha\n- Bravo\n',
     becomes: '- Bravo\n- Alpha later\n',
   },
+  {
+    moved: 'Alpha',
+    way: 'Up',
+    page: 'Bravo\n\nAlpha\n',
+    becomes: 'Alpha later\n\nBravo\n',
+  },
+  {
+    moved: 'Alpha',
+    way: 'Down',
+    page: '> [!NOTE]\n> Alpha\n\nBravo\n',
+    becomes: 'Bravo\n\n> [!NOTE]\n> Alpha later\n',
+  },
+  {
+    moved: 'Alpha',
+    way: 'Up twice',
+    page: 'Bravo\n\nCharlie\n\nAlpha\n',
+    becomes: 'Alpha later\n\nBravo\n\nCharlie\n',
+  },
 ])(
-  'what an agent writes in "Alpha" stays whole while somebody moves "Bravo" past it: $way in $page',
-  async ({ way, page, becomes }) => {
+  'what an agent writes in "Alpha" stays whole while somebody moves "$moved": $way in $page',
+  async ({ moved, way, page, becomes }) => {
     const { mover, writer, deliver } = twoWindows(page);
     const end = textPosition(writer.editor, 'Alpha') + 'Alpha'.length;
     writer.editor.commands.insertContentAt(end, ' la');
     deliver();
     writer.editor.commands.insertContentAt(end + ' la'.length, 'ter');
 
+    const [direction, twice] = way.split(' ');
+    const arrow = `{Arrow${direction}}`.repeat(twice ? 2 : 1);
     await typeAt(
       mover.editor,
-      textPosition(mover.editor, 'Bravo'),
-      `{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}`,
+      textPosition(mover.editor, moved),
+      `{ControlOrMeta>}{Shift>}${arrow}{/Shift}{/ControlOrMeta}`,
     );
     deliver();
 
     expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
   },
 );
+
+test.each([
+  { who: 'a colleague, whose cursor is seen,', hasCursor: true, moved: 'Bravo', way: 'Up' },
+  { who: 'an agent, there last of all,', hasCursor: false, moved: 'Alpha', way: 'Down' },
+])(
+  'what $who writes in "Alpha" stays whole when somebody moves "$moved" and an agent has written in "Bravo" too',
+  async ({ hasCursor, moved, way }) => {
+    const { mover, writer, deliver } = twoWindows('Alpha\n\nBravo\n');
+    const writeBehind = (words: string, added: string) => {
+      const end = textPosition(writer.editor, words) + words.length;
+      writer.editor.commands.insertContentAt(end, added);
+    };
+    if (hasCursor) {
+      await typeAt(writer.editor, textPosition(writer.editor, 'Alpha'), '{End}');
+      showCursorOf(writer, mover);
+    } else {
+      writeBehind('Alpha', ' la');
+      deliver();
+    }
+    writeBehind('Bravo', '!');
+    deliver();
+    if (!hasCursor) {
+      writeBehind('Alpha la', 't');
+      deliver();
+    }
+    writeBehind(hasCursor ? 'Alpha' : 'Alpha lat', hasCursor ? ' later' : 'er');
+
+    await typeAt(
+      mover.editor,
+      textPosition(mover.editor, moved),
+      `{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}`,
+    );
+    deliver();
+
+    const becomes = 'Bravo!\n\nAlpha later\n';
+    expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+  },
+);
+
+interface Others {
+  write(behind: string, words: string): void;
+  remove(line: string): void;
+  relink(line: string): void;
+  deliver(): void;
+  move(line: string, way: 'Up' | 'Down'): Promise<void>;
+}
+
+test.each<{ when: string; act: (others: Others) => Promise<void>; becomes: string }>([
+  {
+    when: 'its last save changed the line above too',
+    act: async ({ write, deliver, move }) => {
+      write('Start', '!');
+      write('Alpha', ' la');
+      deliver();
+      write('Alpha la', 'ter');
+      await move('Bravo', 'Up');
+    },
+    becomes: 'Start!\n\nBravo\n\nAlpha later\n\nCharlie\n',
+  },
+  {
+    when: 'somebody has deleted the line above meanwhile',
+    act: async ({ write, remove, deliver, move }) => {
+      write('Bravo', ' la');
+      deliver();
+      remove('Start');
+      deliver();
+      write('Bravo la', 'ter');
+      await move('Alpha', 'Down');
+    },
+    becomes: 'Bravo later\n\nAlpha\n\nCharlie\n',
+  },
+  {
+    when: 'its last save changed only a link in it, and the line above',
+    act: async ({ write, relink, deliver, move }) => {
+      write('Start', '!');
+      relink('Alpha');
+      deliver();
+      write('Alpha', ' later');
+      await move('Bravo', 'Up');
+    },
+    becomes: 'Start!\n\nBravo\n\n[Alpha](new.md) later\n\nCharlie\n',
+  },
+  {
+    when: 'another line has just moved past it',
+    act: async ({ write, deliver, move }) => {
+      write('Alpha', ' la');
+      deliver();
+      write('Bravo', '!');
+      deliver();
+      await move('Bravo', 'Up');
+      deliver();
+      write('Alpha la', 'ter');
+      await move('Charlie', 'Up');
+    },
+    becomes: 'Start\n\nBravo!\n\nCharlie\n\nAlpha later\n',
+  },
+])('an agent goes on in the line that one moves past, when $when', async ({ act, becomes }) => {
+  const { mover, writer, deliver } = twoWindows('Start\n\nAlpha\n\nBravo\n\nCharlie\n');
+  const { editor } = writer;
+  await act({
+    deliver,
+    write: (behind, words) =>
+      editor.commands.insertContentAt(textPosition(editor, behind) + behind.length, words),
+    remove: (line) => {
+      const from = textPosition(editor, line) - 1;
+      editor.commands.deleteRange({ from, to: from + line.length + 2 });
+    },
+    relink: (line) => {
+      const from = textPosition(editor, line);
+      const link = editor.schema.marks.link.create({ href: 'new.md' });
+      editor.view.dispatch(editor.state.tr.addMark(from, from + line.length, link));
+    },
+    move: (line, way) =>
+      typeAt(
+        mover.editor,
+        textPosition(mover.editor, line),
+        `{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}`,
+      ),
+  });
+  deliver();
+
+  expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+});
 
 const callout = (text: string) => `<Callout type="note">\n\n${text}\n\n</Callout>`;
 const accordion = (text: string) => `<Accordion title="More">\n\n${text}\n\n</Accordion>`;
@@ -534,3 +681,27 @@ test('a block dropped where it was keeps the words that somebody else is writing
     'Top\n\nBravo later\n\nEnd\n',
   ]);
 });
+
+test.each([
+  { page: LINES, becomes: 'Alpha\n\nBravo later\n\nCharlie\n' },
+  { page: STEPS, becomes: '1. Alpha\n2. Bravo later\n3. Charlie\n' },
+])(
+  'what a colleague writes in "Bravo" after somebody has moved it up stays when that is undone: $page',
+  async ({ page, becomes }) => {
+    const { mover, writer, deliver } = twoWindows(page);
+    await typeAt(
+      mover.editor,
+      textPosition(mover.editor, 'Bravo'),
+      '{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}',
+    );
+    deliver();
+    const end = textPosition(writer.editor, 'Bravo') + 'Bravo'.length;
+    writer.editor.commands.insertContentAt(end, ' later');
+    deliver();
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    deliver();
+
+    expect([mover, writer].map(({ editor }) => saved(editor))).toEqual([becomes, becomes]);
+  },
+);

@@ -43,6 +43,29 @@ function endOfSpring(editor: Editor): number {
   return editor.state.doc.resolve(textPosition(editor, 'Pick apples.')).before(-1) - 1;
 }
 
+test.each([
+  { way: 'Up', becomes: ['Sow carrots!', 'Pick apples.', 'Water daily.', 'Eat well.'] },
+  { way: 'Down', becomes: ['Water daily.', 'Eat well.', 'Sow carrots!', 'Pick apples.'] },
+])(
+  'a letter typed after Arrow$way has moved the tabs by a mark from the open one to the line below takes no word of the other',
+  async ({ way, becomes }) => {
+    const editor = await mountClipboardEditor(`Water daily.\n\n${tabsInItem}\nEat well.\n`);
+    editor.view.focus();
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'Sow carrots') + 'Sow carrots'.length,
+      to: textPosition(editor, 'Eat well.'),
+    });
+
+    await userEvent.keyboard(`{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}!`);
+
+    const lines = markdown
+      .serialize(editor.getJSON())
+      .split('\n')
+      .map((line) => line.trim());
+    expect(lines.filter((line) => line !== '' && !line.startsWith('<'))).toEqual(becomes);
+  },
+);
+
 test.each(['{Backspace}', '{Delete}'])(
   '%s over a mark from the end of a line to the start of the only line of the tab below takes no letter',
   async (key) => {

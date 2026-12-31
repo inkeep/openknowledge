@@ -10169,8 +10169,8 @@ msgstr "Przenieś terminal do prawej krawędzi okna"
 msgid "Move Terminal to the top edge of the window"
 msgstr "Przenieś terminal do górnej krawędzi okna"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "Przenieś bieżący blok w górę lub w dół. Na listach przenieś bieżący element lub zaznaczone elementy."
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "Przenieś bieżący blok lub zaznaczone bloki w górę lub w dół. Na listach przenieś bieżący element lub zaznaczone elementy."
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "Przesuń kursor lub rozszerz zaznaczenie standardową mapą klawiszy nawigacji edytora źródłowego CodeMirror."

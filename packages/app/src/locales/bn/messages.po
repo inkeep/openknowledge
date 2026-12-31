@@ -10169,8 +10169,8 @@ msgstr "Terminal উইন্ডোর ডান প্রান্তে সর
 msgid "Move Terminal to the top edge of the window"
 msgstr "Terminal উইন্ডোর উপরের প্রান্তে সরান"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "বর্তমান ব্লকটি উপরে বা নিচে সরান। তালিকায়, বর্তমান আইটেম বা নির্বাচিত আইটেমগুলি সরান।"
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "বর্তমান ব্লক বা নির্বাচিত ব্লকগুলি উপরে বা নিচে সরান। তালিকায়, বর্তমান আইটেম বা নির্বাচিত আইটেমগুলি সরান।"
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "CodeMirror-এর আদর্শ সোর্স-সম্পাদক নেভিগেশন কীম্যাপ দিয়ে কার্সর সরান বা নির্বাচন বাড়ান।"

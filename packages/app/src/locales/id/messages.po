@@ -10169,8 +10169,8 @@ msgstr "Pindahkan Terminal ke tepi kanan jendela"
 msgid "Move Terminal to the top edge of the window"
 msgstr "Pindahkan Terminal ke tepi atas jendela"
 
-msgid "Move the current block up or down. In lists, move the current item or selected items."
-msgstr "Pindahkan blok saat ini ke atas atau ke bawah. Dalam daftar, pindahkan item saat ini atau item yang dipilih."
+msgid "Move the current block or the selected blocks up or down. In lists, move the current item or selected items."
+msgstr "Pindahkan blok saat ini atau blok yang dipilih ke atas atau ke bawah. Dalam daftar, pindahkan item saat ini atau item yang dipilih."
 
 msgid "Move the cursor or extend selection through CodeMirror's standard source-editor navigation keymap."
 msgstr "Memindahkan kursor atau memperluas pilihan lewat peta tombol navigasi penyunting sumber standar CodeMirror."

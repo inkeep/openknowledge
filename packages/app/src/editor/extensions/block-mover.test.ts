@@ -68,6 +68,94 @@ describe('keyboard block movement', () => {
     expect(next.selection.$from.parent.textContent).toBe(moved);
   });
 
+  test.each([
+    {
+      marked: 'two paragraphs',
+      page: 'Top\n\nA\n\nB\n\nEnd\n',
+      up: 'A\n\nB\n\nTop\n\nEnd\n',
+      down: 'Top\n\nEnd\n\nA\n\nB\n',
+    },
+    {
+      marked: 'a paragraph and the first item of a list',
+      page: 'Top\n\nA\n\n- B\n- C\n\nEnd\n',
+      up: 'A\n\n- B\n- C\n\nTop\n\nEnd\n',
+      down: 'Top\n\nEnd\n\nA\n\n- B\n- C\n',
+    },
+  ])('moves $marked together, and they stay marked', ({ page, up, down }) => {
+    const state = stateAt(page, 'A', 'B');
+    for (const [command, back, expected] of [
+      [moveBlockUp, moveBlockDown, up],
+      [moveBlockDown, moveBlockUp, down],
+    ] as const) {
+      const next = run(state, command);
+      expect(movedMarkdown(next)).toBe(expected);
+      expect(movedMarkdown(run(next, back))).toBe(page);
+    }
+  });
+
+  test.each([
+    { way: 'up', page: 'Top\n\nA\n\n- B\n', becomes: 'A\n\nTop\n\n- B\n', marks: '', endsIn: 'A' },
+    { way: 'up', page: '---\n\nA\n\nB\n', becomes: 'A\n\n---\n\nB\n', marks: '', endsIn: 'A' },
+    { way: 'down', page: 'Top\n\nA\n\nB\n', becomes: 'Top\n\nB\n\nA\n', marks: '', endsIn: 'A' },
+    {
+      way: 'up',
+      page: '---\n\nA\n\nmore\n\nB\n',
+      becomes: 'A\n\nmore\n\n---\n\nB\n',
+      marks: 'Amore',
+      endsIn: 'more',
+    },
+    {
+      way: 'up',
+      page: '```js title="a.js"\nlet x;\n```\n\nA\n\n- more\n\nB\n',
+      becomes: 'A\n\n- more\n\n```js title="a.js"\nlet x;\n```\n\nB\n',
+      marks: 'Amore',
+      endsIn: 'more',
+    },
+    {
+      way: 'up',
+      page: 'Top\n\nA\n\n---\n\nB\n',
+      becomes: 'A\n\n---\n\nTop\n\nB\n',
+      marks: 'A',
+      endsIn: 'Top',
+    },
+  ])(
+    'a marking that ends in front of the next block moves $way without that block, then ends in "$endsIn" and moves back: $page',
+    ({ way, page, becomes, marks, endsIn }) => {
+      const state = stateAt(page, 'A', 'B');
+      const { $to, from } = state.selection;
+      const marking = TextSelection.create(state.doc, from, $to.start());
+      const [command, back] =
+        way === 'up' ? [moveBlockUp, moveBlockDown] : [moveBlockDown, moveBlockUp];
+      const next = run(state.apply(state.tr.setSelection(marking)), command);
+      expect(movedMarkdown(next)).toBe(becomes);
+      const { doc, selection } = next;
+      expect(doc.textBetween(selection.from, selection.to)).toBe(marks);
+      expect([selection.$from, selection.$to].map(({ parent }) => parent.textContent)).toEqual([
+        'A',
+        endsIn,
+      ]);
+      expect(movedMarkdown(run(next, back))).toBe(page);
+    },
+  );
+
+  test('leaves the cursor at the start of a marking whose last block is a group of tabs, where no line follows it', () => {
+    const tabs =
+      '<Tabs>\n<Tab label="One">\n\nShown.\n\n</Tab>\n\n<Tab label="Two">\n\nHidden.\n\n</Tab>\n</Tabs>';
+    const state = stateAt(`A\n\n${tabs}\n\nB\n\n- C\n`, 'A', 'B');
+    const { $to, from } = state.selection;
+    const marking = TextSelection.create(state.doc, from, $to.start());
+
+    const { doc, selection } = run(state.apply(state.tr.setSelection(marking)), moveBlockDown);
+
+    expect(doc.children.map(({ textContent }) => textContent)).toEqual([
+      'B',
+      'A',
+      'Shown.Hidden.',
+      'C',
+    ]);
+    expect([selection.empty, selection.$from.parent.textContent]).toEqual([true, 'A']);
+  });
+
   test('leaves the first and the last block of a page where they are', () => {
     expect(moveBlockUp(stateAt(PAGE, 'A'), undefined)).toBe(false);
     expect(moveBlockDown(stateAt(PAGE, 'C'), undefined)).toBe(false);
