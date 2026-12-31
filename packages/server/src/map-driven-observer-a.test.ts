@@ -1176,8 +1176,19 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
       '%%\n\nTrailhead\n\n%%',
       '%%\n\nTrailhead\n\nMaps\n\n%%',
     ],
+    [
+      'a note with an empty line only below its first mark',
+      '%%\n\nTrailhead\n%%',
+      '%%\n\nTrailhead\n\nMaps\n\n%%',
+    ],
+    [
+      'a note with an empty line only above its last mark',
+      '%%\nTrailhead\n\n%%',
+      '%%\nTrailhead\n\nMaps\n%%',
+    ],
     ['an HTML comment on lines of its own', '<!--\nTrailhead\n-->', '<!--\nTrailhead\n\nMaps\n-->'],
     ['an HTML comment on one line', '<!-- Trailhead -->', '<!--\nTrailhead\n\nMaps\n-->'],
+    ['a note in bold on one line', '%% **Trailhead** %%', '%%\n**Trailhead**\n\nMaps\n%%'],
   ])('a new line in %s stays there until words come', (_where, opened, written) => {
     vi.stubEnv('NODE_ENV', 'production');
     onTestFinished(() => {
@@ -1191,6 +1202,7 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
         updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
       }, 'alice'),
     );
+    expect(ytext.toString()).toBe(`${opened}\n\nReturn home.\n`);
     const line = xmlTextContaining(xmlFragment, 'Trailhead').parent;
     const added = line instanceof Y.XmlElement ? line.nextSibling : null;
     if (!(added instanceof Y.XmlElement)) throw new Error('the new line is gone');

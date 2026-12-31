@@ -149,6 +149,13 @@ function writeNote(
   return isBesidePercent || /%%|^%|%$/.test(own.slice(2, -2)) ? writeAs('html') : own;
 }
 
+function withoutLastEmptyLines(blocks: CommentBlockMdast['children']) {
+  const last = blocks.findLastIndex(
+    (block) => block.type !== 'paragraph' || block.children.length > 0,
+  );
+  return last === -1 ? blocks : blocks.slice(0, last + 1);
+}
+
 function escapeHtmlNoteMarks(state: State, text: string): string {
   const { stack } = state;
   if (stack.includes('htmlComment')) {
@@ -884,9 +891,10 @@ export const toMarkdownHandlers = {
 
   commentBlock(node, _parent, state, info) {
     const layout = noteLayoutOf(node.data?.sourceLayout);
-    const [paragraph] = node.children;
+    const children = withoutLastEmptyLines(node.children);
+    const [paragraph] = children;
     const isOnOneLine =
-      layout === 'inline' && node.children.length === 1 && paragraph.type === 'paragraph';
+      layout === 'inline' && children.length === 1 && paragraph.type === 'paragraph';
     const goesOnBelow = isOnOneLine && paragraph.children.some(containsLineBreak);
     return writeNote(
       state,
@@ -902,7 +910,7 @@ export const toMarkdownHandlers = {
           return state.containerPhrasing(paragraph as Parents, { ...info, before, after });
         }
         // biome-ignore lint/suspicious/noExplicitAny: containerFlow's FlowParents type narrows to a closed set; commentBlock is a custom block-level promoted type that holds flow children, but its augmented mdast type isn't in the FlowParents union. The runtime call is correct.
-        const inside = state.containerFlow(node as any, info);
+        const inside = state.containerFlow({ ...node, children } as any, info);
         if (!inside.trim()) return '&#x20;';
         return layout === 'block' ? inside : inside.replace(/\n+$/, '');
       },
