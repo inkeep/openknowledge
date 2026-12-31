@@ -6,34 +6,26 @@ import type { TestProject } from 'vitest/node';
 declare module 'vitest' {
   export interface ProvidedContext {
     okTestHome?: string;
+    okTestRunDir?: string;
     okLaunchingHome?: string;
   }
 }
 
-interface RunHome {
-  readonly home: string;
-  readonly launchingHome: string;
-  projects: number;
-}
-
-const RUN_HOME = Symbol.for('ok.test.runHome');
-
-const runs = globalThis as { [RUN_HOME]?: RunHome };
-
-export default function provideTestHome(project: TestProject): () => void {
-  const run = runs[RUN_HOME] ?? {
-    home: realpathSync(mkdtempSync(join(tmpdir(), 'ok-test-home-'))),
-    launchingHome: homedir(),
-    projects: 0,
+export default function provideTestHome({ vitest }: TestProject) {
+  if (vitest.getProvidedContext().okTestHome !== undefined) return;
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-test-home-')));
+  vitest.provide('okTestHome', home);
+  vitest.provide('okLaunchingHome', homedir());
+  const beginRun = () => {
+    const directory = mkdtempSync(join(home, 'run-'));
+    vitest.provide('okTestRunDir', directory);
+    return directory;
   };
-  runs[RUN_HOME] = run;
-  run.projects += 1;
-  project.provide('okTestHome', run.home);
-  project.provide('okLaunchingHome', run.launchingHome);
-  return () => {
-    run.projects -= 1;
-    if (run.projects > 0) return;
-    delete runs[RUN_HOME];
-    rmSync(run.home, { recursive: true, force: true });
-  };
+  let directory = beginRun();
+  vitest.onTestsRerun(async () => {
+    await vitest.waitForTestRunEnd();
+    rmSync(directory, { recursive: true, force: true });
+    directory = beginRun();
+  });
+  return () => rmSync(home, { recursive: true, force: true });
 }
