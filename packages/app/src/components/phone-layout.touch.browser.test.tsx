@@ -143,6 +143,7 @@ for (const [gesture, title] of [
     keyboard(160);
     if (gesture === 'double tap') panBy(44);
     word.element().scrollIntoView({ block: 'nearest' });
+    await framesPassed(signal);
     await expect.poll(() => takesTheClick(word.element())).toBe(true);
     expect(visual.element()).not.toHaveFocus();
     expect(header()).toBe(true);
