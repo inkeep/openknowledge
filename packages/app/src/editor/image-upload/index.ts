@@ -62,7 +62,7 @@ import { type EditorTeardownCause, editorTeardownCause } from '../editor-teardow
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
-import { hiddenNoteAround } from '../extensions/hidden-note.ts';
+import { hiddenNoteAround, switchedOnNote } from '../extensions/hidden-note.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -843,7 +843,10 @@ function pageUploadSite(
       stepsBefore: new WeakSet(history?.undoStack),
       id: uploadId,
       pos: place,
-      note: hiddenNoteAround($pos, $pos) ?? hiddenNoteAround($pos, $selectedTo),
+      note:
+        hiddenNoteAround($pos, $pos) ??
+        hiddenNoteAround($pos, $selectedTo) ??
+        ($from.pos === insertPos ? switchedOnNote(editor.state) : undefined),
       widget: skeletonWidget,
       isAtCaret,
       focusedAtStart: document.activeElement,

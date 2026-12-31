@@ -6,6 +6,7 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { textPosition } from '../editor-rig.test-helper';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { sharedExtensions } from './shared';
 
@@ -50,4 +51,21 @@ test('a tag picked behind a picture in the line takes the place of what was type
   await userEvent.keyboard('{Enter}');
 
   expect(markdown.serialize(editor.getJSON()).trim()).toBe('See ![[Shelf.png]] and #pilot');
+});
+
+test('an arrow key in the menu does not lead out of the hidden note one writes in', async () => {
+  const markdown = getEditorContentMarkdownManager();
+  const editor = openNote(markdown.parseWithFallback('near %%ask Bob%% far'));
+  editor
+    .chain()
+    .focus()
+    .setTextSelection(textPosition(editor, 'Bob') + 'Bob'.length)
+    .run();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  await userEvent.keyboard('{Backspace} #pilot');
+  await expect.element(page.getByRole('option', { selected: true })).toBeVisible();
+  await userEvent.keyboard('{ArrowDown}{Escape} now');
+
+  expect(markdown.serialize(editor.getJSON()).trim()).toBe('near %%ask Bo \\#pilot now%% far');
 });

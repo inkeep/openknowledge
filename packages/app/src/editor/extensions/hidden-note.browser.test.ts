@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/core';
 import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page as browserPage, cdp, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -531,5 +532,234 @@ describe('words that replace visible text between two hidden notes stay visible'
     }
     const line = `x %%one%%${words}%%two%% y`;
     expect(written).toEqual([line, line, overLines]);
+  });
+});
+
+describe('what one changes at the end of a hidden note stays in it', () => {
+  const NOTES = [
+    ['%%', (words: string) => `%%${words}%%`],
+    ['<!-- -->', (words: string) => `<!-- ${words} -->`],
+  ] as const;
+  const PLACES = [
+    ['in a line', (note: string) => `near ${note} far`],
+    ['at the end of a line', (note: string) => `near ${note}`],
+    ['in a heading', (note: string) => `## near ${note} far`],
+    ['in a list item', (note: string) => `- near ${note} far`],
+    ['in a table cell', (note: string) => `| near ${note} far |\n| --- |`],
+  ] as const;
+  const EVERYWHERE = NOTES.flatMap(([form, note]) =>
+    PLACES.map(([place, page]) => ({ form, place, page: (words: string) => page(note(words)) })),
+  );
+  const mounted = async (page: string) => {
+    const editor = await mountClipboardEditor(page);
+    editor.view.focus();
+    return editor;
+  };
+  const putCaretBehind = (editor: Editor, words: string) =>
+    editor.commands.setTextSelection(textPosition(editor, words) + words.length);
+
+  test.each(EVERYWHERE)('a word typed over its last one, $form $place', async ({ page }) => {
+    const editor = await mounted(page('ask Bob'));
+    select(editor, 'Bob');
+
+    await userEvent.keyboard('Eve too');
+
+    expect(saved(editor)).toBe(page('ask Eve too'));
+  });
+
+  test.each(EVERYWHERE)('letters taken back and typed anew, $form $place', async ({ page }) => {
+    const editor = await mounted(page('ask Bob'));
+    putCaretBehind(editor, 'ask Bob');
+
+    await userEvent.keyboard('{Backspace}{Backspace}ill now');
+
+    expect(saved(editor)).toBe(page('ask Bill now'));
+  });
+
+  test.each(EVERYWHERE)(
+    'its first letters deleted and typed anew, $form $place',
+    async ({ page }) => {
+      const editor = await mounted(page('Bob asks'));
+      editor.commands.setTextSelection(textPosition(editor, 'Bob'));
+
+      await userEvent.keyboard('{Delete}{Delete}Ro');
+
+      expect(saved(editor)).toBe(page('Rob asks'));
+    },
+  );
+
+  test.each([
+    ['ends', 'near %%ask [Bob](https://example.com)%% far'],
+    ['is all of', 'near %%[Bob](https://example.com)%% far'],
+  ])('a new label typed over a link that %s it', async (_where, page) => {
+    const editor = await mounted(page);
+    select(editor, 'Bob');
+
+    await userEvent.keyboard('Eve');
+
+    expect(saved(editor)).toBe(page.replace('Bob', 'Eve'));
+  });
+
+  async function compose(...candidates: string[]): Promise<void> {
+    for (const text of candidates) {
+      const caret = { selectionStart: text.length, selectionEnd: text.length };
+      await cdp().send('Input.imeSetComposition', { text, ...caret });
+    }
+    await cdp().send('Input.insertText', { text: candidates.at(-1) ?? '' });
+  }
+
+  test.each<[string, (editor: Editor) => unknown]>([
+    ['over its last word', (editor) => select(editor, 'Bob')],
+    [
+      'in place of letters taken back',
+      (editor) => {
+        putCaretBehind(editor, 'ask Bob');
+        return userEvent.keyboard('{Backspace}{Backspace}{Backspace}');
+      },
+    ],
+  ])('words composed %s, and what is typed on', async (_where, begin) => {
+    const editor = await mounted('near %%ask Bob%% far');
+    await begin(editor);
+
+    await compose('ｅ', 'え', '江部');
+    await compose('さん');
+    await userEvent.keyboard(' now');
+
+    expect(saved(editor)).toBe('near %%ask 江部さん now%% far');
+  });
+
+  test('a word pasted where letters were taken back', async () => {
+    const editor = await mounted('near %%ask Bob%% far');
+    putCaretBehind(editor, 'ask Bob');
+    await userEvent.keyboard('{Backspace}');
+
+    dispatchClipboardEvent(editor, 'paste', clipboardWith(BOLD));
+
+    expect(saved(editor)).toBe('near %%ask Bo**new**%% far');
+  });
+
+  test('a menu opened there offers no blocks, as inside the note', async () => {
+    const editor = await mounted('near %%ask Bob%% far');
+    putCaretBehind(editor, 'ask Bob');
+
+    await userEvent.keyboard('{Backspace}{Backspace}{Backspace} /table');
+
+    await expect.element(browserPage.getByText('No results')).toBeVisible();
+    expect(saved(editor)).toBe('near %%ask  /table%% far');
+  });
+
+  test.each([
+    ['in the middle of it', 'near %%ask |Bob%% far', 'near %%ask %%\n\n%%xyBob%% far'],
+    [
+      'in the middle of one in an item',
+      '- near %%ask |Bob%% far',
+      '- near %%ask %%\n- %%xyBob%% far',
+    ],
+  ])('what is typed after Enter %s', async (_where, page, becomes) => {
+    const editor = await mounted(page.replace('|', ''));
+    putCaretBehind(editor, 'ask ');
+
+    await userEvent.keyboard('{Enter}xy');
+
+    expect(saved(editor)).toBe(becomes);
+  });
+
+  test('what is typed after Enter over words in its middle', async () => {
+    const editor = await mounted('near %%ask Bob now%% far');
+    select(editor, 'Bob');
+
+    await userEvent.keyboard('{Enter}xy');
+
+    expect(saved(editor)).toBe('near %%ask %%\n\n%%xy now%% far');
+  });
+
+  test.each(['ArrowRight', 'End'])(
+    'but not what is typed after %s at the end of the page',
+    async (key) => {
+      const editor = await mounted('near %%ask Bob%%');
+      putCaretBehind(editor, 'ask Bob');
+
+      await userEvent.keyboard(`{Backspace}n{${key}}soon`);
+
+      expect(saved(editor)).toBe('near %%ask Bon%%soon');
+    },
+  );
+
+  test('but not what comes into another line while one composes', async () => {
+    const editor = await mounted('near %%ask Bob%%\n\nbelow');
+    select(editor, 'Bob');
+    await cdp().send('Input.imeSetComposition', { text: 'え', selectionStart: 1, selectionEnd: 1 });
+
+    editor.view.dispatch(editor.state.tr.insertText('right ', textPosition(editor, 'below')));
+    await cdp().send('Input.insertText', { text: 'え' });
+
+    expect(saved(editor)).toBe('near %%ask え%%\n\nright below');
+  });
+
+  test.each([
+    ['the cursor has left', '{ArrowLeft}{ArrowRight}', 'near %%ask Bon%%soon far'],
+    ['Enter', '{Enter}', 'near %%ask Bon%%\n\nsoon far'],
+    [
+      'Enter over its last word',
+      '{Shift>}{ArrowLeft}{/Shift}{Enter}',
+      'near %%ask Bo%%\n\nsoon far',
+    ],
+    ['a line break', '{Shift>}{Enter}{/Shift}', 'near %%ask Bon%%\\\nsoon far'],
+  ])('but not what is typed after %s', async (_what, keys, page) => {
+    const editor = await mounted('near %%ask Bob%% far');
+    putCaretBehind(editor, 'ask Bob');
+
+    await userEvent.keyboard(`{Backspace}n${keys}soon`);
+
+    expect(saved(editor)).toBe(page);
+  });
+
+  describe('on a page one shares', () => {
+    const shared = async (source: string) => {
+      const doc = new Y.Doc();
+      const editor = await mountClipboardEditor(source, null, { shared: doc });
+      editor.view.focus();
+      putCaretBehind(editor, 'ask Bob');
+      await userEvent.keyboard('{Backspace}');
+      const somebodyElse = (change: (page: Y.XmlFragment) => void) => {
+        const theirs = new Y.Doc();
+        Y.applyUpdate(theirs, Y.encodeStateAsUpdate(doc));
+        change(theirs.getXmlFragment('default'));
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs, Y.encodeStateVector(doc)));
+      };
+      return { editor, somebodyElse };
+    };
+
+    test('one goes on in the note, in the format just chosen, after somebody else writes', async () => {
+      const { editor, somebodyElse } = await shared('near %%ask Bob%% far\n\nbelow');
+      editor.commands.toggleBold();
+
+      somebodyElse((page) => {
+        const line = page.get(1) as Y.XmlElement;
+        (line.get(0) as Y.XmlText).insert(0, 'well ');
+      });
+      await userEvent.keyboard('now');
+
+      expect(saved(editor)).toBe('near %%ask Bo**now**%% far\n\nwell below');
+    });
+
+    test('but not when somebody else has deleted the note', async () => {
+      const { editor, somebodyElse } = await shared('near %%ask Bob%%\n\nbelow');
+
+      somebodyElse((page) => page.delete(0, 1));
+      await userEvent.keyboard('now');
+
+      expect(editor.getText()).toContain('now');
+      expect(saved(editor)).not.toContain('%%');
+    });
+
+    test('nor after an Undo', async () => {
+      const { editor } = await shared('near %%ask Bob%% far');
+
+      editor.commands.undo();
+      await userEvent.keyboard('now');
+
+      expect(saved(editor)).toBe('near %%ask Bob%%now far');
+    });
   });
 });

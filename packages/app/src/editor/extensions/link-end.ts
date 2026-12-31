@@ -39,7 +39,7 @@ const NOT_IN_AN_EMAIL_ADDRESS = /[^\p{L}\w.+@-]/u;
 const NOT_IN_THE_HEAD_OF_A_WEB_ADDRESS = /(?<!https?:?\/?)[^\p{L}\w.-]/iu;
 const LETTERS = /^[\p{L}\p{M}\p{N}'’]+$/u;
 const ENDS_IN_A_SIGN = /[^\p{L}\p{M}\p{N}]$/u;
-const LEADING_OUT = /^(?:Arrow|End$)/;
+export const LEADING_OUT = /^(?:Arrow|End$)/;
 const SIDES = ['nodeBefore', 'nodeAfter'] as const;
 
 const splitAddresses = new PluginKey<readonly FollowedSplit[]>('splitAddresses');

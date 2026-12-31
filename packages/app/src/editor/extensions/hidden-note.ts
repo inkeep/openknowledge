@@ -7,8 +7,11 @@ import {
 import { type Mark, type Node as ProseMirrorNode, type ResolvedPos, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, type Transaction } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import { ARRIVED_WHOLE_META, arrivedWhole } from '../suggestion-menu/suggestion-trigger';
-import { isUserIntentOrigin } from './autonomous-fragment-edit';
+import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
+import { LEADING_OUT } from './link-end';
+import { bringsSomebodyElsesChange } from './switched-on-marks';
 
 function notesOf(node: ProseMirrorNode | null): Mark[] {
   return node?.marks.filter((mark) => mark.type.name === 'comment') ?? [];
@@ -45,24 +48,49 @@ function noteAcrossBreaks($from: ResolvedPos, $to: ResolvedPos): Mark | undefine
   return first < end && before && after ? (notesOf($to.nodeAfter)[0] ?? before) : undefined;
 }
 
-function noteAround(
-  $from: ResolvedPos,
-  $to: ResolvedPos,
-): { note: Mark; goesOnBehind: boolean } | undefined {
+interface NoteAround {
+  readonly note: Mark;
+  readonly goesOnBehind: boolean;
+  readonly isLeftInFront: boolean;
+}
+
+function noteAround($from: ResolvedPos, $to: ResolvedPos): NoteAround | undefined {
   if (!$from.parent.inlineContent) return undefined;
   const covered = notesBetween($from, $to);
   if (covered.some((notes) => notes.length === 0)) return undefined;
   const last = covered.at(-1) ?? ($from.pos === $to.pos ? notesOf($from.nodeBefore) : []);
   const behind =
     sharedNote(last, $to.nodeAfter) ?? noteAcrossBreaks(covered.length > 0 ? $to : $from, $to);
-  if (behind) return { note: behind, goesOnBehind: true };
+  if (behind) return { note: behind, goesOnBehind: true, isLeftInFront: false };
   const [first] = covered;
   if (!first) return undefined;
   const outer = notesOf($from.nodeBefore).find((mark) =>
     covered.every((notes) => mark.isInSet(notes)),
   );
   const note = outer ?? sharedNote(first, $from.nodeBefore) ?? last[0];
-  return { note, goesOnBehind: false };
+  return { note, goesOnBehind: false, isLeftInFront: endsBehind(note, $from) };
+}
+
+function endsBehind(note: Mark, { nodeBefore }: ResolvedPos): boolean {
+  return note.isInSet(notesOf(nodeBefore));
+}
+
+function standsAt(note: Mark, $pos: ResolvedPos): boolean {
+  return endsBehind(note, $pos) || note.isInSet(notesOf($pos.nodeAfter));
+}
+
+function switchesNotesOff(transaction: Transaction): boolean {
+  return isOwnUndoRedo(transaction) || bringsSomebodyElsesChange(transaction);
+}
+
+export function switchedOnNote({ storedMarks }: EditorState): Mark | undefined {
+  return storedMarks?.find((mark) => mark.type.name === 'comment');
+}
+
+function noteToWriteIn(state: EditorState): Mark | undefined {
+  const { $from, $to, empty } = state.selection;
+  const around = empty ? undefined : noteAround($from, $to);
+  return switchedOnNote(state) ?? (around?.isLeftInFront ? around.note : undefined);
 }
 
 export function hiddenNoteAround($from: ResolvedPos, $to: ResolvedPos): Mark | undefined {
@@ -76,8 +104,9 @@ function hide(tr: Transaction, from: number, to: number, note: Mark): void {
   });
 }
 
-export function isInHiddenNote({ selection }: EditorState): boolean {
-  return hiddenNoteAround(selection.$from, selection.$to) !== undefined;
+export function isInHiddenNote(state: EditorState): boolean {
+  const { $from, $to } = state.selection;
+  return (switchedOnNote(state) ?? hiddenNoteAround($from, $to)) !== undefined;
 }
 
 function replacesContent(transaction: Transaction): boolean {
@@ -101,6 +130,15 @@ function unwrapNotesInNote(tr: Transaction, from: number, to: number): void {
   });
 }
 
+function withoutNotes(marks: readonly Mark[]): Mark[] {
+  return marks.filter(({ type }) => type.name !== 'comment');
+}
+
+function leaveNote({ state, dispatch }: EditorView): void {
+  const { storedMarks, tr } = state;
+  if (storedMarks && switchedOnNote(state)) dispatch(tr.setStoredMarks(withoutNotes(storedMarks)));
+}
+
 function dropPictureOfNote({ target, dataTransfer }: DragEvent): void {
   if (!(target instanceof Element)) return;
   if (target.closest('[data-comment-mark], [data-comment-block]')) dataTransfer?.items.clear();
@@ -110,29 +148,74 @@ export const HiddenNote = Extension.create({
   name: 'hiddenNote',
 
   addProseMirrorPlugins() {
+    const { editor } = this;
+    let composedIn: Mark | undefined;
     return [
       new Plugin({
         view: ({ dom }) => {
           dom.addEventListener('dragstart', dropPictureOfNote, true);
           return { destroy: () => dom.removeEventListener('dragstart', dropPictureOfNote, true) };
         },
+        props: {
+          handleKeyDown(view, { key }) {
+            if (LEADING_OUT.test(key)) leaveNote(view);
+            return false;
+          },
+          handleDOMEvents: {
+            compositionstart(view) {
+              composedIn = noteToWriteIn(view.state);
+              return false;
+            },
+            compositionend(view) {
+              queueMicrotask(() => {
+                const note = composedIn;
+                composedIn = undefined;
+                if (!note || view.isDestroyed || view.composing) return;
+                const { selection, storedMarks, tr } = view.state;
+                if (storedMarks || !selection.empty || !endsBehind(note, selection.$from)) return;
+                view.dispatch(tr.setStoredMarks(note.addToSet(selection.$from.marks())));
+              });
+              return false;
+            },
+          },
+        },
         appendTransaction(transactions, before, after) {
-          if (!transactions.every(isUserIntentOrigin)) return null;
-          if (!transactions.some(replacesContent)) return null;
+          const isChanged = transactions.some(({ docChanged }) => docChanged);
+          if (!isChanged && !transactions.every(bringsSomebodyElsesChange)) return null;
           const { tr } = after;
-          const isWhole = transactions.some(arrivedWhole);
-          if (isWhole) tr.setMeta(ARRIVED_WHOLE_META, true);
-          const edit = combineTransactionSteps(before.doc, [...transactions]);
-          for (const { oldRange, newRange } of getChangedRanges(edit)) {
-            const from = tr.mapping.map(newRange.from);
-            const to = tr.mapping.map(newRange.to);
-            const $from = before.doc.resolve(oldRange.from);
-            const $to = before.doc.resolve(oldRange.to);
-            const around = noteAround($from, $to);
-            if (around && (isWhole || around.goesOnBehind)) hide(tr, from, to, around.note);
-            unwrapNotesInNote(tr, from, to);
+          let writtenIn =
+            isChanged && !transactions.some(switchesNotesOff) ? switchedOnNote(before) : undefined;
+          if (transactions.every(isUserIntentOrigin) && transactions.some(replacesContent)) {
+            const isWhole = transactions.some(arrivedWhole);
+            if (isWhole) tr.setMeta(ARRIVED_WHOLE_META, true);
+            const { from: start, to: end } = before.selection;
+            const edit = combineTransactionSteps(before.doc, [...transactions]);
+            for (const { oldRange, newRange } of getChangedRanges(edit)) {
+              const from = tr.mapping.map(newRange.from);
+              const to = tr.mapping.map(newRange.to);
+              const isAtCursor = oldRange.from <= end && start <= oldRange.to;
+              const endsAtCursor = to === tr.selection.from;
+              const own = composedIn ?? (endsAtCursor ? writtenIn : undefined);
+              const around = noteAround(
+                before.doc.resolve(oldRange.from),
+                before.doc.resolve(oldRange.to),
+              );
+              const staysIn = isWhole || around?.goesOnBehind || around?.isLeftInFront;
+              const note = (isAtCursor && own) || (staysIn ? around?.note : undefined);
+              if (note) hide(tr, from, to, note);
+              if (around?.isLeftInFront && endsAtCursor) writtenIn = around.note;
+              unwrapNotesInNote(tr, from, to);
+            }
           }
-          return tr.docChanged ? tr : null;
+          const { $from, empty } = tr.selection;
+          const marks = after.storedMarks ?? $from.marks();
+          const stored = switchedOnNote(after);
+          if (writtenIn && empty && endsBehind(writtenIn, $from)) {
+            if (!editor.view.composing) tr.setStoredMarks(writtenIn.addToSet(marks));
+          } else if (stored && !standsAt(stored, $from)) {
+            tr.setStoredMarks(withoutNotes(marks));
+          }
+          return tr.docChanged || tr.storedMarksSet ? tr : null;
         },
       }),
     ];

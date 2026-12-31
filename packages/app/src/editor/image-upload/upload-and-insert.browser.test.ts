@@ -246,6 +246,52 @@ test('a picture file put into a hidden note is linked inside the note, not shown
   expect(markdownOf(editor)).toBe('%%ask [shot.png](shot.png)Ana%% now\n');
 });
 
+describe('a file put on the page while one takes letters back at the end of a hidden note', () => {
+  const file = new File(['plan'], 'plan.xyz');
+
+  function mountAtTheEndOfANote() {
+    const editor = mountUploadEditor();
+    editor.commands.setContent(mdManager.parse('See %%ask Ana%% now'));
+    const end = textPosition(editor, 'Ana') + 'Ana'.length;
+    editor.commands.setTextSelection(end);
+    globalThis.fetch = lifecycleCloud().fetch;
+    const takeOneBack = () => editor.commands.deleteRange({ from: end - 1, to: end });
+    return { editor, end, takeOneBack };
+  }
+
+  test('is linked inside the note when it goes where one writes, a picture too', async () => {
+    const { editor, end, takeOneBack } = mountAtTheEndOfANote();
+    takeOneBack();
+    const picture = new File([assetBytes('png')], 'shot.png', { type: 'image/png' });
+
+    await uploadAndInsert(picture, editor, end - 1);
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe('See %%ask An[shot.png](shot.png)%% now\n');
+  });
+
+  test('is linked outside it when it goes among the words in front', async () => {
+    const { editor, takeOneBack } = mountAtTheEndOfANote();
+    takeOneBack();
+
+    await uploadAndInsert(file, editor, textPosition(editor, 'See') + 'See'.length);
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe('See[plan.xyz](plan.xyz) %%ask An%% now\n');
+  });
+
+  test('is linked outside it when it was put behind the note before', async () => {
+    const { editor, end, takeOneBack } = mountAtTheEndOfANote();
+
+    const uploaded = uploadAndInsert(file, editor, end);
+    takeOneBack();
+    await uploaded;
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe('See %%ask An%%[plan.xyz](plan.xyz) now\n');
+  });
+});
+
 describe('a file pasted over words of a hidden note is linked inside the note', () => {
   const png = (name: string) => new File([assetBytes('png')], name, { type: 'image/png' });
 
