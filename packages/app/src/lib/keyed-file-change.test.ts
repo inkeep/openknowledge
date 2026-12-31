@@ -318,7 +318,7 @@ describe('sendFileDelete', () => {
 
     expect(await remove(timing().value)).toEqual({
       ok: true,
-      answer: { path: 'Note.md', trashEntry: null },
+      answer: { id: NOTE.id, path: 'Note.md', trashEntry: null },
     });
     expect(sent).toEqual([
       { route: `DELETE documents/${NOTE.id}`, body: {} },

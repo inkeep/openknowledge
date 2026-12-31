@@ -1,12 +1,16 @@
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
+import { servedDocuments } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
+import { undoOrRedoFileOp } from '@/lib/content-trash';
 import { emitDocumentsChanged } from '@/lib/documents-events';
+import { emitFileTreeMenuActionDelete } from '@/lib/file-tree-menu-action-events';
 import { deepActiveElement } from '@/lib/focus-return';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { SAVING_SLOW_AFTER_MS } from '@/lib/sync-status';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { assetItem, documentItem, folderItem } from '@/test-utils/file-items.test-helper';
 import {
@@ -19,6 +23,7 @@ import {
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import {
   addFromOutside,
+  answerTrashQuestion,
   type ChangeAnswer,
   chooseFromRowMenu,
   focusedEditorPage,
@@ -30,10 +35,12 @@ import {
   nameField,
   openFilesWindow,
   refused,
+  renameFromOutside,
   renameInline,
   row,
   shownAddress,
   tab,
+  trashQuestion,
   treeRoot,
 } from './file-tree-changes.test-helper';
 import {
@@ -43,7 +50,7 @@ import {
   markHighlightedNames,
   nameColor,
 } from './file-tree-window.test-helper';
-import { textBeforeTheCaret } from './pane-window.test-helper';
+import { openPaneWindow, textBeforeTheCaret } from './pane-window.test-helper';
 
 const NO_NEW_PAGES = 'You cannot add pages to this brain.';
 const KEPT_ON_DEVICE =
@@ -535,6 +542,309 @@ test('Undo takes new items of any type back one by one, and Redo brings the last
   await expect.element(page.getByText('Redid creation of test.py')).toBeVisible();
   await expect.element(row('test.py')).toBeVisible();
   expect(paths()).toEqual(['source.md', 'test.py']);
+});
+
+async function writeNewPage(name: string, text: string): Promise<void> {
+  await toolbar('New file').click();
+  await nameField('Untitled.md').fill(name);
+  await userEvent.keyboard('{Enter}');
+  await eventually(focusedEditorPage).toBe(`${name}.md`);
+  await userEvent.keyboard(text);
+  await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+}
+
+test('Undo asks before it takes back a new page whose words are still on their way to the server', async () => {
+  const { paths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+    served: { ...servedDocuments(), receivesTyping: false },
+  });
+  await writeNewPage('Voyage', 'Two weeks by train.');
+  await row('source.md').click();
+
+  await userEvent.keyboard(undoChord);
+
+  await answerTrashQuestion('Voyage.md', 'Cancel');
+  expect(paths()).toEqual(['source.md', 'Voyage.md']);
+});
+
+function answerAsOfTheFirstRequest(endpoint: string) {
+  const asked = Promise.withResolvers<void>();
+  const answered = Promise.withResolvers<void>();
+  onTestFinished(() => answered.resolve());
+  return {
+    asked: asked.promise,
+    release: () => answered.resolve(),
+    answerRequest: (url: URL, init: RequestInit, files: BrainFilesStandIn) => {
+      if (!url.pathname.endsWith(endpoint)) return undefined;
+      const answer = files.answer(url, init) ?? expect.unreachable(`${url}`);
+      asked.resolve();
+      return answered.promise.then(() => answer);
+    },
+  };
+}
+
+test.each([
+  { words: 'on their way', receivesTyping: false },
+  { words: 'already on the server', receivesTyping: true },
+])(
+  'Undo asks before it takes back a new page that somebody types in while the page is read, with the words $words',
+  async ({ receivesTyping }) => {
+    const text = 'Two weeks by train.';
+    const served = { ...servedDocuments(), receivesTyping };
+    const reading = answerAsOfTheFirstRequest('/documents/content');
+    const { files } = await openPaneWindow({
+      documents: ['source.md'],
+      trashRetentionDays: 30,
+      served,
+      answerRequest: reading.answerRequest,
+    });
+    await toolbar('New file').click();
+    await nameField('Untitled.md').fill('Voyage');
+    await userEvent.keyboard('{Enter}');
+    await eventually(focusedEditorPage).toBe('Voyage.md');
+    void undoOrRedoFileOp('undo');
+    await reading.asked;
+    await userEvent.keyboard(text);
+    await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+    const onTheServer = () =>
+      served.documents
+        .get(files.idAt('Voyage.md') ?? '')
+        ?.getXmlFragment('default')
+        .toString();
+    if (receivesTyping) await eventually(onTheServer).toContain(text);
+
+    reading.release();
+
+    await answerTrashQuestion('Voyage.md', 'Cancel');
+    expect(files.listed()).toHaveLength(2);
+  },
+);
+
+test('Undo asks before it takes back a new folder that Files shows a page in, whatever the server answered before', async () => {
+  const reading = answerAsOfTheFirstRequest('/folders/lookup');
+  const { files } = await openPaneWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+    answerRequest: reading.answerRequest,
+  });
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await eventually(() => files.idAt('Plans')).toBeDefined();
+  void undoOrRedoFileOp('undo');
+  await reading.asked;
+  files.add(documentItem('Plans/Route.md'));
+  emitDocumentsChanged(['files']);
+  await row('Plans').click();
+  await expect.element(row('Route.md')).toBeVisible();
+
+  reading.release();
+
+  await answerTrashQuestion('Plans/', 'Cancel');
+  expect(files.listed()).toHaveLength(3);
+});
+
+test('Undo asks before it takes back a new page that holds text, and Cancel leaves the page and the Undo', async () => {
+  const { paths, sentPaths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await writeNewPage('Voyage', 'Two weeks by train.');
+  await row('source.md').click();
+
+  await userEvent.keyboard(undoChord);
+  await answerTrashQuestion('Voyage.md', 'Cancel');
+  expect(paths()).toEqual(['source.md', 'Voyage.md']);
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await answerTrashQuestion('Voyage.md');
+
+  await expect.element(page.getByText('Undid creation of Voyage.md')).toBeVisible();
+  expect(paths()).toEqual(['source.md']);
+  expect(sentPaths('delete')).toEqual(['Voyage.md']);
+});
+
+test('Undo asks before it takes back a new folder that somebody has put a page into', async () => {
+  const { files, paths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(paths).toEqual(['source.md', 'Plans']);
+  files.add(documentItem('Plans/Route.md'));
+  await row('source.md').click();
+
+  await userEvent.keyboard(undoChord);
+
+  await answerTrashQuestion('Plans/', 'Cancel');
+  expect(paths()).toEqual(['source.md', 'Plans', 'Plans/Route.md']);
+});
+
+test('Undo asks for a page that Files does not list, also when Files lists nothing', async () => {
+  const { files, paths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await writeNewPage('.voyage', 'Two weeks by train.');
+  await expect.poll(paths).toEqual(['source.md', '.voyage.md']);
+  files.answer(new URL(`/v1/brains/local/documents/${files.idAt('source.md')}`, location.origin), {
+    method: 'DELETE',
+  });
+  emitDocumentsChanged(['files']);
+  await expect.element(page.getByText('No files yet.', { exact: true })).toBeVisible();
+
+  const undone = undoOrRedoFileOp('undo');
+
+  await answerTrashQuestion('.voyage.md');
+  await undone;
+  expect(paths()).toEqual([]);
+});
+
+test('Undo touches nothing when the page gets another name while the question is open', async () => {
+  const { files, paths, sentPaths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await writeNewPage('Voyage', 'Two weeks by train.');
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await expect.element(trashQuestion('Voyage.md')).toBeVisible();
+  await renameFromOutside(files, 'document', 'Voyage.md', 'Trip.md');
+
+  await answerTrashQuestion('Voyage.md');
+
+  await expect
+    .element(
+      page.getByText(
+        "Couldn't undo the change to Voyage.md: This page is no longer at this path.",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+  expect(paths()).toEqual(['source.md', 'Trip.md']);
+  expect(sentPaths('delete')).toEqual([]);
+});
+
+test('Undo touches nothing when the folder gets another name while the question is open', async () => {
+  const { files, paths, sentPaths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await toolbar('New folder').click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(paths).toEqual(['source.md', 'Plans']);
+  files.add(documentItem('Plans/Route.md'));
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await expect.element(trashQuestion('Plans/')).toBeVisible();
+  await renameFromOutside(files, 'folder', 'Plans', 'Trips');
+
+  await answerTrashQuestion('Plans/');
+
+  await expect
+    .element(
+      page.getByText("Couldn't undo the change to Plans/: The folder is missing.", { exact: true }),
+    )
+    .toBeVisible();
+  expect(paths()).toEqual(['source.md', 'Trips', 'Trips/Route.md']);
+  expect(sentPaths('delete')).toEqual([]);
+});
+
+test('a Delete asked for while the Undo question is open takes its place, and the next Undo asks again', async () => {
+  const { paths } = await openFilesWindow({ documents: ['source.md'], trashRetentionDays: 30 });
+  await writeNewPage('Voyage', 'Two weeks by train.');
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await expect.element(trashQuestion('Voyage.md')).toBeVisible();
+
+  emitFileTreeMenuActionDelete({ kind: 'doc', target: 'source.md', documentPath: 'source.md' });
+  await answerTrashQuestion('source.md', 'Cancel');
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+
+  await answerTrashQuestion('Voyage.md', 'Cancel');
+  expect(paths()).toEqual(['source.md', 'Voyage.md']);
+});
+
+test('the Undo question never takes the place of an open Delete, and the next Undo asks', async () => {
+  const reading = Promise.withResolvers<void>();
+  const { files } = await openPaneWindow({
+    documents: ['source.md', 'other.md'],
+    trashRetentionDays: 30,
+    answerRequest: (url, init, files) =>
+      url.pathname.endsWith('/documents/content')
+        ? reading.promise.then(() => files.answer(url, init) ?? expect.unreachable(`${url}`))
+        : undefined,
+  });
+  onTestFinished(() => reading.resolve());
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source copy.md')).toBeVisible();
+  let undone = false;
+  void undoOrRedoFileOp('undo').then(() => {
+    undone = true;
+  });
+  emitFileTreeMenuActionDelete({ kind: 'doc', target: 'other.md', documentPath: 'other.md' });
+  await expect.element(trashQuestion('other.md')).toBeVisible();
+
+  reading.resolve();
+
+  await expect.poll(() => undone).toBe(true);
+  await answerTrashQuestion('other.md', 'Cancel');
+  void undoOrRedoFileOp('undo');
+  await answerTrashQuestion('source copy.md', 'Cancel');
+  expect(files.listed()).toHaveLength(3);
+});
+
+test('Redo pressed while Undo still moves the copy to the Trash brings the copy back', async () => {
+  const slow = Promise.withResolvers<void>();
+  onTestFinished(() => slow.resolve());
+  let hasAnswered = false;
+  const { files } = await openPaneWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+    answerRequest: (url, init, files) =>
+      hasAnswered && (init.method === 'DELETE' || url.pathname.endsWith('/documents/content'))
+        ? slow.promise.then(() => files.answer(url, init) ?? expect.unreachable(`${url}`))
+        : undefined,
+  });
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source copy.md')).toBeVisible();
+  const copy = files.idAt('source copy.md');
+  const undone = undoOrRedoFileOp('undo');
+  await expect.element(trashQuestion('source copy.md')).toBeVisible();
+  hasAnswered = true;
+  await answerTrashQuestion('source copy.md');
+
+  const redone = undoOrRedoFileOp('redo');
+  slow.resolve();
+  await undone;
+  await redone;
+
+  expect(copy).toBeDefined();
+  expect(files.idAt('source copy.md')).toBe(copy);
+});
+
+test('Redo asks before it moves a page to the Trash again that Undo has brought back', async () => {
+  const { paths, sentPaths } = await openFilesWindow({
+    documents: ['source.md', 'other.md'],
+    trashRetentionDays: 30,
+  });
+  await chooseFromRowMenu('other.md', 'Move to Trash');
+  await answerTrashQuestion('other.md');
+  await expect.poll(paths).toEqual(['source.md']);
+  await row('source.md').click();
+  await userEvent.keyboard(undoChord);
+  await expect.element(row('other.md')).toBeVisible();
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+
+  await answerTrashQuestion('other.md', 'Cancel');
+  expect(paths()).toEqual(['source.md', 'other.md']);
+  expect(sentPaths('delete')).toEqual(['other.md']);
 });
 
 test('a new page opens empty in the editor before the server answers, its keyed create then confirms it, and each page keeps its own text', async () => {

@@ -25,6 +25,7 @@ import { framesPassed } from '../../tests/foundation/controlled-time.test-helper
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import {
   addFromOutside,
+  answerTrashQuestion,
   type ChangeAnswer,
   chooseFromRowMenu,
   focusedEditorPage,
@@ -37,10 +38,12 @@ import {
   nameInTheTabMenu,
   openFilesWindow,
   refused,
+  renameFromOutside,
   renameInline,
   row,
   shownAddress,
   tab,
+  trashQuestion,
   treeRoot,
 } from './file-tree-changes.test-helper';
 import {
@@ -251,6 +254,9 @@ test.each([
 
     await row('notes').click();
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    for (const copy of copies)
+      await expect.element(trashQuestion('2 items').getByText(copy, { exact: true })).toBeVisible();
+    await answerTrashQuestion('2 items');
     await expect.poll(() => paths().filter((path) => path.endsWith(' copy.md'))).toEqual([]);
   },
 );
@@ -329,10 +335,12 @@ test('undo after a refused second copy removes just the confirmed copy', async (
   await markTwoPages();
   await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
   await expect.element(notice('Copy refused.')).toBeVisible();
-  expect(paths().filter((path) => path.endsWith(' copy.md'))).toHaveLength(1);
-  await expect.poll(selectedRowNames).toEqual(paths().filter((path) => path.endsWith(' copy.md')));
+  const copies = paths().filter((path) => path.endsWith(' copy.md'));
+  expect(copies).toHaveLength(1);
+  await expect.poll(selectedRowNames).toEqual(copies);
   await row('notes').click();
   await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await answerTrashQuestion(copies.join());
   await expect.poll(() => paths().filter((path) => path.endsWith(' copy.md'))).toEqual([]);
   expect(paths()).toEqual(expect.arrayContaining(['source.md', 'other.md']));
 });
@@ -831,6 +839,7 @@ test('Undo and Redo take a rename and a copy back and make them again, and a nam
   await chooseFromRowMenu('other.md', 'Duplicate');
   await expect.element(row('other copy.md')).toBeVisible();
   await undo();
+  await answerTrashQuestion('other copy.md');
   await expect.element(notice('Undid creation of other copy.md')).toBeVisible();
   await expect.element(row('other copy.md')).not.toBeInTheDocument();
   expect(paths()).not.toContain('other copy.md');
@@ -860,6 +869,53 @@ test('Undo and Redo take a rename and a copy back and make them again, and a nam
   await undo();
   await expect.element(row('ideas.md')).toBeVisible();
   expect(sentPaths('rename')).toEqual(['ideas.md', 'source.md', 'ideas.md', 'source.md']);
+});
+
+test.each(['nothing', "somebody else's page"])(
+  'Undo of a new page that has got another name elsewhere touches nothing, with %s at its old one',
+  async (there) => {
+    const { files, paths, sentPaths } = await openFilesWindow({ trashRetentionDays: 30 });
+    await chooseFromRowMenu('source.md', 'Duplicate');
+    await expect.element(row('source copy.md')).toBeVisible();
+    await renameFromOutside(files, 'document', 'source copy.md', 'trip.md');
+    if (there !== 'nothing') await addFromOutside(files, 'source copy.md');
+    const before = paths();
+    await row('notes').click();
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+    const refusal =
+      "Couldn't undo the change to source copy.md: This page is no longer at this path.";
+    await expect.element(notice(refusal)).toBeVisible();
+    expect(page.getByRole('alertdialog').elements()).toEqual([]);
+    expect(paths()).toEqual(before);
+    expect(sentPaths('delete')).toEqual([]);
+  },
+);
+
+test('Undo of two copies keeps the one that gets another name while the first is on its way to the Trash', async () => {
+  const removing = held();
+  const { files, paths, sentPaths } = await openFilesWindow({
+    trashRetentionDays: 30,
+    changes: { delete: removing.answer },
+  });
+  await markTwoPages();
+  await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
+  const copies = ['other copy.md', 'source copy.md'];
+  await expect.poll(paths).toEqual(expect.arrayContaining(copies));
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await answerTrashQuestion('2 items');
+  await expect.poll(() => sentPaths('delete')).toHaveLength(1);
+  const [first] = sentPaths('delete');
+  const second = copies.find((copy) => copy !== first) ?? expect.unreachable('No copy is left');
+  await renameFromOutside(files, 'document', second, 'keep.md');
+
+  removing.release();
+
+  const refusal = "Couldn't undo the change to 2 items: This page is no longer at this path.";
+  await expect.element(notice(refusal)).toBeVisible();
+  expect(paths()).toContain('keep.md');
+  expect(sentPaths('delete')).toEqual([first]);
 });
 
 test('the open file stays the only one marked when Undo of a rename is refused because it has the old name', async () => {

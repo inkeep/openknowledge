@@ -21,9 +21,9 @@ test('renders, then requests an operation that its installed fake hands on', asy
   expect((await fetch('/brains/prj_handbook/v1/brains/local/comments')).status).toBe(501);
 });
 
-test('requests document content the window’s file server does not answer', async () => {
+test('requests the orphaned pages the window’s file server does not answer', async () => {
   serveBrainToThePage({ files: brainFilesStandIn() });
-  const response = await fetch(`${BRAIN_SERVER}/v1/brains/local/documents/content?path=note.md`);
+  const response = await fetch(`${BRAIN_SERVER}/v1/brains/local/links/orphans`);
   expect(response.status).toBe(501);
 });
 

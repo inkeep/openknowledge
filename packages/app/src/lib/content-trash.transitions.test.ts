@@ -85,6 +85,7 @@ let refusals: Record<string, Refusal>;
 let filesMissing: Set<string>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let performer: {
+  askBeforeTrash: ReturnType<typeof vi.fn<FileOpPerformer['askBeforeTrash']>>;
   move: ReturnType<typeof vi.fn<FileOpPerformer['move']>>;
   trash: ReturnType<typeof vi.fn<FileOpPerformer['trash']>>;
 };
@@ -136,6 +137,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('fetch', fetchMock);
   performer = {
+    askBeforeTrash: vi.fn<FileOpPerformer['askBeforeTrash']>(async () => 'nothing-to-ask'),
     move: vi.fn<FileOpPerformer['move']>(async (moves) => ({ moved: moves, failure: null })),
     trash: vi.fn<FileOpPerformer['trash']>(async (items) => ({
       trashed: items.map((item) => {
@@ -373,6 +375,30 @@ describe('file operations undo and redo in order', () => {
       }),
     );
     expect(successNotices).not.toHaveBeenCalled();
+  });
+
+  test('an Undo that would move something to the Trash asks once, drops the presses before that question, and stays when declined', async () => {
+    recordFileOp(rename('a.md', 'b.md'));
+    recordFileOp({
+      kind: 'create',
+      label: 'Voyage.md',
+      place: { in: 'tree', items: [{ kind: 'file', path: 'Voyage.md' }] },
+    });
+    performer.askBeforeTrash.mockResolvedValueOnce('declined').mockResolvedValueOnce('confirmed');
+
+    await Promise.all([undoOrRedoFileOp('undo'), undoOrRedoFileOp('undo')]);
+    expect(performer.askBeforeTrash).toHaveBeenCalledExactlyOnceWith([
+      { kind: 'file', path: 'Voyage.md' },
+    ]);
+    expect(performer.trash).not.toHaveBeenCalled();
+    expect(performer.move).not.toHaveBeenCalled();
+
+    await Promise.all([undoOrRedoFileOp('undo'), undoOrRedoFileOp('undo')]);
+    expect(performer.trash).toHaveBeenCalledExactlyOnceWith([{ kind: 'file', path: 'Voyage.md' }]);
+    expect(performer.move).not.toHaveBeenCalled();
+
+    await undoOrRedoFileOp('undo');
+    expect(performer.move).toHaveBeenCalledExactlyOnceWith([{ from: 'b.md', to: 'a.md' }]);
   });
 
   test('a brain change forgets every step, so the next brain never undoes what was done in the one left', async () => {

@@ -639,6 +639,7 @@ describe('a delete undone through the Cloud trash', () => {
 
   test('undoing a two-item delete whose other entry was deleted for good names each item by its own name', async () => {
     registerFileOpPerformer({
+      askBeforeTrash: async () => 'nothing-to-ask',
       move: async () => ({ moved: [], failure: null }),
       trash: async () => ({ trashed: [], failure: 'Refused' }),
     });
@@ -676,9 +677,10 @@ describe('a delete undone through the Cloud trash', () => {
     expect(errorNotices).not.toHaveBeenCalled();
   });
 
-  test('an undo names the numbered name it came back under, and a redo deletes it there', async () => {
+  test('an undo names the numbered name it came back under, and a redo deletes that very page there', async () => {
     const redone: unknown[] = [];
     registerFileOpPerformer({
+      askBeforeTrash: async () => 'nothing-to-ask',
       move: async () => ({ moved: [], failure: null }),
       trash: async (items) => {
         redone.push(...items);
@@ -688,10 +690,11 @@ describe('a delete undone through the Cloud trash', () => {
     trashRestores = {
       e1: { kind: 'document', path: 'notes/plan.md', restoredPath: 'notes/plan-1.md' },
     };
+    const item: TreeItem = { kind: 'file', path: 'notes/plan.md', id: 'doc_plan' };
     recordFileOp({
       kind: 'delete',
       label: 'plan.md',
-      place: { in: 'trash', entries: [trashed('e1', 'plan.md')] },
+      place: { in: 'trash', entries: [{ ...trashed('e1', 'plan.md'), item }] },
     });
 
     await undoOrRedoFileOp('undo');
@@ -701,7 +704,7 @@ describe('a delete undone through the Cloud trash', () => {
       }),
     );
     await undoOrRedoFileOp('redo');
-    expect(redone).toEqual([{ kind: 'file', path: 'notes/plan-1.md' }]);
+    expect(redone).toEqual([{ kind: 'file', path: 'notes/plan-1.md', id: 'doc_plan' }]);
   });
 
   test.each([

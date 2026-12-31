@@ -35,6 +35,7 @@ function press(target: EventTarget, init: KeyboardEventInit = {}): FileOpDirecti
 
 async function moveOneStepToRedo(): Promise<void> {
   registerFileOpPerformer({
+    askBeforeTrash: async () => 'nothing-to-ask',
     move: async (moves) => ({ moved: moves, failure: null }),
     trash: async () => ({ trashed: [], failure: null }),
   });

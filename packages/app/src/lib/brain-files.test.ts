@@ -1,5 +1,6 @@
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { holdsAnything } from '@/components/file-tree-holds-anything';
 import { serverActionRefusal } from '@/test-utils/brain-action-refusal.test-helper';
 import {
   brainApiRoute,
@@ -22,6 +23,7 @@ import {
   duplicateItem,
   type FileItem,
   moveItem,
+  readItemAt,
   restoreDocumentVersion,
 } from './brain-files';
 import { BRAIN_OPEN, setBrainOpenState } from './brain-open-store';
@@ -252,7 +254,11 @@ describe('deleting', () => {
 
       expect(await remove(item)).toEqual({
         ok: true,
-        answer: { path: item.path, trashEntry: { id: 'trash-1', expiresAt: EXPIRES_AT } },
+        answer: {
+          id: item.id,
+          path: item.path,
+          trashEntry: { id: 'trash-1', expiresAt: EXPIRES_AT },
+        },
       });
       expect(routes(requests)).toEqual([route]);
       expect(requests[0]?.query.size).toBe(0);
@@ -284,7 +290,7 @@ describe('deleting', () => {
 
     expect(await remove(BY_ID.file)).toEqual({
       ok: true,
-      answer: { path: PLAN.path, trashEntry: null },
+      answer: { id: PLAN.id, path: PLAN.path, trashEntry: null },
     });
   });
 
@@ -296,6 +302,40 @@ describe('deleting', () => {
       answer: { trashEntry: null },
     });
     expect(routes(requests)).toEqual([`DELETE symlinks/${LINK.id}`]);
+  });
+});
+
+describe('what stands at a path', () => {
+  const full = folderItem('full', { hasChildren: true });
+
+  it.each([
+    { stands: 'an empty page', kind: 'file', item: PLAN, content: '\n', isEmpty: true },
+    { stands: 'a page with text', kind: 'file', item: PLAN, content: 'Text', isEmpty: false },
+    { stands: 'an empty folder', kind: 'folder', item: NOTES, isEmpty: true },
+    { stands: 'a folder with a page in it', kind: 'folder', item: full, isEmpty: false },
+  ] as const)('is read as $stands, with its ID', async ({ kind, item, isEmpty, ...page }) => {
+    const requests = serve(() =>
+      Response.json(kind === 'folder' ? item : { document: item, ...page }),
+    );
+
+    expect(await readItemAt(kind, item.path, {})).toEqual({ id: item.id, isEmpty });
+    expect(requests[0]?.query.get('path')).toBe(item.path);
+  });
+
+  it('counts as something for a file, without a request', async () => {
+    const requests = serve(() => filePageAnswer([PHOTO]));
+
+    expect(await holdsAnything(BY_ID.asset, {})).toBe(true);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    { missing: 'document', says: 'This page is no longer at this path.' },
+    { missing: 'brain', says: 'Refused' },
+  ])('is told as gone only when the $missing is what the server misses', async (given) => {
+    serve(() => publicApiError(404, 'NOT_FOUND', 'Refused', { resource: given.missing }));
+
+    await expect(holdsAnything(BY_ID.file, {})).rejects.toThrow(given.says);
   });
 });
 

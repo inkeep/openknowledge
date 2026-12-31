@@ -48,6 +48,7 @@ import { showUnconfirmedChange, UNCONFIRMED_CHANGES } from './unconfirmed-change
 export interface TreeItem {
   readonly kind: TrashEntry['kind'];
   readonly path: string;
+  readonly id?: string;
 }
 
 export interface TreeMove {
@@ -79,7 +80,10 @@ export type FileOpStep =
 
 export type FileOpDirection = 'undo' | 'redo';
 
+export type TrashAnswer = 'nothing-to-ask' | 'confirmed' | 'declined';
+
 export interface FileOpPerformer {
+  readonly askBeforeTrash: (items: readonly TreeItem[]) => Promise<TrashAnswer>;
   readonly move: (moves: readonly TreeMove[]) => Promise<{
     readonly moved: readonly TreeMove[];
     readonly failure: string | null;
@@ -221,6 +225,7 @@ let deleteUndo = false;
 let stacks: Readonly<Record<FileOpDirection, readonly FileOpStep[]>> = { undo: [], redo: [] };
 let performer: FileOpPerformer | null = null;
 let queue: Promise<unknown> = Promise.resolve();
+let questionsAsked = 0;
 const saving = new Set<Promise<unknown>>();
 const undoToasts = new Set<ToastId>();
 const listeners = new Set<() => void>();
@@ -235,6 +240,7 @@ registerBrainScopeReset(() => {
   stacks = { undo: [], redo: [] };
   performer = null;
   queue = Promise.resolve();
+  questionsAsked = 0;
   saving.clear();
   for (const id of undoToasts) toast.clear(id);
   undoToasts.clear();
@@ -607,7 +613,7 @@ async function restoreEntries(
       restored.push({
         label: entry.label,
         deleted: { kind: entry.item.kind, path: outcome.deletedPath },
-        restored: { kind: entry.item.kind, path: outcome.restoredPath },
+        restored: { ...entry.item, path: outcome.restoredPath },
       });
       filesMissing ||= outcome.filesMissing;
       if (scope.signal.aborted) break;
@@ -759,7 +765,11 @@ function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
     };
   }
   if (actor === null) return null;
-  return async (direction) => {
+  return async (direction, scope) => {
+    const answer = await actor.askBeforeTrash(place.items);
+    if (answer !== 'nothing-to-ask') questionsAsked += 1;
+    if (answer === 'declined' || scope.signal.aborted)
+      return { step: null, filesMissing: false, unconfirmed: 0, kept: step };
     const { trashed, failure, unconfirmed: trashUnconfirmed } = await actor.trash(place.items);
     const unconfirmed = trashUnconfirmed ? 1 : 0;
     if (failure !== null)
@@ -1039,7 +1049,10 @@ export function undoOrRedoFileOp(
   requested?: FileOpStep,
 ): Promise<boolean> {
   const scope = takeBrainRequestScope();
-  const run = queue.then(() => travel(direction, scope, requested));
+  const askedBefore = questionsAsked;
+  const run = queue.then(() =>
+    askedBefore === questionsAsked ? travel(direction, scope, requested) : false,
+  );
   queue = run.catch(() => undefined);
   return run;
 }
@@ -1073,6 +1086,7 @@ export function __resetContentTrashForTests(): void {
   stacks = { undo: [], redo: [] };
   performer = null;
   queue = Promise.resolve();
+  questionsAsked = 0;
   saving.clear();
   undoToasts.clear();
   listeners.clear();

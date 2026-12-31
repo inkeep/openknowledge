@@ -96,6 +96,7 @@ import { createFileTreeStyle, FILE_TREE_DENSITY_OPTIONS } from '@/components/fil
 import { applyExtensionBadges } from '@/components/file-tree-extension-badge';
 import { watchFolderPrefetchIntent } from '@/components/file-tree-folder-loading';
 import { type HeldTreeRow, heldTreeRows } from '@/components/file-tree-held-rows';
+import { hasLeftMessage, holdsAnything } from '@/components/file-tree-holds-anything';
 import {
   AGENT_DECORATION_ICON_ID,
   BROKEN_LINK_DECORATION_ICON_ID,
@@ -270,6 +271,7 @@ import {
   remapPathForFolderRenames,
   tabItemKey,
 } from '@/editor/editor-tabs';
+import { isBlankPage } from '@/editor/held-page-first-sync';
 import { noteUploadsStoppedOnLeave } from '@/editor/image-upload/cloud-upload-queue';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
 import {
@@ -305,7 +307,13 @@ import {
   useControlPlane,
   useLocalFilesConfirmed,
 } from '@/lib/brain-capabilities';
-import { createFolder, duplicateItem, moveItem, type TrashReceipt } from '@/lib/brain-files';
+import {
+  type CreatedPage,
+  createFolder,
+  type DeletedItem,
+  duplicateItem,
+  moveItem,
+} from '@/lib/brain-files';
 import { joinBrainPath } from '@/lib/brain-paths';
 import {
   brainScopeLeaving,
@@ -322,6 +330,7 @@ import {
   offerFileOpUndo,
   recordFileOp,
   registerFileOpPerformer,
+  type TrashAnswer,
   type TrashedItem,
   type TreeItem,
   type TreeMove,
@@ -765,7 +774,7 @@ function sameTreePath(left: string, right: string): boolean {
 }
 
 type PendingCreateOutcome =
-  | { readonly kind: 'created'; readonly path: string }
+  | { readonly kind: 'created'; readonly path: string; readonly id?: string }
   | { readonly kind: 'refused' }
   | { readonly kind: 'unknown'; readonly message: string };
 
@@ -880,9 +889,15 @@ function deleteFailureMessage({ message, refusal }: FileChangeFailure): string {
   return deleteRefusalSentence(refusal) ?? message;
 }
 
+function historyTarget({ kind, path, id }: TreeItem): FileTreeDeleteTarget {
+  const target = { kind, path, name: path.slice(path.lastIndexOf('/') + 1) };
+  return id === undefined ? target : { ...target, identity: { id } };
+}
+
 interface FileTreeDeleteRequest {
   targets: FileTreeDeleteTarget[];
   askedWhileBusy: boolean;
+  answer?: (answer: TrashAnswer) => void;
 }
 
 interface WorkspaceInfo {
@@ -1461,6 +1476,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const unconfirmedTreeMovesRef = useRef<readonly UnconfirmedTreeMove[]>([]);
   const movedExpandedFoldersRef = useRef<ReadonlySet<string>>(new Set());
   const [deleteRequest, setDeleteRequest] = useState<FileTreeDeleteRequest | null>(null);
+  const answerTrashRef = useRef<FileTreeDeleteRequest['answer']>(undefined);
   const uploadRemoval = useConfirmationRequest<string>();
   const { conflicts: activeConflicts } = useConflicts();
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -2367,6 +2383,20 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return true;
   };
 
+  const deleteRequestFor = (targets: readonly FileTreeDeleteTarget[]): FileTreeDeleteRequest => ({
+    targets: targets.map((target) => {
+      if (target.identity !== undefined) return target;
+      const identity = targetIdentity(
+        canonicalizeAssetTargetForDelete(target, documentsRef.current),
+        documentsBeforeRemovalsRef.current,
+      );
+      return identity.id === undefined && identity.symlinkId === undefined
+        ? target
+        : { ...target, identity };
+    }),
+    askedWhileBusy: busyPlaces.overlaps(targets.map(targetTreePath)),
+  });
+
   const requestDelete = (requested: FileTreeTarget[]) => {
     const targets = requested.filter((target) => !isPendingCreateTarget(target));
     const skipped = requested.length - targets.length;
@@ -2381,18 +2411,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (targets.length === 0) return;
     const assetPaths = targets.flatMap((target) => (target.kind === 'asset' ? [target.path] : []));
     if (refusePendingUpload(assetPaths)) return;
-    setDeleteRequest({
-      targets: targets.map((target) => {
-        const identity = targetIdentity(
-          canonicalizeAssetTargetForDelete(target, documentsRef.current),
-          documentsBeforeRemovalsRef.current,
-        );
-        return identity.id === undefined && identity.symlinkId === undefined
-          ? target
-          : { ...target, identity };
-      }),
-      askedWhileBusy: busyPlaces.overlaps(targets.map(targetTreePath)),
-    });
+    answerTrashRef.current?.('declined');
+    setDeleteRequest(deleteRequestFor(targets));
   };
   const requestDeleteRef = useRef(requestDelete);
   const isPendingCreateTargetRef = useRef(isPendingCreateTarget);
@@ -2506,7 +2526,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       resetModelToDocuments(nextDocumentsForDuplicate);
       markNextDocumentsAsApplied(nextDocumentsForDuplicate);
       emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
-      const copy = { kind: success.kind, path: success.path };
+      const id = success.kind === 'folder' ? success.folderId : success.id;
+      const copy = { kind: success.kind, path: success.path, id };
       if (multiple || connectionsLeft(signal)) return copy;
 
       if (success.path !== target.path) {
@@ -3378,7 +3399,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     scope: BrainRequestScope,
   ): Promise<PendingCreateOutcome> {
     const result = await createPageRequest({ path: treePath }, scope);
-    if (result.ok) return { kind: 'created', path: result.path };
+    if (result.ok) return { kind: 'created', path: result.path, id: result.documentId };
     if (result.error.kind === 'http') {
       if (!scope.signal.aborted) showCreatePageError(result.error);
       return { kind: 'refused' };
@@ -3396,7 +3417,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     treePath: string,
     scope: BrainRequestScope,
   ): Promise<PendingCreateOutcome> {
-    let sent: FileChangeOutcome<{ readonly path: string }>;
+    let sent: FileChangeOutcome<CreatedPage>;
     try {
       sent = await sendKeyedFileChange(
         createFolder,
@@ -3407,7 +3428,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       console.warn('[FileTree] create folder failed:', err);
       return { kind: 'unknown', message: createPageErrorMessage({ kind: 'network' }) };
     }
-    if (sent.ok) return { kind: 'created', path: sent.answer.path };
+    if (sent.ok) return { kind: 'created', ...sent.answer };
     if (sent.unconfirmed) return { kind: 'unknown', message: unconfirmedCreateCopy('folder') };
     if (!scope.signal.aborted) toast.show({ title: sent.message, tone: 'error' });
     return { kind: 'refused' };
@@ -3516,12 +3537,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return scope.signal.aborted ? null : sendPendingCreate(pending, treePath, scope);
   }
 
-  function recordCreatedItem(kind: PendingCreate['kind'], path: string) {
+  function recordCreatedItem(kind: PendingCreate['kind'], path: string, id: string | undefined) {
     const createdTreePath = kind === 'file' ? path : folderPathToTreeDirectoryPath(path);
     recordFileOp({
       kind: 'create',
       label: treePathDisplayName(createdTreePath),
-      place: { in: 'tree', items: [{ kind, path }] },
+      place: { in: 'tree', items: [{ kind, path, id }] },
     });
   }
 
@@ -3539,9 +3560,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       retrying: (attempt) => {
         void finishBeforeUndo(attempt);
       },
-      showCreated: (createdPath) => {
+      showCreated: (createdPath, documentId) => {
         listCreatedDocument(createdPath);
-        recordCreatedItem('file', createdPath);
+        recordCreatedItem('file', createdPath, documentId);
       },
     });
   }
@@ -3583,7 +3604,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           showCreatedFolder(outcome.path);
         }
         pending.row.release();
-        recordCreatedItem(pending.kind, outcome.path);
+        recordCreatedItem(pending.kind, outcome.path, outcome.id);
         return;
       }
       case 'refused':
@@ -5023,13 +5044,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     function recordDeleted(
       target: FileTreeTarget,
       documentPaths: readonly string[],
-      trashEntry: TrashReceipt | null,
+      deleted: DeletedItem | null,
     ) {
       deletedPaths.push(...documentPaths);
       const entry = trashedItem(
-        { kind: target.kind, path: target.path },
+        { kind: target.kind, path: target.path, id: deleted?.id },
         trashTargetDisplayName(target),
-        trashEntry,
+        deleted?.trashEntry ?? null,
       );
       if (entry !== null) trashed.push(entry);
       if (target.kind === 'folder') {
@@ -5064,13 +5085,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           return null;
         }
       }
+      const listed = documentsBeforeRemovalsRef.current;
+      if (isListedElsewhere(target, listed))
+        return { kind: 'refused', target, message: hasLeftMessage(kind), unconfirmed: false };
       const sent = await sendFileDelete(
         {
-          item: {
-            kind,
-            path: target.path,
-            ...(target.identity ?? targetIdentity(target, documentsBeforeRemovalsRef.current)),
-          },
+          item: { kind, path: target.path, ...(target.identity ?? targetIdentity(target, listed)) },
           permanent,
         },
         { scope: requestScope },
@@ -5086,8 +5106,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           unconfirmed: sent.unconfirmed,
         };
       }
-      const { path, trashEntry } = sent.answer;
-      recordDeleted(target, kind === 'file' ? [path] : [], trashEntry);
+      recordDeleted(target, kind === 'file' ? [sent.answer.path] : [], sent.answer);
       return null;
     }
     async function deleteSequentially(): Promise<DeleteFailure | null> {
@@ -5298,14 +5317,45 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return { moved, failure: failure === null ? null : messageText(failure.message) };
   });
 
-  const trashTreeItemsForHistory = useEffectEvent(async (items: readonly TreeItem[]) => {
-    const targets = items.map(
-      (item): FileTreeTarget => ({
-        kind: item.kind,
-        path: item.path,
-        name: item.path.slice(item.path.lastIndexOf('/') + 1),
-      }),
+  const showsSomethingIn = ({ kind, path }: TreeItem) => {
+    if (kind === 'folder')
+      return documentsRef.current.some((entry) =>
+        treeDirectoryPathToFolderPath(fileEntryToTreePath(entry)).startsWith(`${path}/`),
+      );
+    const opened = providerPool?.peek(path)?.provider.document;
+    return (
+      (opened !== undefined && !isBlankPage(opened)) ||
+      providerPool?.documentPathsUncommitted().includes(path) === true
     );
+  };
+
+  const putTrashQuestion = useEffectEvent((items: readonly TreeItem[]) => {
+    if (deleteRequest !== null) return 'declined';
+    return new Promise<TrashAnswer>((resolve) => {
+      answerTrashRef.current = resolve;
+      setDeleteRequest({ ...deleteRequestFor(items.map(historyTarget)), answer: resolve });
+    });
+  });
+
+  const askBeforeTrashForHistory = useEffectEvent(
+    async (items: readonly TreeItem[]): Promise<TrashAnswer> => {
+      const scope = takeBrainRequestScope();
+      const claim = busyPlaces.claim(items.map(historyTarget).map(targetTreePath));
+      const readItems = async () => {
+        const held = await Promise.all(items.map((item) => holdsAnything(item, { scope })));
+        return held.includes(true) || items.some(showsSomethingIn);
+      };
+      const holdsSomething = await releaseWhenSettled(
+        claim,
+        (claim.waitsFor ?? Promise.resolve()).then(readItems),
+      );
+      return scope.signal.aborted || !holdsSomething ? 'nothing-to-ask' : putTrashQuestion(items);
+    },
+  );
+  useEffect(() => () => answerTrashRef.current?.('declined'), []);
+
+  const trashTreeItemsForHistory = useEffectEvent(async (items: readonly TreeItem[]) => {
+    const targets = items.map(historyTarget);
     const requestScope = takeBrainRequestScope();
     const claim = busyPlaces.claim(targets.map(targetTreePath));
     const { brainLeft, unconfirmed, trashed, failure } = await releaseWhenSettled(
@@ -5339,6 +5389,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   useEffect(
     () =>
       registerFileOpPerformer({
+        askBeforeTrash: (items) => askBeforeTrashForHistory(items),
         move: (moves) => moveTreePathsForHistory(moves),
         trash: (items) => trashTreeItemsForHistory(items),
       }),
@@ -5748,46 +5799,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     </p>
   );
 
-  if (documents.length === 0) {
-    if (reconnectNotice !== null) {
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center py-8">
-          <span role="status" className="select-none text-muted-foreground text-sm">
-            {reconnectNotice}
-          </span>
-          {folderCheckStatus}
-        </div>
-      );
-    }
-    if (error) {
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8">
-          <span role="alert" className="text-center text-destructive text-sm">
-            {error}
-          </span>
-          {serverUnreachable ? <RestartServerButton /> : null}
-          {folderCheckStatus}
-        </div>
-      );
-    }
-    return (
-      <EmptyFileTree
-        active={emptyExternalFileDropActive}
-        onDragOver={handleEmptyExternalFileDragOver}
-        onDragLeave={handleEmptyExternalFileDragLeave}
-        onDrop={handleEmptyExternalFileDrop}
-        onCreate={canEdit ? () => startCreating('file', '') : undefined}
-        folderCheckStatus={folderCheckStatus}
-      />
-    );
-  }
-
-  const anyActionBusy = busySnapshot.claimed.length > 0;
   const deleteTargetsBusy =
     deleteRequest !== null &&
     anyTreePathOverlaps(busySnapshot.claimed, deleteRequest.targets.map(targetTreePath));
   const deleteTargetsMoved =
     deleteRequest !== null &&
+    deleteRequest.answer === undefined &&
     !deleteTargetsBusy &&
     ((deleteRequest.askedWhileBusy &&
       deleteRequest.targets.some((target) => !isTargetListed(target, documents))) ||
@@ -5799,11 +5816,82 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     : deleteTargetsMoved
       ? t`This item was renamed or moved in the meantime. Close this and try again from its new name.`
       : null;
+  const primaryDeleteTarget = deleteRequest?.targets[0] ?? null;
+  const deleteConfirmation = (
+    <Confirmation
+      open={!!deleteRequest}
+      pending={false}
+      onOpenChange={(open) => {
+        if (open) return;
+        deleteRequest?.answer?.('declined');
+        setDeleteRequest(null);
+      }}
+    >
+      {deleteRequest && primaryDeleteTarget && (
+        <DeleteConfirmationDialog
+          {...buildTrashConfirmCopyWeb(deleteRequest.targets, {
+            destination: deletesTo,
+            guest: access?.kind === 'member' && access.brain.workspaceStanding === 'guest',
+            entries: documents,
+            notSelected: deleteRequest.answer !== undefined,
+          })}
+          isSubmitting={false}
+          unavailableReason={deleteUnavailableReason}
+          onDelete={() => {
+            if (deleteRequest.answer === undefined)
+              return handleDeleteTargets(deleteRequest.targets);
+            deleteRequest.answer('confirmed');
+            setDeleteRequest(null);
+          }}
+        />
+      )}
+    </Confirmation>
+  );
+
+  if (documents.length === 0) {
+    if (reconnectNotice !== null) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center py-8">
+          <span role="status" className="select-none text-muted-foreground text-sm">
+            {reconnectNotice}
+          </span>
+          {folderCheckStatus}
+          {deleteConfirmation}
+        </div>
+      );
+    }
+    if (error) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8">
+          <span role="alert" className="text-center text-destructive text-sm">
+            {error}
+          </span>
+          {serverUnreachable ? <RestartServerButton /> : null}
+          {folderCheckStatus}
+          {deleteConfirmation}
+        </div>
+      );
+    }
+    return (
+      <>
+        <EmptyFileTree
+          active={emptyExternalFileDropActive}
+          onDragOver={handleEmptyExternalFileDragOver}
+          onDragLeave={handleEmptyExternalFileDragLeave}
+          onDrop={handleEmptyExternalFileDrop}
+          onCreate={canEdit ? () => startCreating('file', '') : undefined}
+          folderCheckStatus={folderCheckStatus}
+        />
+        {deleteConfirmation}
+      </>
+    );
+  }
+
+  const anyActionBusy = busySnapshot.claimed.length > 0;
   const rowActionsBusy = (treePath: string) =>
     anyTreePathOverlaps(busySnapshot.claimed, [treePath]) ||
     busySnapshot.shown.has(treePath) ||
     isPendingCreatePath(treePath);
-  const primaryDeleteTarget = deleteRequest?.targets[0] ?? null;
   let truncationNotice: string | null = null;
   if (truncatedShownCount !== null) {
     const formattedCount = new Intl.NumberFormat(i18n.locale).format(truncatedShownCount);
@@ -5953,26 +6041,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           </p>
         ) : null}
       </FileStatusPopover>
-      <Confirmation
-        open={!!deleteRequest}
-        pending={false}
-        onOpenChange={(open) => {
-          if (!open) setDeleteRequest(null);
-        }}
-      >
-        {deleteRequest && primaryDeleteTarget && (
-          <DeleteConfirmationDialog
-            {...buildTrashConfirmCopyWeb(deleteRequest.targets, {
-              destination: deletesTo,
-              guest: access?.kind === 'member' && access.brain.workspaceStanding === 'guest',
-              entries: documents,
-            })}
-            isSubmitting={false}
-            unavailableReason={deleteUnavailableReason}
-            onDelete={() => handleDeleteTargets(deleteRequest.targets)}
-          />
-        )}
-      </Confirmation>
+      {deleteConfirmation}
       <RemoveUploadDialog removal={uploadRemoval} />
     </>
   );
@@ -6059,6 +6128,12 @@ function targetReplaced(
     documentsBeforeRemovals,
   );
   return now.id !== target.identity.id || now.symlinkId !== target.identity.symlinkId;
+}
+
+function isListedElsewhere(target: FileTreeDeleteTarget, entries: readonly FileEntry[]): boolean {
+  const id = target.identity?.id;
+  const rows = id === undefined ? [] : entries.filter((entry) => entryIdentity(entry).id === id);
+  return rows.length > 0 && !isTargetListed(target, rows);
 }
 
 function isTargetListed(target: FileTreeTarget, entries: readonly FileEntry[]): boolean {

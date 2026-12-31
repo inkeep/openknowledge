@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import type { BrainFilesStandIn, StoredItem } from '@/test-utils/brain-files-stand-in.test-helper';
 import { assetItem, folderItem } from '@/test-utils/file-items.test-helper';
+import { answerTrashQuestion } from './file-tree-changes.test-helper';
 import { sentFileDelete } from './file-tree-delete-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
@@ -62,6 +63,7 @@ test('Cmd/Ctrl+Z after a desktop delete restores it, and redo deletes it again',
   expect(pathsIn(files)).toContain('source.md');
 
   await userEvent.keyboard(redoChord);
+  await answerTrashQuestion('source.md');
 
   await expect.element(row('source.md')).not.toBeInTheDocument();
   await expect.poll(() => pathsIn(files)).toEqual(['other.md']);
@@ -222,6 +224,7 @@ test('redo deletes the restored page beside a page of the same name with another
   await expect.element(row('plan.md')).toBeVisible();
 
   await userEvent.keyboard(redoChord);
+  await answerTrashQuestion('plan.md');
 
   await expect.poll(() => pathsIn(files)).toEqual(['plan.mdx']);
   await expect.element(row('plan.md')).not.toBeInTheDocument();

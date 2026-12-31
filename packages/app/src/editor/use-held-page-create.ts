@@ -50,7 +50,7 @@ export function documentPathLeaf(documentPath: string): string {
 interface HeldPageCreateOptions {
   readonly fileName?: string;
   readonly reserved?: () => Iterable<string>;
-  readonly showCreated?: (documentPath: DocumentPath) => void;
+  readonly showCreated?: (documentPath: DocumentPath, documentId: string) => void;
   readonly retrying?: (attempt: Promise<boolean>) => void;
 }
 
@@ -184,7 +184,7 @@ export function useHeldPageCreate() {
           void releaseAfterFolderReread(row, createdPath);
           return true;
         }
-        options.showCreated(createdPath);
+        options.showCreated(createdPath, documentId);
         row.release();
         return true;
       },

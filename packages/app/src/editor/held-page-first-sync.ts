@@ -34,6 +34,13 @@ function isEmptyParagraph(child: FragmentChild): boolean {
   return child instanceof Y.XmlElement && child.nodeName === 'paragraph' && child.length === 0;
 }
 
+export function isBlankPage(doc: Y.Doc): boolean {
+  return (
+    doc.getText('source').toString().trim() === '' &&
+    doc.getXmlFragment('default').toArray().every(isEmptyParagraph)
+  );
+}
+
 export function dropServerBlankBesideHeldText(
   doc: Y.Doc,
   writtenHere: ReadonlySet<number>,

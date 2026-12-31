@@ -30,6 +30,7 @@ import {
   fileDeletedAnswer,
   fileDuplicatedAnswer,
   fileMovedAnswer,
+  fixtureFileItem,
   fixtureId,
   fixtureLookupAnswer,
   fixtureTrashEntry,
@@ -319,6 +320,10 @@ function installLocalWindow(
         if (listing) return namespaceListingResponse(listing, listingOf(listed).entries);
         const lookup = fixtureLookupAnswer(url, init, listedAt);
         if (lookup) return lookup;
+        if (target.pathname.endsWith('/documents/content')) {
+          const document = fixtureFileItem('document', target.searchParams.get('path') ?? '');
+          return Response.json({ document, content: '' });
+        }
         const brainRead = /^\/v1\/brains\/([^/]+)$/.exec(target.pathname);
         if (brainRead && (init.method ?? 'GET') === 'GET')
           return Response.json({

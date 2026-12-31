@@ -89,6 +89,7 @@ export interface TrashReceipt {
 }
 
 export interface DeletedItem {
+  readonly id?: string;
   readonly path: string;
   readonly trashEntry: TrashReceipt | null;
 }
@@ -110,6 +111,7 @@ const TrashEntry = z.object({ id: z.string().min(1), expiresAt: z.iso.datetime()
 const Trashed = z.object({ trashEntry: z.unknown() });
 
 const CreatedDocument = z.object({ document: Stored });
+const ReadDocument = CreatedDocument.extend({ content: z.string() });
 const Moved = {
   file: z.object({ document: Stored, links: Links }),
   asset: z.object({ asset: Stored, links: Links }),
@@ -244,6 +246,25 @@ async function locate(files: BrainFiles, item: FileItem): Promise<Located> {
   }
 }
 
+export async function readItemAt(
+  kind: 'file' | 'folder',
+  path: string,
+  call: FileCall,
+): Promise<{ readonly id: string; readonly isEmpty: boolean }> {
+  const { api, brainId, options } = await brainFiles(call);
+  if (kind === 'folder') {
+    const found = await api.folders.lookup({ brainId, path }, options);
+    const { id, hasChildren } = readAnswer(StoredFolder, 'brains.folders.lookup', found);
+    return { id, isEmpty: !hasChildren };
+  }
+  const read = await api.documents.content.lookup(
+    { brainId, path: storedDocumentPath(path) },
+    options,
+  );
+  const { document, content } = readAnswer(ReadDocument, 'brains.documents.content.lookup', read);
+  return { id: document.id, isEmpty: content.trim() === '' };
+}
+
 async function movableId(files: BrainFiles, item: FileItem): Promise<string> {
   const located = await locate(files, item);
   if ('symlinkId' in located)
@@ -268,9 +289,9 @@ function deletedItem(
 ): DeletedItem {
   const readable = ReadableTrashEntrySchema.safeParse(trashEntry);
   const receipt = TrashEntry.safeParse(readable.success ? readable.data : trashEntry);
-  if (!receipt.success) return { path: item.path, trashEntry: null };
+  if (!receipt.success) return { ...item, trashEntry: null };
   return {
-    path: item.path,
+    ...item,
     trashEntry: attachmentsLeftInFolder
       ? { ...receipt.data, attachmentsLeftInFolder }
       : receipt.data,
@@ -294,7 +315,7 @@ export async function createFolder(
   { path }: NewFile,
   idempotencyKey: string,
   call: FileCall,
-): Promise<{ readonly path: string }> {
+): Promise<CreatedPage> {
   const { api, brainId, options } = await brainFiles(call);
   const created = await api.folders.create(
     { params: { brainId }, body: { path, idempotencyKey } },

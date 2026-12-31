@@ -206,6 +206,12 @@ export function brainFilesStandIn(
         const found = at(url.searchParams.get('path') ?? '');
         return found?.kind === kind ? Response.json(shown(found)) : notFound(kind);
       }
+      case 'GET documents/content': {
+        const found = at(url.searchParams.get('path') ?? '');
+        return found?.kind === 'document'
+          ? Response.json({ document: shown(found), content: texts.get(found.id)?.() ?? '' })
+          : notFound('document');
+      }
       case 'POST documents': {
         const { path, content = '' } = body();
         if (at(path) !== undefined) return nameTaken();

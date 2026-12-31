@@ -16,6 +16,7 @@ export function openPaneWindow(
       | 'items'
       | 'documentText'
       | 'documentOpened'
+      | 'served'
       | 'trashRetentionDays'
       | 'strictMode'
     >

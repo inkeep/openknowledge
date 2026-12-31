@@ -146,6 +146,47 @@ test('Undo and Redo in a field whose own list is open stay with the typing in th
   await expect.element(behind).toHaveValue('Notes');
 });
 
+test('the browser gets no Undo or Redo key from a dialog without a text field of its own', async () => {
+  onTestFinished(installTextHistoryGuard());
+  const left: boolean[] = [];
+  const listener = ({ key, defaultPrevented }: KeyboardEvent) => {
+    if (/^[yz]$/i.test(key)) left.push(!defaultPrevented);
+  };
+  window.addEventListener('keydown', listener);
+  onTestFinished(() => window.removeEventListener('keydown', listener));
+  const press = async () => {
+    left.length = 0;
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+    return left;
+  };
+  const dialog = (open: boolean, field?: ReactElement) => (
+    <>
+      <button type="button">Beside</button>
+      <Dialog open={open}>
+        <DialogContent>
+          <DialogTitle>Rename</DialogTitle>
+          {field}
+          <button type="button">Keep</button>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+  const view = renderWithI18n(dialog(true));
+  await page.getByRole('button', { name: 'Keep' }).click();
+  expect(await press()).toEqual([false, false]);
+
+  view.rerender(dialog(true, <input aria-label="Name" />));
+  expect(await press()).toEqual([true, true]);
+  await page.getByRole('textbox', { name: 'Name' }).click();
+  expect(await press()).toEqual([true, true]);
+
+  view.rerender(dialog(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await page.getByRole('button', { name: 'Beside' }).click();
+  expect(await press()).toEqual([true, true]);
+});
+
 test('a dialog holds the keyboard until it closes', async () => {
   const dialog = (open: boolean) => (
     <Dialog open={open}>

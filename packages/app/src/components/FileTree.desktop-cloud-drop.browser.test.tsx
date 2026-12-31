@@ -19,6 +19,7 @@ import {
   useRef,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { server } from 'vitest/browser';
 import { localBrainPath } from '@/cloud-web/this-computer-paths';
 import {
   dirEntry,
@@ -85,6 +86,7 @@ import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-
 import {
   fileDeletedAnswer,
   fileMovedAnswer,
+  fixtureFileItem,
   fixtureId,
   fixtureLookupAnswer,
   namespaceListingResponse,
@@ -310,7 +312,11 @@ vi.doMock('@/components/DeleteConfirmationDialog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/DeleteConfirmationDialog')>();
   return {
     ...actual,
-    DeleteConfirmationDialog: () => null,
+    DeleteConfirmationDialog: ({ onDelete }: { onDelete: () => void }) => (
+      <button type="button" onClick={onDelete}>
+        Confirm the question
+      </button>
+    ),
   };
 });
 vi.doMock('@/components/NewItemDialog', async (importOriginal) => {
@@ -977,7 +983,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     expect(completedUploadsAtRename).toEqual([['notes/Trip/plan.png']]);
   });
 
-  test('undoing the creation of the drop-target folder while a dropped folder uploads from the window deletes the folder only after the upload has finished', async () => {
+  test('undoing the creation of the drop-target folder while a dropped folder uploads from the window asks about what it then holds, and deletes the folder only after the upload has finished', async () => {
     openDesktopCloudWindow({ bound: false });
     Reflect.deleteProperty(
       window.okDesktop?.cloud ?? expect.unreachable('the window has a Desktop cloud bridge'),
@@ -1013,6 +1019,12 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
         digest: { kind: 'sha256', value: await sha256Hex(stored) },
       });
     });
+    endpoint.answerCloud('brains.folders.lookup', () =>
+      Response.json({
+        ...fixtureFileItem('folder', 'notes'),
+        hasChildren: completedUploads.length > 0,
+      }),
+    );
     endpoint.answerCloud('brains.folders.delete', () => {
       completedUploadsAtDelete.push([...completedUploads]);
       return fileDeletedAnswer(
@@ -1040,8 +1052,64 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     await createArrived.promise;
     createAnswer.resolve();
 
+    const confirm = await screen.findByRole(
+      'button',
+      { name: 'Confirm the question' },
+      { timeout: server.config.testTimeout / 3 },
+    );
+    act(() => confirm.click());
     await waitFor(() => expect(completedUploadsAtDelete).toHaveLength(1));
     expect(completedUploadsAtDelete).toEqual([['notes/Trip/plan.png']]);
+  });
+
+  test('a folder dropped into a folder that Undo is reading is refused, so nothing dropped goes to the Trash with it', async () => {
+    openDesktopCloudWindow({ bound: false });
+    Reflect.deleteProperty(
+      window.okDesktop?.cloud ?? expect.unreachable('the window has a Desktop cloud bridge'),
+      'writeAsset',
+    );
+    const readArrived = Promise.withResolvers<void>();
+    const readAnswer = Promise.withResolvers<void>();
+    releaseAtTeardown(() => readAnswer.resolve());
+    endpoint.answerCloud('brains.folders.lookup', async () => {
+      readArrived.resolve();
+      await readAnswer.promise;
+      return Response.json({ ...fixtureFileItem('folder', 'notes'), hasChildren: false });
+    });
+    endpoint.answerCloud('brains.uploads.create', () => new Response(null, { status: 503 }));
+    let deletes = 0;
+    endpoint.answerCloud('brains.folders.delete', () => {
+      deletes += 1;
+      return fileDeletedAnswer(
+        { kind: 'folder', id: fixtureId('folder', 'notes'), path: 'notes' },
+        null,
+      );
+    });
+    __resetContentTrashForTests();
+    setContentTrashRetentionDays(30);
+    onTestFinished(() => __resetContentTrashForTests());
+    const row = await renderPopulatedTree();
+    recordFileOp({
+      kind: 'create',
+      label: 'notes',
+      place: { in: 'tree', items: [{ kind: 'folder', path: 'notes' }] },
+    });
+    void undoOrRedoFileOp('undo');
+    await readArrived.promise;
+
+    dropWithFolders(row, [dirEntry('Trip', [fileEntry(photoFile('plan.png'))])], []);
+
+    await waitFor(() =>
+      expect(shownNotices()).toContainEqual({
+        type: 'error',
+        title: 'That folder is busy',
+        description:
+          'Nothing was added. Drop again once the current change to this folder finishes.',
+      }),
+    );
+    readAnswer.resolve();
+    await waitFor(() => expect(deletes).toBe(1));
+    expect(windowUploadRequests()).toEqual([]);
   });
 
   test('a folder dropped while a folder of the same name is being renamed is written once the rename finishes', async () => {

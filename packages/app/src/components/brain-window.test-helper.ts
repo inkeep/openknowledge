@@ -166,6 +166,11 @@ export async function openBrainWindow(options: BrainWindowOptions) {
     ),
     ...(threadServer === undefined ? {} : { ThreadWebSocket: threadServer.WebSocket }),
     answer: (url: URL) => {
+      const read = url.pathname.endsWith('/documents/content') && url.searchParams.get('path');
+      const document = read ? files.listed().find((item) => item.path === read) : undefined;
+      const live = document && served.documents.get(document.id)?.getXmlFragment('default');
+      if (live)
+        return Response.json({ document, content: live.toString().replace(/<[^>]*>/g, '') });
       if (url.pathname === '/v1/local/agents/catalog')
         return Response.json(
           options.agentCatalog?.() ?? {

@@ -147,8 +147,8 @@ test('a public API request that no fake answers fails the test that made it, or 
       unanswered('me_notifications_list'),
     'renders, then requests an operation that its installed fake hands on':
       unanswered('brains_comments_list'),
-    'requests document content the window’s file server does not answer': unanswered(
-      'brains_documents_content_lookup',
+    'requests the orphaned pages the window’s file server does not answer': unanswered(
+      'brains_links_orphans_list',
     ),
     'dismisses a notice through the desktop transport, which the window’s server does not answer':
       unanswered('local_docNotices_dismiss', 'POST'),

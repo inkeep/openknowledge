@@ -97,6 +97,7 @@ beforeEach(() => {
   setContentTrashRetentionDays(30);
   moves = [];
   unregister = registerFileOpPerformer({
+    askBeforeTrash: async () => 'nothing-to-ask',
     move: async (requested) => {
       moves.push(requested);
       return { moved: requested, failure: null };

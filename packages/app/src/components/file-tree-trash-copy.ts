@@ -1,7 +1,7 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { msg, plural, t } from '@lingui/core/macro';
 import { createElement, Fragment, type ReactNode } from 'react';
-import { renderEntityName } from '@/components/entity-name';
+import { renderEntityName, renderShortNameList } from '@/components/entity-name';
 import type { FileTreeTarget } from '@/components/file-tree-operations';
 import { type FileEntry, type FileTreeLink, linkLookup } from '@/components/file-tree-utils';
 import { useContentTrashRetentionDays, useDeleteUndo } from '@/lib/content-trash';
@@ -63,6 +63,7 @@ interface WebTrashConfirmOptions {
   readonly destination: DeleteDestination;
   readonly guest?: boolean;
   readonly entries?: readonly FileEntry[];
+  readonly notSelected?: boolean;
 }
 
 const LINK_HOP_LIMIT = 40;
@@ -245,6 +246,13 @@ function ordinaryWebCopy(
         customDescription: t`Are you sure you want to delete ${targetCount} selected items? Folders and all files inside them will be deleted. This action cannot be undone.`,
       };
     }
+    if (options.notSelected)
+      return {
+        itemName: undefined,
+        customTitle: deleteActionLabel(destination, targetCount),
+        customDescription: renderShortNameList(targets.map(trashTargetDisplayName)),
+        ...trashLabels,
+      };
     return {
       itemName: undefined,
       customTitle: t`Move selected items to the Trash`,

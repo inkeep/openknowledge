@@ -16,6 +16,7 @@ import {
   fileDeletedAnswer,
   fileDuplicatedAnswer,
   fileMovedAnswer,
+  fixtureFileItem,
   fixtureId,
   fixtureLookupAnswer,
   fixtureTrashEntry,
@@ -303,6 +304,11 @@ function makeFetchMock() {
         restoredPath: trashedPaths.get(id) ?? 'notes/source copy.mdx',
         filesMissing: false,
       });
+    }
+    const read = new URL(url, 'http://localhost');
+    if (read.pathname.endsWith('/documents/content')) {
+      const path = read.searchParams.get('path') ?? '';
+      return jsonResponse({ document: fixtureFileItem('document', path), content: 'Text' });
     }
     const located = fixtureLookupAnswer(url, init, () => true);
     if (located !== undefined) return located;
@@ -1329,8 +1335,11 @@ describe('FileTree delete whose trash step failed', () => {
       deletePathCalls().length === 1
         ? trashedUnderItsOwnEntry(change)
         : publicApiError(409, 'CONCURRENT_OVERWRITE_REFUSED', 'In conflict');
+    const redone = undoOrRedoFileOp('redo');
+    await screen.findByTestId('delete-confirmation-dialog');
     await act(async () => {
-      await undoOrRedoFileOp('redo');
+      await deleteConfirmationProps?.onDelete?.();
+      await redone;
     });
     expect(deletePathCalls()).toHaveLength(2);
     await act(async () => {

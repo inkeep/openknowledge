@@ -111,12 +111,36 @@ export async function addFromOutside(files: BrainFilesStandIn, path: string): Pr
   await expect.element(row(path.split('/').pop() ?? path)).toBeVisible();
 }
 
+export async function renameFromOutside(
+  files: BrainFilesStandIn,
+  kind: 'document' | 'folder',
+  from: string,
+  to: string,
+): Promise<void> {
+  const url = new URL(`/v1/brains/local/${kind}s/${files.idAt(from)}/move`, location.origin);
+  files.answer(url, { method: 'POST', body: JSON.stringify({ path: to }) });
+  emitDocumentsChanged(['files']);
+  await inTree(`[data-item-path="${kind === 'folder' ? `${to}/` : to}"]`);
+}
+
 export function row(name: string) {
   return page.getByRole('treeitem', { name, exact: true });
 }
 
 export function menuItem(name: string) {
   return page.getByRole('menuitem', { name, exact: true });
+}
+
+export function trashQuestion(item: string) {
+  return page.getByRole('alertdialog', { name: `Move ${item} to the Trash`, exact: true });
+}
+
+export async function answerTrashQuestion(
+  item: string,
+  answer: 'Move to Trash' | 'Cancel' = 'Move to Trash',
+): Promise<void> {
+  await trashQuestion(item).getByRole('button', { name: answer, exact: true }).click();
+  await expect.element(trashQuestion(item)).not.toBeInTheDocument();
 }
 
 export function nameField(name: string) {
