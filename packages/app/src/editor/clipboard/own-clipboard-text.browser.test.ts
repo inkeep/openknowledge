@@ -198,6 +198,15 @@ describe('Paste without formatting, for text from another app', () => {
   });
 });
 
+test('copying right after a plain text paste leaves out the note', async () => {
+  const editor = await mountClipboardEditor('');
+  editor.view.focus();
+
+  pasteInto(editor, 'Print %%spare%% copies.');
+
+  expect(copyEverything(editor)).toBe('Print  copies.\n');
+});
+
 test('copying a pasted shell script gives the terminal the original commands', async () => {
   const script = 'cp "$SRC" "$DST"\nrm -rf "$TMP"/cache';
   const editor = await mountClipboardEditor('');

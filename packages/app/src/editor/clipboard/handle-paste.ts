@@ -239,7 +239,8 @@ function handleDropOrPaste(
           return true;
         }
       }
-      const gfmToken = plain.includes('%%') ? null : detectLoneGfmUrl(plain);
+      const mayHideWords = html ? /%%/ : /%%.+%%/;
+      const gfmToken = mayHideWords.test(plain) ? null : detectLoneGfmUrl(plain);
       if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
@@ -446,6 +447,11 @@ function handleDropOrPaste(
     const readsAsMarkdown = isForCells
       ? plainIsMarkdown && isMarkdownTable(plain, deps)
       : plainIsMarkdown || isHeadingLink;
+    if (putNoteBelowLine(view, plain)) {
+      logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
+      logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
+      return true;
+    }
     if (readsAsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
@@ -654,16 +660,20 @@ const MAX_PASTE_ESCAPES = 2048;
 const SIGNS = String.raw`[{\`$]+|%%|==|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>)`;
 const SIGNS_IN_BACKTICKS = new RegExp(String.raw`(\[\[|${SIGNS})`);
 const SIGNS_OF_CODE = new RegExp(String.raw`(\`[^\`\n]+\`|\[\[[^[\]\r\n]+\]\]|${SIGNS})`);
-const LINKS_FORMULAS_AND_NOTES = /(\[\[[^[\]\r\n]+\]\]|\$[^$\r\n]*[^$\s]\$|%%)/;
+const LINKS_FORMULAS_AND_NOTES = /(\[\[[^[\]\r\n]+\]\]|(?<!\\)\$(?=\S)[^$\r\n]*[^$\s]\$(?!\d)|%%)/;
+const SIGN_BEHIND_AMOUNT = /^\$(?:[,;:.!?)\]/、。，；：！？）」』】]|[–-]\d)/;
+const VALUES_COMPARED = /[\p{L}\d_)\]}"'`]==(?:[^\s,;:.!?)\]”’»]|\.\d)/u;
 
 const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)|[-+*/=.,:;|&<>([{@]$/;
 const NEXT_SHELL_NAME = /^(?!(?:s|st|nd|rd|th)\b)[A-Za-z_{(]/;
 const ONLY_IN_CODE = /"|^(?:'|\.[a-z]|\|[^|]*$)/i;
 
 function isShellVariable(formula: string, next = ''): boolean {
+  if (/\\(?![nrt](?![a-z]))[A-Za-z]|^_\d+(?!\w)/.test(formula)) return false;
   if (ONLY_IN_CODE.test(formula)) return true;
-  const isShort = /^(?:\d+|\w)$/.test(formula) && !next.startsWith('(');
-  return (isShort || SHELL_NAME.test(formula)) && NEXT_SHELL_NAME.test(next);
+  if (!NEXT_SHELL_NAME.test(next)) return false;
+  if (/^(?:\d+|\{\w+\})$/.test(formula)) return true;
+  return SHELL_NAME.test(formula) || (/^\w$/.test(formula) && !next.startsWith('('));
 }
 
 function hasMark(node: JSONContent | undefined, name: string): boolean {
@@ -698,10 +708,20 @@ function holdsComparison(nodes: readonly JSONContent[]): boolean {
   });
 }
 
-function holdsNote(nodes: readonly JSONContent[]): boolean {
-  return nodes.some(
-    (node) =>
-      node.type === 'commentBlock' || hasMark(node, 'comment') || holdsNote(node.content ?? []),
+const LINK_OR_ADDRESS = /\[\[|\$\$|:\/\/\S*%%/;
+const NOTES: ReadonlySet<string | undefined> = new Set(['comment', 'commentBlock']);
+const SHOWN_AT_ONCE: ReadonlySet<string | undefined> = new Set([
+  ...NOTES,
+  'highlight',
+  'mathInline',
+]);
+
+function holds(node: JSONContent, names: ReadonlySet<string | undefined>): boolean {
+  const { type, marks = [], content = [] } = node;
+  return (
+    names.has(type) ||
+    marks.some((mark) => names.has(mark.type)) ||
+    content.some((child) => holds(child, names))
   );
 }
 
@@ -712,7 +732,7 @@ function formulasAmong(nodes: readonly JSONContent[]): string[] {
 }
 
 const FREE_NOTE_OR_SIGN_ALONE =
-  /(?<=^|[ ([{]|[^ -~])%%(?!%)((?:(?!%%)[\s\S])+)%%(?=$|[ .,;:!?)\]}]|[^ -~])|^[ \t]*%%[ \t]*$/gm;
+  /(?<![\w"'%/\\+=-])%%(?!%|\s*%%)((?:(?!%%)[\s\S])+)%%(?![\w"'%/\\=-])|^[ \t]*%%[ \t]*$/gm;
 const SETTINGS_OF_A_DIAGRAM = /^\{(?:config|init|wrap)\b/;
 
 function signsOfNotes(text: string): ReadonlySet<number> {
@@ -725,29 +745,53 @@ function signsOfNotes(text: string): ReadonlySet<number> {
   return signs;
 }
 
-function plainTextSlice(state: EditorState, text: string): Slice {
+const isNoteOverLines = (node: JSONContent | undefined) =>
+  node?.type === 'commentBlock' && node.attrs?.sourceLayout !== 'inline';
+
+function putNoteBelowLine(view: EditorView, text: string): boolean {
+  const { $from, $to } = view.state.selection;
+  if ($from.depth !== 1 || !$from.parentOffset || $to.pos === $to.end()) return false;
+  if (!/^\s*(?:%%|<!--)/.test(text) || !isInWrittenTextOutsideLists(view.state)) return false;
+  if (!isOneLineOfText($from.parent)) return false;
+  if (isInInlineCode(view.state) || isInHiddenNote(view.state)) return false;
+  const manager = getEditorContentMarkdownManager();
+  const [note, ...rest] = manager.parseWithFallback(text.trim()).content ?? [];
+  if (!isNoteOverLines(note) || rest.length > 0) return false;
+  const tr = view.state.tr.deleteSelection();
+  tr.insert(tr.selection.$from.after(), view.state.schema.nodeFromJSON(note));
+  view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+  return true;
+}
+
+function plainTextSlice(state: EditorState, text: string, asReopened: boolean): Slice {
   const { schema } = state;
-  const marks = formatsAtCursor(state);
-  const escaped = schema.marks.escapeMark.create().addToSet(marks);
+  const formats = formatsAtCursor(state);
+  const escaped = [schema.marks.escapeMark.create()];
   const inBackticks = (code: string) =>
     code
       .split(SIGNS_IN_BACKTICKS)
-      .flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : marks)] : []));
-  const read = (written: string) =>
-    getEditorContentMarkdownManager().parseWithFallback(written).content ?? [];
-  const parts = partsBetweenBlankLines(text);
-  const whole = /%%|<!--/.test(text) ? read(text) : undefined;
-  const keepsNotes = holdsNote(whole ?? []);
-  let left = MAX_PASTE_ESCAPES;
-  const nodesOf = (part: string): readonly JSONContent[] => {
-    if (left === 0 || !/<\S|[`$]|==|^[ \t]*\{/m.test(part)) return [];
-    return whole && parts.length === 1 ? whole : read(part);
-  };
+      .flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : [])] : []));
+  const manager = getEditorContentMarkdownManager();
+  const read = (written: string) => manager.parseWithFallback(written).content ?? [];
+  const isCodeAround = isInInlineCode(state);
+  const paragraphs = partsBetweenBlankLines(text);
+  const parts = paragraphs.length > 1 ? paragraphs : [text];
+  const whole = !isCodeAround && /%%|<!--/.test(text) ? read(withoutIndent(text)) : [];
+  const keepsNotes = whole.some((node) => holds(node, NOTES));
+  const notes = keepsNotes ? signsOfNotes(parts.join('\n\n')) : undefined;
+  let left = isCodeAround ? 0 : MAX_PASTE_ESCAPES;
+  let end = 0;
   const runsOf = (part: string) => {
-    const nodes = nodesOf(part);
+    let start = end;
+    end += part.length + 2;
+    const isPlain = left === 0 || !/<\S|[`${]|==/.test(part);
+    const isAll = whole.length > 0 && parts.length === 1;
+    const nodes = isPlain ? [] : isAll ? whole : read(withoutIndent(part));
+    if (nodes[0]?.type === 'paragraph' && nodes[0].content?.[0]?.text === part)
+      return [schema.text(part)];
     const formulas = new Set(formulasAmong(nodes));
-    const notes = keepsNotes && part.includes('%%') ? signsOfNotes(part) : undefined;
-    const comparesValues = holdsComparison(nodes);
+    const comparesValues =
+      holdsComparison(nodes) || (VALUES_COMPARED.test(part) && /&&|\|\|/.test(part));
     const isCode =
       comparesValues || holdsCode(nodes) || /\\\}/.test(part.replace(/\$[^$\n]*[^$\s]\$/g, ''));
     const isSplit = left > 0 && (isCode || notes || formulas.size > 0 || part.includes('[['));
@@ -757,7 +801,7 @@ function plainTextSlice(state: EditorState, text: string): Slice {
     const escapes = (runs.length - 1) / 2;
     if (escapes > left) {
       left = 0;
-      return [schema.text(part, marks)];
+      return part ? [schema.text(part)] : [];
     }
     left -= escapes;
     const isMeant = (value: string, start: number, next: string) => {
@@ -765,39 +809,70 @@ function plainTextSlice(state: EditorState, text: string): Slice {
       if (value === '==') return !comparesValues;
       return !isCode || (keepsNotes && next.startsWith('!--'));
     };
-    let end = 0;
     return runs.flatMap((value, i) => {
-      const start = end;
-      end += value.length;
+      const at = start;
+      start += value.length;
       if (!value) return [];
-      if (i % 2 === 0) return [schema.text(value, marks)];
-      if (value.startsWith('[[') || (!isCode && formulas.has(value))) {
-        const asPasted = schema.marks.sourceLiteral.create({ sourceRaw: value });
-        return [schema.text(value, asPasted.addToSet(marks))];
-      }
-      if (isMeant(value, start, runs[i + 1])) return [schema.text(value, marks)];
+      if (i % 2 === 0) return [schema.text(value)];
+      if (formulas.has(value) && /[a-z\d]$/i.test(runs[i - 1]) && SIGN_BEHIND_AMOUNT.test(value))
+        return inBackticks(value);
+      if (value.startsWith('[[') || formulas.has(value))
+        return [schema.text(value, [schema.marks.sourceLiteral.create({ sourceRaw: value })])];
+      if (isMeant(value, at, runs[i + 1])) return [schema.text(value)];
       return value.startsWith('`') ? inBackticks(value) : [schema.text(value, escaped)];
     });
   };
-  const isNoteOverLines = (node: JSONContent | undefined) =>
-    node?.type === 'commentBlock' && node.attrs?.sourceLayout !== 'inline';
-  const opensNote = isNoteOverLines(whole?.[0]);
-  const endsNote = isNoteOverLines(whole?.at(-1));
-  if (parts.length === 1 && !opensNote && !endsNote)
-    return new Slice(Fragment.fromArray(runsOf(text)), 0, 0);
   const { paragraph } = schema.nodes;
-  const paragraphs = parts.map((part) => paragraph.create(null, runsOf(part)));
-  if (endsNote) paragraphs.push(paragraph.create());
-  return new Slice(Fragment.fromArray(paragraphs), opensNote ? 0 : 1, 1);
+  let blocks = parts.map((part) => paragraph.create(null, runsOf(part)));
+  const opensNote = isNoteOverLines(whole[0]);
+  const isNested = state.selection.$from.depth > 1 && whole.some(isNoteOverLines);
+  const isRead = asReopened && left > 0 && !isNested && !isInHiddenNote(state);
+  if (isRead && /\[\[|%%|<!--|==|\$/.test(text)) {
+    const isBesideWords = leavesText(state) && !opensNote;
+    const [first, ...others] = blocks;
+    const anchored = paragraph.create(null, [schema.text(' '), ...first.children]);
+    const pasted = schema.topNodeType.create(null, [isBesideWords ? anchored : first, ...others]);
+    const written = manager.serialize(pasted.toJSON());
+    const reopened = { type: 'doc', content: read(written) };
+    const isShownAtOnce = LINK_OR_ADDRESS.test(text) || holds(reopened, SHOWN_AT_ONCE);
+    const withoutBlanks = (markdown: string) => markdown.replace(/\s+/g, '');
+    const savesTheSame = withoutBlanks(manager.serialize(reopened)) === withoutBlanks(written);
+    const { $to } = state.selection;
+    const isBeforeNote = $to.nodeAfter?.marks.some(({ type }) => NOTES.has(type.name));
+    const isText = reopened.content.every(({ content = [] }) =>
+      content.every(({ type }) => type === 'text'),
+    );
+    const keepsLineWhole = $to.pos === $to.end() || (isText && !isBeforeNote);
+    if (isShownAtOnce && savesTheSame && keepsLineWhole) {
+      blocks = reopened.content.map((node) => schema.nodeFromJSON(node));
+      if (isBesideWords) blocks[0] = blocks[0].cut(1);
+      const [blanks] = /[ \t\n]*$/.exec(parts.at(-1) ?? '') ?? [''];
+      const last = blocks.at(-1);
+      if (blanks && last?.type === paragraph)
+        blocks[blocks.length - 1] = last.copy(last.content.addToEnd(schema.text(blanks)));
+    }
+  }
+  const format = (node: ProseMirrorNode) =>
+    node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), formats));
+  blocks = blocks.map((block) =>
+    block.type === paragraph ? block.copy(Fragment.fromArray(block.children.map(format))) : block,
+  );
+  if (isNoteOverLines(whole.at(-1)) || blocks.at(-1)?.type !== paragraph)
+    blocks.push(paragraph.create());
+  if (blocks.length === 1 && !opensNote) return new Slice(blocks[0].content, 0, 0);
+  const isOpen = !opensNote && blocks[0].type === paragraph;
+  return new Slice(Fragment.fromArray(blocks), isOpen ? 1 : 0, 1);
 }
 
-function insertPlainText(view: EditorView, text: string): void {
+function insertPlainText(view: EditorView, text: string, asReopened = true): void {
   if (!text) return;
   const markedLines = isCursorInCodeBlock(view) ? null : letGoOfNextBlock(view.state);
   if (markedLines) view.dispatch(markedLines);
   const { schema, selection, tr } = view.state;
   if (takesSeveralParagraphs(selection.$from)) {
-    tr.replaceSelection(plainTextSlice(view.state, text));
+    const { highlight } = schema.marks;
+    tr.replaceSelection(plainTextSlice(view.state, text, asReopened));
+    if (!highlight.isInSet(formatsAtCursor(view.state))) tr.removeStoredMark(highlight);
   } else {
     tr.replaceSelectionWith(schema.text(text));
   }
@@ -808,7 +883,8 @@ function pasteUnformatted(view: EditorView, plain: string, blocks?: readonly Vis
   if (blocks?.every((block) => block.length === 0)) return;
   const values = valuesForSelectedCells(view.state, plain, blocks);
   if (values) fillCells(view, values);
-  else insertPlainText(view, blocks ? textOfBlocks(blocks) : plain);
+  else if (blocks) insertPlainText(view, textOfBlocks(blocks), false);
+  else if (!putNoteBelowLine(view, plain)) insertPlainText(view, plain);
 }
 
 function valuesForSelectedCells(
@@ -1043,6 +1119,8 @@ function tryBranchMarkdown(
     insertPlainText(view, copied.replace(/^\n+|\n+$/g, ''));
     return true;
   }
+  if (branchLabel === 'E' && json.content?.at(-1)?.type === 'commentBlock')
+    json.content.push({ type: 'paragraph' });
   const slice = keepsLoneSigns ? undefined : from;
   return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase, slice);
 }

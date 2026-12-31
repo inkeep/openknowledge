@@ -432,6 +432,16 @@ test('story 276 keeps the word below the gap without adding blank lines after a 
   expect(blanks(saved), listReport(276, saved)).toBeLessThanOrEqual(blanks(before));
 });
 
+function pasteText({ view }: ReturnType<typeof pageEditor>['editor'], text: string) {
+  const event = {
+    clipboardData: {
+      types: ['text/plain'],
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+    },
+  } as unknown as ClipboardEvent;
+  assert(createHandlePaste({ mdManager })(view, event));
+}
+
 test('story 281 keeps both tables pasted above a break when an agent edits the first line', async () => {
   const initial = 'North morning\n\n- [ ] Cedar\n  - [ ] Maple\n  - [ ] Birch\n- [ ] Peach\n';
   const { server, replica, reopen } = await openPage(50, initial);
@@ -442,22 +452,13 @@ test('story 281 keeps both tables pasted above a break when an agent edits the f
   editor.commands.setTextSelection(endOf('Birch'));
   for (let i = 0; i < 3; i++) pressEnter(writer);
   vi.runAllTimers();
-  const paste = createHandlePaste({ mdManager });
-  function insert(markdown: string) {
-    editor.commands.setTextSelection(endOf('Birch'));
-    const event = {
-      clipboardData: {
-        types: ['text/plain'],
-        getData: (type: string) => (type === 'text/plain' ? markdown : ''),
-      },
-    } as unknown as ClipboardEvent;
-    assert(paste(editor.view, event, undefined));
-  }
   const fruit = '| Fruit | Colour |\n| --- | --- |\n| Plum | Purple |\n';
-  insert(table);
+  editor.commands.setTextSelection(endOf('Birch'));
+  pasteText(editor, table);
   settle(server);
   expect(server.getText('source').toString()).toContain('Dorfex');
-  insert(fruit);
+  editor.commands.setTextSelection(endOf('Birch'));
+  pasteText(editor, fruit);
   expect(editor.getText()).toContain('Purple');
   vi.advanceTimersByTime(80);
   agentEdit(server, 'morning', 'sunrise');
@@ -468,4 +469,22 @@ test('story 281 keeps both tables pasted above a break when an agent edits the f
   checkWords(281, initial + table + fruit, saved, expected, listRun);
   expect(saved, listReport(281, saved)).toContain('  | Plum | Purple |\n\n  | Altex | Blauex |');
   expect(saved, listReport(281, saved)).toContain('  | Clarex | Dorfex |\n\n\n\n- [ ] Peach');
+});
+
+test('typing after pasted links stays after them when an agent edits another paragraph', async () => {
+  const { server, replica, reopen } = await openPage(51, 'Log.\n\nAfternoon.\n');
+  const page = replica(Y.encodeStateAsUpdate(server));
+  const { editor, endOf } = pageEditor(page);
+  const sent = connect(server, page, listNetwork);
+  editor.commands.setTextSelection(endOf('Log.'));
+  const text = ' See [[Map]] and [[Route]]. ';
+  pasteText(editor, text);
+  settle(server);
+  editor.view.dispatch(editor.state.tr.insertText('A'));
+  agentEdit(server, 'Afternoon', 'Evening');
+  settle(server);
+  editor.view.dispatch(editor.state.tr.insertText('ll set.'));
+  settle(server);
+  sent();
+  expect(await reopen()).toBe(`Log.${text}All set.\n\nEvening.\n`);
 });

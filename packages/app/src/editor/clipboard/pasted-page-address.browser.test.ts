@@ -83,6 +83,25 @@ function windowOfSomebodyElse(theirs: Y.Doc) {
   return { editor, select, selected };
 }
 
+test.each(['See [[Plan]]. ', 'Take $x^2$. '])(
+  'pasting %s into a line leaves what somebody else has selected further along in it',
+  async (words) => {
+    const mine = sharedPage();
+    const theirs = sharedPage();
+    const { editor, paste } = await pageWith('Met Bo today.', linkToListedPage, mine);
+    bringUpToDate(theirs, mine);
+    const other = windowOfSomebodyElse(theirs);
+    other.select('today');
+
+    editor.commands.setTextSelection(1);
+    paste(words);
+    bringUpToDate(theirs, mine);
+
+    expect(other.editor.getText()).not.toBe('Met Bo today.');
+    expect(other.selected()).toBe('today');
+  },
+);
+
 describe('the address of a page of this brain, pasted into another page', () => {
   test.each([
     { path: 'Friday.md', heading: undefined, link: '[Friday](../Friday.md)' },

@@ -106,10 +106,14 @@ describe('a paste into an empty paragraph', () => {
   });
 
   test.each([
+    'x[1]%%2, y[2]%%2',
+    'set X=%%NAME%%',
+    'echo "\\$HOME and \\$PATH"',
+    "grep -E '^foo$|^bar$' log",
     'copy C:\\reports\\_final\\*.csv \\\\server\\share\\[paid]\\(new)\\',
     "grep -E '\\[paid\\]' invoices.txt",
     "grep '[0-9]\\{3\\}' invoices.txt",
-  ])('keeps backslashes on paste, reopen and copy: %s', (text) => {
+  ])('keeps literal signs on paste, reopen and copy: %s', (text) => {
     const editor = editorWith('');
     expect(paste(editor, { 'text/plain': text })).toBe(true);
     const copy = createClipboardTextSerializer({ mdManager });
@@ -122,6 +126,8 @@ describe('a paste into an empty paragraph', () => {
 
   test.each([
     'Tickets cost between $5 and $10.',
+    '%%Draft%%\n\n%%First half\n\nsecond half%%\n\nNext update.',
+    '%%First half\n\nsecond half%%\n\nText <!-- Draft --> here.',
     'a == b',
     'see [[Page name]] today',
     '$\\pi r^2$',
@@ -164,7 +170,20 @@ describe('a paste into an empty paragraph', () => {
     'tee $LOG_DIR/$(date +%F)',
     'cp $A_DIR/$FILE .',
     'curl $BASE_URL$ENDPOINT',
+    'echo $_A$HOME',
+    'cp $_x_dir/$FILE .',
+    'cp $_3d_dir/$FILE .',
+    'printf "$USER\\n$HOME"',
     'if (a==b && c==d) return x;',
+    'Tickets are 10$, 20$ and 30$.',
+    'Price (US$) and price (CA$)',
+    'check() {\n  if [[ -f "$1" ]]; then\n    echo yes\n  fi\n}',
+    'const page = {\n  title: "Plan",\n  link: "[[Roster]]",\n};',
+    '    if (x==1 && y==2) return x;',
+    '    for %%f in (*.txt) do echo %%f',
+    'if ($a==$b && $c==$d)',
+    'echo "$1$(date)"',
+    `echo \${A}\${B}`,
     'if (x==.5 && n==.7) return x;',
     'if x=="a" or y=="b":',
     'echo "$i$j" > "$1$EXT"',
@@ -349,12 +368,44 @@ describe('a paste into an empty paragraph', () => {
     expect(blocksOf(editor)).toEqual(readAsMarkdown(markdown));
   });
 
+  test.each([
+    ['H$_2$O costs 10$, 20$ and 30$.', 'H$_2$O costs 10\\$, 20\\$ and 30$.'],
+    ['交通費は5$、昼食は10$。 $x^2$', '交通費は5\\$、昼食は10\\$。 $x^2$'],
+    ['Tickets cost 10$, 20$. The area is $x^2$.', 'Tickets cost 10\\$, 20\\$. The area is $x^2$.'],
+  ])('a price leaves the formula beside it intact: %s', (text, markdown) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': text });
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(markdown));
+    expect(readAsMarkdown(savedMarkdown(editor))).toEqual(readAsMarkdown(markdown));
+  });
+
+  test.each([
+    'keep [[this]] as typed',
+    'Tickets are $5. See [[_Index]] ($10 total).',
+    'Where we meet: ![[map.png]]',
+    'H$_2$O and CO$_2$ and 10$^{-7}$ m$^2$',
+    'Let $|0\\rangle$ and $a_i$ be fixed.',
+    'Solve 2$x$ + 3 = 7.',
+    'Evaluate 2$-x$ at x = 3.',
+    'Read ==A && B== and $x^2$.',
+    'Read ==A && B==.',
+    'Read “==A && B==” or C.',
+    '90$^\\circ$C',
+    '5$\\mu$m',
+    'The value$\\alpha$',
+    'Read ==today== and $x^2$.',
+    'https://example.org?q=100%%20good',
+  ])('has the same content immediately as on opening the Markdown: %s', (text) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(text));
+  });
+
   test.each<[string, Clipboard, string]>([
-    [
-      'prose with no Markdown signal keeps its characters',
-      { 'text/plain': 'keep [[this]] as typed' },
-      'keep [[this]] as typed',
-    ],
     ['a bare domain is not linked', { 'text/plain': 'example.com' }, 'example.com'],
     [
       'an address inside prose is not linked',
@@ -394,6 +445,35 @@ const codeFromVsCode = (lines: readonly string[]) =>
     .join('')}</div>`;
 
 describe('hidden notes in pasted words', () => {
+  test('a note pasted into inline code keeps the sentence in one line of code', () => {
+    const editor = editorWith('Run `one step two` now');
+    selectText(editor, 'step');
+    const text = '%%\nlater\n%%';
+
+    paste(editor, { 'text/plain': text });
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(`Run \`one ${text} two\` now`));
+  });
+
+  test('a blank line in copied code keeps both paragraphs in code', () => {
+    const editor = editorWith('Run `one step two` now');
+    selectText(editor, 'step');
+
+    paste(editor, { 'text/plain': '%%\nfirst\n\nsecond\n%%' });
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown('Run `one %%\nfirst`\n\n`second\n%% two` now'));
+  });
+
+  test('typing after a note that ends with a list starts outside the note', () => {
+    const editor = editorWith('');
+    const note = '%%\n- apples\n%%';
+
+    paste(editor, { 'text/plain': note });
+    editor.view.dispatch(editor.state.tr.insertText('Next'));
+
+    expect(savedMarkdown(editor)).toBe(`${note}\n\nNext\n`);
+  });
+
   const wordsShown = ({ state }: Editor) => {
     const words: string[] = [];
     state.doc.descendants(({ type, text, marks }) => {
@@ -405,22 +485,31 @@ describe('hidden notes in pasted words', () => {
   };
 
   test.each([
+    ['Ask %% replace %s tomorrow %% first.', 'Ask  first.'],
+    ['Use A %% replace %s %% first.', 'Use A  first.'],
+    ['Ask A %% verify x == y %% first.', 'Ask A  first.'],
+    ['Ask %% total > 5 %% total < 9 first.', 'Ask  total < 9 first.'],
     ['Ask Bo %%not yet%% today.', 'Ask Bo  today.'],
     ['Ask Bo <!-- not yet --> today.', 'Ask Bo  today.'],
     ['Ask Bo (%%not yet%%).', 'Ask Bo ().'],
+    ['Ask Bo.%%not yet%% Then Ana.', 'Ask Bo. Then Ana.'],
+    ['Ask (Bo)%%not yet%%, then Ana.', 'Ask (Bo), then Ana.'],
+    ['See [[Plan]]%%not yet%% today.', 'See  today.'],
     ['送る%%メモ%%。', '送る。'],
     ['Up 20%%, down 10%% %%or not%%.', 'Up 20%%, down 10%% .'],
     ['const hint = `%%a%%`; %%not yet%% done', 'const hint = `%%a%%`;  done'],
+    ['Up 20 %%\n\n%%not yet%% Later.', 'Up 20 %% Later.'],
     ['%%\nnot yet\n%%', ''],
     ['%%\nnot yet\n\nnor later\n%%\n\nFor all.', 'For all.'],
     ['<!--\nnot yet\n\nnor later\n-->\n\nFor all.', 'For all.'],
     ['%%not yet%% Run cp "$SRC" "$DST" now.', ' Run cp "$SRC" "$DST" now.'],
     ['%%\nRun cp "$SRC" "$DST"\n\nnow.\n%%\n\nFor all.', 'For all.'],
-  ])('stay hidden once the page reopens: %s', (text, shown) => {
+  ])('stay hidden on paste and when the page reopens: %s', (text, shown) => {
     const editor = editorWith('');
 
     paste(editor, { 'text/plain': text });
 
+    expect(wordsShown(editor)).toBe(shown);
     expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe(shown);
   });
 
@@ -446,7 +535,9 @@ describe('hidden notes in pasted words', () => {
   });
 
   test.each([
+    '%%\n- apples\n%%',
     '%%\nnot yet\nnor later\n%%\n',
+    '%%\nnot yet\n%%\n\n',
     '%%\nnot yet\n\nnor later\n%%',
     '%%\n\nnot yet\n\nnor later\n\n%%',
     '<!--\n\nnot yet\n\nnor later\n\n-->',
@@ -457,7 +548,27 @@ describe('hidden notes in pasted words', () => {
     paste(editor, { 'text/plain': note });
     editor.view.dispatch(editor.state.tr.insertText('Also. '));
 
+    expect(editor.state.doc.firstChild?.textContent).toBe('For all.Also. And for Bo.');
+    expect(savedMarkdown(editor)).toContain(note.trim());
     expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe('For all.Also. And for Bo.');
+  });
+
+  test('a note with words below it gets lines of its own in front of a word', () => {
+    const editor = editorWith('For all.And for Bo.');
+    editor.commands.setTextSelection('For all.'.length + 1);
+
+    paste(editor, { 'text/plain': '%%\nnot yet\n%%\nAlso. ' });
+
+    expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe('For all.Also. And for Bo.');
+  });
+
+  test('a note pasted over one line of a paragraph stays between the others', () => {
+    const editor = editorWith('For all.\nhere\nAnd for Bo.');
+    selectText(editor, 'here');
+
+    paste(editor, { 'text/plain': '%%\nnot yet\n%%' });
+
+    expect(savedMarkdown(editor)).toMatch(/For all\.\s+%%\nnot yet\n%%\s+And for Bo\./);
   });
 });
 
@@ -501,6 +612,7 @@ describe('double brackets in pasted words', () => {
 
   test.each([
     'Where we meet: ![[map.png]]',
+    'Ask %%![[Plan]]%% today.',
     'See [[_Index]] and [[Plans/_index|_Plans_]].',
     'Read [[team_notes]] for $x^2$',
     'See [[Roster\\|people]] there',
@@ -512,6 +624,106 @@ describe('double brackets in pasted words', () => {
     paste(editor, { 'text/plain': words });
 
     expect(savedMarkdown(editor)).toBe(`${words}\n`);
+  });
+
+  test.each([
+    ['**before here after**', '[[Plan]]', '**before [[Plan]] after**'],
+    ['before here after', '![[map.png]]', 'before ![[map.png]] after'],
+    ['==before here after==', '==new==', '==before new after=='],
+    [
+      '[before here after](https://a.example)',
+      '![[notes.foo|File]]',
+      '[before ](https://a.example)![[notes.foo|File]][ after](https://a.example)',
+    ],
+  ])('keeps the words around the paste in %s', (page, text, saved) => {
+    const editor = editorWith(page);
+    selectText(editor, 'here');
+
+    paste(editor, { 'text/plain': text });
+
+    expect(savedMarkdown(editor)).toBe(`${saved}\n`);
+  });
+
+  test('typing after a pasted highlight stays outside it', () => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': 'Read ==today==' });
+    editor.view.dispatch(editor.state.tr.insertText(' and more'));
+
+    expect(savedMarkdown(editor)).toBe('Read ==today== and more\n');
+  });
+
+  test('words typed after a note that was pasted right in front of another one stay outside both', () => {
+    const editor = editorWith('Read %%Ask Bo%%');
+    editor.commands.setTextSelection('Read '.length + 1);
+
+    paste(editor, { 'text/plain': '%%not yet%%' });
+    editor.view.dispatch(editor.state.tr.setStoredMarks(null));
+    editor.view.dispatch(editor.state.tr.insertText('Later.'));
+
+    expect(savedMarkdown(editor)).toBe('Read %%not yet%%Later.%%Ask Bo%%\n');
+  });
+
+  test('typing goes on behind the indent that a pasted text ends with', () => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': 'if ready:\n    ' });
+    editor.view.dispatch(editor.state.tr.insertText('pass'));
+
+    expect(editor.state.doc.textContent).toBe('if ready:\n    pass');
+  });
+
+  test('a price leaves the Markdown beside it as the letters that were pasted', () => {
+    const editor = editorWith('');
+    const words = 'See ![chart](chart.png) for $5';
+
+    drop(editor, { 'text/plain': words }, { shiftKey: true });
+
+    expect(editor.state.doc.textContent).toBe(words);
+  });
+
+  test('keeps the first letters of a paste beside words', () => {
+    const editor = editorWith('One');
+
+    paste(editor, { 'text/plain': 'br> [[Map]]' });
+
+    expect(editorWith(savedMarkdown(editor)).state.doc.textContent).toBe('Onebr> ');
+  });
+
+  test('text dropped with Shift held shows its links and formulas at once', () => {
+    const editor = editorWith('');
+
+    drop(editor, { 'text/plain': 'See [[Plan]] and $x^2$.' }, { shiftKey: true });
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown('See [[Plan]] and $x^2$.'));
+  });
+
+  test('pasting comparisons over highlighted text keeps the operators', () => {
+    const editor = editorWith('See ==before here after== below.');
+    selectText(editor, 'here');
+    const code = '    if (π==1 && θ==2) return x;';
+
+    paste(editor, { 'text/plain': code });
+
+    expect(editorWith(savedMarkdown(editor)).state.doc.textContent).toContain(code);
+  });
+
+  test('keeps a copied line ending between the paste and the next word', () => {
+    const editor = editorWith('Two lines');
+    editor.commands.setTextSelection(5);
+
+    paste(editor, { 'text/plain': '[[Map]]\n' });
+
+    expect(editor.state.doc.firstChild?.lastChild?.text).toBe('\nlines');
+  });
+
+  test('typing after a pasted picture leaves the picture in place', () => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': '![[map.png]]' });
+    editor.view.dispatch(editor.state.tr.insertText('Below'));
+
+    expect(savedMarkdown(editor)).toBe('![[map.png]]\n\nBelow\n');
   });
 
   test('a copied heading link over marked code stays code', () => {
@@ -540,12 +752,14 @@ describe('double brackets in pasted words', () => {
     'sheet.setValues([["#done", 1]])',
     'def grid(n):\n    rows = [[0]]\n    return rows',
     '[["#done"]]',
-  ])('code shows as it was copied, and the file gets no backslash in its brackets: %s', (code) => {
+  ])('double brackets in code read as they do on reopening, without extra escapes: %s', (code) => {
     const editor = editorWith('');
 
     paste(editor, { 'text/plain': code });
 
-    expectPlainParagraph(editor, code);
+    const codeInFile = savedMarkdown(editor).replaceAll('\\$', '$').replaceAll('&#x20;', ' ');
+    expect(codeInFile).toBe(`${code}\n`);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(savedMarkdown(editor)));
     expect(savedMarkdown(editor)).not.toContain('\\[');
   });
 });

@@ -1423,8 +1423,9 @@ describe('the end of a link is closed', () => {
     const { editor } = openPage(`[\`guide\`](${GUIDE})`);
 
     await enter(editor, ' x');
+    await type(' y');
 
-    expect(saved(editor)).toBe(`[\`guide\`](${GUIDE}) x\n`);
+    expect(saved(editor)).toBe(`[\`guide\`](${GUIDE}) x y\n`);
   });
 
   test('inline code switched on again behind a link in inline code, or typed on there, stays code', async () => {
