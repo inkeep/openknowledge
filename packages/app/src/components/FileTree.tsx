@@ -96,7 +96,11 @@ import { createFileTreeStyle, FILE_TREE_DENSITY_OPTIONS } from '@/components/fil
 import { applyExtensionBadges } from '@/components/file-tree-extension-badge';
 import { watchFolderPrefetchIntent } from '@/components/file-tree-folder-loading';
 import { type HeldTreeRow, heldTreeRows } from '@/components/file-tree-held-rows';
-import { hasLeftMessage, holdsAnything } from '@/components/file-tree-holds-anything';
+import {
+  hasLeftMessage,
+  holdsAnything,
+  standsAtItsPath,
+} from '@/components/file-tree-holds-anything';
 import {
   AGENT_DECORATION_ICON_ID,
   BROKEN_LINK_DECORATION_ICON_ID,
@@ -5035,7 +5039,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     requestScope: BrainRequestScope,
     targets: readonly FileTreeDeleteTarget[],
     { permanent }: DeleteOptions,
-    { inBackground = false }: { readonly inBackground?: boolean } = {},
+    {
+      inBackground = false,
+      forHistory = false,
+    }: { readonly inBackground?: boolean; readonly forHistory?: boolean } = {},
   ): Promise<ServerDeletion> {
     const deletedPaths: string[] = [];
     const discardedDraftPaths: string[] = [];
@@ -5087,7 +5094,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         }
       }
       const listed = documentsBeforeRemovalsRef.current;
-      if (isListedElsewhere(target, listed))
+      const { path, identity } = target;
+      const hasLeft =
+        isListedElsewhere(target, listed) ||
+        (forHistory &&
+          !(await standsAtItsPath({ kind, path, id: identity?.id }, { scope: requestScope })));
+      if (hasLeft)
         return { kind: 'refused', target, message: hasLeftMessage(kind), unconfirmed: false };
       const sent = await sendFileDelete(
         {
@@ -5319,10 +5331,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   });
 
   const showsSomethingIn = ({ kind, path }: TreeItem) => {
-    if (kind === 'folder')
+    if (kind === 'folder') {
+      const treePath = `${path}/`;
+      const showsItsRows =
+        asDirectoryHandle(model.getItem(treePath))?.isExpanded() === true &&
+        !loadingDirectories.has(treePath);
       return documentsRef.current.some((entry) =>
-        treeDirectoryPathToFolderPath(fileEntryToTreePath(entry)).startsWith(`${path}/`),
+        isFolderEntry(entry) && entry.path === path
+          ? entry.hasChildren === true && !showsItsRows
+          : fileEntryToTreePath(entry).startsWith(treePath),
       );
+    }
     const opened = providerPool?.peek(path)?.provider.document;
     return (
       (opened !== undefined && !isBlankPage(opened)) ||
@@ -5362,7 +5381,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const { brainLeft, unconfirmed, trashed, failure } = await releaseWhenSettled(
       claim,
       (claim.waitsFor ?? Promise.resolve()).then(() =>
-        deleteTargetsOnServer(requestScope, targets, { permanent: false }),
+        deleteTargetsOnServer(requestScope, targets, { permanent: false }, { forHistory: true }),
       ),
     );
     if (brainLeft && failure === null) return { trashed, failure: null, unconfirmed };
@@ -5373,6 +5392,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
     return {
       trashed,
+      notSent: failure.kind === 'thrown',
       failure:
         failure.kind === 'refused'
           ? messageText(failure.message)

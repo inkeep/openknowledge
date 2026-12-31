@@ -1074,7 +1074,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     endpoint.answerCloud('brains.folders.lookup', async () => {
       readArrived.resolve();
       await readAnswer.promise;
-      return Response.json({ ...fixtureFileItem('folder', 'notes'), hasChildren: false });
+      return Response.json({ ...fixtureFileItem('folder', 'notes'), hasChildren: true });
     });
     endpoint.answerCloud('brains.uploads.create', () => new Response(null, { status: 503 }));
     let deletes = 0;
@@ -1108,6 +1108,12 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
       }),
     );
     readAnswer.resolve();
+    const confirm = await screen.findByRole(
+      'button',
+      { name: 'Confirm the question' },
+      { timeout: server.config.testTimeout / 3 },
+    );
+    act(() => confirm.click());
     await waitFor(() => expect(deletes).toBe(1));
     expect(windowUploadRequests()).toEqual([]);
   });

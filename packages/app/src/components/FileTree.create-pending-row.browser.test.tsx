@@ -621,28 +621,55 @@ test.each([
   },
 );
 
-test('Undo asks before it takes back a new folder that Files shows a page in, whatever the server answered before', async () => {
-  const reading = answerAsOfTheFirstRequest('/folders/lookup');
-  const { files } = await openPaneWindow({
-    documents: ['source.md'],
-    trashRetentionDays: 30,
-    answerRequest: reading.answerRequest,
-  });
+test.each(['open', 'closed'])(
+  'Undo asks before it takes back a new %s folder that Files shows a page in, whatever the server answered before',
+  async (folder) => {
+    const reading = answerAsOfTheFirstRequest('/folders/lookup');
+    const { files } = await openPaneWindow({
+      documents: ['source.md'],
+      trashRetentionDays: 30,
+      answerRequest: reading.answerRequest,
+    });
+    await toolbar('New folder').click();
+    await nameField('New Folder').fill('Plans');
+    await userEvent.keyboard('{Enter}');
+    await eventually(() => files.idAt('Plans')).toBeDefined();
+    void undoOrRedoFileOp('undo');
+    await reading.asked;
+    files.add(documentItem('Plans/Route.md'));
+    await addFromOutside(files, 'marker.md');
+    if (folder === 'open') {
+      await row('Plans').click();
+      await expect.element(row('Route.md')).toBeVisible();
+    }
+
+    reading.release();
+
+    await answerTrashQuestion('Plans/', 'Cancel');
+    expect(files.listed()).toHaveLength(4);
+  },
+);
+
+test('Undo takes back a new folder without a question once it has taken back the only page in it', async () => {
+  const { files } = await openPaneWindow({ documents: ['source.md'], trashRetentionDays: 30 });
   await toolbar('New folder').click();
   await nameField('New Folder').fill('Plans');
   await userEvent.keyboard('{Enter}');
   await eventually(() => files.idAt('Plans')).toBeDefined();
-  void undoOrRedoFileOp('undo');
-  await reading.asked;
-  files.add(documentItem('Plans/Route.md'));
-  emitDocumentsChanged(['files']);
-  await row('Plans').click();
+  await chooseFromRowMenu('Plans', 'New file');
+  await nameField('Untitled.md').fill('Route');
+  await userEvent.keyboard('{Enter}');
   await expect.element(row('Route.md')).toBeVisible();
+  await eventually(() => files.idAt('Plans/Route.md')).toBeDefined();
+  emitDocumentsChanged(['files'], { dirs: ['Plans'] });
+  await undoOrRedoFileOp('undo');
+  await expect.element(row('Route.md')).not.toBeInTheDocument();
 
-  reading.release();
+  void undoOrRedoFileOp('undo');
 
-  await answerTrashQuestion('Plans/', 'Cancel');
-  expect(files.listed()).toHaveLength(3);
+  const question = trashQuestion('Plans/');
+  await eventually(() => question.query() !== null || files.idAt('Plans') === undefined).toBe(true);
+  expect(question.query()).toBeNull();
 });
 
 test('Undo asks before it takes back a new page that holds text, and Cancel leaves the page and the Undo', async () => {

@@ -1,7 +1,7 @@
 import { publicApiNotFoundResource } from '@inkeep/openknowledge-core/public-api';
 import { t } from '@lingui/core/macro';
 import { refusalOf } from '@/lib/brain-call-failure';
-import { type FileCall, readItemAt } from '@/lib/brain-files';
+import { type FileCall, itemIdAt, readItemAt } from '@/lib/brain-files';
 import type { TreeItem } from '@/lib/content-trash';
 
 const HAS_LEFT: Record<TreeItem['kind'], () => string> = {
@@ -14,6 +14,27 @@ export function hasLeftMessage(kind: TreeItem['kind']): string {
   return HAS_LEFT[kind]();
 }
 
+function saysItemIsMissing(error: unknown): boolean {
+  const refusal = refusalOf(error);
+  return (
+    publicApiNotFoundResource(error) === 'document' ||
+    (refusal?.status === 404 && refusal.data.resource === 'folder')
+  );
+}
+
+export async function standsAtItsPath(
+  { kind, path, id }: TreeItem,
+  call: FileCall,
+): Promise<boolean> {
+  if (id === undefined) return true;
+  try {
+    return (await itemIdAt(kind, path, call)) === id;
+  } catch (error) {
+    if (saysItemIsMissing(error)) return false;
+    throw error;
+  }
+}
+
 export async function holdsAnything(
   { kind, path, id }: TreeItem,
   call: FileCall,
@@ -24,13 +45,8 @@ export async function holdsAnything(
     if (id !== undefined && found.id !== id) throw new Error(hasLeftMessage(kind));
     return !found.isEmpty;
   } catch (error) {
-    const refusal = refusalOf(error);
-    if (refusal?.status === 413) return true;
-    if (
-      publicApiNotFoundResource(error) === 'document' ||
-      (refusal?.status === 404 && refusal.data.resource === 'folder')
-    )
-      throw new Error(hasLeftMessage(kind), { cause: error });
+    if (refusalOf(error)?.status === 413) return true;
+    if (saysItemIsMissing(error)) throw new Error(hasLeftMessage(kind), { cause: error });
     throw error;
   }
 }

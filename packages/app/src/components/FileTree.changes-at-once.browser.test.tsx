@@ -6,6 +6,7 @@ import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cac
 import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
 import { setBrowserBrainEntryAccess, VIEW_ONLY_ACCESS } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
+import { undoOrRedoFileOp } from '@/lib/content-trash';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import {
@@ -34,6 +35,7 @@ import {
   inTurn,
   lost,
   menuItem,
+  moveFromOutside,
   nameField,
   nameInTheTabMenu,
   openFilesWindow,
@@ -54,6 +56,7 @@ import {
   focusRow,
   selectedRowNames,
 } from './file-tree-window.test-helper';
+import { openPaneWindow } from './pane-window.test-helper';
 import { shownNoticeCards } from './ui/base-toast.test-helper';
 
 const CHECK_FILES = 'Could not confirm the change. Check Files before trying again.';
@@ -914,6 +917,199 @@ test('Undo of two copies keeps the one that gets another name while the first is
 
   const refusal = "Couldn't undo the change to 2 items: This page is no longer at this path.";
   await expect.element(notice(refusal)).toBeVisible();
+  expect(paths()).toContain('keep.md');
+  expect(sentPaths('delete')).toEqual([first]);
+});
+
+test.each([
+  { kind: 'document', name: 'source.md', refusal: 'This page is no longer at this path.' },
+  { kind: 'asset', name: 'photo.png', refusal: 'This file was moved or deleted' },
+] as const)(
+  'Redo leaves a trashed $kind that Undo has brought back where somebody has put it since, in a closed folder',
+  async ({ kind, name, refusal }) => {
+    const { files, paths, sentPaths } = await openFilesWindow({
+      items: [assetItem('photo.png'), folderItem('Archive')],
+      trashRetentionDays: 30,
+    });
+    await chooseFromRowMenu(name, 'Move to Trash');
+    await answerTrashQuestion(name);
+    await expect.element(row(name)).not.toBeInTheDocument();
+    await undoOrRedoFileOp('undo');
+    await expect.element(row(name)).toBeVisible();
+    moveFromOutside(files, kind, name, `Archive/${name}`);
+    await expect.element(row(name)).not.toBeInTheDocument();
+
+    const redone = undoOrRedoFileOp('redo');
+    if (kind === 'asset') await answerTrashQuestion(name);
+    await redone;
+
+    await expect.element(notice(`Couldn't redo the change to ${name}: ${refusal}`)).toBeVisible();
+    expect(paths()).toContain(`Archive/${name}`);
+    expect(sentPaths('delete')).toEqual([name]);
+  },
+);
+
+test('Undo leaves a copy that somebody puts into a closed folder while the question is open', async () => {
+  const { files, paths, sentPaths } = await openFilesWindow({
+    items: [folderItem('Archive')],
+    trashRetentionDays: 30,
+  });
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source copy.md')).toBeVisible();
+  const undone = undoOrRedoFileOp('undo');
+  await expect.element(trashQuestion('source copy.md')).toBeVisible();
+  moveFromOutside(files, 'document', 'source copy.md', 'Archive/kept.md');
+  await eventually(() => treeRoot()?.querySelector('[data-item-path="source copy.md"]')).toBeNull();
+
+  await answerTrashQuestion('source copy.md');
+  await undone;
+
+  const refusal =
+    "Couldn't undo the change to source copy.md: This page is no longer at this path.";
+  await expect.element(notice(refusal)).toBeVisible();
+  expect(paths()).toContain('Archive/kept.md');
+  expect(sentPaths('delete')).toEqual([]);
+  expect(await undoOrRedoFileOp('undo')).toBe(false);
+});
+
+test('Undo leaves the page that somebody puts at the old name of a copy while the question is open', async () => {
+  const { files, paths, sentPaths } = await openFilesWindow({
+    items: [folderItem('Archive')],
+    trashRetentionDays: 30,
+  });
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source copy.md')).toBeVisible();
+  const undone = undoOrRedoFileOp('undo');
+  await expect.element(trashQuestion('source copy.md')).toBeVisible();
+  moveFromOutside(files, 'document', 'source copy.md', 'Archive/kept.md');
+  files.add(documentItem('source copy.md'));
+  await renameFromOutside(files, 'document', 'other.md', 'marker.md');
+
+  await answerTrashQuestion('source copy.md');
+  await undone;
+
+  const refusal =
+    "Couldn't undo the change to source copy.md: This page is no longer at this path.";
+  await expect.element(notice(refusal)).toBeVisible();
+  expect(paths()).toEqual(expect.arrayContaining(['source copy.md', 'Archive/kept.md']));
+  expect(sentPaths('delete')).toEqual([]);
+});
+
+test.each([
+  { kind: 'document', name: 'plan.md', refusal: 'This page is no longer at this path.' },
+  { kind: 'asset', name: 'photo.png', refusal: 'This file was moved or deleted' },
+] as const)(
+  'Redo leaves a trashed $kind that Undo has brought back into a folder folded since, once somebody has moved it',
+  async ({ kind, name, refusal }) => {
+    const { files, paths, sentPaths } = await openFilesWindow({
+      items: [assetItem('notes/photo.png'), documentItem('notes/plan.md'), folderItem('Archive')],
+      trashRetentionDays: 30,
+    });
+    await row('notes').click();
+    await chooseFromRowMenu(name, 'Move to Trash');
+    await answerTrashQuestion(name);
+    await expect.element(row(name)).not.toBeInTheDocument();
+    await undoOrRedoFileOp('undo');
+    await expect.element(row(name)).toBeVisible();
+    await row('notes').click();
+    await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'false');
+    const redone = undoOrRedoFileOp('redo');
+    await expect.element(trashQuestion(name)).toBeVisible();
+    moveFromOutside(files, kind, `notes/${name}`, `Archive/${name}`);
+    await renameFromOutside(files, 'document', 'other.md', 'marker.md');
+
+    await answerTrashQuestion(name);
+    await redone;
+
+    await expect.element(notice(`Couldn't redo the change to ${name}: ${refusal}`)).toBeVisible();
+    expect(paths()).toContain(`Archive/${name}`);
+    expect(sentPaths('delete')).toEqual([`notes/${name}`]);
+  },
+);
+
+test('Undo leaves a copy that Files shows in another folder, also when a link leads there from its old place', async () => {
+  let linked = false;
+  const { files } = await openPaneWindow({
+    documents: ['source.md', 'Guides/plan.md'],
+    trashRetentionDays: 30,
+    answerRequest: (url, init, files) => {
+      const isLink =
+        linked &&
+        /\/documents\/(?:lookup|content)$/.test(url.pathname) &&
+        url.searchParams.get('path') === 'Guides/plan copy.md';
+      if (!isLink) return undefined;
+      const target = new URL(url);
+      target.searchParams.set('path', 'Archive/plan copy.md');
+      return files.answer(target, init);
+    },
+  });
+  await row('Guides').click();
+  await chooseFromRowMenu('plan.md', 'Duplicate');
+  await expect.element(row('plan copy.md')).toBeVisible();
+  const id = files.idAt('Guides/plan copy.md');
+  expect(id).toBeDefined();
+  await renameFromOutside(files, 'folder', 'Guides', 'Archive');
+  await expect.element(row('Guides')).not.toBeInTheDocument();
+  linked = true;
+  await row('Archive').click();
+  await expect.element(row('plan copy.md')).toBeVisible();
+
+  const undone = undoOrRedoFileOp('undo');
+  await answerTrashQuestion('plan copy.md');
+  await undone;
+
+  const refusal = "Couldn't undo the change to plan copy.md: This page is no longer at this path.";
+  await expect.element(notice(refusal)).toBeVisible();
+  expect(files.idAt('Archive/plan copy.md')).toBe(id);
+});
+
+test('Undo stays available when the connection is lost right after the answer', async () => {
+  let connected = true;
+  const { files } = await openPaneWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+    answerRequest: (url) => {
+      if (connected || !url.pathname.endsWith('/documents/lookup')) return undefined;
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  await chooseFromRowMenu('source.md', 'Duplicate');
+  await expect.element(row('source copy.md')).toBeVisible();
+  const undone = undoOrRedoFileOp('undo');
+  await expect.element(trashQuestion('source copy.md')).toBeVisible();
+  connected = false;
+  await answerTrashQuestion('source copy.md');
+  await undone;
+  await expect
+    .element(page.getByText(/^Couldn't undo the change to source copy\.md: /).first())
+    .toBeVisible();
+  expect(files.idAt('source copy.md')).toBeDefined();
+
+  connected = true;
+  const undoneAgain = undoOrRedoFileOp('undo');
+  await answerTrashQuestion('source copy.md');
+  await undoneAgain;
+
+  expect(files.idAt('source copy.md')).toBeUndefined();
+});
+
+test('Move to Trash of two pages keeps the one that gets another name while the first is on its way', async () => {
+  const removing = held();
+  const { files, paths, sentPaths } = await openFilesWindow({
+    trashRetentionDays: 30,
+    changes: { delete: removing.answer },
+  });
+  await markTwoPages();
+  await chooseFromRowMenu('source.md', 'Move 2 items to the Trash');
+  await answerTrashQuestion('selected items');
+  await expect.poll(() => sentPaths('delete')).toHaveLength(1);
+  const [first] = sentPaths('delete');
+  const second = first === 'source.md' ? 'other.md' : 'source.md';
+  await renameFromOutside(files, 'document', second, 'keep.md');
+
+  removing.release();
+
+  await expect.element(notice('This page is no longer at this path.')).toBeVisible();
   expect(paths()).toContain('keep.md');
   expect(sentPaths('delete')).toEqual([first]);
 });

@@ -1,6 +1,6 @@
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { holdsAnything } from '@/components/file-tree-holds-anything';
+import { holdsAnything, standsAtItsPath } from '@/components/file-tree-holds-anything';
 import { serverActionRefusal } from '@/test-utils/brain-action-refusal.test-helper';
 import {
   brainApiRoute,
@@ -337,6 +337,36 @@ describe('what stands at a path', () => {
 
     await expect(holdsAnything(BY_ID.file, {})).rejects.toThrow(given.says);
   });
+});
+
+describe('whether an item still stands at its path', () => {
+  const missing = (resource: string) => () =>
+    publicApiError(404, 'NOT_FOUND', 'Refused', { resource });
+
+  it.each([
+    { item: BY_ID.file, there: () => Response.json(PLAN), gone: missing('document') },
+    { item: BY_ID.folder, there: () => Response.json(NOTES), gone: missing('folder') },
+    { item: BY_ID.asset, there: () => filePageAnswer([PHOTO]), gone: () => filePageAnswer([]) },
+    { item: BY_ID.asset, there: () => filePageAnswer([PHOTO]), gone: missing('folder') },
+  ])('is asked of the server for a $item.kind', async ({ item, there, gone }) => {
+    serve(there);
+    expect(await standsAtItsPath(item, {})).toBe(true);
+    expect(await standsAtItsPath({ ...item, id: 'another' }, {})).toBe(false);
+    serve(gone);
+    expect(await standsAtItsPath(item, {})).toBe(false);
+  });
+
+  it.each([BY_ID.file, BY_ID.folder, BY_ID.asset])(
+    'is not answered for a $kind when the brain is missing or no answer comes',
+    async (item) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      serve(missing('brain'));
+      await expect(standsAtItsPath(item, {})).rejects.toThrow('Refused');
+      serve(() => Promise.reject(new TypeError('Failed to fetch')));
+      const lost = await thrownBy(standsAtItsPath(item, {}));
+      expect(thrownWriteMayHaveApplied(lost)).toBe(false);
+    },
+  );
 });
 
 describe('an item known only by its path', () => {

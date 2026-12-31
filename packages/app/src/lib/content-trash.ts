@@ -93,6 +93,7 @@ export interface FileOpPerformer {
     readonly trashed: readonly TrashedItem[];
     readonly failure: string | null;
     readonly unconfirmed?: boolean;
+    readonly notSent?: boolean;
   }>;
 }
 
@@ -770,10 +771,17 @@ function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
     if (answer !== 'nothing-to-ask') questionsAsked += 1;
     if (answer === 'declined' || scope.signal.aborted)
       return { step: null, filesMissing: false, unconfirmed: 0, kept: step };
-    const { trashed, failure, unconfirmed: trashUnconfirmed } = await actor.trash(place.items);
+    const {
+      trashed,
+      failure,
+      unconfirmed: trashUnconfirmed,
+      notSent,
+    } = await actor.trash(place.items);
     const unconfirmed = trashUnconfirmed ? 1 : 0;
     if (failure !== null)
       toast.show({ title: failureMessage(stepLabel(step), direction, failure), tone: 'error' });
+    if (trashed.length === 0 && notSent)
+      return { step: null, filesMissing: false, unconfirmed, kept: step };
     if (trashed.length === 0)
       return unconfirmed ? { step: null, filesMissing: false, unconfirmed } : null;
     const named =

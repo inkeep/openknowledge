@@ -246,6 +246,18 @@ async function locate(files: BrainFiles, item: FileItem): Promise<Located> {
   }
 }
 
+export async function itemIdAt(
+  kind: FileItemKind,
+  path: string,
+  call: FileCall,
+): Promise<string | undefined> {
+  const files = await brainFiles(call);
+  if (kind === 'asset')
+    return lookupNotSent(listedIdAt(files.api, files.brainId, kind, path, files.options));
+  const located = await locate(files, { kind, path });
+  return 'id' in located ? located.id : undefined;
+}
+
 export async function readItemAt(
   kind: 'file' | 'folder',
   path: string,

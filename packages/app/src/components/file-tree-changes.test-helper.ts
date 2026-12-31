@@ -117,10 +117,19 @@ export async function renameFromOutside(
   from: string,
   to: string,
 ): Promise<void> {
+  moveFromOutside(files, kind, from, to);
+  await inTree(`[data-item-path="${kind === 'folder' ? `${to}/` : to}"]`);
+}
+
+export function moveFromOutside(
+  files: BrainFilesStandIn,
+  kind: 'document' | 'folder' | 'asset',
+  from: string,
+  to: string,
+): void {
   const url = new URL(`/v1/brains/local/${kind}s/${files.idAt(from)}/move`, location.origin);
   files.answer(url, { method: 'POST', body: JSON.stringify({ path: to }) });
   emitDocumentsChanged(['files']);
-  await inTree(`[data-item-path="${kind === 'folder' ? `${to}/` : to}"]`);
 }
 
 export function row(name: string) {
