@@ -296,4 +296,23 @@ mod tests {
         assert_eq!(moved[0], emptied[0]);
         assert_ne!(moved[1], emptied[1]);
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn real_directory_flush_succeeds_for_tempdir_and_propagates_sync_error() {
+        use super::flush_folder_and_changed_ancestors;
+        use std::fs::File;
+
+        let root = tempfile::tempdir().unwrap();
+        flush_folder_and_changed_ancestors(root.path()).unwrap();
+
+        let proc_self = Path::new("/proc/self");
+        let direct = File::open(proc_self)
+            .expect("Linux runner must expose /proc/self")
+            .sync_all()
+            .expect_err("sync_all on /proc/self must fail on Linux");
+        let through_flush = flush_folder_and_changed_ancestors(proc_self)
+            .expect_err("flush_folder_and_changed_ancestors must propagate sync_all errors");
+        assert_eq!(through_flush.raw_os_error(), direct.raw_os_error());
+    }
 }

@@ -251,7 +251,14 @@ pub fn create_new_file(from: &Path, to: &Path) -> io::Result<bool> {
 
 #[cfg(not(windows))]
 fn os_path(path: &Path) -> io::Result<Cow<'_, Path>> {
-    Ok(Cow::Borrowed(path))
+    if path.is_absolute() {
+        Ok(Cow::Borrowed(path))
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Publication path must be absolute",
+        ))
+    }
 }
 
 #[cfg(windows)]
@@ -375,8 +382,9 @@ pub fn exchange_supported(_directory: &Path) -> io::Result<bool> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn exchange_files(from: &Path, to: &Path) -> io::Result<bool> {
-    let directory = same_directory(from, to)?;
-    for path in [from, to] {
+    let (from, to) = (os_path(from)?, os_path(to)?);
+    let directory = same_directory(&from, &to)?;
+    for path in [&from, &to] {
         if !std::fs::symlink_metadata(path)?.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -387,8 +395,8 @@ pub fn exchange_files(from: &Path, to: &Path) -> io::Result<bool> {
     if !exchange_supported(directory)? {
         return Ok(false);
     }
-    flush(from, false)?;
-    if let Err(error) = exchange_platform(&path_cstring(from)?, &path_cstring(to)?) {
+    flush(&from, false)?;
+    if let Err(error) = exchange_platform(&path_cstring(&from)?, &path_cstring(&to)?) {
         return if refuses_rename_flag(&error) {
             Ok(false)
         } else {
@@ -1003,6 +1011,62 @@ mod tests {
             os_path(Path::new(r"\notes\page.md")).unwrap().as_os_str(),
             os_path(&drive_root).unwrap().as_os_str()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_path_is_refused_before_any_file_changes() {
+        use super::{exchange_files, sync_file_and_parents};
+        use std::path::{Path, PathBuf};
+
+        type Operation = fn(&Path, &Path) -> std::io::Result<()>;
+        let operations: [(&str, bool, Operation); 5] = [
+            ("publish", false, |from, to| {
+                publish_file(from, to, false, false)
+            }),
+            ("create", false, |from, to| {
+                create_new_file(from, to).map(|_| ())
+            }),
+            ("replace", true, |from, to| {
+                replace_existing_file(from, to).map(|_| ())
+            }),
+            ("exchange", true, |from, to| {
+                exchange_files(from, to).map(|_| ())
+            }),
+            ("sync", false, |_, to| sync_file_and_parents(to, false)),
+        ];
+        let to_root: PathBuf = std::env::current_dir()
+            .unwrap()
+            .components()
+            .skip(1)
+            .map(|_| "..")
+            .collect();
+        for (name, occupied, operation) in operations {
+            let root = tempfile::tempdir().unwrap();
+            let relative = to_root.join(root.path().strip_prefix("/").unwrap());
+            fs::write(relative.join("stage"), "new").unwrap();
+            if occupied {
+                fs::write(relative.join("page.md"), "old").unwrap();
+            }
+
+            let refused = operation(&relative.join("stage"), &relative.join("page.md"));
+
+            assert_eq!(
+                refused.map_err(|error| error.kind()),
+                Err(std::io::ErrorKind::InvalidInput),
+                "{name}"
+            );
+            assert_eq!(
+                fs::read_to_string(root.path().join("stage")).unwrap(),
+                "new",
+                "{name}"
+            );
+            assert_eq!(
+                fs::read_to_string(root.path().join("page.md")).ok(),
+                occupied.then(|| "old".to_owned()),
+                "{name}"
+            );
+        }
     }
 }
 
