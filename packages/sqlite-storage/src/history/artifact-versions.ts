@@ -228,15 +228,22 @@ export function existingArtifactCaptures(
   input: {
     readonly brainId: string;
     readonly captureIds: readonly string[];
+    readonly maxBoundParameters: number;
   },
 ): Set<string> {
   if (input.captureIds.length === 0) return new Set();
-  const rows = tx.query<{ capture_id: string }>(
-    `SELECT capture_id FROM skill_baselines
-     WHERE brain_id = ? AND capture_id IN (${input.captureIds.map(() => '?').join(', ')})`,
-    [input.brainId, ...input.captureIds],
-  ).rows;
-  return new Set(rows.map((row) => row.capture_id));
+  const perQuery = Math.max(1, input.maxBoundParameters - 1);
+  const found = new Set<string>();
+  for (let start = 0; start < input.captureIds.length; start += perQuery) {
+    const batch = input.captureIds.slice(start, start + perQuery);
+    const rows = tx.query<{ capture_id: string }>(
+      `SELECT capture_id FROM skill_baselines
+       WHERE brain_id = ? AND capture_id IN (${batch.map(() => '?').join(', ')})`,
+      [input.brainId, ...batch],
+    ).rows;
+    for (const row of rows) found.add(row.capture_id);
+  }
+  return found;
 }
 
 export function readArtifactCaptureById(

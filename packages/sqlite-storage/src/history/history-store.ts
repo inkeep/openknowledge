@@ -924,7 +924,12 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       if (captureId !== null) captures.set(captureId, version);
     }
     const found = await this.db.transaction(
-      (tx) => existingArtifactCaptures(tx, { brainId, captureIds: [...captures.keys()] }),
+      (tx) =>
+        existingArtifactCaptures(tx, {
+          brainId,
+          captureIds: [...captures.keys()],
+          maxBoundParameters: this.db.maxBoundParameters,
+        }),
       { mode: 'deferred' },
     );
     return new Set([...found].flatMap((captureId) => captures.get(captureId) ?? []));
