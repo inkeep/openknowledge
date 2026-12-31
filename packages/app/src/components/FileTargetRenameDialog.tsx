@@ -1,5 +1,5 @@
 import { Trans } from '@lingui/react/macro';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { inlineDestination } from '@/components/file-tree-rename-validation';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -19,6 +19,7 @@ interface FileTargetRenameDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (nextName: string) => void;
+  finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
 }
 
 export function FileTargetRenameDialog({
@@ -27,6 +28,7 @@ export function FileTargetRenameDialog({
   open,
   onOpenChange,
   onSave,
+  finalFocus,
 }: FileTargetRenameDialogProps) {
   const [name, setName] = useState(currentName);
   const result = inlineDestination(currentName, name, isFolder);
@@ -44,7 +46,7 @@ export function FileTargetRenameDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent finalFocus={finalFocus}>
         <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>

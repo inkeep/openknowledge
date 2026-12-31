@@ -127,6 +127,16 @@ export function tab(path: string) {
   return page.getByRole('button', { name: path, exact: true });
 }
 
+export async function nameInTheTabMenu(path: string, name: string): Promise<void> {
+  await tab(path).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Rename/ }).click();
+  const field = page
+    .getByRole('dialog', { name: 'Rename', exact: true })
+    .getByRole('textbox', { name: 'Name', exact: true });
+  await expect.element(field).toHaveValue(path.split('/').pop() ?? path);
+  await field.fill(name);
+}
+
 export function treeRoot(): ShadowRoot | null {
   return document.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot ?? null;
 }

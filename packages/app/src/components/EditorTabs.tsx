@@ -71,6 +71,7 @@ import {
   tabIdForNavigationTarget,
   tabParts,
 } from '@/editor/editor-tabs';
+import { focusPageOnShow } from '@/editor/rename-focus-intent';
 import { useDocConflict } from '@/hooks/use-conflicts';
 import { skillFileForPath } from '@/hooks/use-reconcile-skill-tabs';
 import { useSkills } from '@/hooks/use-skills';
@@ -374,6 +375,7 @@ function EditorTabContextMenu({
 }) {
   const { t } = useLingui();
   const [renameOpen, setRenameOpen] = useState(false);
+  const savedNameRef = useRef(false);
   const [openedByTouch, setOpenedByTouch] = useState(false);
   const menuOpeningTouch = useRef<number | null>(null);
   const isPinned = canPin && pinnedTabIds.includes(tabId);
@@ -508,7 +510,15 @@ function EditorTabContextMenu({
           isFolder={target.kind === 'folder'}
           open
           onOpenChange={setRenameOpen}
-          onSave={(nextName) => emitFileTreeMenuActionRename(target, nextName)}
+          onSave={(nextName) => {
+            savedNameRef.current = true;
+            emitFileTreeMenuActionRename(target, nextName);
+          }}
+          finalFocus={() => {
+            const isSaved = savedNameRef.current;
+            savedNameRef.current = false;
+            return !isSaved || target.kind !== 'doc' || !focusPageOnShow(target.documentPath);
+          }}
         />
       ) : null}
     </>

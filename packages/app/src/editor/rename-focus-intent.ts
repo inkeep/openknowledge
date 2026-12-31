@@ -47,7 +47,7 @@ type FocusIntent = {
   unsubscribeRoute: () => void;
 };
 
-const readingPanes = new WeakSet<HTMLElement>();
+const keyboardLastIn = new WeakMap<HTMLElement, 'page' | 'text' | 'control'>();
 
 function readingPaneOf(dom: Element): HTMLElement | null {
   return dom.closest<HTMLElement>(
@@ -58,8 +58,8 @@ function readingPaneOf(dom: Element): HTMLElement | null {
 export function rememberPageFocus(target: Element): void {
   const pane = readingPaneOf(target);
   if (!pane) return;
-  if (target === pane) readingPanes.add(pane);
-  else readingPanes.delete(pane);
+  const inText = target.matches('.ProseMirror, .cm-content') ? 'text' : 'control';
+  keyboardLastIn.set(pane, target === pane ? 'page' : inText);
 }
 
 let activeIdentity: FocusIdentity = null;
@@ -228,7 +228,7 @@ function isPageItself(target: EventTarget | null): boolean {
   return (
     target === document.body ||
     target === document.documentElement ||
-    (target instanceof Element && target.matches(DOCUMENT_SCROLL_HOST_SELECTOR)) ||
+    (target instanceof Element && target === readingPaneOf(target)) ||
     isFocusedOnlyByTheApp(target)
   );
 }
@@ -565,6 +565,33 @@ export function isExplicitRenameOf(fromDocumentPath: string): boolean {
   return pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath;
 }
 
+export function focusPageOnShow(documentPath: string): boolean {
+  if (activeIdentity?.documentPath !== documentPath) return false;
+  const { mode } = activeIdentity;
+  const editor = getEditorForDoc(documentPath);
+  const view =
+    mode === 'wysiwyg'
+      ? editor && getEditorView(editor)
+      : codeMirrorEntry(documentPath, mode)?.view;
+  const dom = editingDom(documentPath, mode);
+  if (!view || !dom) return false;
+  const pane = readingPaneOf(dom);
+  const { selection } = view.state;
+  const hasMarkedText =
+    'main' in selection ? selection.ranges.some(({ empty }) => !empty) : !selection.empty;
+  const wasWriting = !!pane && keyboardLastIn.get(pane) === 'text';
+  if (pane && (!wasWriting || hasMarkedText || !isCaretInSight(documentPath, mode))) {
+    focusPageForReading(pane);
+  } else {
+    view.focus();
+  }
+  return true;
+}
+
+function isCaretInSight(documentPath: string, mode: RenameFocusMode): boolean {
+  return caretPlaceIsInSight(documentPath, mode === 'text' ? 'source' : mode);
+}
+
 export function beginExplicitRenameFocus(
   fromDocumentPath: string,
   staysInFiles = false,
@@ -574,10 +601,9 @@ export function beginExplicitRenameFocus(
   const mode = activeIdentity?.mode ?? null;
   const sourceDom = editingDom(fromDocumentPath, mode);
   const pane = sourceDom && readingPaneOf(sourceDom);
-  const surface = mode === 'text' ? 'source' : mode;
-  const wouldTypeOutOfSight = surface !== null && !caretPlaceIsInSight(fromDocumentPath, surface);
+  const wouldTypeOutOfSight = mode !== null && !isCaretInSight(fromDocumentPath, mode);
   return setPending({
-    reading: !!pane && (readingPanes.has(pane) || wouldTypeOutOfSight),
+    reading: !!pane && (keyboardLastIn.get(pane) === 'page' || wouldTypeOutOfSight),
     fromDocumentPath,
     staysInFiles,
     toDocumentPath: null,

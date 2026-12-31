@@ -1,12 +1,20 @@
-import { isMacOS } from '@tiptap/core';
+import { Editor, isMacOS } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import { useState } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import { SidebarProvider } from '@/components/ui/base-sidebar';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { DocumentProvider, useDocumentContext } from '@/editor/DocumentContext';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
+import {
+  clearRenameFocusIdentity,
+  publishRenameFocusIdentity,
+  rememberPageFocus,
+} from '@/editor/rename-focus-intent';
 import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { fakeCollabSockets } from '@/lib/fake-collab-socket.test-helper';
@@ -299,6 +307,60 @@ test('the tab menu keeps, pins, moves, renames and closes tabs', async () => {
   await chooseFromTabMenu('plans/', 'Move to new pane right');
   await expectTabs(['> two'], ['> New tab'], ['> plans/']);
 });
+
+function showPage(documentPath: string) {
+  const pane = document.createElement('section');
+  pane.className = DOCUMENT_SCROLL_HOST_CLASS;
+  pane.tabIndex = -1;
+  pane.addEventListener('focusin', ({ target }) => rememberPageFocus(target as Element));
+  document.body.append(pane);
+  const editor = new Editor({
+    element: pane,
+    extensions: [StarterKit],
+    content: '<p>Some words.</p>',
+  });
+  registerEditor(documentPath, editor);
+  publishRenameFocusIdentity({ documentPath, mode: 'wysiwyg' });
+  onTestFinished(() => {
+    clearRenameFocusIdentity();
+    unregisterEditor(documentPath, editor);
+    editor.destroy();
+    pane.remove();
+  });
+  return { pane, editor };
+}
+
+test.each([
+  { page: 'a page somebody was writing in', name: 'two.md', last: 'text', takes: 'text' },
+  { page: 'a page somebody only read', name: 'two.md', last: 'nothing', takes: 'page' },
+  { page: 'a page with a marked word', name: 'two.md', last: 'marked word', takes: 'page' },
+  { page: 'a page in which a button was used last', name: 'two.md', last: 'button', takes: 'page' },
+  { page: 'a page behind another tab', name: 'one.md', last: 'text', takes: 'tab' },
+])(
+  'after $page is renamed from its tab, the $takes has the keyboard',
+  async ({ name, last, takes }) => {
+    await renderTabWorkspace();
+    await openTabs('one.md', 'two.md');
+    const { pane, editor } = showPage('two.md');
+    if (last !== 'nothing') {
+      editor.commands.focus('end');
+      await expect.poll(() => document.activeElement).toBe(editor.view.dom);
+    }
+    if (last === 'marked word') editor.commands.setTextSelection({ from: 1, to: 5 });
+    if (last === 'button') pane.appendChild(document.createElement('button')).focus();
+
+    await chooseFromTabMenu(name, 'Rename');
+    const newName = page.getByRole('dialog').getByRole('textbox');
+    await newName.fill(`new-${name}`);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(newName).not.toBeInTheDocument();
+    const place = { text: editor.view.dom, page: pane, tab: button(name).element() }[takes];
+    await expect.poll(() => document.activeElement).toBe(place);
+    await userEvent.keyboard('!');
+
+    expect(editor.getText()).toBe(takes === 'text' ? 'Some words.!' : 'Some words.');
+  },
+);
 
 test('same-name pages show the shortest distinguishing folder in their tabs, in any pane', async () => {
   await renderTabWorkspace();

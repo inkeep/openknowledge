@@ -15,6 +15,7 @@ import {
   inTurn,
   lost,
   nameField,
+  nameInTheTabMenu,
   openFilesWindow,
   refused,
   renameInline,
@@ -446,6 +447,123 @@ test.each([
   },
 );
 
+test.each([
+  { where: 'the text', from: 'source.md', name: 'Ideas.md', shown: 'Ideas.md', in: 'Page content' },
+  {
+    where: 'the Markdown',
+    from: 'source.md',
+    name: 'Ideas.md',
+    shown: 'Ideas.md',
+    in: 'Markdown source',
+  },
+  {
+    where: 'a text file',
+    from: 'source.py',
+    name: 'ideas.py',
+    shown: 'ideas.py',
+    in: /text editor$/,
+  },
+  {
+    where: 'the text once the app has refused the name',
+    from: 'source.md',
+    name: 'page.png',
+    shown: 'source.md',
+    in: 'Page content',
+  },
+])(
+  'after a rename in the menu of its tab one types on where the cursor stood, in $where',
+  async ({ from, name, shown, in: label }) => {
+    onTestFinished(() => {
+      Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+      localStorage.removeItem('ok-editor-mode-v1');
+    });
+    const answer = held();
+    await openFilesWindow({
+      documents: ['other.md', from],
+      documentText: () => 'first\n\nsecond\n\nthird',
+      changes: { rename: answer.answer },
+    });
+    await row(from).dblClick();
+    await expect.element(page.getByText('second', { exact: true }).first()).toBeVisible();
+    if (label === 'Markdown source')
+      await page.getByRole('button', { name: 'Markdown editor', exact: true }).click();
+    const editor = page.getByRole('textbox', { name: label });
+    await editor.getByText('second', { exact: true }).click();
+    await userEvent.keyboard('{End}');
+
+    await nameInTheTabMenu(from, name);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('dialog', { name: 'Rename' })).not.toBeInTheDocument();
+    await userEvent.keyboard(' line');
+    const lines = () =>
+      Array.from(editor.element().children, (line) => line.textContent).filter(Boolean);
+    await eventually(lines).toEqual(['first', 'second line', 'third']);
+    answer.release();
+    await eventually(pageWithTheCursor).toBe(shown);
+    await userEvent.keyboard('!');
+
+    await eventually(lines).toEqual(['first', 'second line!', 'third']);
+  },
+);
+
+test('after a rename in the menu of its tab the keys leave a page alone whose cursor is out of sight', async () => {
+  const text = Array.from({ length: 200 }, (_, line) => `line ${line}`).join('\n\n');
+  await openFilesWindow({ documents: ['source.md'], documentText: () => text });
+  await row('source.md').dblClick();
+  await page.getByText('line 1', { exact: true }).click();
+  const scroller = (path: string) =>
+    document.querySelector(`[data-ok-activity-host="${path}"] .editor-doc-scroll`);
+  scroller('source.md')?.scrollTo({ top: 3000 });
+
+  await nameInTheTabMenu('source.md', 'Ideas.md');
+  await userEvent.keyboard('{Enter}');
+  await eventually(() => document.activeElement === scroller('Ideas.md')).toBe(true);
+  await userEvent.keyboard('{ }x');
+
+  expect(document.activeElement).toBe(scroller('Ideas.md'));
+  expect(linesOf('Ideas.md').slice(0, 3)).toEqual(['line 0', 'line 1', 'line 2']);
+});
+
+test.each([
+  { where: 'the Markdown', from: 'source.md', name: 'Ideas.md', in: 'Markdown source' },
+  { where: 'a text file', from: 'source.py', name: 'ideas.py', in: /text editor$/ },
+])(
+  'after a rename in the menu of its tab the next key leaves a marked word alone, in $where, also beside a second cursor',
+  async ({ from, name, in: label }) => {
+    if (label === 'Markdown source') localStorage.setItem('ok-editor-mode-v1', 'source');
+    onTestFinished(() => localStorage.removeItem('ok-editor-mode-v1'));
+    await openFilesWindow({
+      documents: ['other.md', from],
+      documentText: () => 'first\n\nsecond\n\nthird',
+    });
+    await row(from).dblClick();
+    const editor = page.getByRole('textbox', { name: label });
+    await editor.getByText('second', { exact: true }).dblClick();
+    await editor.getByText('third', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
+
+    await nameInTheTabMenu(from, name);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('dialog', { name: 'Rename' })).not.toBeInTheDocument();
+    await renameHasSettled(name);
+    await userEvent.keyboard('x');
+
+    expect(
+      Array.from(editor.element().children, (line) => line.textContent).filter(Boolean),
+    ).toEqual(['first', 'second', 'third']);
+  },
+);
+
+test('Escape in the rename of a tab gives the keyboard back to the tab', async () => {
+  await openFilesWindow({ documents: ['source.md'] });
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT, { exact: true }).click();
+
+  await nameInTheTabMenu('source.md', 'Ideas.md');
+  await userEvent.keyboard('{Escape}');
+
+  await expect.element(tab('source.md')).toHaveFocus();
+});
+
 test('a new Makefile takes typing before the file list refreshes', async () => {
   const previous = getConfig().reactStrictMode;
   configure({ reactStrictMode: true });
@@ -824,11 +942,12 @@ test('following a heading while the rename is on its way keeps Space scrolling a
 });
 
 test.each([
-  { from: 'source.py', reads: '.cm-scroller' },
-  { from: 'source.md', reads: '.editor-doc-scroll' },
+  { from: 'source.py', reads: '.cm-scroller', by: 'the app menu', name: nameFromTheAppMenu },
+  { from: 'source.md', reads: '.editor-doc-scroll', by: 'the app menu', name: nameFromTheAppMenu },
+  { from: 'source.py', reads: '.cm-scroller', by: 'its tab', name: nameInTheTabMenu },
 ])(
-  'Space scrolls the text file that $from becomes while it is being read',
-  async ({ from, reads }) => {
+  'Space scrolls the text file that $from becomes by $by while it is being read',
+  async ({ from, reads, name }) => {
     const text = Array.from({ length: 200 }, (_, line) => `line ${line}`).join('\n\n');
     await openFilesWindow({ documents: ['other.md', from], documentText: () => text });
     await row(from).dblClick();
@@ -839,7 +958,7 @@ test.each([
     await page.getByTestId(`command-palette-nav-file-${from}`).click();
     await eventually(() => document.activeElement?.matches(reads)).toBe(true);
 
-    await nameFromTheAppMenu(from, 'ideas.py');
+    await name(from, 'ideas.py');
     await userEvent.keyboard('{Enter}');
 
     const scroller = () =>

@@ -32,6 +32,7 @@ import {
   lost,
   menuItem,
   nameField,
+  nameInTheTabMenu,
   openFilesWindow,
   refused,
   renameInline,
@@ -60,12 +61,8 @@ function notice(text: string) {
 
 async function renameFromItsTab(path: string, name: string): Promise<void> {
   await row(path.split('/').pop() ?? path).click();
-  await tab(path).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Rename/ }).click();
+  await nameInTheTabMenu(path, name);
   const dialog = page.getByRole('dialog', { name: 'Rename', exact: true });
-  const field = dialog.getByRole('textbox', { name: 'Name', exact: true });
-  await expect.element(field).toHaveValue(path.split('/').pop() ?? path);
-  await field.fill(name);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.element(dialog).not.toBeInTheDocument();
 }
