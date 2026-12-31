@@ -23,6 +23,7 @@ import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper';
+import { joinQuickChangesIntoOneUndoStep } from '../editor-rig.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import { StepsEndAtRestore } from '../extensions/steps-end-at-restore.ts';
@@ -1316,6 +1317,7 @@ test.each([
   'Undo of the item begun behind %s gives that one back with its picture that is still uploading',
   async (_what, page) => {
     const { editor, savedOnceUploaded } = await pageWithWaitingPicture(page, '{End}');
+    joinQuickChangesIntoOneUndoStep(editor);
     for (const keys of [' today', '{Enter}', 'Dust']) {
       await userEvent.keyboard(keys);
       undoManagerOf(editor.state)?.stopCapturing();

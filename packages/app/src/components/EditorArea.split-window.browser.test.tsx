@@ -2,6 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { cleanup } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import { joinQuickChangesIntoOneUndoStep, pageEditorAround } from '@/editor/editor-rig.test-helper';
 import {
   addressedSession,
   docTabId,
@@ -263,6 +264,7 @@ test('restored pages share the row with their tabs above them, and a narrow wind
   expect(PAGES.map(lineAtTop)).toEqual(places);
 
   await lineOf('alpha', places[0] ?? 0).click();
+  joinQuickChangesIntoOneUndoStep(pageEditorAround(editorOf('alpha')));
   await userEvent.keyboard('{End} written here');
   for (let press = 0; press < 5; press += 1)
     await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');

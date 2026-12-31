@@ -57,6 +57,7 @@ import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { EditorContent } from '../EditorContent';
+import { joinQuickChangesIntoOneUndoStep } from '../editor-rig.test-helper';
 import { recordPressCounts } from '../gesture-recorder.test-helper';
 import { HOVER_CLOSE_DELAY, InteractionLayerView } from '../interaction-layer';
 import { getInteractionLayer } from '../interaction-layer-host';
@@ -1248,6 +1249,7 @@ test('Undo and Redo of Remove on a wiki link leave typing before and after it al
     </SingleFileModeProvider>,
   );
 
+  joinQuickChangesIntoOneUndoStep(editor);
   await page.getByText('Confirm supplies.').click();
   await userEvent.keyboard('{End} Call Jo.');
   const before = `Confirm supplies. Call Jo.\n\nOrder ${link} today.\n`;

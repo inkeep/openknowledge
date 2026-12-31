@@ -219,6 +219,7 @@ test('a folder or page dropped below the rows moves to the top level, and the op
   const { files } = await openTreeWindow(['Overview.md', 'Trip/Photos/Beach.md', 'Trip/Plan.md']);
   await open('#/Trip/Photos/Beach.md', 'Trip/Photos/Beach.md');
   await expect.element(treeRow('Photos')).toHaveAttribute('aria-level', '2');
+  await expect.element(treeRow('Beach.md')).toBeVisible();
   const { scroller, position } = await pointBelowTheRows();
 
   await userEvent.dragAndDrop(treeRow('Photos'), scroller, { targetPosition: position });

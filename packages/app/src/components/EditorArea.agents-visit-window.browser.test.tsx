@@ -1,9 +1,12 @@
+import { EditorView } from '@codemirror/view';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { pageEditorAround, readUndoManager } from '@/editor/editor-rig.test-helper';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { LazySessionsHost } from './AgentsPanel';
 import { twoFrames } from './file-tree-window.test-helper';
 import { openPaneWindow, paneButton, paneUnit, runPaneCommand } from './pane-window.test-helper';
+import { sourceUndoManager } from './text-source-collab';
 
 const WIDE = { width: 1440, height: 800 };
 const NARROW = { width: 767, height: 800 };
@@ -138,6 +141,15 @@ test('visits to Agents in a narrow window leave the wide layout as it was, and t
 
 const LAST_LINE = 'Paragraph 59';
 
+function undoHistoryOf(content: HTMLElement) {
+  const markdown = EditorView.findFromDOM(content);
+  const history = markdown
+    ? sourceUndoManager(markdown)
+    : readUndoManager(pageEditorAround(content));
+  if (!history) throw new Error('The editor has no Undo');
+  return history;
+}
+
 function scrollport(content: Element): HTMLElement {
   for (let node = content.parentElement; node !== null; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
@@ -173,6 +185,7 @@ test('a visit to Agents in a narrow window gives the page back where it was read
       content().focus();
       await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
     } else await surface.getByText(LAST_LINE, { exact: true }).click();
+    undoHistoryOf(content()).captureTimeout = Number.POSITIVE_INFINITY;
     await userEvent.keyboard('{End} edited');
     const lastLine = surface.getByText(`${LAST_LINE} edited`, { exact: true });
     await expect.element(lastLine).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { joinQuickChangesIntoOneUndoStep, pageEditorAround } from '@/editor/editor-rig.test-helper';
 import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cache';
 import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
 import { setBrowserBrainEntryAccess, VIEW_ONLY_ACCESS } from '@/lib/brain-capabilities';
@@ -400,6 +401,7 @@ test('cut and paste moves a file to the focused folder, and Escape cancels a cut
   expect(sentPaths('rename')).toEqual(['notes/other.md']);
 
   await inTree('[data-item-path="notes/other.md"]');
+  await expect.element(row('draft.md')).toBeVisible();
   await row('source.md').click();
   await userEvent.keyboard(cut);
   renameFromElsewhere('source.md', 'renamed.md');
@@ -683,6 +685,7 @@ test('Undo beside the folded Files takes back the typed words, not an earlier re
   const note = page.getByText(BRAIN_NOTE_TEXT, { exact: true });
   await note.click();
   const text = note.element();
+  joinQuickChangesIntoOneUndoStep(pageEditorAround(text));
   await userEvent.keyboard('{End} and more');
   expect(text.textContent).toBe(`${BRAIN_NOTE_TEXT} and more`);
   await foldFiles();
@@ -836,6 +839,7 @@ test('Undo and Redo take a rename and a copy back and make them again, and a nam
   await expect.element(row('other copy.md')).toBeVisible();
   expect(paths()).toContain('other copy.md');
 
+  await expect.element(row('draft.md')).toBeVisible();
   await renameInline('source.md', 'ideas.md');
   await expect.poll(paths).toContain('ideas.md');
   await undo();
@@ -1046,7 +1050,7 @@ test('files dragged into a folder together all show there at once, stay there wh
     changes: { rename: inTurn(now, now, third.answer) },
   });
   await row('notes').click();
-  await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(row('draft.md')).toBeVisible();
 
   await row('one.md').click();
   await row('two.md').click({ modifiers: ['ControlOrMeta'] });
@@ -1349,6 +1353,7 @@ test.each(['Paste', 'Undo', 'refused Undo'])(
     );
     if (undo) {
       await expect.element(notice('Moved 2 items')).toBeVisible();
+      await expect.element(row('draft.md')).toBeVisible();
       await row('source.md').click();
       await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
     }

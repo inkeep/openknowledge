@@ -1,5 +1,12 @@
 import { LinkFidelity } from '@inkeep/openknowledge-core';
-import { Editor, type Extensions, isiOS, isMacOS, type JSONContent } from '@tiptap/core';
+import {
+  Editor,
+  type Extensions,
+  isiOS,
+  isMacOS,
+  type JSONContent,
+  type TiptapEditorHTMLElement,
+} from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import StarterKit from '@tiptap/starter-kit';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
@@ -50,6 +57,12 @@ export function mountCollabEditor(ydoc: Y.Doc, extensions: Extensions): Editor {
 
 export function insertLocal(editor: Editor, text: string, at: number): void {
   editor.view.dispatch(editor.state.tr.insertText(text, at, at));
+}
+
+export function pageEditorAround(element: Element): Editor {
+  const editor = element.closest<TiptapEditorHTMLElement>('.ProseMirror')?.editor;
+  if (editor === undefined) throw new Error('No page editor holds this element');
+  return editor;
 }
 
 export function readUndoManager(editor: Editor): Y.UndoManager | null {

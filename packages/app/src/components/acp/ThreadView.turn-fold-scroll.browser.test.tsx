@@ -145,7 +145,8 @@ async function settle(target: () => HTMLElement): Promise<void> {
   for (let frame = 0; frame < MAX_SETTLE_FRAMES; frame += 1) {
     await nextAnimationFrame();
     const current = `${transcript().scrollTop}:${target().getBoundingClientRect().top}`;
-    quiet = current === previous ? quiet + 1 : 0;
+    const scrollsByItself = transcript().hasAttribute('data-autoscrolling');
+    quiet = current === previous && !scrollsByItself ? quiet + 1 : 0;
     previous = current;
     if (quiet >= QUIET_FRAMES) return;
   }
@@ -790,6 +791,7 @@ test('text selected a little upward and then far down keeps the message it start
   );
   const question = await screen.findByText('Question 20');
   const start = screen.getByText('First 20');
+  await settle(transcript);
   await wheelAndSettle(-600, transcript);
   start.scrollIntoView({ block: 'center' });
   await settle(() => start);

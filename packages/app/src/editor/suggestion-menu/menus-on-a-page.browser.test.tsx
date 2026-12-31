@@ -17,7 +17,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { createEditorClipboard } from '../clipboard';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { EditorContent } from '../EditorContent';
-import { textPosition } from '../editor-rig.test-helper';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
 import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { savedMarkdown } from '../page-editor.test-helper';
 import {
@@ -471,6 +471,7 @@ test('a / typed over a selection from a list item into the paragraph below opens
 
 test('Undo that leads back to an earlier @name leaves Enter free to split the line', async () => {
   const { editor } = await openPage('Ask @alto\n', 'Ask @alto');
+  joinQuickChangesIntoOneUndoStep(editor);
   await userEvent.keyboard(' or @al');
   await expect.poll(options).toHaveLength(2);
 
