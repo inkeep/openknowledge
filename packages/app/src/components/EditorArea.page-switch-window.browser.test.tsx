@@ -1035,11 +1035,12 @@ test.for([
     for (const path of ['long.md', 'short.md']) await row(path).dblClick();
     await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
     if (isMarkdown) await page.getByRole('button', { name: 'Markdown editor' }).click();
-    await text.getByText('Line 0', { exact: true }).click();
+    await text.getByText(isMarkdown ? 'Line 0' : `Line ${lineNumber}`, { exact: true }).click();
     const long = window.__activeProvider?.document;
     const port = text.element().closest('.editor-doc-scroll');
     assert(long && port);
-    await userEvent.keyboard(`{ArrowDown>${isMarkdown ? lineNumber * 2 : lineNumber}/}{End} a`);
+    if (isMarkdown) await userEvent.keyboard(`{ArrowDown>${lineNumber * 2}/}`);
+    await userEvent.keyboard('{End} a');
     const written = () =>
       isMarkdown
         ? getFullPageCmEntryForDoc('long.md')?.view.state.doc.toString()
