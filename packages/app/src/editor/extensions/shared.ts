@@ -29,6 +29,7 @@ import { DocumentCodeBlockFidelity } from './code-block';
 import { CodeExitCaret } from './code-exit-caret';
 import { CrossBlockNativeEdit } from './cross-block-native-edit';
 import { CrossedChartEdits } from './crossed-chart-edits';
+import { CursorStaysShown } from './cursor-stays-shown';
 import { BlockDragHandle } from './drag-handle';
 import { EmptiedHeading } from './emptied-heading';
 import { EnterBelowAddedWords } from './enter-below-added-words';
@@ -127,6 +128,7 @@ export const sharedExtensions = [
   HiddenNote,
   TabFocusTrap,
   TabSelectionExtension,
+  CursorStaysShown,
   Extension.create({
     name: 'uploadTransferBreadcrumbs',
     addProseMirrorPlugins() {

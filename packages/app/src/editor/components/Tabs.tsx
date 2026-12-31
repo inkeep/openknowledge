@@ -7,6 +7,7 @@
 import { useLingui } from '@lingui/react/macro';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Transaction } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
@@ -14,7 +15,12 @@ import { subscribeToRepeatAnchorNavigation } from '../anchor-navigation-event.ts
 import { shownTextCaretFrom } from '../block-ux/keyboard-nav.ts';
 import { useEditorDocumentName } from '../document-activity-context.tsx';
 import { isInUse } from '../extensions/tab-selection.ts';
-import { gapCursorAt, moveCaretIntoNode, selectAnew } from '../selection/place-caret.ts';
+import {
+  gapCursorAt,
+  isShownSelection,
+  moveCaretIntoNode,
+  selectAnew,
+} from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { isYSyncTransaction } from '../ysync-positions.ts';
 import type { TabsProps } from './default-components.tsx';
@@ -80,6 +86,26 @@ function findNthTabGearButton(root: HTMLElement, index: number): HTMLButtonEleme
   return target.querySelector<HTMLButtonElement>('[data-jsx-gear]');
 }
 
+function moveCaretOutOfTabs(view: EditorView, start: number): void {
+  const { doc, tr } = view.state;
+  const $above = doc.resolve(start);
+  const $below = doc.resolve(start + ($above.nodeAfter?.nodeSize ?? 0));
+  const outside =
+    shownTextCaretFrom(view, $below, 1) ??
+    shownTextCaretFrom(view, $above, -1) ??
+    new GapCursor($above);
+  view.dispatch(tr.setSelection(outside));
+}
+
+function moveCaretIntoPanel(view: EditorView, slot: HTMLElement): boolean {
+  const $panel = view.state.doc.resolve(view.posAtDOM(slot, 0));
+  if (moveCaretIntoNode(view, $panel.before(), $panel.parent.nodeSize)) return true;
+  const gap = isTabRenderer(slot) ? gapCursorAt($panel) : null;
+  if (gap) view.dispatch(view.state.tr.setSelection(gap));
+  else moveCaretOutOfTabs(view, $panel.before(-1));
+  return gap !== null;
+}
+
 export function Tabs({ id, children }: TabsProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [labels, setLabels] = useState<TabSummary[]>([]);
@@ -89,6 +115,7 @@ export function Tabs({ id, children }: TabsProps) {
   const stripRef = useRef<HTMLDivElement | null>(null);
   const prevLabelCountRef = useRef(0);
   const addedHereRef = useRef<{ count: number; index: number } | null>(null);
+  const isRemovedHereRef = useRef(false);
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
   const documentName = useEditorDocumentName();
   const host = useJsxComponentHost();
@@ -154,20 +181,24 @@ export function Tabs({ id, children }: TabsProps) {
   useEffect(() => {
     if (!host) return;
     const { editor, getPos } = host;
-    const noteTabAddedHere = ({ transaction }: { transaction: Transaction }) => {
-      if (!transaction.docChanged || isYSyncTransaction(transaction)) return;
+    const noteTabsChangedHere = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      isRemovedHereRef.current = false;
+      if (isYSyncTransaction(transaction)) return;
       const pos = getPos();
       if (pos === undefined) return;
       const after = transaction.doc.nodeAt(pos);
       const before = transaction.before.nodeAt(transaction.mapping.invert().map(pos));
-      if (!after || !before || after.childCount <= before.childCount) return;
+      if (!after || !before) return;
+      isRemovedHereRef.current = after.childCount < before.childCount;
+      if (after.childCount <= before.childCount) return;
       let index = 0;
       while (index < before.childCount && before.child(index) === after.child(index)) index++;
       addedHereRef.current = { count: after.childCount, index };
     };
-    editor.on('transaction', noteTabAddedHere);
+    editor.on('transaction', noteTabsChangedHere);
     return () => {
-      editor.off('transaction', noteTabAddedHere);
+      editor.off('transaction', noteTabsChangedHere);
     };
   }, [host]);
 
@@ -195,9 +226,25 @@ export function Tabs({ id, children }: TabsProps) {
     return [selection.anchor, selection.head].some((pos) => pos > start && pos < end);
   });
 
+  const safeActive =
+    labels.length === 0 ? 0 : Math.min(Math.max(activeIndex, 0), labels.length - 1);
+
+  const keepCaretShown = useEffectEvent(() => {
+    const view = host && getEditorView(host.editor);
+    const start = host?.getPos();
+    if (!view || start === undefined || isShownSelection(view, view.state.selection)) return;
+    const slot = contentRef.current?.querySelectorAll<HTMLElement>(SLOT_SELECTOR)[safeActive];
+    if (slot) moveCaretIntoPanel(view, slot);
+    else moveCaretOutOfTabs(view, start);
+  });
+
   useLayoutEffect(() => {
     const previousCount = prevLabelCountRef.current;
     prevLabelCountRef.current = labels.length;
+    if (labels.length < previousCount && isRemovedHereRef.current) {
+      isRemovedHereRef.current = false;
+      keepCaretShown();
+    }
     if (labels.length <= previousCount) return;
     const addedHere = addedHereRef.current;
     addedHereRef.current = null;
@@ -221,9 +268,6 @@ export function Tabs({ id, children }: TabsProps) {
     };
   }, [documentName]);
 
-  const safeActive =
-    labels.length === 0 ? 0 : Math.min(Math.max(activeIndex, 0), labels.length - 1);
-
   const keepEditorFocus = (e: React.MouseEvent) => {
     e.preventDefault();
     stripRef.current?.querySelector<HTMLElement>('[data-inline-text-edit]')?.blur();
@@ -242,18 +286,7 @@ export function Tabs({ id, children }: TabsProps) {
     if (selection.to <= $panel.before(-1) || selection.from >= $panel.after(-1)) return;
 
     root.dataset.activeIndex = String(index);
-    if (moveCaretIntoNode(view, $panel.before(), $panel.parent.nodeSize)) return;
-    const gap = isTabRenderer(slot) ? gapCursorAt($panel) : null;
-    if (gap) {
-      view.dispatch(view.state.tr.setSelection(gap));
-      return;
-    }
-    const $above = doc.resolve($panel.before(-1));
-    const outsideTabs =
-      shownTextCaretFrom(view, doc.resolve($panel.after(-1)), 1) ??
-      shownTextCaretFrom(view, $above, -1) ??
-      new GapCursor($above);
-    view.dispatch(view.state.tr.setSelection(outsideTabs));
+    if (moveCaretIntoPanel(view, slot)) return;
     view.dom.blur();
     document.getSelection()?.removeAllRanges();
   };

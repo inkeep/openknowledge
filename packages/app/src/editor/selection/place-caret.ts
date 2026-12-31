@@ -38,19 +38,25 @@ export function isInHiddenPart(view: EditorView, node: Node | null): boolean {
   return view.dom.contains(elementOf(node)?.closest('[aria-hidden="true"]') ?? null);
 }
 
-export function isShownSelection(view: EditorView, selection: Selection): boolean {
-  const dom =
-    selection instanceof NodeSelection
-      ? view.nodeDOM(selection.from)
-      : view.domAtPos(selection.from).node;
+export function isShown(view: EditorView, dom: Node | null): boolean {
   return !isInHiddenPart(view, dom) && (elementOf(dom)?.checkVisibility() ?? false);
+}
+
+export function isShownAt(view: EditorView, pos: number): boolean {
+  return isShown(view, view.domAtPos(pos).node);
+}
+
+export function isShownSelection(view: EditorView, selection: Selection): boolean {
+  return selection instanceof NodeSelection
+    ? isShown(view, view.nodeDOM(selection.from))
+    : isShownAt(view, selection.from);
 }
 
 export function emptyBodyCaret(view: EditorView, pos: number): GapCursor | null {
   const root = view.nodeDOM(pos);
   if (!(root instanceof HTMLElement) || !view.editable) return null;
   for (const body of root.querySelectorAll('[data-empty-body]')) {
-    if (!body.checkVisibility() || isInHiddenPart(view, body)) continue;
+    if (!isShown(view, body)) continue;
     const $inside = view.state.doc.resolve(view.posAtDOM(body, 0));
     if ($inside.parent.type.name !== 'jsxComponent' || $inside.parent.childCount) continue;
     const tab = $inside.parent.attrs.componentName === 'Tab' && $inside.depth > 1;
