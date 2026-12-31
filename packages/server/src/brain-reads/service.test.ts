@@ -809,4 +809,95 @@ describe('streamDocumentTexts', () => {
     ).toEqual([5, 2 * 1024 * 1024]);
     expect(calls).toEqual(['streamDocumentTexts']);
   });
+
+  it('continues candidate pagination without re-sorting catalog entries while enforcing revision and retained-byte limits', async () => {
+    let revision = 'rev-1';
+    let pathReads = 0;
+    let candidateCalls = 0;
+    const rawIds = ['d-01', 'd-02', 'd-03', 'd-04', 'd-05'];
+    const entries = [...rawIds].reverse().map((documentId, index) => {
+      const path = `notes/doc-${String(rawIds.length - index).padStart(2, '0')}.md`;
+      return {
+        kind: 'document' as const,
+        documentId,
+        get path() {
+          pathReads += 1;
+          return path;
+        },
+      };
+    });
+    const store: BrainReadStore = {
+      catalog: async () => ({ revision, entries }),
+      read: async () => ({ status: 'not-found' }),
+      metadata: async () => [],
+      candidates: async (input) => {
+        candidateCalls += 1;
+        return { revision: input.revision, documentIds: input.documentIds };
+      },
+    };
+    const request = { texts: ['needle'], limit: 2 };
+    const exactCursorBytes =
+      36 +
+      Buffer.byteLength(
+        JSON.stringify({
+          kind: 'candidates',
+          query: JSON.stringify(request),
+          revision: 'rev-1',
+          offset: 2,
+          documentIds: rawIds,
+        }),
+      );
+
+    const tooTight = createBrainReadService(store, {
+      authorize,
+      maxRetainedBytes: exactCursorBytes - 1,
+    });
+    await expect(
+      tooTight.service.findDocumentsPossiblyContainingText(request),
+    ).rejects.toMatchObject({ code: 'RESOURCE_EXHAUSTED' });
+    tooTight.close();
+
+    candidateCalls = 0;
+    pathReads = 0;
+    const { service, close } = createBrainReadService(store, {
+      authorize,
+      maxRetainedBytes: exactCursorBytes,
+    });
+    const first = await service.findDocumentsPossiblyContainingText(request);
+    expect(first.documentIds).toEqual(['d-01', 'd-02']);
+    expect(first.nextCursor).not.toBeNull();
+    expect(pathReads).toBeGreaterThan(0);
+    expect(candidateCalls).toBe(1);
+    await expect(service.findDocumentsPossiblyContainingText(request)).rejects.toMatchObject({
+      code: 'RESOURCE_EXHAUSTED',
+    });
+
+    candidateCalls = 0;
+    pathReads = 0;
+    const second = await service.findDocumentsPossiblyContainingText({
+      ...request,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(second.documentIds).toEqual(['d-03', 'd-04']);
+    expect(second.nextCursor).not.toBeNull();
+    const third = await service.findDocumentsPossiblyContainingText({
+      ...request,
+      cursor: second.nextCursor ?? undefined,
+    });
+    expect(third.documentIds).toEqual(['d-05']);
+    expect(third.nextCursor).toBeNull();
+    expect(pathReads).toBe(0);
+    expect(candidateCalls).toBe(0);
+
+    const restarted = await service.findDocumentsPossiblyContainingText(request);
+    expect(restarted.nextCursor).not.toBeNull();
+    revision = 'rev-2';
+    await expect(
+      service.findDocumentsPossiblyContainingText({
+        ...request,
+        cursor: restarted.nextCursor ?? undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    close();
+  });
 });

@@ -108,7 +108,11 @@ export function createBrainReadService(
   if (!Number.isFinite(started) || !Number.isFinite(started + limits.lifetimeMs))
     throw new TypeError('The lifetime clock must be finite.');
   const deadline = started + limits.lifetimeMs;
-  const cursors = new Map<string, Cursor>();
+  interface RetainedCursor {
+    readonly cursor: Cursor;
+    readonly bytes: number;
+  }
+  const cursors = new Map<string, RetainedCursor>();
   let closed = false;
   let acquiredBytes = 0;
   let returnedBytes = 0;
@@ -168,37 +172,38 @@ export function createBrainReadService(
     return 36 + Buffer.byteLength(JSON.stringify(cursor));
   }
   function consume(token: string) {
-    const cursor = cursors.get(token);
-    if (cursor) retainedBytes -= cursorBytes(cursor);
+    const entry = cursors.get(token);
+    if (entry) retainedBytes -= entry.bytes;
     cursors.delete(token);
   }
-  function retain(cursor: Cursor, additions: Map<string, Cursor>): string {
+  function retain(cursor: Cursor, additions: Map<string, RetainedCursor>): string {
     if (cursors.size + additions.size >= limits.maxTokens)
       exhausted('The continuation token limit was reached.');
     let reservedBytes = 0;
-    for (const value of additions.values()) reservedBytes += cursorBytes(value);
-    if (cursorBytes(cursor) > limits.maxRetainedBytes - retainedBytes - reservedBytes)
+    for (const value of additions.values()) reservedBytes += value.bytes;
+    const bytes = cursorBytes(cursor);
+    if (bytes > limits.maxRetainedBytes - retainedBytes - reservedBytes)
       exhausted('The project read retained state limit was reached.');
     const token = randomUUID();
-    additions.set(token, cursor);
+    additions.set(token, { cursor, bytes });
     return token;
   }
-  function commit(additions: Map<string, Cursor>) {
+  function commit(additions: Map<string, RetainedCursor>) {
     if (cursors.size + additions.size > limits.maxTokens)
       exhausted('The continuation token limit was reached.');
     let addedBytes = 0;
-    for (const cursor of additions.values()) addedBytes += cursorBytes(cursor);
+    for (const entry of additions.values()) addedBytes += entry.bytes;
     if (addedBytes > limits.maxRetainedBytes - retainedBytes)
       exhausted('The project read retained state limit was reached.');
-    for (const [token, cursor] of additions) {
-      cursors.set(token, cursor);
-      retainedBytes += cursorBytes(cursor);
+    for (const [token, entry] of additions) {
+      cursors.set(token, entry);
+      retainedBytes += entry.bytes;
     }
   }
   function lookup(token: string): Cursor {
-    const cursor = cursors.get(token);
-    if (!cursor) precondition('The continuation token is unknown or was already consumed.');
-    return cursor;
+    const entry = cursors.get(token);
+    if (!entry) precondition('The continuation token is unknown or was already consumed.');
+    return entry.cursor;
   }
   async function storage<T>(read: () => Promise<T>): Promise<T> {
     try {
@@ -210,17 +215,19 @@ export function createBrainReadService(
       throw error;
     }
   }
-  async function catalog(call?: BrainReadCallOptions) {
+  async function catalog(call?: BrainReadCallOptions, ordered = true) {
     const value = await storage(() => store.catalog());
     check(call);
     if (value.entries.length > limits.maxEntries) exhausted('The brain entry limit was reached.');
     return {
       revision: value.revision,
-      entries: [...value.entries].sort((a, b) => {
-        const left = `${a.path}\0${a.kind}`;
-        const right = `${b.path}\0${b.kind}`;
-        return left < right ? -1 : left > right ? 1 : 0;
-      }),
+      entries: ordered
+        ? [...value.entries].sort((a, b) => {
+            const left = `${a.path}\0${a.kind}`;
+            const right = `${b.path}\0${b.kind}`;
+            return left < right ? -1 : left > right ? 1 : 0;
+          })
+        : value.entries,
     };
   }
   async function prefetch(documents: readonly { documentId: string }[]) {
@@ -307,7 +314,7 @@ export function createBrainReadService(
       );
       const offset = previous?.offset ?? 0;
       const page = entries.slice(offset, offset + input.limit);
-      const additions = new Map<string, Cursor>();
+      const additions = new Map<string, RetainedCursor>();
       const nextCursor =
         offset + page.length < entries.length
           ? retain(
@@ -363,7 +370,7 @@ export function createBrainReadService(
       if (previous && (previous.kind !== 'candidates' || previous.query !== query))
         precondition('The candidate cursor does not match this query.');
       if (input.cursor !== undefined) consume(input.cursor);
-      const current = await catalog(call);
+      const current = await catalog(call, previous === undefined);
       if (previous && previous.revision !== current.revision)
         precondition('The brain changed. Restart the candidate scan.');
       const candidates =
@@ -391,7 +398,7 @@ export function createBrainReadService(
         exhausted('The candidate limit was reached.');
       const offset = previous?.offset ?? 0;
       const documentIds = candidates.documentIds.slice(offset, offset + input.limit);
-      const additions = new Map<string, Cursor>();
+      const additions = new Map<string, RetainedCursor>();
       const nextCursor =
         offset + documentIds.length < candidates.documentIds.length
           ? retain(
