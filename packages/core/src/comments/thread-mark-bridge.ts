@@ -184,6 +184,40 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
     if (original.letters !== there.letters || sorted(original) !== sorted(there)) return undefined;
     return { start: now.words[there.first].start, end: now.words[there.end - 1].end };
   };
+  const [standing, standingNow] = [was, now].map(({ words }) =>
+    Map.groupBy(words.keys(), (k) => words[k].key),
+  );
+  const onlyPlaceLeft = ({ start, end }: Span, first: number, last: number): Span | undefined => {
+    if (first > last || cellAt(before, was.positions[start])) return undefined;
+    const { label } = was.lines[was.words[first].line];
+    if (label && repeated(label)) return undefined;
+    const quoted = was.words.slice(first, last + 1);
+    const placesIn = ({ words }: Page, places: ReadonlyMap<string, readonly number[]>) =>
+      (places.get(quoted[0].key) ?? []).filter((at) =>
+        quoted.every(({ key }, i) => words[at + i]?.key === key),
+      );
+    const [head, ...more] = placesIn(now, standingNow);
+    if (head === undefined || more.length > 0 || placesIn(was, standing).length > 1)
+      return undefined;
+    const tail = head + last - first;
+    const [from, to] = [now.words[head], now.words[tail]];
+    if (from.line !== to.line || cellAt(after, now.positions[from.start])) return undefined;
+    const beside = ({ words }: Page, k: number, line: number) =>
+      words[k]?.line === line ? words[k].key : undefined;
+    const isBesideTheSame = [
+      [first - 1, head - 1],
+      [last + 1, tail + 1],
+    ].some(([k, there]) => {
+      const word = beside(was, k, was.words[first].line);
+      return word !== undefined && word === beside(now, there, from.line);
+    });
+    return isBesideTheSame
+      ? {
+          start: from.start + Math.max(0, start - was.words[first].start),
+          end: to.end + Math.min(0, end - was.words[last].end),
+        }
+      : undefined;
+  };
   const edgeNow = (edge: number, wordEdge: number, wordEdgeNow: number) => {
     const shift = wordEdgeNow - wordEdge;
     const [from, to] = [Math.min(edge, wordEdge), Math.max(edge, wordEdge)];
@@ -191,10 +225,8 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
     return isSame ? edge + shift : wordEdgeNow;
   };
 
-  return (passage: Span): Span | undefined => {
+  const follow = (passage: Span, first: number, last: number): Span | undefined => {
     const { start, end } = passage;
-    const first = firstWhere(was.words.length, (k) => was.words[k].end > start);
-    const last = firstWhere(was.words.length, (k) => was.words[k].start >= end) - 1;
     const samePlace = outsideTheChange(passage);
     if (first > last || was.text === now.text) return samePlace;
     const line = was.words[first].line;
@@ -250,6 +282,12 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
         return undefined;
     }
     return { start: from, end: to };
+  };
+
+  return (passage: Span): Span | undefined => {
+    const first = firstWhere(was.words.length, (k) => was.words[k].end > passage.start);
+    const last = firstWhere(was.words.length, (k) => was.words[k].start >= passage.end) - 1;
+    return follow(passage, first, last) ?? onlyPlaceLeft(passage, first, last);
   };
 }
 

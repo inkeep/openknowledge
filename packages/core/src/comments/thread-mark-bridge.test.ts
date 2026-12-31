@@ -298,6 +298,48 @@ describe('a comment keeps its place when', () => {
       before: members((n) => (n === 31 ? '⟦active⟧ since May' : 'active since May')),
       after: members((n) => (n === 31 ? '⟦active⟧ since June' : 'active since June')),
     },
+    {
+      name: 'the sentence around it is written anew',
+      before:
+        '# Visitor guide\n\nTravelers are encouraged to check the ⟦ferry schedule⟧ before making plans for their return journey.\n\nCall Mina for assistance.',
+      after:
+        '# Visitor guide\n\nPlease check the ⟦ferry schedule⟧ before you buy tickets, as winter sailings are limited.\n\nCall Mina for assistance.',
+    },
+    {
+      name: 'an older version of the sentence around it is restored',
+      before:
+        '# Visitor guide\n\nPlease check the ⟦ferry schedule⟧ before you buy tickets, as winter sailings are limited.\n\nCall Mina for assistance.',
+      after:
+        '# Visitor guide\n\nTravelers are encouraged to check the ⟦ferry schedule⟧ before making plans for their return journey.\n\nCall Mina for assistance.',
+    },
+    {
+      name: 'its sentence is written anew except for the word behind it, and it ends with a blank',
+      before:
+        '# Rooms\n\nPlease ask for ⟦two singles ⟧near the garden when you book.\n\nBring cash.',
+      after:
+        '# Rooms\n\nWe keep ⟦two singles⟧ near our old staircase, so write early in summer.\n\nBring cash.',
+    },
+    {
+      name: 'its sentence is written anew and it begins and ends inside a word',
+      before:
+        'Travelers are encouraged to check the f⟦erry sched⟧ule before making plans for their return journey.',
+      after:
+        'Please check the f⟦erry sched⟧ule before you buy tickets, as winter sailings are limited.',
+    },
+    {
+      name: 'its sentence is written anew and a longer word with the same letters is added',
+      before:
+        'Travelers are encouraged to check the ⟦ferry schedule⟧ before making plans for their return journey.',
+      after:
+        'Please check the ⟦ferry schedule⟧ before you buy tickets, as winter sailings are limited.\n\nA ferry scheduler is available by phone.',
+    },
+    {
+      name: 'its section is written anew except for the word in front of it, and it begins with a blank',
+      before:
+        '## Arriving\n\nMost people come by bus and leave their bags at the⟦ front desk⟧.\n\nDinner is served from six until nine.\n\n## Leaving',
+      after:
+        '## Arriving\n\nThere is room for your car behind the house.\n\nSomebody waits at the ⟦front desk⟧ until ten and shows you around.\n\nThe kitchen closes early in winter.\n\n## Leaving',
+    },
   ])('$name', ({ before, after }) => {
     const page = commented(before);
 
@@ -404,6 +446,58 @@ describe('a comment is on no words when', () => {
       name: 'one new line is equally like its line and the next one',
       before: 'Notes.\n\n⟦Ask Ana for the keys.⟧\n\nAsk Ben for the keys.\n\nLunch is booked.',
       after: 'Notes.\n\nAsk Mei for the keys.\n\nLunch is booked.',
+    },
+    {
+      name: 'its words stand in the new paragraph beside other words',
+      before:
+        'Colors.\n\nA palette forces its own ⟦light or dark⟧ variant wherever it sits.\n\nFonts.',
+      after: 'Colors.\n\nSystem follows the light or dark setting of your computer.\n\nFonts.',
+    },
+    {
+      name: 'its words open another sentence, with nothing in front of them in either',
+      before: '# Billing rules\n\n⟦Refunds⟧ require authorization immediately.',
+      after: '# Shipping rules\n\nRefunds apply exclusively to freight charges.',
+    },
+    {
+      name: 'its line is deleted and another one has the same words in capitals',
+      before:
+        'Guests must check the ⟦ferry schedule⟧ before booking rooms on the island.\n\nStaff print the Ferry Schedule at noon each Friday.',
+      after: 'Staff print the ferry schedule at noon each Friday.',
+    },
+    {
+      name: 'its table row is deleted and a paragraph uses the same words',
+      before: `${table(['Task', 'Note'], ['Trip', 'Consult the ⟦ferry schedule⟧ before booking any excursion'])}\n\nWelcome.`,
+      after: `${table(['Task', 'Note'], ['Food', 'Order lunch'])}\n\nLocal guides print the ferry schedule for travelers who come in winter.`,
+    },
+    {
+      name: 'its paragraph is deleted and a table row uses the same words',
+      before: 'Local guides print the ⟦ferry schedule⟧ for travelers who come in winter.',
+      after: table(
+        ['Task', 'Note'],
+        ['Trip', 'Consult the ferry schedule before booking any excursion'],
+      ),
+    },
+    {
+      name: 'its words end one new paragraph and begin the next',
+      before: 'Most people leave their bags at the ⟦front desk⟧ until dinner.',
+      after: 'There is a lawn at the front\n\nDesk drawers are locked at night, so ask Mina.',
+    },
+    {
+      name: 'its words stand twice in the new paragraph',
+      before: 'Travel.\n\nCheck the ⟦ferry schedule⟧ before you book a room.\n\nFood.',
+      after:
+        'Travel.\n\nWe print the ferry schedule every spring, and the ferry schedule online is newer.\n\nFood.',
+    },
+    {
+      name: 'its words stood twice in the paragraphs that one new one replaces',
+      before:
+        'Money.\n\nAsk ⟦the bank⟧ for a loan this week.\n\nPay the bank its yearly fee.\n\nFood.',
+      after: 'Money.\n\nSomebody should ask the bank whether Monday suits them.\n\nFood.',
+    },
+    {
+      name: 'it is only a blank at the end of the page and the page changes',
+      before: '```\nrun⟦ ⟧\n```',
+      after: '```\nstop\n```',
     },
     {
       name: 'its state passes on to the next entry and nothing else tells the two apart',
