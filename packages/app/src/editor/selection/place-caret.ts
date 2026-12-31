@@ -157,13 +157,6 @@ function endOfPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange) {
   return { pos, insideTextblock: false };
 }
 
-export function caretBehindPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange): Selection {
-  const { pos, insideTextblock } = endOfPastedBlocks(doc, pasted);
-  if (insideTextblock) return TextSelection.create(doc, pos);
-  const $lastBlockEnd = doc.resolve(pos);
-  return caretAfterBlock($lastBlockEnd) ?? Selection.near($lastBlockEnd, -1);
-}
-
 function rangeOfPastedBlocks(tr: Transaction, replaced: Selection): PastedRange | null {
   const [{ $from, $to }, ...rest] = replaced.ranges;
   if (!rest.length) return tr.changedRange();
@@ -171,9 +164,21 @@ function rangeOfPastedBlocks(tr: Transaction, replaced: Selection): PastedRange 
   return { from: tr.mapping.map($from.pos, -1), to: tr.mapping.map($to.pos) };
 }
 
-export function placeCaretBehindPastedBlocks(tr: Transaction, replaced: Selection): void {
-  const pasted = rangeOfPastedBlocks(tr, replaced);
-  if (pasted) tr.setSelection(caretBehindPastedBlocks(tr.doc, pasted));
+export function placeCaretBehindPastedBlocks(
+  tr: Transaction,
+  replaced: Selection,
+  pasted = rangeOfPastedBlocks(tr, replaced),
+): Transaction {
+  if (!pasted) return tr;
+  const { pos, insideTextblock } = endOfPastedBlocks(tr.doc, pasted);
+  if (insideTextblock) return tr.setSelection(TextSelection.create(tr.doc, pos));
+  const { $to } = replaced;
+  const endsInFrontOfLine = !replaced.empty && $to.parentOffset === 0;
+  const isAtLineEdge = $to.parent.isTextblock && ($to.pos === $to.end() || endsInFrontOfLine);
+  const isOverBlock = replaced instanceof NodeSelection && replaced.node.isBlock;
+  const needsLine = isAtLineEdge || isOverBlock;
+  const caret = needsLine ? caretOnLineBelow(tr, pos) : caretAfterBlock(tr.doc.resolve(pos));
+  return tr.setSelection(caret ?? Selection.near(tr.doc.resolve(pos), -1));
 }
 
 export function placeCaretOnLineBelowPicture(tr: Transaction): void {

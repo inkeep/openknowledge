@@ -47,7 +47,7 @@ test.each(['before', 'after'])(
     const edited = '1. Gather\n2. Sort fruit\n3. Label each bag\n';
     const pasted = edited.replace(
       'fruit',
-      'fruit\n   | Bin | Count |\n   | - | - |\n   | Pears | 12 |',
+      'fruit\n   | Bin | Count |\n   | - | - |\n   | Pears | 12 |\n',
     );
     const expectBothPages = (expected: string) => {
       for (const page of [editor, other]) {
@@ -70,3 +70,31 @@ test.each(['before', 'after'])(
     expectBothPages(pasted);
   },
 );
+
+test.each([
+  ['a table', 'text/plain', '| Stop | Time |\n| --- | --- |\n| Mill | Noon |'],
+  ['spreadsheet rows', 'text/plain', 'Stop\tTime\nMill\tNoon'],
+  ['a picture', 'text/plain', '![Map](map.png)'],
+  ['tabs', 'text/plain', '<Tabs>\n<Tab title="One">\nFirst\n</Tab>\n</Tabs>'],
+  ['a divider from a web page', 'text/html', '<hr>'],
+  ['a quote that ends in a table', 'text/plain', '> Stops\n>\n> | Stop |\n> | --- |\n> | Mill |'],
+])('Undo of a word typed right behind %s leaves what was pasted', async (_what, type, copied) => {
+  const page = new Y.Doc();
+  onTestFinished(() => page.destroy());
+  const editor = await mountClipboardEditor('> Directions\n\nDestinations\n', null, {
+    shared: page,
+  });
+  joinQuickChangesIntoOneUndoStep(editor);
+  editor.commands.setTextSelection(textPosition(editor, 'Directions') + 'Directions'.length);
+  const clipboard = new DataTransfer();
+  clipboard.setData(type, copied);
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+  const pasted = markdown.serialize(editor.getJSON());
+  expect(pasted).not.toBe('> Directions\n\nDestinations\n');
+
+  editor.commands.insertContent('Walk');
+  expect(editor.state.doc.textContent).toContain('Walk');
+  editor.commands.undo();
+
+  expect(markdown.serialize(editor.getJSON())).toBe(pasted);
+});

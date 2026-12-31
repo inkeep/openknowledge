@@ -1759,14 +1759,14 @@ test.each([
   ['- @One\n- Two', `${tableMarkdown}\n\n- !One\n- Two`],
   ['- One\n- @Two', `- One\n${tableInItem}\n- !Two`],
   ['- One\n- Tw@o\n- Three', `- One\n- Tw\n${tableInItem}\n\n  !o\n- Three`],
-  ['- One\n- @\n- Three', `- One\n${tableInItem}\n- !Three`],
-  ['- @\n- Two', `${tableMarkdown}\n\n- !Two`],
-  ['- One\n- Two@\n\nNext', `- One\n- Two\n\n${tableMarkdown}\n\n!Next`],
-  ['- One\n- @\n\nNext', `- One\n\n${tableMarkdown}\n\n!Next`],
-  ['- @\n\nNext', `${tableMarkdown}\n\n!Next`],
-  ['- One@\n  - Child\n- Two', `- One\n${tableInItem}\n  - !Child\n- Two`],
-  ['- One\n- Two\n\n  @\n\nNext', `- One\n- Two\n\n${tableInItem}\n\n!Next`],
-  ['- One\n\n  @\n- Two', `- One\n\n${tableInItem}\n- !Two`],
+  ['- One\n- @\n- Three', `- One\n${tableInItem}\n\n  !\n- Three`],
+  ['- @\n- Two', `${tableMarkdown}\n\n!\n\n- Two`],
+  ['- One\n- Two@\n\nNext', `- One\n- Two\n\n${tableMarkdown}\n\n!\n\nNext`],
+  ['- One\n- @\n\nNext', `- One\n\n${tableMarkdown}\n\n!\n\nNext`],
+  ['- @\n\nNext', `${tableMarkdown}\n\n!\n\nNext`],
+  ['- One@\n  - Child\n- Two', `- One\n${tableInItem}\n\n  !\n  - Child\n- Two`],
+  ['- One\n- Two\n\n  @\n\nNext', `- One\n- Two\n\n${tableInItem}\n\n  !\n\nNext`],
+  ['- One\n\n  @\n- Two', `- One\n\n${tableInItem}\n\n  !\n- Two`],
 ])('a pasted table keeps the list and typing continues after it in "%s"', (page, expected) => {
   const editor = editorWith('');
   placeCaret(editor, page);
@@ -2144,7 +2144,8 @@ describe('typing goes on behind pasted blocks', () => {
     ['a callout', '<Callout type="note">\n\nblue\n\n</Callout>'],
   ])('%s has no text at its end, so typing goes on below it', (_name, markdown) => {
     for (const [page, below] of [
-      ['one\n\n@\n\ntwo', 'xtwo'],
+      ['one\n\n@\n\ntwo', 'x\n\ntwo'],
+      ['one@\n\n## two', 'x\n\n## two'],
       ['one@two', 'xtwo'],
       ['one\n\n@', 'x'],
       ['one@', 'x'],
@@ -2155,6 +2156,87 @@ describe('typing goes on behind pasted blocks', () => {
       expect(paste(editor, asMarkdown(markdown))).toBe(true);
       expect(typedInto(editor, 'x'), page).toBe(`one\n\n${markdown}\n\n${below}`);
     }
+  });
+
+  const table = '| a |\n| --- |\n| blue |';
+  const quote = `> red\n>\n${table.replaceAll(/^/gm, '> ')}`;
+  const inItem = `\n\n${table.replaceAll(/^/gm, '  ')}`;
+
+  test.each([
+    ['a quote', 'one@\n\n## two', quote, `one\n\n${quote}\n>\n> x\n\n## two`],
+    ['a quote on the last line', 'one@', quote, `one\n\n${quote}\n>\n> x`],
+    [
+      'a to-do',
+      'one@\n\n## two',
+      `- [x] red${inItem}`,
+      `one\n\n- [x] red${inItem}\n\n  x\n\n## two`,
+    ],
+    [
+      'an item between two items',
+      '- one@\n- two',
+      `- red${inItem}`,
+      `- one\n- red${inItem}\n\n  x\n- two`,
+    ],
+    [
+      'an item behind a paragraph, between two steps',
+      '1. one@\n2. two',
+      `three\n\n1. red${inItem.replaceAll('  |', '   |')}`,
+      `1. one\n\nthree\n\n1. red${inItem.replaceAll('  |', '   |')}\n\n   x\n2. two`,
+    ],
+  ])(
+    '%s that ends in a table keeps typing below the table, inside it',
+    (_what, page, markdown, typed) => {
+      const editor = editorWith('');
+      placeCaret(editor, page);
+
+      expect(paste(editor, asMarkdown(markdown))).toBe(true);
+      expect(typedInto(editor, 'x')).toBe(typed);
+    },
+  );
+
+  test('typing below a pasted table uses the empty line that is there already', () => {
+    const editor = editorWith('');
+    placeCaret(editor, 'one@\n\ntwo');
+    const { from } = editor.state.selection;
+    editor.commands.insertContentAt(editor.state.doc.child(0).nodeSize, { type: 'paragraph' });
+    editor.commands.setTextSelection(from);
+
+    expect(paste(editor, asMarkdown(table))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe(`one\n\n${table}\n\nx\n\ntwo`);
+    expect(editor.state.doc.children.map(({ type }) => type.name)).toEqual([
+      'paragraph',
+      'table',
+      'paragraph',
+      'paragraph',
+    ]);
+  });
+
+  test('a table pasted over a whole line, up to the start of the next one, leaves that one alone', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '@one\n\n## two');
+    const { from } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to: editor.state.doc.child(0).nodeSize + 1 });
+
+    expect(paste(editor, asMarkdown(table))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe(`${table}\n\nx\n\n## two`);
+  });
+
+  test('a table pasted over a picture in a sentence lets typing go on with the sentence', () => {
+    const editor = editorWith('');
+    placeCaret(editor, 'one @![bed](https://example.com/bed.png) two');
+    editor.commands.setNodeSelection(editor.state.selection.from);
+
+    expect(paste(editor, asMarkdown(table))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe(`one\n\n${table}\n\nx two`);
+  });
+
+  test('a table pasted over a selected picture leaves the next heading alone', () => {
+    const editor = editorWith('');
+    placeCaret(editor, 'one@\n\n![beds](https://example.com/beds.png)\n\n## two');
+    editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+
+    expect(paste(editor, asMarkdown(table))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe(`one\n\n${table}\n\nx\n\n## two`);
   });
 
   test('a list that ends in a picture keeps typing under the picture, in its item', () => {
@@ -2270,7 +2352,7 @@ describe('typing goes on behind pasted blocks', () => {
     placeCaret(editor, '- one@\n- two');
 
     expect(paste(editor, asMarkdown('red\n\n---'))).toBe(true);
-    expect(typedInto(editor, 'x')).toBe('- one\n\nred\n\n---\n\n- xtwo');
+    expect(typedInto(editor, 'x')).toBe('- one\n\nred\n\n---\n\nx\n\n- two');
   });
 });
 
@@ -2996,6 +3078,14 @@ describe('rows with tabs between their values', () => {
     expect(savedMarkdown(cells)).toBe(
       '| Crop | Month |\n| --- | --- |\n| Name | Status |\n| Soil | **Dry** |\n| kale | July |\n',
     );
+  });
+
+  test('leave the next heading alone when typing continues below the table', () => {
+    const editor = editorWith('');
+    placeCaret(editor, 'Directions@\n\n## Destinations');
+
+    paste(editor, { 'text/plain': grid });
+    expect(typedInto(editor, 'Walk')).toBe(`Directions\n\n${asTable}\nWalk\n\n## Destinations`);
   });
 
   test('become a table below the sentence they are pasted behind', () => {

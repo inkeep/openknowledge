@@ -467,5 +467,5 @@ test('story 281 keeps both tables pasted above a break when an agent edits the f
   const expected = initial.replace('morning', 'sunrise') + fruit + table;
   checkWords(281, initial + table + fruit, saved, expected, listRun);
   expect(saved, listReport(281, saved)).toContain('  | Plum | Purple |\n\n  | Altex | Blauex |');
-  expect(saved, listReport(281, saved)).toContain('  | Clarex | Dorfex |\n\n\n- [ ] Peach');
+  expect(saved, listReport(281, saved)).toContain('  | Clarex | Dorfex |\n\n\n\n- [ ] Peach');
 });

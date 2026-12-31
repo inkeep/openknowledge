@@ -37,7 +37,7 @@ import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { letGoOfNextBlock } from '../selection/marked-lines.ts';
-import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
+import { placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
 import {
@@ -993,7 +993,7 @@ function tryBranchA(
       replaceFromHeadingStart(view.state, new Slice(Fragment.from(codeNode), 0, 0)) ??
       view.state.tr.replaceSelectionWith(codeNode);
     placeCaretBehindPastedBlocks(tr, view.state.selection);
-    view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+    dispatchAsOwnUndoStep(view, tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
   } catch (err) {
     logConversionFail({
@@ -1238,8 +1238,7 @@ function buildListSiblingSpliceTr(
   const tr = state.tr.replaceWith(itemStart, itemEnd, Fragment.fromArray(replacement));
   let caretPos = itemStart + (keepBefore ? beforeItem.nodeSize : 0);
   for (const item of pastedItems) caretPos += item.nodeSize;
-  tr.setSelection(caretBehindPastedBlocks(tr.doc, { from: itemStart, to: caretPos - 1 }));
-  return tr;
+  return placeCaretBehindPastedBlocks(tr, state.selection, { from: itemStart, to: caretPos - 1 });
 }
 
 function listItemsOf(list: ProseMirrorNode): ProseMirrorNode[] {
@@ -1339,7 +1338,7 @@ function buildTableInListTr(state: EditorState, docNode: ProseMirrorNode): Trans
     else from = $from.before(itemDepth) - 1;
     tr.insert(from, table);
   }
-  return tr.setSelection(caretBehindPastedBlocks(tr.doc, { from, to: from + table.nodeSize }));
+  return placeCaretBehindPastedBlocks(tr, state.selection, { from, to: from + table.nodeSize });
 }
 
 function buildMixedSiblingSpliceTr(
@@ -1425,8 +1424,7 @@ function buildMixedSiblingSpliceTr(
     const lastPayloadIndex = out.length - 1 - (afterItems.length > 0 ? 1 : 0);
     for (let i = 0; i <= lastPayloadIndex; i++) caretPos += out[i].nodeSize;
   }
-  tr.setSelection(caretBehindPastedBlocks(tr.doc, { from: listStart, to: caretPos }));
-  return tr;
+  return placeCaretBehindPastedBlocks(tr, state.selection, { from: listStart, to: caretPos });
 }
 
 function isInWrittenTextOutsideLists({ selection }: EditorState): boolean {
@@ -1568,8 +1566,10 @@ function pasteSlice(view: EditorView, event: ClipboardEvent, copied: Slice): boo
     const tr =
       (isWholeBlocks ? replaceFromHeadingStart(state, slice) : null) ??
       (only ? state.tr.replaceSelectionWith(only, false) : state.tr.replaceSelection(slice));
-    if (isWholeBlocks) placeCaretBehindPastedBlocks(tr, state.selection);
-    view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste');
+    if (isWholeBlocks) {
+      dispatchAsOwnUndoStep(view, placeCaretBehindPastedBlocks(tr, state.selection));
+    } else view.dispatch(tr);
   }
   return view.state.doc !== state.doc;
 }
@@ -1793,8 +1793,8 @@ function applyJsonSlice(
       (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
       replaceSelectionWithBlocks(view.state, node);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
-    if (tableInList) dispatchAsOwnUndoStep(view, tr);
-    else view.dispatch(tr);
+    if (inlineOrCells) view.dispatch(tr);
+    else dispatchAsOwnUndoStep(view, tr);
     return true;
   } catch (err) {
     logConversionFail({

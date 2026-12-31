@@ -345,7 +345,7 @@ describe('files pasted one after another keep their place', () => {
       place: 'an empty line between two paragraphs',
       content: '<p>one</p><p></p><p>two</p>',
       caret: ({ doc }: EditorState) => TextSelection.create(doc, doc.child(0).nodeSize + 1),
-      around: [['one'], ['two']],
+      around: [['one'], ['', 'two']],
     },
     {
       place: 'an empty page',
