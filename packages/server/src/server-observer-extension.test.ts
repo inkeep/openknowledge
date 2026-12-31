@@ -401,6 +401,36 @@ test.each([
   expect(pageOf(document).eq(edited)).toBe(true);
 });
 
+test.each([
+  ['a quote', '> ', '> '],
+  ['a list item', '- ', '  '],
+])(
+  'the first line of %s with the last coloured highlight of the page stays deleted, and Undo brings it back once',
+  async (_what, sign, indent) => {
+    withoutDevelopmentChecks();
+    const rest = `and the rest\n\nBelow.\n`;
+    const source = `${sign}Pack <mark class="a">the tent</mark>\n${indent}${rest}`;
+    const { document } = await load(source, source);
+    const below = xmlTextContaining(document.getXmlFragment('default'), 'Below.');
+    document.transact(() => below.insert('Below.'.length, '!'), 'someone');
+    const text = document.getText('source');
+    expect(text.toString()).toBe(source.replace('Below.', 'Below.!'));
+    const history = new Y.UndoManager(document.getXmlFragment('default'), {
+      trackedOrigins: new Set(['someone']),
+    });
+    const page = pageOf(document);
+    const { from } = rangeOf(page, 'Pack ');
+    const edited = new Transform(page).delete(from, from + 'Pack the tent'.length).doc;
+    const later = rest.replace('Below.', 'Below.!');
+
+    expect(save(document, edited)).toBe(`${sign}${later}`);
+    expect(pageOf(document).eq(edited)).toBe(true);
+    history.undo();
+    expect(text.toString()).toBe(`${sign}Pack ==the tent==\n${indent}${later}`);
+    expect(pageOf(document).eq(page)).toBe(true);
+  },
+);
+
 const BLUE = '<mark class="blue">blue</mark>';
 
 test.each([

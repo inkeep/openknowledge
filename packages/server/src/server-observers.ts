@@ -1616,7 +1616,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         readsBackAsPage(parsePage(body), page, () => parsePage(serializedNewPm.body));
       const holdsThePage = (text: string, normText?: string): boolean => {
         if (!settlesSplitBrainChecked(text, md, normMd, normText)) return true;
-        if (!holdsHighlightTag(text) || !readsAsPage(parsedBodyOf(text))) return false;
+        const isTagged = holdsHighlightTag(text) || holdsHighlightTag(currentText);
+        if (!isTagged || !readsAsPage(parsedBodyOf(text))) return false;
         lastReadAsPage = { text, print: md };
         return true;
       };
