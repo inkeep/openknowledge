@@ -13,6 +13,7 @@ import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { movePointerOnto } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from './base-button';
+import { Dialog, DialogContent, DialogTitle } from './base-dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './base-popover';
 import { BaseToaster } from './base-toast';
 import {
@@ -311,10 +312,53 @@ test('F6 enters the translated tray, a survivor opens its confirmation, and the 
   await expect.element(keep).toHaveFocus();
   await userEvent.keyboard('{Enter}');
   await expect.element(discard).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(keep).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(discard).toHaveFocus();
   await userEvent.keyboard('{Escape}');
   await expect.element(atlas).not.toBeInTheDocument();
   expect(editor.element()).toHaveFocus();
 });
+
+test.for([
+  { kind: 'failed', notice: { tone: 'error', lifetime: { kind: 'until-closed' } }, stays: false },
+  { kind: 'loading', notice: { lifetime: { kind: 'loading' } }, stays: true },
+] as const)(
+  'Escape in a $kind notice over a dialog leaves the dialog open with what was written',
+  async ({ notice, stays }) => {
+    renderWithI18n(
+      <>
+        <Dialog defaultOpen>
+          <DialogContent>
+            <DialogTitle>Send feedback</DialogTitle>
+            <textarea aria-label="Your feedback" />
+          </DialogContent>
+        </Dialog>
+        <BaseToaster />
+      </>,
+    );
+    const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+    const written = dialog.getByRole('textbox', { name: 'Your feedback' });
+    await userEvent.fill(written, 'The map is upside down.');
+    act(() => {
+      toast.show({ title: 'Your feedback was not sent', ...notice });
+    });
+    const card = tray.getByRole('dialog', { name: 'Your feedback was not sent' });
+    await card.getByText('Your feedback was not sent').click();
+    await expect.element(card).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(stays ? card : written).toHaveFocus();
+    expect(shownNoticeCards()).toHaveLength(stays ? 1 : 0);
+    await expect.element(written).toHaveValue('The map is upside down.');
+    if (stays) await userEvent.click(written);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(dialog).not.toBeInTheDocument();
+  },
+);
 
 test('a Base notice action keeps the popover open and a click through the tray gap closes it', async () => {
   renderWithI18n(

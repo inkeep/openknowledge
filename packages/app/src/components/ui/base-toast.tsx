@@ -425,6 +425,11 @@ function ToastViewport() {
         onFocusCapture={(event) => {
           if (!event.currentTarget.contains(event.target)) portaledFocus.current = event.target;
         }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         data-slot="toast-viewport"
         aria-label={t`Notifications`}
         className={cn(

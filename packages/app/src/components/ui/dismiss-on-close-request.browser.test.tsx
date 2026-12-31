@@ -2,6 +2,7 @@ import { act, cleanup } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { toast } from '@/lib/toast';
 import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -13,6 +14,7 @@ import {
 import { Button } from './base-button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './base-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './base-select';
+import { BaseToaster } from './base-toast';
 import { recordCloseWatchers } from './close-watcher.test-helper';
 import { ShellSidebar, ShellSidebarProvider, ShellSidebarTrigger } from './shell-sidebar';
 
@@ -263,6 +265,34 @@ test('a back gesture refused by a confirmation still reaches the dialog under it
   await vi.waitFor(() => expect(closeRequests.liveWatchers()).toBe(1));
   await closeRequests.sendBackGesture();
   await expect.element(page.getByRole('dialog', { name: 'Invite people' })).not.toBeInTheDocument();
+});
+
+test('a back gesture closes the dialog, not the notice beside it, though the notice has the focus', async () => {
+  const closeRequests = recordCloseWatchers();
+  renderWithI18n(
+    <>
+      <Dialog defaultOpen>
+        <DialogContent>
+          <DialogTitle>Edit link</DialogTitle>
+        </DialogContent>
+      </Dialog>
+      <BaseToaster />
+    </>,
+  );
+  onTestFinished(() => toast.clearAll());
+  act(() => {
+    toast.show({ title: 'Not saved', lifetime: { kind: 'until-closed' } });
+  });
+  const notice = page.getByRole('dialog', { name: 'Not saved' });
+  await userEvent.click(notice.getByText('Not saved'));
+  expect(notice.element().contains(document.activeElement)).toBe(true);
+  await expect.element(page.getByRole('dialog', { name: 'Edit link' })).toBeVisible();
+
+  await closeRequests.sendBackGesture();
+
+  await expect.element(page.getByRole('dialog', { name: 'Edit link' })).not.toBeInTheDocument();
+  await expect.element(notice).toBeVisible();
+  expect(closeRequests.liveWatchers()).toBe(0);
 });
 
 test('a back gesture closes the sidebar drawer on a phone-width window', async () => {

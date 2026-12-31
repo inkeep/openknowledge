@@ -21,7 +21,9 @@ let watcher: CloseWatcherHandle | null = null;
 let modalChange: MutationObserver | null = null;
 
 function pressEscape(): void {
-  (deepActiveElement() ?? document.body).dispatchEvent(
+  const focused = deepActiveElement();
+  const inNotice = focused?.closest('[data-slot="toast-viewport"]');
+  (inNotice || !focused ? document.body : focused).dispatchEvent(
     new KeyboardEvent('keydown', {
       key: 'Escape',
       code: 'Escape',
