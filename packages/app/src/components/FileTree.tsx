@@ -1244,6 +1244,7 @@ export interface FileTreeHandle {
   expandAll(): void;
   collapseAll(): void;
   openSearch(): void;
+  revealOpenPage(): void;
   getFolderState(): { folderCount: number; expandedCount: number };
   isCreationTargetCleared(): boolean;
   subscribe(listener: () => void): () => void;
@@ -1871,6 +1872,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         : null;
   const baseActiveTreePath = baseActiveTreeSelection?.treePath ?? null;
   const activeTreePath = creationDirCleared ? null : baseActiveTreePath;
+  const activeTreePathRef = useRef(activeTreePath);
   const activeSelectionId = baseActiveTreeSelection?.selectionId ?? null;
 
   const handoffInstallStates = useInstalledAgents().states;
@@ -4365,6 +4367,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     pageMetaRef.current = pageMeta;
     documentIndexRef.current = documentIndex;
     activePathRef.current = activePath;
+    activeTreePathRef.current = activeTreePath;
     activeTargetRef.current = activeTarget;
     assetTreePathsRef.current = assetTreePaths;
     localOnlyPathsRef.current = localOnlyPaths;
@@ -4671,7 +4674,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   useEffect(() => {
     const handleFileOpShortcut = (event: KeyboardEvent) => {
-      const direction = fileOpShortcutDirection(event, fileTreeHostRef.current);
+      const host = fileTreeHostRef.current;
+      const isFolded = host?.checkVisibility() === false;
+      if (isFolded) return;
+      const direction = fileOpShortcutDirection(event, host);
       if (direction === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -4884,6 +4890,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       openSearch() {
         rowBeforeSearchRef.current = model.getFocusedPath();
         model.openSearch();
+      },
+      revealOpenPage() {
+        const focused = model.getFocusedPath();
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const row = activeTreePathRef.current;
+            if (row === null || model.getFocusedPath() !== focused) return;
+            model.scrollToPath(row, { offset: 'nearest', focus: false });
+          }),
+        );
       },
       getFolderState() {
         const paths = folderTreePathsRef.current;

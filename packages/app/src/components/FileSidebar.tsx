@@ -58,7 +58,10 @@ import {
   useHandoffDispatch,
 } from '@/components/handoff/useHandoffDispatch';
 import { useInstalledAgents } from '@/components/handoff/useInstalledAgents';
-import { createDirForNavigationTarget } from '@/components/navigation-targets';
+import {
+  createDirForNavigationTarget,
+  type ResolvedNavigationTarget,
+} from '@/components/navigation-targets';
 import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import {
   SidebarToolbarButton as ToolbarButton,
@@ -319,13 +322,20 @@ function FileSidebarInner() {
     return tree.subscribe(sync);
   }, [tree]);
 
+  const [filesOpen, setFilesOpen] = useState(true);
+  const treeInView = () => {
+    flushSync(() => {
+      if (sidebarState === 'collapsed') setOpen(true);
+      setFilesOpen(true);
+    });
+    return tree;
+  };
   const startCreatingInView = useEffectEvent((kind: 'file' | 'folder', parentDir: string) => {
-    if (sidebarState === 'collapsed') {
-      flushSync(() => {
-        setOpen(true);
-      });
-    }
-    tree?.startCreating(kind, parentDir);
+    treeInView()?.startCreating(kind, parentDir);
+  });
+  const renameInView = useEffectEvent((target: ResolvedNavigationTarget) => {
+    treeInView();
+    emitFileTreeMenuActionRename(target);
   });
 
   useEffect(
@@ -376,7 +386,6 @@ function FileSidebarInner() {
   const orderNoteId = useId();
   const nameNoteId = useId();
   const reverseNoteId = useId();
-  const [filesOpen, setFilesOpen] = useState(true);
   const coarsePointer = useCoarsePointer();
   useEffect(() => subscribeToFilesSectionReveal(() => setFilesOpen(true)), []);
   const showExpandAll = hasFolders && !allExpanded;
@@ -419,12 +428,12 @@ function FileSidebarInner() {
   const handleEmptySpaceCreateFile = () => {
     if (!fileOps.createPage) return;
     suppressCreateMenuFocusRestoreRef.current = true;
-    tree?.startCreating('file', '');
+    treeInView()?.startCreating('file', '');
   };
   const handleEmptySpaceCreateFolder = () => {
     if (!fileOps.createFolder) return;
     suppressCreateMenuFocusRestoreRef.current = true;
-    tree?.startCreating('folder', '');
+    treeInView()?.startCreating('folder', '');
   };
   const handleEmptySpaceReveal = () => {
     if (!bridge) return;
@@ -493,7 +502,7 @@ function FileSidebarInner() {
           if (fileOps[fileOpForTarget('rename', activeMutationKind)] !== true) return;
           if (!activeTarget || isConfigManagedTarget) return;
           revealEditorBeforeActing();
-          emitFileTreeMenuActionRename(activeTarget);
+          renameInView(activeTarget);
           return;
         }
         case 'duplicate': {
@@ -531,6 +540,10 @@ function FileSidebarInner() {
 
   const backLeads = cover && coarsePointer;
   const filesShown = backLeads || filesOpen;
+  const revealOpenPage = useEffectEvent(() => tree?.revealOpenPage());
+  useEffect(() => {
+    if (filesShown) revealOpenPage();
+  }, [filesShown]);
   const brainHeading = (
     <span className="truncate text-sm font-normal text-muted-foreground">
       {shownBrain?.kind === 'cloud' ? (
@@ -867,14 +880,14 @@ function FileSidebarInner() {
                       icon={Search}
                       label={t`Search files`}
                       disabled={tree === null}
-                      onClick={() => tree?.openSearch()}
+                      onClick={() => treeInView()?.openSearch()}
                     />
                     {canEdit ? (
                       <ToolbarButton
                         icon={SquarePen}
                         label={t`New file`}
                         disabled={!fileOps.createPage}
-                        onClick={() => tree?.startCreating('file', initialCreateDir)}
+                        onClick={() => treeInView()?.startCreating('file', initialCreateDir)}
                         shortcutId="new-item"
                       />
                     ) : null}
@@ -884,7 +897,7 @@ function FileSidebarInner() {
                         label={t`New folder`}
                         disabled={!fileOps.createFolder && !folderWaitsForSetup}
                         hold={newFolderHold}
-                        onClick={() => tree?.startCreating('folder', initialCreateDir)}
+                        onClick={() => treeInView()?.startCreating('folder', initialCreateDir)}
                       />
                     ) : null}
                     {filesToolbarAction}
@@ -899,7 +912,10 @@ function FileSidebarInner() {
                     </>
                   ) : null}
                 </SidebarGroupLabel>
-                <CollapsibleContent className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <CollapsibleContent
+                  keepMounted
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
                   <RegionErrorBoundary title={t`Couldn't display Files`}>
                     <FileTree ref={setTree} />
                   </RegionErrorBoundary>

@@ -431,13 +431,10 @@ test.each([
   {
     earlier: 'File > Rename while Files was hidden',
     before: async () => {
-      const showFiles = page.getByRole('button', { name: /^Show Files \(/ });
       await page.getByRole('button', { name: /^Hide Files \(/ }).click();
-      await expect.element(showFiles).toBeVisible();
+      await expect.element(page.getByRole('button', { name: /^Show Files \(/ })).toBeVisible();
       emitLocalMenuAction('rename');
-      await inTree('[data-item-rename-input]');
-      await showFiles.click();
-      await expect.element(nameField('source.md')).toBeVisible();
+      await nameFieldReady('source.md');
     },
   },
   {

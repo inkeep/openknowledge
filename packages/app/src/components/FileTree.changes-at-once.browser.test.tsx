@@ -12,6 +12,7 @@ import {
   emitFileTreeMenuActionRename,
 } from '@/lib/file-tree-menu-action-events';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   assetItem,
@@ -563,6 +564,133 @@ test('renaming a page from its tab moves its row before the server answers, and 
   await addFromOutside(files, 'arrived.md');
   await expect.element(row('final.md')).toBeVisible();
   await expect.element(row('draft.md')).not.toBeInTheDocument();
+});
+
+async function foldFiles() {
+  const element = document.querySelector('[data-files-heading]');
+  if (!(element instanceof HTMLElement)) throw new Error('Files has no heading');
+  const heading = page.elementLocator(element);
+  await heading.click();
+  await expect.element(heading).toHaveAttribute('aria-expanded', 'false');
+  await expect.element(row('source.md')).not.toBeInTheDocument();
+  return heading;
+}
+
+test('Move to Trash, Rename and Duplicate in the menu of a tab work while Files is folded', async () => {
+  const { sentPaths } = await openFilesWindow();
+  await row('source.md').click();
+  const heading = await foldFiles();
+  const choose = async (path: string, item: RegExp) => {
+    await tab(path).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+
+  await choose('source.md', /^Move to Trash/);
+  await expect.element(page.getByRole('alertdialog')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await choose('source.md', /^Rename/);
+  await page.getByRole('dialog', { name: 'Rename' }).getByRole('textbox').fill('final.md');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(tab('final.md')).toBeVisible();
+  await choose('final.md', /^Duplicate/);
+
+  await eventually(() => sentPaths('duplicate')).toEqual(['final.md']);
+  await expect.element(heading).toHaveAttribute('aria-expanded', 'false');
+});
+
+test.each([
+  {
+    when: 'it was opened while Files was folded',
+    before: async () => {
+      await row('source.md').click();
+      const heading = await foldFiles();
+      window.location.hash = '#/t-39.md';
+      await expect.element(tab('t-39.md')).toBeVisible();
+      return heading;
+    },
+    open: 't-39.md',
+  },
+  {
+    when: 'the arrow keys had gone to the end of the list',
+    before: async () => {
+      await row('source.md').click();
+      row('source.md').element().focus();
+      await userEvent.keyboard('{End}');
+      await expect.element(row('t-39.md')).toBeInViewport();
+      return foldFiles();
+    },
+    open: 'source.md',
+  },
+])('unfolding Files shows the row of the open page after $when', async ({ before, open }) => {
+  await openFilesWindow({
+    viewport: { width: 1600, height: 480 },
+    documents: ['source.md', ...Array.from({ length: 30 }, (_, index) => `t-${index + 10}.md`)],
+  });
+  const heading = await before();
+
+  await heading.click();
+
+  await expect.element(row(open)).toBeInViewport();
+});
+
+const pressFilesButton = (name: string) => () =>
+  page.getByRole('button', { name, exact: true }).click();
+
+test.each([
+  {
+    command: 'New file beside its heading',
+    start: pressFilesButton('New file'),
+    field: () => nameField('Untitled.md'),
+    shows: 'Plans.md',
+  },
+  {
+    command: 'New folder beside its heading',
+    start: pressFilesButton('New folder'),
+    field: () => nameField('New Folder'),
+    shows: 'Plans',
+  },
+  {
+    command: 'Search files beside its heading',
+    start: pressFilesButton('Search files'),
+    field: () => page.getByRole('textbox', { name: 'Search files' }),
+    shows: 'plans',
+  },
+  {
+    command: 'Rename in the app menu',
+    start: async () => emitLocalMenuAction('rename'),
+    field: () => nameField('source.md'),
+    shows: 'Plans.md',
+  },
+])('$command unfolds the folded Files and takes the typing', async ({ start, field, shows }) => {
+  await openFilesWindow();
+  await row('source.md').click();
+  const heading = await foldFiles();
+
+  await start();
+  await expect.element(field()).toBeVisible();
+  await userEvent.keyboard('Plans');
+
+  await expect.element(field()).toHaveValue(shows);
+  await expect.element(heading).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('Undo beside the folded Files takes back the typed words, not an earlier rename', async () => {
+  onTestFinished(installTextHistoryGuard());
+  const { paths } = await openFilesWindow({ trashRetentionDays: 30 });
+  await renameInline('other.md', 'renamed.md');
+  await changesHaveLanded();
+  await row('source.md').click();
+  const note = page.getByText(BRAIN_NOTE_TEXT, { exact: true });
+  await note.click();
+  const text = note.element();
+  await userEvent.keyboard('{End} and more');
+  expect(text.textContent).toBe(`${BRAIN_NOTE_TEXT} and more`);
+  await foldFiles();
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+  await eventually(() => text.textContent).toBe(BRAIN_NOTE_TEXT);
+  expect(paths()).toContain('renamed.md');
 });
 
 test('a rename from the tab to a name someone took meanwhile puts the row back and says why', async () => {
