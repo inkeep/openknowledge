@@ -2,6 +2,7 @@ import {
   CLOUD_LOCAL_RENDER_SCHEME,
   type SavePagePdfResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { withoutCommentsInText } from '@inkeep/openknowledge-core/markdown/raw-html';
 import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
@@ -217,6 +218,8 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
     if (cells.length > 0 && cells.every((cell) => cell.tagName === 'TH' && cell.rowSpan === 1))
       table.createTHead().append(first);
   }
+  for (const image of copy.querySelectorAll<HTMLImageElement>('img[alt]'))
+    image.alt = withoutCommentsInText(image.alt).trim();
   for (const details of copy.querySelectorAll('details')) {
     details.removeAttribute('name');
     details.open = true;

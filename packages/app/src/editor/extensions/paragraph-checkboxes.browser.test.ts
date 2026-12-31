@@ -9,7 +9,7 @@ import { assert, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
-import { readUndoManager } from '../editor-rig.test-helper';
+import { readUndoManager, textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from './shared';
 
 function mount(markdown: string) {
@@ -186,6 +186,44 @@ test('keeps plain markers beside marked whitespace and hard breaks', () => {
       .map((box) => box.getAttribute('aria-label')),
   ).toEqual(['First', 'Second', 'Third']);
   expect(editor.view.dom.innerText).not.toContain('[x]');
+});
+
+test('a checkbox is named by its line without the private notes in it', async () => {
+  const editor = mount(
+    [
+      '- [ ] Buy %%soon%% lunch',
+      '- [ ] <!-- Ana --> Call',
+      '',
+      '[x] Book the <!-- early --> train %%[[Trip]] ![old](map.png)%%',
+      '',
+      '[ ] ![Map %%old%%](map.png) Print',
+      '',
+      '[ ]%%no box%% Rest',
+      '',
+      '| Task %%all%% | Paid %%by card%% |',
+      '| --- | --- |',
+      '| %%cheap%% | [x] |',
+      '| Hotel %%two nights%% | [ ] |',
+    ].join('\n'),
+  );
+  const { commentBlock, paragraph } = editor.schema.nodes;
+  const note = commentBlock.create(null, paragraph.create(null, editor.schema.text('later')));
+  const hotel = editor.state.doc.resolve(textPosition(editor, 'Hotel'));
+  editor.view.dispatch(editor.state.tr.insert(hotel.after(), note));
+
+  await expect.element(page.getByRole('checkbox', { name: 'Buy lunch' })).toBeVisible();
+  expect(
+    page
+      .getByRole('checkbox')
+      .elements()
+      .map((box) => box.getAttribute('aria-label')?.replace(/\s+/g, ' ')),
+  ).toEqual(['Buy lunch', 'Call', 'Book the train', 'Map Print', 'Paid', 'Paid: Hotel']);
+});
+
+test('a picture described by a number stands in the name of the box beside it', async () => {
+  const editor = mount('');
+  editor.commands.setContent('<p>[ ] Print page <img src="map.png" alt="45"></p>');
+  await expect.element(page.getByRole('checkbox')).toHaveAccessibleName('Print page 45');
 });
 
 test('a press survives an unrelated edit and a removed control returns focus to the editor', async () => {

@@ -1,5 +1,6 @@
 import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { withoutCommentsInText } from '@inkeep/openknowledge-core/markdown/raw-html';
 import { normalizeReferenceLabel } from '@inkeep/openknowledge-core/markdown/reference-label';
 import { i18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
@@ -19,6 +20,15 @@ function isMarkerText(node: PmNode) {
   return node.isText && node.marks.every((mark) => mark.type.name === COMMENT_THREAD_MARK_NAME);
 }
 
+function isInNote({ marks }: PmNode) {
+  return marks.some(({ type }) => type.name === 'comment');
+}
+
+function textWithoutNotes(node: PmNode): string {
+  if (isInNote(node) || node.type.name === 'commentBlock') return '';
+  return node.isLeaf ? node.textContent : node.children.map(textWithoutNotes).join('');
+}
+
 type LineMarkers = Map<number, { lineNumber: number; label: string }>;
 
 interface CheckboxView {
@@ -35,18 +45,24 @@ function paragraphMarkers(paragraph: PmNode, checkboxes: CheckboxView) {
   let start = 0;
   let plainMarker = true;
   let line = '';
+  let name = '';
+  function read(child: PmNode, words: string) {
+    line += words;
+    if (!isInNote(child)) name += words;
+  }
   function finish(next: number) {
     if (
       plainMarker &&
       markerPattern.test(line.slice(0, 3)) &&
       (line.length === 3 || line[3] === ' ' || line[3] === '\t')
     ) {
-      labels.set(start, { lineNumber, label: line.slice(3).trim() });
+      labels.set(start, { lineNumber, label: name.slice(3).trim() });
     }
     start = next;
     lineNumber++;
     plainMarker = true;
     line = '';
+    name = '';
   }
   paragraph.forEach((child, offset) => {
     if (child.type.name === 'hardBreak') {
@@ -56,18 +72,18 @@ function paragraphMarkers(paragraph: PmNode, checkboxes: CheckboxView) {
     if (!child.isText && offset - start <= 3) plainMarker = false;
     if (child.type.name === 'wikiLink') {
       const { alias, target, anchor } = child.attrs;
-      line += getWikiLinkText({ alias, target, anchor });
+      read(child, getWikiLinkText({ alias, target, anchor }));
       return;
     }
     if (!child.text) {
-      line += child.attrs.alt || '';
+      read(child, withoutCommentsInText(String(child.attrs.alt ?? '')));
       return;
     }
     let at = offset;
     for (const part of child.text.split(/[\r\n]/)) {
       if (at > offset) finish(at);
       if (part.length && at - start < 3 && !isMarkerText(child)) plainMarker = false;
-      line += part;
+      read(child, part);
       at += part.length + 1;
     }
   });
@@ -86,11 +102,12 @@ function checkboxName(position: ResolvedPos, checkboxes: CheckboxView): string {
   const header = position.node(-3).firstChild?.maybeChild(position.index(-2));
   const column =
     header?.type.name === 'tableHeader' && !markerPattern.test(header.textContent)
-      ? header.textContent
+      ? textWithoutNotes(header).trim()
       : '';
-  const task = row.children.find(
-    (item) => item.textContent && !markerPattern.test(item.textContent),
-  )?.textContent;
+  const task = row.children
+    .filter((item) => !markerPattern.test(item.textContent))
+    .map((item) => textWithoutNotes(item).trim())
+    .find(Boolean);
   return column && task ? t`${column}: ${task}` : column || task || t`Checkbox`;
 }
 

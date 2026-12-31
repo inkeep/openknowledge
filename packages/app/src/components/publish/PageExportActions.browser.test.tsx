@@ -551,6 +551,8 @@ Moved the gauge. %%Private reading%%
 
 <!-- Internal draft -->
 
+- [ ] Read it again %%Private reading%%
+
 </details>
 
 <Accordion title="North" name="stations">
@@ -607,8 +609,18 @@ Steady rain.
   expect
     .soft(paper.innerText.replace(/\s+/g, ' '))
     .toContain('Ridge Highest rainfall. Valley Lowest rainfall. Coast Steady rain.');
-  expect(paper.textContent).not.toMatch(/Private reading|Internal draft/);
+  expect(within(paper).getByRole('checkbox')).toHaveAccessibleName('Read it again');
+  expect(paper.innerHTML).not.toMatch(/Private reading|Internal draft/);
   expect(editor.innerText).toBe(before);
+});
+
+test('the PDF describes a picture without the private notes in its description', async () => {
+  const printed = catchPrints();
+  const { container } = render(
+    <img src={PIXEL_PNG} alt="Map of the harbor %%check `the scale`%% {/* ask Ben */}" />,
+  );
+  await printPageContent(container, 'Survey', () => null);
+  expect(printed[0].contentDocument?.images[0]?.alt).toBe('Map of the harbor');
 });
 
 test('the PDF waits for formulas still showing their source', async () => {

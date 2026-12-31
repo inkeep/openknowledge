@@ -222,6 +222,51 @@ function withoutMdxComments(text: string): string {
   return text.replace(MDX_COMMENT, (comment, close) => (close ? '' : comment));
 }
 
+const PERCENT_COMMENT = /%%[\s\S]*?%%/g;
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|--!>)/g;
+
+type Reading = (text: string, left: readonly number[]) => number[];
+
+type SpanFinder = (text: string) => readonly (readonly [start: number, end: number])[];
+
+function leftBy(text: string, left: readonly number[], commentsIn: SpanFinder): number[] {
+  const removed = new Set<number>();
+  for (const [start, end] of commentsIn(left.map((at) => text[at]).join(''))) {
+    for (let at = start; at < end; at += 1) removed.add(at);
+  }
+  return left.filter((_, index) => !removed.has(index));
+}
+
+function matchesOf(pattern: RegExp): SpanFinder {
+  return (text) =>
+    Array.from(text.matchAll(pattern), ({ 0: found, index }) => [index, index + found.length]);
+}
+
+const readHtml: Reading = (text, left) => leftBy(text, left, matchesOf(HTML_COMMENT));
+const readPercent: Reading = (text, left) => leftBy(text, left, matchesOf(PERCENT_COMMENT));
+const readMdx: Reading = (text, left) =>
+  leftBy(text, left, (words) => mdxCommentsIn(words).comments);
+const readPercentFromEnd: Reading = (text, left) => readPercent(text, left.toReversed()).reverse();
+
+const READING_ORDERS: readonly (readonly Reading[])[] = [
+  [readPercent, readHtml, readMdx],
+  [readPercentFromEnd, readHtml, readMdx],
+  [readHtml, readPercent, readMdx],
+  [readHtml, readPercentFromEnd, readMdx],
+  [readMdx],
+];
+
+export function withoutCommentsInText(text: string): string {
+  const all = Array.from({ length: text.length }, (_, at) => at);
+  const kept = READING_ORDERS.map(
+    (order) => new Set(order.reduce<readonly number[]>((left, read) => read(text, left), all)),
+  );
+  return all
+    .filter((at) => kept.every((left) => left.has(at)))
+    .map((at) => text[at])
+    .join('');
+}
+
 export function plainComponentChildren(children: unknown): string {
   const words = typeof children === 'string' ? withoutMdxComments(children) : '';
   return MARKUP_START.test(words) ? '' : words;

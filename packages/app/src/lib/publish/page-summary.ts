@@ -12,6 +12,7 @@ import {
   mdxCommentsIn,
   plainComponentChildren,
   rawComponentChildren,
+  withoutCommentsInText,
   withoutHtmlTags,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
 import {
@@ -26,7 +27,6 @@ import { pageTitleOf } from '@/lib/listed-entry';
 const PAGE_TITLE_MAX_LENGTH = 200;
 const PAGE_DESCRIPTION_MAX_LENGTH = 200;
 
-const PERCENT_COMMENT = /%%[\s\S]*?%%/g;
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|--!>)/g;
 const MENTION_TOKEN = /<@(usr_[a-z0-9]{12})>/g;
 const MENTION_RESIDUE = /@usr_[a-z0-9]{12}/;
@@ -64,48 +64,6 @@ export interface PageSummary {
 
 type NameOf = (userId: string) => string;
 
-type Reading = (text: string, left: readonly number[]) => number[];
-
-type SpanFinder = (text: string) => readonly (readonly [start: number, end: number])[];
-
-function leftBy(text: string, left: readonly number[], commentsIn: SpanFinder): number[] {
-  const removed = new Set<number>();
-  for (const [start, end] of commentsIn(left.map((at) => text[at]).join(''))) {
-    for (let at = start; at < end; at += 1) removed.add(at);
-  }
-  return left.filter((_, index) => !removed.has(index));
-}
-
-function matchesOf(pattern: RegExp): SpanFinder {
-  return (text) =>
-    Array.from(text.matchAll(pattern), ({ 0: found, index }) => [index, index + found.length]);
-}
-
-const readHtml: Reading = (text, left) => leftBy(text, left, matchesOf(HTML_COMMENT));
-const readPercent: Reading = (text, left) => leftBy(text, left, matchesOf(PERCENT_COMMENT));
-const readMdx: Reading = (text, left) =>
-  leftBy(text, left, (words) => mdxCommentsIn(words).comments);
-const readPercentFromEnd: Reading = (text, left) => readPercent(text, left.toReversed()).reverse();
-
-const READING_ORDERS: readonly (readonly Reading[])[] = [
-  [readPercent, readHtml, readMdx],
-  [readPercentFromEnd, readHtml, readMdx],
-  [readHtml, readPercent, readMdx],
-  [readHtml, readPercentFromEnd, readMdx],
-  [readMdx],
-];
-
-function withoutComments(text: string): string {
-  const all = Array.from({ length: text.length }, (_, at) => at);
-  const kept = READING_ORDERS.map(
-    (order) => new Set(order.reduce<readonly number[]>((left, read) => read(text, left), all)),
-  );
-  return all
-    .filter((at) => kept.every((left) => left.has(at)))
-    .map((at) => text[at])
-    .join('');
-}
-
 function withNames(text: string, nameOf: NameOf, prefix = ''): string {
   return text.replace(MENTION_TOKEN, (token, userId: string) =>
     isUserMentionId(userId) ? `${prefix}${nameOf(userId)}` : token,
@@ -122,7 +80,7 @@ function frontmatterText(
   binding.dispose();
   if (typeof value !== 'string') return undefined;
   const visible = collapseWhitespace(
-    withNames(stripControlCharacters(withoutComments(value)), nameOf),
+    withNames(stripControlCharacters(withoutCommentsInText(value)), nameOf),
   );
   return visible === '' ? undefined : visible;
 }
@@ -145,12 +103,12 @@ function wikiTargetLabel(node: JSONContent): string {
 }
 
 function wikiLinkLabel(node: JSONContent): string {
-  const alias = withoutComments(attrText(node, 'alias')).trim();
+  const alias = withoutCommentsInText(attrText(node, 'alias')).trim();
   return alias === '' ? wikiTargetLabel(node) : alias;
 }
 
 function wikiEmbedLabel(node: JSONContent): string {
-  const label = withoutComments(node.text ?? '');
+  const label = withoutCommentsInText(node.text ?? '');
   const link = node.marks?.find((mark) => mark.type === 'link');
   if (label.trim() !== '' || link === undefined || attrText(link, 'alias') === '') return label;
   return wikiTargetLabel(link);
@@ -175,7 +133,7 @@ function componentText(node: JSONContent): string {
   const isUnknown = name === '';
   const source = isUnknown ? rawText(node) : attrText(node, 'sourceRaw');
   if (canPairNotesOtherwise(source)) return '';
-  return withoutComments(
+  return withoutCommentsInText(
     isUnknown ? rawComponentChildren(source) : plainComponentChildren(node.attrs?.props?.children),
   );
 }
@@ -244,7 +202,7 @@ function inlineText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): 
 }
 
 function wikiLabelPiece(label: string): string {
-  return withoutComments(label).replaceAll('%', LITERAL);
+  return withoutCommentsInText(label).replaceAll('%', LITERAL);
 }
 
 function detectionPiece(child: JSONContent): string {

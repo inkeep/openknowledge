@@ -163,7 +163,7 @@ test('a to-do checkbox follows the description of its picture', async () => {
   await expect.element(page.getByRole('img', { name: 'Red gate' })).toHaveStyle({ opacity: '1' });
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name !== 'wikiLinkEmbed') return;
-    editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'alias', ' Blue gate'));
+    editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'alias', ' Blue gate %%old%%'));
   });
   await expect.element(box).toHaveAccessibleName('Paint Blue gate');
 });

@@ -23,6 +23,7 @@ import {
 } from '@tiptap/pm/state';
 import { findWrapping, Transform } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
+import { withoutCommentsInText } from '../markdown/raw-html.ts';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -464,10 +465,11 @@ export const ListNode = Node.create({
   },
 });
 
-const UNREAD_SELECTOR = '[aria-hidden="true"], [data-diff-deleted], semantics > :not(annotation)';
+const UNREAD_SELECTOR =
+  '[aria-hidden="true"], [data-comment-mark], [data-diff-deleted], semantics > :not(annotation)';
 
 function shownWords(node: globalThis.Node): string {
-  if (node instanceof HTMLImageElement) return node.alt;
+  if (node instanceof HTMLImageElement) return withoutCommentsInText(node.alt);
   if (node instanceof HTMLBRElement) return '\n';
   return node instanceof Text ? node.data : '';
 }
