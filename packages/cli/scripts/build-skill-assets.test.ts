@@ -80,6 +80,7 @@ function runSkillAssetCommand(depth: string) {
   const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
   };
+  writeFileSync(join(cliRoot, 'pnpm-workspace.yaml'), 'pmOnFail: ignore\n');
   writeFileSync(
     join(cliRoot, 'package.json'),
     JSON.stringify({

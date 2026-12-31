@@ -15,6 +15,7 @@ import { hashFromDocPath, pushHashWithoutNavigation } from '@/lib/doc-hash';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
 import { sharedExtensions } from './extensions/shared';
+import { twoFrames } from './extensions/table-editor.test-helper';
 
 const originalUrl = window.location.href;
 const DOC_NAME = 'hash-ladder-doc';
@@ -172,6 +173,7 @@ describe('TiptapEditor deep-link hash ladder', () => {
     await expect.poll(() => belowPaneTop('garden'), SETTLES).toBeLessThan(0);
     pushRoute(`#/${DOC_NAME}#harvest`);
     await expect.poll(() => belowPaneTop('harvest'), SETTLES).toBe(0);
+    await twoFrames();
 
     window.history.back();
     await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
