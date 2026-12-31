@@ -1181,6 +1181,87 @@ function typeBelow(document: Y.Doc): void {
   document.transact(() => words.insert('Last words'.length, ', typed'), 'a person');
 }
 
+test('a highlight over two lines keeps its tags while somebody starts an item above it', async () => {
+  withoutDevelopmentChecks();
+  const source = '1. Leave <mark>ear\nly</mark>\n2. Other\n';
+  const { document } = await load(source, source);
+  const list = document.getXmlFragment('default').get(0);
+  assert(list instanceof Y.XmlElement);
+  const words = new Y.XmlText();
+  document.transact(() => {
+    const [item, line] = [new Y.XmlElement('listItem'), new Y.XmlElement('paragraph')];
+    line.insert(0, [words]);
+    item.insert(0, [line]);
+    list.insert(0, [item]);
+  }, 'a person');
+
+  for (const letter of ' x')
+    document.transact(() => words.insert(words.length, letter), 'a person');
+
+  expect(document.getText('source').toString()).toBe(
+    '1. &#x20;x\n2. Leave <mark>ear\nly</mark>\n3. Other\n',
+  );
+});
+
+test('a highlight over two lines keeps its tags when its item leaves the list', async () => {
+  withoutDevelopmentChecks();
+  const source = '- Other\n- Leave <mark>ear\nly</mark> now\n';
+  const { document } = await load(source, source);
+  const other = xmlTextContaining(document.getXmlFragment('default'), 'Other');
+  document.transact(() => other.insert('Other'.length, 's'), 'a person');
+
+  const lifted = '- Others\n\nLeave <mark>ear\nly</mark> now\n';
+  document.transact(
+    () => writeFragment(document, schema.nodeFromJSON(mdManager.parse(lifted))),
+    'a person',
+  );
+
+  expect(document.getText('source').toString()).toBe(lifted);
+});
+
+test.each([
+  ['a coloured highlight', '<mark style="background: #fc0">early</mark>'],
+  ['a highlighted picture', '<mark>![map](map.png)</mark>'],
+  ['a highlight over two lines', '<mark>ear\nly</mark>'],
+])(
+  'words typed at the end of a line stay apart, and %s in the next line keeps its tags',
+  async (_what, highlight) => {
+    withoutDevelopmentChecks();
+    const source = `Leave today\nMap ${highlight} here\n`;
+    const { document } = await load(source, source);
+    const line = xmlTextContaining(document.getXmlFragment('default'), 'Leave today');
+    let caret = Y.createRelativePositionFromTypeIndex(line, 'Leave today'.length, -1);
+
+    for (const letter of ' please ok') {
+      const place = Y.createAbsolutePositionFromRelativePosition(caret, document);
+      assert(place?.type instanceof Y.XmlText);
+      const { type, index } = place;
+      document.transact(() => {
+        type.insert(index, letter);
+        caret = Y.createRelativePositionFromTypeIndex(type, index + 1, -1);
+      }, 'a person');
+    }
+
+    expect(document.getText('source').toString()).toBe(source.replace('today', 'today please ok'));
+  },
+);
+
+test('Enter in front of a highlight over two lines leaves another one on the page as it was', async () => {
+  withoutDevelopmentChecks();
+  const below = 'Map <mark>two\nlines</mark> there.\n\nTent';
+  const source = `Leave <mark>ear\nly</mark> now.\n\n${below}\n`;
+  const { document } = await load(source, source);
+  const tent = xmlTextContaining(document.getXmlFragment('default'), 'Tent');
+  document.transact(() => tent.insert('Tent'.length, 's'), 'a person');
+
+  const page = pageOf(document);
+  save(document, new Transform(page).split('Leave'.length + 1).doc);
+
+  expect(document.getText('source').toString()).toBe(
+    `Leave\n\n&#x20;<mark>ear\nly</mark> now.\n\n${below}s\n`,
+  );
+});
+
 const AGENT_ORIGIN = { context: { origin: 'agent-write', paired: true } };
 
 type Change = (text: string) => string;

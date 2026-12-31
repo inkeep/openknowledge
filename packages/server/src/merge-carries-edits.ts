@@ -67,12 +67,14 @@ const standsWhereItWas = (there: Addition | undefined, here: Addition): boolean 
   (there.startsLine || !here.startsLine) &&
   (there.wordBefore === here.wordBefore || there.wordAfter === here.wordAfter);
 
-export function mergeCarriesEdits(merge: {
+interface Merge {
   readonly base: string;
   readonly page: string;
   readonly source: string;
   readonly merged: string;
-}): boolean {
+}
+
+export function mergeCarriesEdits(merge: Merge): boolean {
   const onPage = changesBetween(merge.base, merge.page);
   const inText = changesBetween(merge.source, merge.merged);
   return (
@@ -80,4 +82,10 @@ export function mergeCarriesEdits(merge: {
     onPage.additions.length === inText.additions.length &&
     onPage.additions.every((addition, at) => standsWhereItWas(inText.additions[at], addition))
   );
+}
+
+const wordsOf = (text: string): string => text.replace(/<\/?mark\b[^<>]*>|==|\s+/g, '');
+
+export function mergeHoldsNewWords({ base, page, merged }: Merge): boolean {
+  return wordsOf(base) !== wordsOf(page) && wordsOf(merged) === wordsOf(page);
 }

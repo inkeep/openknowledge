@@ -39,7 +39,7 @@ function stripTrailingLineWhitespace(body: string): string {
 
 export type MarkupSpan = readonly [start: number, end: number];
 
-export const MARK_KINDS = ['emphasis', 'strong', 'delete'] as const;
+export const MARK_KINDS = ['emphasis', 'strong', 'delete', 'mark'] as const;
 
 export type MarkKind = (typeof MARK_KINDS)[number];
 

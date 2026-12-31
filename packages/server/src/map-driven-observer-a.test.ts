@@ -4,11 +4,12 @@ import {
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
 import { getSchema, type JSONContent } from '@tiptap/core';
+import { splitBlock } from '@tiptap/pm/commands';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
 import { type Command, EditorState, TextSelection } from '@tiptap/pm/state';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
@@ -1078,6 +1079,132 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     expect(ytext.toString()).toBe(seed);
     return { doc, xmlFragment, ytext, cleanup };
   }
+
+  test.each([
+    ['bold', ' **b** c', ' \\*\\*b\\*\\* c'],
+    ['a link', ' [b](https://example.org)', ' [b](https\\://example.org)'],
+  ])(
+    'the signs of %s, typed below a highlight, stay as typed, and the highlight keeps its tags',
+    (_what, typed, written) => {
+      const { doc, xmlFragment, ytext, cleanup } = observed('<mark>early</mark>\n\n- Tent\n');
+      const text = xmlTextContaining(xmlFragment, 'Tent');
+
+      for (const letter of typed) doc.transact(() => text.insert(text.length, letter), 'alice');
+
+      expect(text.toString()).toBe(`Tent${typed}`);
+      expect(ytext.toString()).toBe(`<mark>early</mark>\n\n- Tent${written}\n`);
+      cleanup();
+    },
+  );
+
+  test('every letter of a tag typed by hand stays above a highlight in the same list', () => {
+    const { doc, xmlFragment, ytext, cleanup } = observed('- Tent\n- Buy <mark>now</mark>\n');
+    const text = xmlTextContaining(xmlFragment, 'Tent');
+
+    for (const letter of ' <mark>new</mark>')
+      doc.transact(() => text.insert(text.length, letter), 'alice');
+
+    expect(text.toString()).toBe('Tent <mark>new</mark>');
+    expect(ytext.toString()).toContain('- Tent \\<mark>new\\</mark>\n');
+    cleanup();
+  });
+
+  test('a colored highlight keeps its color when somebody types elsewhere and then beside it', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const colored = '<mark style="background: #FFF3A3A6;">early</mark>';
+    const { doc, xmlFragment, ytext, cleanup } = observed(`Leave ${colored}\n\n- Tent\n`);
+    const type = (words: string, below: string) => {
+      const text = xmlTextContaining(xmlFragment, below);
+      for (const letter of words)
+        doc.transact(() => text.insert(text.length, letter, { highlight: null }), 'alice');
+    };
+
+    type('s, map', 'Tent');
+    type(' please', 'Leave');
+
+    expect(ytext.toString()).toBe(`Leave ${colored} please\n\n- Tents, map\n`);
+    cleanup();
+  });
+
+  test.each([
+    {
+      edit: 'letters typed into a highlight stay',
+      changes: [...'ier or earl'].map(
+        (letter, typed) => (line: Y.XmlText) => line.insert('Leave earl'.length + typed, letter),
+      ),
+      shows: 'Leave <highlight>earlier or early</highlight>',
+      writes: 'Leave ==earlier or early==',
+    },
+    {
+      edit: 'a highlighted word that somebody deletes stays away',
+      changes: [(line: Y.XmlText) => line.delete('Leave'.length, ' early'.length)],
+      shows: 'Leave',
+      writes: 'Leave',
+    },
+  ])('$edit after a link was typed by hand in the same list', ({ changes, shows, writes }) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const { doc, xmlFragment, ytext, cleanup } = observed('- Leave <mark>early</mark>\n- Map\n');
+    const below = xmlTextContaining(xmlFragment, 'Map');
+    for (const letter of ' [b](https://example.org)')
+      doc.transact(() => below.insert(below.length, letter), 'alice');
+
+    for (const change of changes)
+      doc.transact(() => change(xmlTextContaining(xmlFragment, 'Leave')), 'alice');
+
+    expect(xmlTextContaining(xmlFragment, 'Leave').toString()).toBe(shows);
+    expect(ytext.toString()).toBe(`- ${writes}\n- Map [b](https\\://example.org)\n`);
+    cleanup();
+  });
+
+  test('a new line in a quote below a colored highlight stays there until words come', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const colored = 'Leave <mark style="background: #FFF3A3A6;">early</mark>\n\n';
+    const { doc, xmlFragment, ytext, cleanup } = observed(
+      `${colored}> Trailhead\n\nReturn home.\n`,
+    );
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+
+    splitBlock(EditorState.create({ doc: page, selection: endOfText(page, 'Trailhead') }), (tr) =>
+      doc.transact(() => {
+        updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
+      }, 'alice'),
+    );
+    const line = xmlTextContaining(xmlFragment, 'Trailhead').parent;
+    const added = line instanceof Y.XmlElement ? line.nextSibling : null;
+    if (!(added instanceof Y.XmlElement)) throw new Error('the new line is gone');
+    doc.transact(() => added.insert(0, [new Y.XmlText('Maps')]), 'alice');
+
+    expect(ytext.toString()).toBe(`${colored}> Trailhead\n>\n> Maps\n\nReturn home.\n`);
+    cleanup();
+  });
+
+  test('a space typed first at the end of a wrapped line stays on a page with a colored highlight', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const colored = 'Leave <mark style="background: #FFF3A3A6;">early</mark>\n';
+    const { doc, xmlFragment, ytext, cleanup } = observed(
+      `Pack the tent\nand the map.\n\n${colored}`,
+    );
+    const text = xmlTextContaining(xmlFragment, 'Pack the tent');
+    const at = 'Pack the tent'.length;
+
+    for (const [typed, letter] of [...' first'].entries())
+      doc.transact(() => text.insert(at + typed, letter), 'alice');
+
+    expect(ytext.toString()).toBe(`Pack the tent first\nand the map.\n\n${colored}`);
+    cleanup();
+  });
 
   test.each([
     ['a page', ''],

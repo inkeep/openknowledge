@@ -5,6 +5,7 @@ import {
   nonWhitespaceSkeleton,
   type RespelledMarkup,
 } from '../bridge/parse-equivalence.ts';
+import type { MarkMdast } from './mdast-augmentation.ts';
 
 type Mark = Emphasis | Strong | Delete;
 
@@ -14,7 +15,7 @@ const MARK_DELIMITERS: Readonly<Record<Mark['type'], ReadonlySet<string>>> = {
   delete: new Set(['~', '~~']),
 };
 
-const LONGEST_MARK_DELIMITER = 2;
+const LONGEST_MARK_DELIMITER = '</mark>'.length;
 
 const MARKER_ONLY_LINE_RE = /^[ \t>]*$/gm;
 
@@ -30,7 +31,7 @@ function spanOf(node: Nodes | undefined): MarkupSpan | undefined {
   return start === undefined || end === undefined ? undefined : [start, end];
 }
 
-function delimiterSpans(node: Mark, source: string): MarkupSpan[] {
+function delimiterSpans(node: Mark | MarkMdast, source: string): MarkupSpan[] {
   const own = spanOf(node);
   const first = spanOf(node.children[0]);
   const last = spanOf(node.children[node.children.length - 1]);
@@ -40,7 +41,9 @@ function delimiterSpans(node: Mark, source: string): MarkupSpan[] {
   }
   const opener = source.slice(own[0], first[0]);
   const closer = source.slice(last[1], own[1]);
-  if (opener !== closer || !MARK_DELIMITERS[node.type].has(opener)) return [];
+  if (node.type === 'mark') {
+    if (opener !== '<mark>' || closer !== '</mark>') return [];
+  } else if (opener !== closer || !MARK_DELIMITERS[node.type].has(opener)) return [];
   return [
     [own[0], first[0]],
     [last[1], own[1]],
@@ -120,24 +123,28 @@ export function findRespelledMarkup(tree: Root, source: string): RespelledMarkup
   const markDelimiters: MarkupSpan[] = [];
   const blankQuoteLines: MarkupSpan[] = [];
   const listNumberZeros: MarkupSpan[] = [];
-  const markedText: Record<MarkKind, string[]> = { emphasis: [], strong: [], delete: [] };
+  const markedText: Record<MarkKind, string[]> = { emphasis: [], strong: [], delete: [], mark: [] };
   let candidates: MarkupSpan[] | undefined;
   const pending: Visit[] = [{ node: tree, insideMarkOrLink: false, marks: new Set() }];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, insideMarkOrLink, marks } = next;
-    if (isMark(node) && insideMarkOrLink) markDelimiters.push(...delimiterSpans(node, source));
-    else if (node.type === 'blockquote') {
+    const mark = node.type === 'mark' || isMark(node);
+    if (mark && (node.type === 'mark' || insideMarkOrLink)) {
+      markDelimiters.push(...delimiterSpans(node, source));
+    } else if (node.type === 'blockquote') {
       candidates ??= blankQuoteLineCandidates(source);
       for (const span of blankQuoteLineSpans(node, candidates)) blankQuoteLines.push(span);
     } else if (node.type === 'list' && node.ordered) {
       for (const span of listNumberZeroSpans(node, source)) listNumberZeros.push(span);
     } else if (node.type === 'text') {
       for (const kind of marks) markedText[kind].push(node.value);
+    } else if (marks.has('mark') && (!('children' in node) || keepsSourceVerbatim(node))) {
+      markedText.mark.push(`\0${node.type}\0${'value' in node ? node.value : ''}\0`);
     }
     if (!('children' in node) || keepsSourceVerbatim(node)) continue;
     const childVisit = {
       insideMarkOrLink: insideMarkOrLink || isMarkOrLink(node),
-      marks: isMark(node) && !marks.has(node.type) ? new Set([...marks, node.type]) : marks,
+      marks: mark && !marks.has(node.type) ? new Set([...marks, node.type]) : marks,
     };
     for (let index = node.children.length - 1; index >= 0; index--) {
       pending.push({ node: node.children[index], ...childVisit });
@@ -152,6 +159,7 @@ export function findRespelledMarkup(tree: Root, source: string): RespelledMarkup
       emphasis: nonWhitespaceSkeleton(markedText.emphasis.join('')),
       strong: nonWhitespaceSkeleton(markedText.strong.join('')),
       delete: nonWhitespaceSkeleton(markedText.delete.join('')),
+      mark: nonWhitespaceSkeleton(markedText.mark.join('')),
     },
   };
 }

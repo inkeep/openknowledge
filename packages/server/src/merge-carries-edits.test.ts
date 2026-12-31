@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mergeCarriesEdits } from './merge-carries-edits.ts';
+import { mergeCarriesEdits, mergeHoldsNewWords } from './merge-carries-edits.ts';
 
 type Texts = [base: string, page: string, source: string, merged: string];
 
@@ -95,4 +95,34 @@ describe('a merge damaged what was changed on the page', () => {
   ])('%s', (_what, base, page, source, merged) => {
     expect(mergeCarriesEdits({ base, page, source, merged })).toBe(false);
   });
+});
+
+test.each<[string, boolean, ...Texts]>([
+  [
+    'behind a space that the page lost',
+    true,
+    'Soon\n==two==',
+    'Soonp\n==two==',
+    'Soon \n<mark>two</mark>',
+    'Soon p\n<mark>two</mark>',
+  ],
+  [
+    'in the other one of two highlights',
+    false,
+    '==one== ==ore==',
+    '==oxne== ==ore==',
+    '<mark>one</mark> ==ore==',
+    '<mark>one</mark> ==oxre==',
+  ],
+  [
+    'only as a highlight in another one',
+    false,
+    'One ==two==',
+    '==One two==',
+    'One <mark>two</mark>',
+    '==One <mark>two</mark>==',
+  ],
+])('what changed on the page stands in the text %s: %s', (_where, holds, ...texts) => {
+  const [base, page, source, merged] = texts;
+  expect(mergeHoldsNewWords({ base, page, source, merged })).toBe(holds);
 });

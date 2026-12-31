@@ -108,7 +108,7 @@ import {
   type SerializedEditorBody,
   serializeEditorBody,
 } from './map-driven-splice.ts';
-import { mergeCarriesEdits } from './merge-carries-edits.ts';
+import { mergeCarriesEdits, mergeHoldsNewWords } from './merge-carries-edits.ts';
 import {
   incrementBridgeMergeContentGrowth,
   incrementBridgeMergeContentLoss,
@@ -600,6 +600,8 @@ function settlesSplitBrain(
   );
 }
 
+const holdsHighlightTag = (text: string): boolean => text.includes('<mark');
+
 function carrierKind(child: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
   if (child instanceof Y.XmlElement) return child.nodeName;
   if (child instanceof Y.XmlText) return '#text';
@@ -970,6 +972,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     }
     return equivalent;
   };
+  let lastReadAsPage: { readonly text: string; readonly print: string } | undefined;
+  const isSettledSpelling = (text: string, print: string): boolean =>
+    (lastReadAsPage?.text === text && lastReadAsPage.print === print) ||
+    isRestingParseEquivalent(text, print);
 
   const settlesSplitBrainChecked = (
     settledText: string,
@@ -978,7 +984,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     normSettledPre?: string,
   ): boolean =>
     settlesSplitBrain(settledText, md, normMdPre, normSettledPre) &&
-    !isRestingParseEquivalent(settledText, md);
+    !isSettledSpelling(settledText, md);
 
   const readsBackAsFragment = (canonicalMd: string, fragment = xmlFragment): boolean => {
     const body = parsedBodyOf(canonicalMd);
@@ -1357,7 +1363,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           mdManager.parseWithFallback(parsedBodyOf(md), observerParseOpts),
           isSpellingAttr,
         ) &&
-        !isRestingParseEquivalent(currentText, md);
+        !isSettledSpelling(currentText, md);
       if (gapSplices || (inSync && !addsBlankLines(currentText, md) && !textLacksEdit())) {
         telemetry.attributes({
           'observer.a.path': 'gated-in-sync',
@@ -1386,7 +1392,6 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       const computeSplice = (
         onResidualFallback?: (reason: ResidualMergeSpliceUnavailableReason) => void,
-        editorHolds?: (body: string) => boolean,
       ): YTextMapDrivenSplice | null => {
         if (composition.adjusted !== 'none') {
           onResidualFallback?.('composition-adjusted');
@@ -1396,11 +1401,19 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           onResidualFallback?.('doc-edge-runs');
           return null;
         }
+        const keepBlockSpelling =
+          transactions &&
+          editedOnlyByPeers(transactions) &&
+          (!residualMergeEligible ||
+            (transactions.length > 0 &&
+              transactions.every((tx) =>
+                [...tx.changed.keys()].every((type) => type instanceof Y.XmlText),
+              )));
         const splice =
           publicationSplice && ytextInSync
             ? publicationSplice
             : tryComputeMapDrivenSplice({
-                editorHolds,
+                editorHolds: keepBlockSpelling ? readsAsPage : undefined,
                 currentText,
                 lastSyncedXmlMd: lastSyncedYTextBytes,
                 mdManager,
@@ -1465,8 +1478,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         findDroppedSourceContentInRange(lastSyncedCanonicalMd, currentText, range, replacement)
           .length > 0 && !isRestingParseEquivalent(currentText, lastSyncedCanonicalMd);
       let residualRepair: 'map-driven-splice' | 'printed-fragment' | undefined;
-      const landResidualMerge = (merged: string, takesPage = false): string => {
-        if (!residualMergeEligible || !settlesSplitBrainChecked(merged, md, normMd)) return merged;
+      const landResidualMerge = (
+        merged: string,
+        lacksEdits: () => boolean,
+        takesPage = false,
+      ): string => {
+        if (!residualMergeEligible || holdsThePage(merged)) return merged;
         let unavailable: ResidualMergeSpliceUnavailableReason = deriveDeferPending
           ? 'derive-defer-pending'
           : 'not-settled';
@@ -1480,13 +1497,14 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             currentText.slice(0, splice.spliceStart) +
             splice.newSlice +
             currentText.slice(splice.spliceEnd);
-          if (!settlesSplitBrainChecked(spliced, md, normMd)) {
+          if (holdsThePage(spliced)) {
             if (
               !takesPage &&
               dropsSourceContent(
                 { start: splice.spliceStart, end: splice.spliceEnd },
                 splice.newSlice,
-              )
+              ) &&
+              !(holdsHighlightTag(currentText) && lacksEdits())
             ) {
               telemetry.effect(() => incrementObserverAResidualMergeSpliceBlockedLossy());
               telemetry.attributes({
@@ -1522,21 +1540,21 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           withSourceBlocksBeingTypedIn(
             xmlFragment,
             schema,
-            schema.nodeFromJSON(mdManager.parse(body, observerParseOpts)),
+            schema.nodeFromJSON(mdManager.parseWithFallback(body, observerParseOpts)),
             body,
             observerParseOpts,
           ),
           listBreaksFrom,
         );
-      const ordinarySplice = residualMergeEligible
-        ? null
-        : computeSplice(
-            undefined,
-            transactions && editedOnlyByPeers(transactions)
-              ? (body) =>
-                  readsBackAsPage(parsePage(body), page, () => parsePage(serializedNewPm.body))
-              : undefined,
-          );
+      const readsAsPage = (body: string): boolean =>
+        readsBackAsPage(parsePage(body), page, () => parsePage(serializedNewPm.body));
+      const holdsThePage = (text: string, normText?: string): boolean => {
+        if (!settlesSplitBrainChecked(text, md, normMd, normText)) return true;
+        if (!holdsHighlightTag(text) || !readsAsPage(parsedBodyOf(text))) return false;
+        lastReadAsPage = { text, print: md };
+        return true;
+      };
+      const ordinarySplice = residualMergeEligible ? null : computeSplice();
       const changed = transactions?.filter((transaction) => transaction.changed.size > 0);
       const textEdit = changed?.length === 1 ? textEdits.get(changed[0]) : undefined;
       const capturedSplice =
@@ -1624,12 +1642,17 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           let mergedText: string;
           let loss: BridgeMergeContentLossError | undefined;
           try {
-            mergedText = landResidualMerge(projectMerged(mergeThreeWayFn(base, pageText, source)));
+            const result = mergeThreeWayFn(base, pageText, source);
+            mergedText = landResidualMerge(projectMerged(result), () => {
+              const merge = { base, page: pageText, source, merged: result };
+              return !mergeCarriesEdits(merge) && !mergeHoldsNewWords(merge);
+            });
           } catch (mergeErr) {
             if (!(mergeErr instanceof BridgeMergeContentLossError)) throw mergeErr;
             const writesUnwrittenEdits = transactions?.length === 0;
             mergedText = landResidualMerge(
               projectMerged(mergeErr.info.result),
+              () => true,
               writesUnwrittenEdits,
             );
             if (!residualMergeEligible || settlesSplitBrainChecked(mergedText, md, normMd))
@@ -1734,7 +1757,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         recordSettledBaselines(canonical.md);
       }
 
-      if (settlesSplitBrainChecked(appliedYText, md, normMd, normApplied)) {
+      if (!holdsThePage(appliedYText, normApplied)) {
         textLacksPageEdits ||= mergedText === null;
         if (appliedYText === preMergeBaseline) recordDivergedAttachBaselines(md);
         textDirty = true;

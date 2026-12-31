@@ -236,6 +236,7 @@ export function highlightPromoterPlugin() {
 
       const markNode: MarkMdast = {
         type: 'mark',
+        position: node.position,
         children: (node.children as Nodes[]) ?? [],
       };
 
