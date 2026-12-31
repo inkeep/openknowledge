@@ -182,7 +182,7 @@ index 9dc5225312bad2fe59a2478c4117f51a5a586f6c..6122cc476884a1a5a9a46a485acfe23a
  					foundDirectory = false;
  					break;
 diff --git a/dist/render/FileTreeView.js b/dist/render/FileTreeView.js
-index 648639b4b65c1dd797434e3afe189848426f4d53..4861439c439f0b97df3fe342441f707fe0f10779 100644
+index 648639b4b65c1dd797434e3afe189848426f4d53..46d41bb17b8f2b1a062d0addb829951055ad03d9 100644
 --- a/dist/render/FileTreeView.js
 +++ b/dist/render/FileTreeView.js
 @@ -11,15 +11,23 @@ import { classifyFileTreeRenameHandoff } from "./renameHandoff.js";
@@ -658,8 +658,9 @@ index 648639b4b65c1dd797434e3afe189848426f4d53..4861439c439f0b97df3fe342441f707f
  			update();
  		});
 -		const markScrolling = () => {
+-			if (debugDisableScrollSuppressionRef.current === true) return;
 +		const markScrolling = (isRenameReveal = false) => {
- 			if (debugDisableScrollSuppressionRef.current === true) return;
++			if (touchDragActiveRef.current || debugDisableScrollSuppressionRef.current === true) return;
  			if (listElement != null) listElement.dataset.isScrolling ??= "";
 -			if (rootElement != null) rootElement.dataset.isScrolling ??= "";
 +			if (rootElement != null) {

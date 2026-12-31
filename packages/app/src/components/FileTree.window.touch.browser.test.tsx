@@ -92,37 +92,51 @@ test('a touch context menu in a rename field leaves the draft and the browser me
   expect(files.listed().map((item) => item.path)).toEqual(['Overview.md']);
 });
 
-test('holding a file and dragging it into a folder by finger moves it and opens nothing', async () => {
-  const { files } = await openPaneWindow({
-    documents: ['Overview.md', 'Packing.md', 'Trip/Plan.md'],
-    documentText,
-  });
-  const address = window.location.hash;
-  expect(openTabs()).toBe(0);
-
-  markHighlightedNames();
-  await holdFinger(centerOf(treeRow('Packing.md').element()), async () => {
-    await inTree('[data-item-path="Packing.md"][data-item-dragging="true"]');
-    await touch('touchMove', centerOf(treeRow('Trip').element()));
-    const folder = await inTree('[data-item-path="Trip/"][data-item-drag-target="true"]');
-    await eventually(() => nameColor(folder)).toBe(HIGHLIGHTED_NAME_COLOR);
+test.each(['immediately', 'after the folder lights up'])(
+  'a file dragged by finger moves into the folder and opens nothing when lifted %s',
+  async (lift) => {
+    const { files } = await openPaneWindow({
+      documents: ['Overview.md', 'Packing.md', 'Trip/Plan.md'],
+      documentText,
+    });
+    const address = window.location.hash;
     expect(openTabs()).toBe(0);
-  });
 
-  await eventually(() => files.listed().map((item) => item.path)).toEqual([
-    'Overview.md',
-    'Trip',
-    'Trip/Plan.md',
-    'Trip/Packing.md',
-  ]);
-  await eventually(() => findInTree('[data-item-path="Packing.md"]')).toBeNull();
-  expect(openTabs()).toBe(0);
-  expect(window.location.hash).toBe(address);
+    markHighlightedNames();
+    const packing = treeRow('Packing.md').element();
+    await holdFinger(centerOf(packing), async () => {
+      await inTree('[data-item-path="Packing.md"][data-item-dragging="true"]');
+      const trip = treeRow('Trip').element();
+      if (lift === 'immediately') {
+        const { left, top, width, height } = trip.getBoundingClientRect();
+        const at = { x: left + width / 2, y: top + height / 2 };
+        sendTouchTo(packing, 'touchmove', at);
+        sendTouchTo(packing, 'touchend', at);
+        return;
+      }
+      await touch('touchMove', centerOf(trip));
+      const folder = await inTree('[data-item-path="Trip/"][data-item-drag-target="true"]');
+      await eventually(() => nameColor(folder)).toBe(HIGHLIGHTED_NAME_COLOR);
+      expect(openTabs()).toBe(0);
+    });
 
-  await tapElementCenter(treeRow('Overview.md').element());
-  await expect.element(page.getByText(documentText('Overview.md'), { exact: true })).toBeVisible();
-  await eventually(selectedRowNames).toEqual(['Overview.md']);
-});
+    await eventually(() => files.listed().map((item) => item.path)).toEqual([
+      'Overview.md',
+      'Trip',
+      'Trip/Plan.md',
+      'Trip/Packing.md',
+    ]);
+    await eventually(() => findInTree('[data-item-path="Packing.md"]')).toBeNull();
+    expect(openTabs()).toBe(0);
+    expect(window.location.hash).toBe(address);
+
+    await tapElementCenter(treeRow('Overview.md').element());
+    await expect
+      .element(page.getByText(documentText('Overview.md'), { exact: true }))
+      .toBeVisible();
+    await eventually(selectedRowNames).toEqual(['Overview.md']);
+  },
+);
 
 test('a page dragged by finger to a folder further down lands there although its own row has left the list', async () => {
   const { files } = await openPaneWindow({
