@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { cp } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import { parseAppState } from './state-store.ts';
 
 const LEGACY_DIR_NAME = 'Open Knowledge';
@@ -37,13 +37,13 @@ export interface MigrateLegacyUserDataOptions {
   logger?: MigrationLogger;
 }
 
-function dirHasOurState(stateFilePath: string): boolean {
-  if (!existsSync(stateFilePath)) return false;
+function readOurState(stateFilePath: string): string | null {
+  if (!existsSync(stateFilePath)) return null;
   const raw = readFileSync(stateFilePath, 'utf8');
   try {
-    return parseAppState(JSON.parse(raw) as unknown) !== null;
+    return parseAppState(JSON.parse(raw) as unknown) === null ? null : raw;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -73,43 +73,20 @@ export async function migrateLegacyUserDataDir(
   }
 
   try {
-    if (!dirHasOurState(join(legacyDir, STATE_FILE))) {
+    const state = readOurState(join(legacyDir, STATE_FILE));
+    if (state === null) {
       logger.event({ event: 'userdata-migration-unrecognized-legacy', legacyDir });
       return { status: 'skipped-unrecognized-legacy', legacyDir, targetDir };
     }
 
     mkdirSync(targetDir, { recursive: true });
-    await cp(legacyDir, targetDir, { recursive: true, force: false, errorOnExist: false });
-
-    if (!dirHasOurState(join(targetDir, STATE_FILE))) {
-      logger.event({ event: 'userdata-migration-verify-failed', legacyDir, targetDir });
-      return { status: 'failed', legacyDir, targetDir, error: 'post-copy verification failed' };
-    }
-
-    try {
-      rmSync(legacyDir, { recursive: true, force: true });
-    } catch (err) {
-      logger.event({
-        event: 'userdata-migration-cleanup-failed',
-        legacyDir,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-
-    logger.event({ event: 'userdata-migration-succeeded', legacyDir, targetDir });
-    return { status: 'migrated', legacyDir, targetDir };
+    await atomicWriteFile(join(targetDir, STATE_FILE), state);
   } catch (err) {
-    logger.event({
-      event: 'userdata-migration-failed',
-      legacyDir,
-      targetDir,
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return {
-      status: 'failed',
-      legacyDir,
-      targetDir,
-      error: err instanceof Error ? err.message : String(err),
-    };
+    const error = err instanceof Error ? err.message : String(err);
+    logger.event({ event: 'userdata-migration-failed', legacyDir, targetDir, error });
+    return { status: 'failed', legacyDir, targetDir, error };
   }
+
+  logger.event({ event: 'userdata-migration-succeeded', legacyDir, targetDir });
+  return { status: 'migrated', legacyDir, targetDir };
 }

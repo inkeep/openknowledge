@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -16,6 +24,12 @@ function ourStateJson(markerPath: string): string {
 }
 
 const NOOP_LOGGER = { event: () => {} };
+
+function filesIn(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), 'utf8')]),
+  );
+}
 
 describe('migrateLegacyUserDataDir', () => {
   let appSupport: string;
@@ -111,49 +125,41 @@ describe('migrateLegacyUserDataDir', () => {
     expect(existsSync(legacyDir)).toBe(true);
   });
 
-  test('migrates a verified-ours legacy dir, carries all files, and cleans up', async () => {
+  test('copies our saved state and changes nothing else in either folder', async () => {
     const state = ourStateJson('/my/project');
-    seedLegacy(state, { 'Local Storage': 'renderer-state', 'window-state.json': '{"bounds":1}' });
-    const result = await migrateLegacyUserDataDir({
-      userDataDir: targetDir,
-      platform: 'darwin',
-      logger: NOOP_LOGGER,
-    });
-    expect(result.status).toBe('migrated');
-    expect(readFileSync(join(targetDir, 'state.json'), 'utf8')).toBe(state);
-    expect(readFileSync(join(targetDir, 'Local Storage'), 'utf8')).toBe('renderer-state');
-    expect(readFileSync(join(targetDir, 'window-state.json'), 'utf8')).toBe('{"bounds":1}');
-    expect(existsSync(legacyDir)).toBe(false);
-  });
-
-  test('preserves a pre-existing target file (path-install.json gotcha)', async () => {
+    seedLegacy(state, { Preferences: 'legacy', 'window-state.json': '{"bounds":1}' });
     mkdirSync(targetDir, { recursive: true });
-    writeFileSync(join(targetDir, 'path-install.json'), '{"version":1,"keep":"me"}');
-    seedLegacy(ourStateJson('/p'), { 'path-install.json': '{"version":1,"stale":"legacy"}' });
+    writeFileSync(join(targetDir, 'Preferences'), 'current');
+    const legacyBefore = filesIn(legacyDir);
 
     const result = await migrateLegacyUserDataDir({
       userDataDir: targetDir,
       platform: 'darwin',
       logger: NOOP_LOGGER,
     });
+
     expect(result.status).toBe('migrated');
-    expect(readFileSync(join(targetDir, 'path-install.json'), 'utf8')).toBe(
-      '{"version":1,"keep":"me"}',
-    );
-    expect(existsSync(join(targetDir, 'state.json'))).toBe(true);
-    expect(existsSync(legacyDir)).toBe(false);
+    expect(filesIn(targetDir)).toEqual({ Preferences: 'current', 'state.json': state });
+    expect(filesIn(legacyDir)).toEqual(legacyBefore);
   });
 
-  test("reports 'failed' (non-fatal) and preserves legacy data when the copy can't proceed", async () => {
-    seedLegacy(ourStateJson('/p'));
+  test("reports 'failed' when the target can't be written, and the next launch can finish", async () => {
+    const state = ourStateJson('/p');
+    seedLegacy(state);
     writeFileSync(targetDir, 'not a directory');
-    const result = await migrateLegacyUserDataDir({
-      userDataDir: targetDir,
-      platform: 'darwin',
-      logger: NOOP_LOGGER,
-    });
-    expect(result.status).toBe('failed');
-    expect(existsSync(join(legacyDir, 'state.json'))).toBe(true);
+    const migrate = () =>
+      migrateLegacyUserDataDir({
+        userDataDir: targetDir,
+        platform: 'darwin',
+        logger: NOOP_LOGGER,
+      });
+
+    expect((await migrate()).status).toBe('failed');
+    expect(filesIn(legacyDir)).toEqual({ 'state.json': state });
+
+    rmSync(targetDir);
+    expect((await migrate()).status).toBe('migrated');
+    expect(filesIn(targetDir)).toEqual({ 'state.json': state });
   });
 
   test('is idempotent — a second run is a no-op skip', async () => {
@@ -170,6 +176,5 @@ describe('migrateLegacyUserDataDir', () => {
       logger: NOOP_LOGGER,
     });
     expect(second.status).toBe('skipped-already-initialized');
-    expect(existsSync(legacyDir)).toBe(false);
   });
 });
