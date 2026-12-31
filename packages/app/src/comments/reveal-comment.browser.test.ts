@@ -1,6 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { registerLandingScrollOwner } from '@/editor/scroll-restore-coordination';
+import { clearHashWithoutNavigation, replaceHashWithoutNavigation } from '@/lib/doc-hash';
 
 const RETRY_MS = 80;
 const REVEAL_WAIT_MS = 10_000;
@@ -207,6 +208,17 @@ describe('revealing a comment', () => {
     displaced = true;
     vi.advanceTimersByTime(RETRY_MS * 4);
     expect(captured.scrolled).toBe(1);
+  });
+
+  test('says nothing when the document opens under a new name', async () => {
+    reveal();
+    onTestFinished(clearHashWithoutNavigation);
+    await Promise.resolve();
+
+    replaceHashWithoutNavigation('#/recipes/quick-stir-fry.md', 'permanent');
+
+    vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
+    expect(toasted).toEqual([]);
   });
 
   test('waits for a scroller a non-yielding landing still owns', () => {

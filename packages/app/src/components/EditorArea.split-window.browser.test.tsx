@@ -400,3 +400,25 @@ test('a page asked for while the window still opens a link to a renamed one open
   await expect.element(page.getByText('Words of other.md')).toBeVisible();
   expect(shownAddress()).toBe('#/other.md');
 });
+
+test('Back after the open page gets a new name leads to the page before it', async () => {
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['first.md', 'second.md'],
+    documentText: (path) => `Words of ${path}`,
+  });
+  for (const path of ['first.md', 'second.md']) {
+    await row(path).dblClick();
+    await expect.element(page.getByText(`Words of ${path}`)).toBeVisible();
+    await expect.poll(shownAddress).toBe(`#/${path}`);
+  }
+  const renamed = window.__providerPool?.peek('second.md')?.provider;
+  if (renamed === undefined) throw new Error('The page is not open');
+  emitProviderEvent(renamed, 'authenticationFailed', { reason: 'rename-redirect:third.md' });
+  await expect.poll(shownAddress).toBe('#/third.md');
+
+  history.back();
+
+  await expect.element(page.getByText('Words of first.md')).toBeVisible();
+  expect(shownAddress()).toBe('#/first.md');
+});

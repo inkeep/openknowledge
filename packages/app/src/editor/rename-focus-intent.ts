@@ -2,7 +2,7 @@ import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { documentEditorKind } from '@/components/document-editor-kind';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
-import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { currentRoute, repeatShownEntry, subscribeAddress, subscribeRoute } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { docPathFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { deepActiveElement } from '@/lib/focus-return';
@@ -42,9 +42,10 @@ type FocusIntent = {
   actionInFlight: boolean;
   staysInFiles?: boolean;
   reading?: boolean;
+  backStaysInPage?: boolean;
   sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
   sourceDom: HTMLElement | null;
-  unsubscribeRoute: () => void;
+  stopFollowingAddress: () => void;
 };
 
 const keyboardLastIn = new WeakMap<HTMLElement, 'page' | 'text' | 'control'>();
@@ -177,6 +178,18 @@ function replayHeldInput(
 
 function isBlankPage({ childCount, firstChild }: ProseMirrorNode): boolean {
   return childCount === 1 && firstChild?.type.name === 'paragraph' && firstChild.content.size === 0;
+}
+
+function holdInput(input: HeldInput): void {
+  heldInput.push(input);
+  keepBackInRenamedPage();
+}
+
+function keepBackInRenamedPage(): void {
+  if (!pending?.fromDocumentPath || !pending.toDocumentPath || pending.backStaysInPage) return;
+  if (heldInput.length === 0 || !hashNamesDocument(currentRoute(), pending.toDocumentPath)) return;
+  pending.backStaysInPage = true;
+  repeatShownEntry();
 }
 
 function releaseHeldInput(documentPath: string, mode: RenameFocusMode): void {
@@ -334,7 +347,7 @@ function onKeyDown(event: Event): void {
     if (input || (heldInput.length > 0 && commandsFiles(event))) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (input) heldInput.push(input);
+      if (input) holdInput(input);
       return;
     }
   } else {
@@ -350,7 +363,7 @@ function onPaste(event: ClipboardEvent): void {
   if (!input) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  heldInput.push(input);
+  holdInput(input);
 }
 
 function isInPaneOfNewPage(target: Element): boolean {
@@ -433,10 +446,16 @@ function onHashChange(): void {
   cancelRenameFocusIntent();
 }
 
-function setPending(intent: Omit<FocusIntent, 'generation' | 'unsubscribeRoute'>): number {
+function setPending(intent: Omit<FocusIntent, 'generation' | 'stopFollowingAddress'>): number {
   cancelRenameFocusIntent();
   const generation = ++nextGeneration;
-  pending = { ...intent, generation, unsubscribeRoute: subscribeRoute(onHashChange) };
+  const stopHearingRoute = subscribeRoute(onHashChange);
+  const stopHearingAddress = subscribeAddress(keepBackInRenamedPage);
+  const stopFollowingAddress = () => {
+    stopHearingRoute();
+    stopHearingAddress();
+  };
+  pending = { ...intent, generation, stopFollowingAddress };
   setTimeout(() => cancelRenameFocusIntent(generation), LONGEST_HOLD_MS);
   heldInput = [];
   orphanedInput = orphanedInput.filter(
@@ -465,7 +484,7 @@ export function cancelRenameFocusIntent(expectedGeneration?: number | null): voi
   window.removeEventListener('keydown', onKeyDown, true);
   document.removeEventListener('paste', onPaste, true);
   if (!cancelled) return;
-  cancelled.unsubscribeRoute();
+  cancelled.stopFollowingAddress();
   settleHeldInput(cancelled);
 }
 

@@ -1,10 +1,12 @@
 import { isMacOS } from '@tiptap/core';
+import { createDecoder, readVarString } from 'lib0/decoding';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BRAIN_SERVER } from '@/cloud-web/desktop-window/brain-server-stand-in.test-helper';
 import { getEditorForDoc } from '@/editor/active-editor';
 import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import { eventually, treeRow } from './file-tree-window.test-helper';
@@ -383,3 +385,87 @@ test('the first click on a renamed background page takes the whole sentence', as
     `Saved page\n${written}\nRun from public/openknowledge\ncorepack pnpm --dir packages/app run test:browser caret-after-rename.browser.test.tsx -t "the first click on a renamed"`,
   ).toBe('<paragraph>Old plan. We leave tomorrow.</paragraph>');
 });
+
+function holdMove(): () => void {
+  const pool = window.__providerPool;
+  if (!pool) throw new Error('No page is open');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const move = pool.renameAndClearPersistence.bind(pool);
+  const moving = vi
+    .spyOn(pool, 'renameAndClearPersistence')
+    .mockImplementation(async (...paths) => {
+      await promise;
+      await move(...paths);
+    });
+  onTestFinished(() => {
+    resolve();
+    moving.mockRestore();
+  });
+  return resolve;
+}
+
+function holdAnswersFor(path: string) {
+  const held: (() => void)[] = [];
+  const receive = FakeCollabSocket.prototype.receive;
+  const receiving = vi.spyOn(FakeCollabSocket.prototype, 'receive').mockImplementation(function (
+    this: FakeCollabSocket,
+    data,
+  ) {
+    const isForPath =
+      data instanceof ArrayBuffer &&
+      readVarString(createDecoder(new Uint8Array(data))).split('\u0000', 1)[0] === path;
+    if (isForPath) held.push(() => receive.call(this, data));
+    else receive.call(this, data);
+  });
+  onTestFinished(() => receiving.mockRestore());
+  return {
+    asked: () => held.length > 0,
+    answer() {
+      receiving.mockRestore();
+      for (const deliver of held) deliver();
+    },
+  };
+}
+
+test.each(['before', 'after'])(
+  'the first Back stays in a renamed page that still waits for letters typed %s the address got the new name',
+  async (typed) => {
+    const editor = EDITORS[0];
+    const opened = await openBrainWindow({
+      viewport: { width: 1440, height: 900 },
+      documents: ['first.md', editor.from],
+      documentText: (path) => (path === editor.from ? 'Invite' : 'Other page'),
+    });
+    opened.served.stampsLineage = true;
+    await treeRow('first.md').dblClick();
+    await expect.element(surface(editor).getByText('Other page')).toBeVisible();
+    await treeRow(editor.from).dblClick();
+    await caretToEndOf('Invite', editor, ' Sam');
+    const letMove = holdMove();
+    const renamedPage = holdAnswersFor(editor.to);
+    const address = () => decodeURIComponent(location.hash);
+
+    renameElsewhere(opened, editor);
+    if (typed === 'before') await userEvent.keyboard(' and Jo');
+    letMove();
+    await expect.poll(address).toBe(`#/${editor.to}`);
+    await expect.poll(renamedPage.asked).toBe(true);
+    if (typed === 'after') await userEvent.keyboard(' and Jo');
+    const wentBack = new Promise((resolve) =>
+      addEventListener('popstate', resolve, { once: true }),
+    );
+    history.back();
+    await wentBack;
+
+    expect(address()).toBe(`#/${editor.to}`);
+    renamedPage.answer();
+    await expect.element(surface(editor).getByText('Invite Sam and Jo')).toBeVisible();
+    const saved = opened.served.documents.get(opened.files.idAt(editor.to) ?? '');
+    await expect
+      .poll(() => saved?.getXmlFragment('default').toString())
+      .toBe('<paragraph>Invite Sam and Jo</paragraph>');
+
+    history.back();
+    await expect.element(surface(editor).getByText('Other page')).toBeVisible();
+  },
+);

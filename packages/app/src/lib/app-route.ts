@@ -215,6 +215,10 @@ export function letBackSkipShownEntry(): void {
   rewriteEntry({ ...state, [BACK_SKIPS_STATE_KEY]: state.__TSR_index });
 }
 
+export function repeatShownEntry(): void {
+  pushEntry({ ...pageHistory.location.state }, siteAddress(window.location.href));
+}
+
 export function pushEntry(state: HistoryState, address: string): void {
   const write = backSkipsShownEntry() ? pageHistory.replace : pageHistory.push;
   write(address, state, { ignoreBlocker: true });
@@ -264,8 +268,10 @@ function writeRoute(
       if (position) next[HEADING_SCROLL_STATE_KEY] = position;
     }
   }
-  if (mode === 'replace') rewriteEntry(next, address);
-  else if (settingsOpen && keepsSettings && !keepsPage) {
+  if (mode === 'replace') {
+    const showsAnother = settingsOpen && routeAsShown(route) !== previousRoute;
+    rewriteEntry(showsAnother ? settingsNotOpenedHere(next) : next, address);
+  } else if (settingsOpen && keepsSettings && !keepsPage) {
     closeBrainSettingsInAddress();
     pushEntry(settingsNotOpenedHere(next), address);
   } else pushEntry(next, address);
