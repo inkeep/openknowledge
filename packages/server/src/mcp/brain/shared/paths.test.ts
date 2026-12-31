@@ -21,4 +21,24 @@ describe('heredocWrite', () => {
     expect(result.stdout).toBe(content);
     expect(result.changes?.wrote).toEqual([{ path: 'target.md', op: 'update', bytes }]);
   });
+
+  test.each([
+    ['a leading BOM without a trailing newline', '\uFEFFno newline', 13],
+    ['a bare BOM', '\uFEFF', 3],
+    ['a double BOM without a trailing newline', '\uFEFF\uFEFFbody', 10],
+    ['a leading BOM with a trailing newline', '\uFEFFline\n', 8],
+  ])('preserves staged text and byte count for %s', async (_name, content, bytes) => {
+    const store = memoryStore({ 'target.md': 'previous\n' });
+    const result = await runBrainCommand({
+      store,
+      command: heredocWrite('target.md', content),
+    });
+
+    expect(result.refusal).toBeUndefined();
+    expect(result.exitCode).toBe(0);
+    expect(result.changes?.wrote).toEqual([{ path: 'target.md', op: 'update', bytes }]);
+    expect(result.changes?.documents).toEqual([
+      expect.objectContaining({ path: 'target.md', text: content }),
+    ]);
+  });
 });

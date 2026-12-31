@@ -146,7 +146,7 @@ export function captureEffect(
   const onDocDestroy = disarm;
 
   ytext.observe(observer);
-  doc.once('destroy', onDocDestroy);
+  doc.on('destroy', onDocDestroy);
 
   return disarm;
 }

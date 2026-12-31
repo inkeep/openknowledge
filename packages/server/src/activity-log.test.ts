@@ -285,4 +285,27 @@ describe('captureEffect — error handling (D37)', () => {
     const eH = (ytext as unknown as { _eH?: { l: unknown[] } })._eH;
     expect(eH?.l.length ?? 0).toBe(0);
   });
+
+  test('disposing captures removes destroy listeners on a live document', () => {
+    const { doc, ytext } = makeDoc();
+    const destroyListenerCount = () => doc._observers.get('destroy')?.size ?? 0;
+    const baseline = destroyListenerCount();
+
+    for (let i = 0; i < 50; i++) {
+      const disarm = captureEffect(ytext, `agent-early-${i}`, WRITE_ORIGIN, 'seed');
+      expect(destroyListenerCount()).toBe(baseline + 1);
+      disarm();
+      disarm();
+    }
+    expect(destroyListenerCount()).toBe(baseline);
+
+    for (let i = 0; i < 50; i++) {
+      captureEffect(ytext, `agent-write-${i}`, WRITE_ORIGIN, 'seed');
+      expect(destroyListenerCount()).toBe(baseline + 1);
+      doc.transact(() => {
+        ytext.insert(0, 'x');
+      }, WRITE_ORIGIN);
+    }
+    expect(destroyListenerCount()).toBe(baseline);
+  });
 });

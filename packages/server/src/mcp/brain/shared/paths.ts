@@ -24,7 +24,7 @@ export function heredocWrite(path: string, content: string): string {
   if (content === '') return `: > ${quoted}`;
   const body = content.endsWith('\n') ? content : `${content}\n`;
   const write = `cat > ${quoted} <<'${delimiter}'\n${body}${delimiter}`;
-  return content.endsWith('\n') ? write : `${write}\nprintf '%s' "$(cat ${quoted})" > ${quoted}`;
+  return content.endsWith('\n') ? write : `${write}\nprintf '%s' "$(< ${quoted})" > ${quoted}`;
 }
 
 export function brainPath(path: string): string {

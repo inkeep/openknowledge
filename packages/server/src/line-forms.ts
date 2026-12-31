@@ -107,8 +107,10 @@ export function inNewForm(text: string, forms: readonly NewForm[]): string {
   const parts: string[] = [];
   let written = 0;
   for (const { from, to, now } of forms) {
-    parts.push(...lines.slice(written, from), ...now);
+    for (let i = written; i < from; i++) parts.push(lines[i]);
+    for (const line of now) parts.push(line);
     written = to;
   }
-  return [...parts, ...lines.slice(written)].join('');
+  for (let i = written; i < lines.length; i++) parts.push(lines[i]);
+  return parts.join('');
 }

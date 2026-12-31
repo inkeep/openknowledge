@@ -55,3 +55,13 @@ test.each([
 
   expect(readSource(doc)).toBe(`zero\n${MENDED}`);
 });
+
+test('a late formatting change on a page with 150,000 short lines does not overflow the call stack', () => {
+  const prefix = 'a\n'.repeat(150_000);
+  const source = `${prefix}tail\n`;
+  const doc = new Y.Doc();
+  doc.getText('source').insert(0, source);
+  letSpellingWait(doc, 'large.md', source, [{ from: 150_000, to: 150_001, now: ['**tail**\n'] }]);
+
+  expect(readSource(doc)).toBe(`${prefix}**tail**\n`);
+});
