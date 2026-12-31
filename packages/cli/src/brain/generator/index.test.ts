@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { BRAIN_SETTINGS, settingsChangeSchema } from '@inkeep/openknowledge-core/settings';
 import {
@@ -420,6 +423,46 @@ test('brains create_local takes a local folder brain as --op flags, with no idem
   ).toBe(64);
   expect(invalid.dispatch).not.toHaveBeenCalled();
 });
+
+test.for(['created', 'opening', 'already-a-brain'])(
+  'brains create_local keeps the v0 guide separate from the %s result',
+  async (result, { onTestFinished }) => {
+    const project = mkdtempSync(join(tmpdir(), 'ok-v0-'));
+    onTestFinished(() => rmSync(project, { recursive: true, force: true }));
+    mkdirSync(join(project, '.ok'));
+    const folder = join(project, 'pages');
+    mkdirSync(folder);
+    const h = harness();
+    const answer =
+      result === 'opening'
+        ? { result, folder, message: 'The first import is running.' }
+        : {
+            result,
+            folder,
+            brain: {
+              id: 'brn_1',
+              alias: 'pages',
+              qualifiedName: 'this-device/pages',
+              name: 'pages',
+              folder,
+            },
+          };
+    h.dispatch.mockResolvedValueOnce({ content: [], structuredContent: answer });
+    const code = await h.run([
+      'brains',
+      'create_local',
+      '--op.source',
+      'existing',
+      '--op.folder',
+      folder,
+      '--json',
+    ]);
+    expect(code).toBe(0);
+    expect(JSON.parse(h.out.join(''))).toEqual(answer);
+    const guide = 'https://openknowledge.com/docs/migrate/v0-to-v1';
+    expect(h.err).toEqual(result === 'already-a-brain' ? [] : [expect.stringContaining(guide)]);
+  },
+);
 
 test('exec command help points paths at --workdir and leaves the brain limits to its option line', async () => {
   const text = await helpText(['exec']);

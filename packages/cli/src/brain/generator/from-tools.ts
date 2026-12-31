@@ -18,6 +18,7 @@ import type {
 import { Command } from 'commander';
 import { retiredNameMessage, skillScopeOption } from '../../commands/previous-option-names.ts';
 import { addOutputFormatOptions, outputFormat } from '../../output-format.ts';
+import { v0ProjectNotice } from '../../v0-project.ts';
 import { brainOptionValue } from '../brain-option.ts';
 import { emptyWriteNotice, printable } from '../exec-output.ts';
 import { cliClientInfo } from '../identity.ts';
@@ -87,7 +88,7 @@ function uploadConsentQuestion(
   tool: string,
   kind: string | undefined,
   result: CallToolResult,
-): { question: string; approvalId?: string } | undefined {
+): { question: string; newFolder: unknown; approvalId?: string } | undefined {
   if (tool !== 'brains' || !ASKS_UPLOAD_CONSENT.has(kind)) return undefined;
   const body = result.structuredContent;
   if (!object(body) || !object(body.error) || body.error.code !== 'upload-consent-required')
@@ -105,6 +106,7 @@ function uploadConsentQuestion(
   const localBrain = typeof data.localBrain === 'string' ? `${printable(data.localBrain)} ` : '';
   return {
     question: `The folder${folder} has ${files}. ${localBrain}Files that ignore rules or size limits skip stay on this computer. Upload the others to ${uploadTo}? [y/N] `,
+    newFolder: localBrain === '' ? data.folder : undefined,
     ...(kind === 'create_from_folder' && typeof data.approvalId === 'string'
       ? { approvalId: data.approvalId }
       : {}),
@@ -306,8 +308,13 @@ export function addToolCommands(
           signal: options.signal ?? new AbortController().signal,
           readOnly: toolCallReads(definition, args),
         };
+        const nameMigrationGuide = (folder: unknown) => {
+          const notice = typeof folder === 'string' ? v0ProjectNotice(folder) : undefined;
+          if (notice !== undefined) options.io.err(`${notice}\n`);
+        };
         const asked = await options.dispatch(call, context);
         const consent = uploadConsentQuestion(definition.name, kind, asked);
+        nameMigrationGuide(uploadConsentQuestion(definition.name, operation, asked)?.newFolder);
         const result =
           consent !== undefined &&
           options.confirm !== undefined &&
@@ -338,6 +345,16 @@ export function addToolCommands(
           return;
         }
         const passed = result.structuredContent;
+        if (
+          definition.name === 'brains' &&
+          operation === 'create_local' &&
+          fields.source === 'existing' &&
+          result.isError !== true &&
+          object(passed) &&
+          (passed.result === 'created' || passed.result === 'opening')
+        ) {
+          nameMigrationGuide(passed.folder);
+        }
         if (
           watches &&
           opts.watch === true &&

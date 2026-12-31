@@ -343,6 +343,8 @@ When you find or create a brain, record its ID in the migration report, with the
 
 New cloud brains follow [folder sync's ignore rules and limits](/docs/app/folder-sync#ignore-rules-and-limits).
 
+In a project that still holds `.ok/`, the commands that set up a folder can print `OpenKnowledge v0 project found.` with a link to this guide. That's expected. Continue with the plan.
+
 | Folder or destination | What to do |
 | --- | --- |
 | Existing local v1 brain | Keep it local, or use **Move to cloud** in the desktop app to preserve history and comments. [Verify the sync](#verify-cloud-sync) once the folder connects. |
@@ -449,7 +451,7 @@ In a cloud brain, change settings only as the plan lists: **Brain settings > Fil
 
 Look for `.ok/local/comments/*.meta.json` under the folder containing the pages. Each record includes the page, the latest comment and, when available, the selected text. Keep the original files.
 
-To [recreate a comment](/docs/features/editor#comments), find the same passage and check for an existing thread first, then post it with `openknowledge comments`. Include the original author, date and whether the thread was resolved. In a cloud brain, make it visible only to the user. Local comments are private. If you can't match the passage, keep the record in the backup.
+To [recreate a comment](/docs/features/editor#comments), find the same passage and check for an existing thread first, then post it with `openknowledge comments` and `--op.visibility private`, so that only the user sees it. Include the original author, date and whether the thread was resolved. If you can't match the passage, keep the record in the backup.
 
 ### Skills
 

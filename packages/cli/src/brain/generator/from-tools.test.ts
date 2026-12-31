@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { CallToolResult } from '@inkeep/openknowledge-server/brain-forwarding';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { type BrainCommandOptions, createBrainCommand } from './index.ts';
 
 function readOnlyOf(argv: readonly string[]) {
@@ -135,6 +138,7 @@ const PARTIAL_COUNT_REFUSAL = {
 function consentCli(
   confirm?: (question: string) => Promise<boolean | undefined>,
   refusal: CallToolResult = CONSENT_REFUSAL,
+  err: (text: string) => void = () => {},
 ) {
   const dispatch = vi.fn(async (call: { arguments: Record<string, unknown> }) =>
     (call.arguments.op as { uploadConsent?: boolean }).uploadConsent === true
@@ -147,7 +151,7 @@ function consentCli(
     cwd: '/invoked',
     dispatch,
     local: async () => undefined,
-    io: { out: () => {}, err: () => {} },
+    io: { out: () => {}, err },
     ...(confirm === undefined ? {} : { confirm }),
   });
   return {
@@ -241,6 +245,65 @@ test('control characters in the folder or the destination never reach the termin
     'The folder /notes has 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace [2JAcme]0;x? [y/N] ',
   ]);
 });
+
+const GUIDE = 'https://openknowledge.com/docs/migrate/v0-to-v1';
+
+function v0Folder(): string {
+  const folder = mkdtempSync(join(tmpdir(), 'ok-v0-'));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, '.ok'));
+  return folder;
+}
+
+function refusalFor(folder: string, more: { localBrain?: string } = {}): CallToolResult {
+  const { error } = CONSENT_REFUSAL.structuredContent;
+  return {
+    ...CONSENT_REFUSAL,
+    structuredContent: { error: { ...error, data: { ...error.data, folder, ...more } } },
+  };
+}
+
+test('a v0 folder names the migration guide before anybody is asked to upload it', async () => {
+  const folder = v0Folder();
+  const said: string[] = [];
+  const say = (text: string) => {
+    said.push(text);
+  };
+  const cli = consentCli(
+    async (question) => {
+      say(question);
+      return false;
+    },
+    refusalFor(folder),
+    say,
+  );
+  await cli.run(['brains', 'create_from_folder', '--op.folder', folder]);
+  expect(said).toEqual([
+    expect.stringContaining(GUIDE),
+    expect.stringContaining('[y/N]'),
+    'Nothing was uploaded.\n',
+  ]);
+});
+
+test.each([
+  ['a new folder', {}, true],
+  ['one that is a brain already', { localBrain: 'It holds the local brain Notes.' }, false],
+])(
+  'an upload that JSON asks for names the migration guide for %s',
+  async (_which, more, isNamed) => {
+    const folder = v0Folder();
+    const err = vi.fn();
+    const op = { kind: 'create_from_folder', folder };
+    await consentCli(undefined, refusalFor(folder, more), err).run([
+      'brains',
+      '--args',
+      JSON.stringify({ op }),
+    ]);
+    const said = err.mock.calls.join('');
+    expect(said).toContain('Ask the user first.');
+    expect(said.includes(GUIDE)).toBe(isNamed);
+  },
+);
 
 test.each([
   ['a no', false],

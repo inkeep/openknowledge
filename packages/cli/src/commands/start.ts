@@ -84,6 +84,7 @@ import { createCliStepExecutor } from '../integrations/registry-apply.ts';
 import { createCliProbeResolver } from '../integrations/registry-probes.ts';
 import { writeRetiredEnvVarWarnings } from '../mcp/shared/retired-env-warnings.ts';
 import { adoptSystemCrashReporter } from '../native/system-crash-reporter.ts';
+import { v0ProjectNotice } from '../v0-project.ts';
 import { probeOwnManagedEditorMcpEntry } from './acp-harness-probe.ts';
 import {
   moveRetiredConfigFolderAtOpen,
@@ -1034,8 +1035,13 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(1);
     }
 
+    if (err instanceof OpenKnowledgeDirMissingError) {
+      const notice = v0ProjectNotice(err.cwd);
+      if (notice !== undefined) process.stderr.write(`${notice}\n`);
+      refuseStart(err.message);
+    }
+
     if (
-      err instanceof OpenKnowledgeDirMissingError ||
       err instanceof HomeBrainRootError ||
       err instanceof FilesystemRootBrainError ||
       err instanceof BrainFolderRefusedError ||

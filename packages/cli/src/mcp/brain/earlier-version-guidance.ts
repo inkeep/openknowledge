@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { OPEN_KNOWLEDGE_DOCS_URL, RETIRED_CONFIG_DIR } from '@inkeep/openknowledge-core';
+import { RETIRED_CONFIG_DIR } from '@inkeep/openknowledge-core';
 import {
   importProgressPath,
   localBrainsFolder,
@@ -13,8 +13,8 @@ import { cloudFederatedMcpPointerPath } from '@inkeep/openknowledge-core/server'
 import { boundedErrnoCode, errnoCodeOrUnknown } from '@inkeep/openknowledge-core/util/cause-code';
 import { readCliCloudPointer } from '../../commands/pointer.ts';
 import { PRE_RENAME_NPM_PACKAGE } from '../../npm-package.ts';
+import { isInV0Project, MIGRATION_GUIDE_URL } from '../../v0-project.ts';
 
-const MIGRATION_GUIDE_URL = `${OPEN_KNOWLEDGE_DOCS_URL}/migrate/v0-to-v1`;
 const V0_MCP_FALLBACK_COMMAND = `npx -y ${PRE_RENAME_NPM_PACKAGE}@0 mcp --no-bundle-proxy`;
 
 const EARLIER_VERSION_HOME_FOLDERS = [
@@ -62,15 +62,10 @@ export function detectEarlierVersionSignal({
   if (startupCwd !== undefined && isAbsolute(startupCwd)) {
     const homes = new Set([canonical(homedir())]);
     if (home !== undefined) homes.add(canonical(home));
-    for (let root = canonical(startupCwd); ; root = dirname(root)) {
-      if (!homes.has(root)) {
-        try {
-          if (statSync(join(root, RETIRED_CONFIG_DIR)).isDirectory()) return 'disk';
-        } catch (error) {
-          if (!missing(error)) return undefined;
-        }
-      }
-      if (dirname(root) === root) break;
+    try {
+      if (isInV0Project(canonical(startupCwd), homes)) return 'disk';
+    } catch (error) {
+      if (!missing(error)) return undefined;
     }
   }
   return (env?.OK_CHANNEL ?? '').trim() !== '' ? 'retired-channel' : undefined;
