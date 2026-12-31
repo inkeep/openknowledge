@@ -376,6 +376,18 @@ function withFirstListsNumbered(content: Fragment, $from: ResolvedPos, depth: nu
   return content.replaceChild(0, isList ? numberedAsOnPage(first, $from.index(depth)) : first);
 }
 
+function isPieceOfNote(note: Node, $from: ResolvedPos, $to: ResolvedPos, depth: number): boolean {
+  const { doc } = $from;
+  const left =
+    doc.textBetween($from.start(depth), $from.pos) + doc.textBetween($to.pos, $to.end(depth));
+  let holdsComponent = false;
+  note.descendants((node) => {
+    holdsComponent ||= isBlockJsxComponent(node);
+    return !holdsComponent;
+  });
+  return /[\p{L}\p{N}]/u.test(left) && !holdsComponent;
+}
+
 export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): Slice {
   const selection = state.selection;
   if (!(selection instanceof TextSelection) || selection.empty) return slice;
@@ -391,6 +403,8 @@ export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): 
     if (first.type.name === 'list') {
       const items = wholeItemsSelected(first, $from, $to, depth);
       if (items) return SliceCtor.maxOpen(Fragment.from(items));
+    } else if (first.type.name === 'commentBlock') {
+      if (!isPieceOfNote(first, $from, $to, depth)) break;
     } else if (STRIPPABLE_WRAPPER_TYPES.has(first.type.name)) {
       if (selectionCoversAllTextOf($from, $to, depth)) break;
     } else if (!TABLE_WRAPPER_TYPES.has(first.type.name) && !first.isTextblock) {

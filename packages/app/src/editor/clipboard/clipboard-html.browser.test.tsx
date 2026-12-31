@@ -1168,7 +1168,7 @@ describe('a private note in copied text', () => {
     );
   });
 
-  test('words pasted into the note block they came from stay in that one block, and so does what is typed next', async () => {
+  test('words pasted into the note block they came from go into its line, and so does what is typed next', async () => {
     const editor = await mountClipboardEditor('%%\n\nfirst\n\nhidden note\n\n%%\n\nvisible');
     selectSpan(editor, 'hidden note', 'hidden note');
     const clipboard = take(editor);
@@ -1178,7 +1178,7 @@ describe('a private note in copied text', () => {
     editor.view.dispatch(editor.state.tr.insertText('!'));
 
     expect(markdown.serialize(editor.getJSON())).toBe(
-      '%%\n\nfirst\n\nhidden note!\n\nhidden note\n\n%%\n\nvisible\n',
+      '%%\n\nfirsthidden note!\n\nhidden note\n\n%%\n\nvisible\n',
     );
   });
 
