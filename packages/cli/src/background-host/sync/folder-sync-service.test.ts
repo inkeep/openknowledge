@@ -1,12 +1,16 @@
 import {
   chmodSync,
+  type Dirent,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -28,7 +32,7 @@ import {
   isPlainFolder,
   type LocalBrainAt,
 } from '@inkeep/openknowledge-daemon/bindings';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   createGitFixture,
   type GitFixture,
@@ -369,6 +373,99 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(refusal.message).toContain('who will be able to open the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
+});
+
+function syncFsSpy(spy: { mockRestore(): void }) {
+  onTestFinished(() => {
+    spy.mockRestore();
+    syncBuiltinESMExports();
+  });
+  syncBuiltinESMExports();
+}
+
+test('the consent scan sizes up to 16 files at once and includes the last partial batch', async () => {
+  for (let size = 1; size <= 33; size++) {
+    writeFileSync(join(folder, `${size}.md`), 'x'.repeat(size));
+  }
+  const { lstat } = fs;
+  let active = 0;
+  let peak = 0;
+  const stats = vi.spyOn(fs, 'lstat').mockImplementation((...args) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    return lstat(...args).finally(() => {
+      active -= 1;
+    });
+  });
+  syncFsSpy(stats);
+  const { service } = rig();
+  expect(await service(create(false), signal)).toMatchObject({
+    code: 'upload-consent-required',
+    files: 35,
+    bytes: 569,
+    countComplete: true,
+  });
+  expect(peak).toBe(16);
+});
+
+test('the consent scan includes the last nested file at the 200,000-entry limit', async () => {
+  mkdirSync(join(folder, '.git'));
+  writeFileSync(join(folder, 'a.md'), 'past the limit');
+  const entries = readdirSync(folder, { withFileTypes: true });
+  const ignored = entries.find((entry) => entry.name === '.git');
+  const sub = entries.find((entry) => entry.name === 'sub');
+  const last = entries.find((entry) => entry.name === 'a.md');
+  assert.isDefined(ignored);
+  assert.isDefined(sub);
+  assert.isDefined(last);
+  const reader: { readdir(path: string, options: { withFileTypes: true }): Promise<Dirent[]> } = fs;
+  const listing = vi
+    .spyOn(reader, 'readdir')
+    .mockResolvedValueOnce([...Array<Dirent>(199_998).fill(ignored), sub, last]);
+  syncFsSpy(listing);
+  const { service } = rig();
+  expect(await service(create(false), signal)).toMatchObject({
+    code: 'upload-consent-required',
+    files: 1,
+    bytes: 4,
+    countComplete: false,
+  });
+});
+
+test('the consent scan counts a file that vanishes after listing and reports the remaining bytes as a lower bound', async () => {
+  const gone = join(folder, 'gone.md');
+  writeFileSync(gone, 'removed');
+  const { lstat } = fs;
+  const stats = vi.spyOn(fs, 'lstat').mockImplementation((path, options) => {
+    if (path === gone) rmSync(gone);
+    return lstat(path, options);
+  });
+  syncFsSpy(stats);
+  const { service } = rig();
+  const refusal = await service(create(false), signal);
+  expect(existsSync(gone)).toBe(false);
+  expect(refusal).toMatchObject({
+    code: 'upload-consent-required',
+    files: 3,
+    bytes: 8,
+    countComplete: false,
+  });
+});
+
+test('the consent scan skips symlinks, Git metadata and OpenKnowledge configuration folders', async () => {
+  for (const name of ['.git', '.ok', '.openknowledge', '.open-knowledge']) {
+    mkdirSync(join(folder, name));
+    writeFileSync(join(folder, name, 'hidden.md'), 'hidden');
+  }
+  symlinkSync(join(folder, 'sub'), join(folder, 'linked'), 'junction');
+  symlinkSync(join(folder, 'a.md'), join(folder, 'linked.md'));
+  const { service } = rig();
+  expect(await service(create(false), signal)).toMatchObject({
+    code: 'upload-consent-required',
+    files: 2,
+    bytes: 8,
+    countComplete: true,
+  });
 });
 
 describe('the folder of a local brain', () => {
@@ -2213,6 +2310,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       kind: 'refused',
       code: 'upload-consent-required',
       files: 2,
+      bytes: 8,
       countComplete: false,
     });
     if (refusal.kind !== 'refused') throw new Error('unreachable');

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type Dirent, realpathSync } from 'node:fs';
+import { type Dirent, realpathSync, type Stats } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -135,6 +135,7 @@ interface SyncedBrain extends FolderSyncBrain {
 type CloudRefusal = Extract<CloudCall<never>, { kind: 'refused' }>;
 
 const FOLDER_SIZE_ENTRY_LIMIT = 200_000;
+const FOLDER_STAT_BATCH_SIZE = 16;
 
 function shownBrain({ id, name, alias, qualifiedName, url }: SyncedBrain): FolderSyncBrain {
   return { id, name, alias, qualifiedName, url };
@@ -208,6 +209,14 @@ export async function folderSize(folder: string): Promise<FolderSize> {
   let bytes = 0;
   let seen = 0;
   let complete = true;
+  const pending: Promise<Stats | null>[] = [];
+  const flush = async () => {
+    for (const stat of await Promise.all(pending)) {
+      if (stat === null) complete = false;
+      else bytes += stat.size;
+    }
+    pending.length = 0;
+  };
   const walk = async (directory: string): Promise<void> => {
     let entries: Dirent[];
     try {
@@ -226,15 +235,13 @@ export async function folderSize(folder: string): Promise<FolderSize> {
         if (entry.name !== '.git' && !isReservedConfigSegment(entry.name)) await walk(path);
       } else if (entry.isFile()) {
         files += 1;
-        try {
-          bytes += (await lstat(path)).size;
-        } catch {
-          complete = false;
-        }
+        pending.push(lstat(path).catch(() => null));
+        if (pending.length === FOLDER_STAT_BATCH_SIZE) await flush();
       }
     }
   };
   await walk(folder);
+  await flush();
   return { files, bytes, complete };
 }
 
