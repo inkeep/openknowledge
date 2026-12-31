@@ -68,15 +68,11 @@ Use the runner’s conditional skip and say why.
 - Vitest supports `test.skipIf(condition)` or `ctx.skip(condition, note)`.
 - Playwright uses `test.skip(condition, reason)`.
 
+Leave a system out only when the product behaves differently there, or when something the test needs cannot exist there. A stand-in written as a shell script is neither: give it a Windows form. No check names a test that runs on one system and skips on another, so the reason you write is all a reviewer has to judge by.
+
 Never `return` early from a test body on an environment condition, such as the platform, an environment variable or a missing build: the runner reports that as a pass.
 
-A skip in a desktop smoke spec (`packages/desktop/tests/smoke/`) that fires on a gating desktop smoke lane, `desktop-smoke` on macOS or a `desktop-platform-suite` cell on Windows or Linux, turns that lane red unless it is declared:
-- A skip that a property of the lane causes, such as its platform, build variant or packaging, is declared by its reason under `laneSkipReasons` for that lane in the monorepo's `config/ok-never-runs-exclusions.json`, in the change that adds the skip. One entry covers every test that gives that reason on that lane.
-- A quarantine, as defined above, needs no entry; the lane's skip count shows it as quarantined. The lane checks that the quarantine's `issue`, `owner` and any required `until` are present in its Playwright report, not what they hold: that is `pnpm known-reds`' to check, where it reads them. No other skip made at the test's own declaration or an enclosing describe's, such as `test.skip(title, fn)`, `test.fixme(title, fn)`, `test.describe.skip`, `test.describe.fixme` or an alias that chooses one of them, is declared by being made there.
-- A conditional skip is written as `test.skip(condition, reason)` inside the test or describe, not as an alias that picks a skip at the declaration, such as `const maybe = COND ? test.skip : test`. The lanes check a skip's reason, and an alias's skip, made at the declaration, has none to check, so no declared reason covers it, even when its condition is a property of the lane.
-- A test intentionally outside the daily full runs can have a never-runs exclusion in the same file. Name the workflow that runs it or explain why it runs outside CI.
-- Whoever rewords or removes a declared reason in a spec updates or removes its entry in the same change: the monorepo's `scripts/ok-never-runs-exclusions.test.mjs` fails until they do.
-- A skip whose condition can come and go between runs of the lane, such as a missing build output, is not declared: the test has to run there.
+A test intentionally outside the daily full runs can have a never-runs exclusion in the monorepo's `config/ok-never-runs-exclusions.json`. Name the workflow that runs it or explain why it runs outside CI.
 
 Prefer a condition on the missing capability. A CI-keyed skip (`process.env.CI`, `IS_CI` and the like) fails the guard unless `scripts/known-reds-allowlist.json` matches its path and condition and supplies nonblank `issue`, `owner`, `until`, `reason` and `exit` (what removes it). Remove the matching entry with the skip. A stale entry fails. An expired date is reported.
 
