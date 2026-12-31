@@ -136,7 +136,7 @@ const PREVIEWS: Partial<Record<string, string>> = {
     <TabPreview label="Install">
       <PublicInstall>
 
-      Run \`npm install @inkeep/openknowledge\` to add the CLI to your project.
+      Run \`npm install -g @inkeep/openknowledge\` to install the CLI.
 
       </PublicInstall>
     </TabPreview>
@@ -194,7 +194,7 @@ const PREVIEWS: Partial<Record<string, string>> = {
   <PdfPreview src="https://mozilla.github.io/pdf.js/web/compressed.tracemonkey-pldi-09.pdf" />
 </ComponentPreview>`,
   File: `<ComponentPreview>
-  <FilePreview name="quarterly-report.pdf" size="124 KB" />
+  <FilePreview name="quarterly-report.pdf" size="124 KiB" />
 </ComponentPreview>`,
   Embed: `<ComponentPreview>
   <EmbedPreview
@@ -204,14 +204,14 @@ const PREVIEWS: Partial<Record<string, string>> = {
 </ComponentPreview>`,
   Mirror: `<ComponentPreview>
   <MirrorPreview src="specs/architecture.md" name="overview-diagram">
-    This body renders live from wherever the \`<MirrorSource name="overview-diagram">\`
-    with a matching name lives — edits there ripple here without a copy step.
+    This body shows the \`<MirrorSource name="overview-diagram">\` block in
+    \`specs/architecture.md\`. Edits there appear here.
   </MirrorPreview>
 </ComponentPreview>`,
   MirrorSource: `<ComponentPreview>
   <MirrorSourcePreview name="overview-diagram">
-    The canonical content this block owns. Every \`<Mirror>\` that references
-    this name anywhere in the brain reads from here.
+    The content this block owns. Every \`<Mirror>\` with this page as its \`src\`
+    and this name reads from here.
   </MirrorSourcePreview>
 </ComponentPreview>`,
 };

@@ -128,8 +128,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
         name: 'alt',
         type: 'string',
         required: true,
-        description:
-          'Text that describes the image. Screen readers use it, and it stands in for a failed image.',
+        description: 'Text that describes the image. Screen readers use it.',
       },
       {
         name: 'width',
@@ -142,7 +141,8 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
         name: 'height',
         type: 'number',
         required: false,
-        description: 'The display height in pixels.',
+        description:
+          'The height in pixels. The image keeps its own proportions, so set `width` to resize it.',
         advanced: true,
       },
       {
@@ -282,7 +282,8 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
         name: 'height',
         type: 'number',
         required: false,
-        description: 'The player height in pixels.',
+        description:
+          'The player height in pixels. A video file keeps its own proportions, so set `width` to resize it.',
         advanced: true,
       },
       {
@@ -369,7 +370,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
         type: 'boolean',
         required: false,
         description:
-          'Starts playback as soon as the audio loads. Browsers usually allow this only with `muted`.',
+          'Starts playback when the audio loads. Browsers can wait for a click, even with `muted`.',
         advanced: true,
       },
       {
@@ -479,7 +480,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     category: 'media',
     icon: 'Paperclip',
     description:
-      'A downloadable file, shown as one row with its name, size and a download link.\n\nWhen the wiki embed `![[data.zip]]` is alone in its paragraph, it shows the same row, with fewer props than the tag.',
+      'A downloadable file, shown as one row with its name, size and a download link.\n\nWhen the wiki embed `![[data.zip]]` is alone in its paragraph, it shows the same row.',
     example: '<File src="./files/data.zip" />',
     props: [
       {
@@ -588,7 +589,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
         name: 'icon',
         type: 'string',
         required: false,
-        description: 'A Lucide icon next to the title, as `lucide:Rocket`.',
+        description: 'A Lucide icon next to the title, as `lucide:BookOpen`.',
         advanced: true,
         iconPicker: true,
       },
@@ -674,7 +675,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     category: 'content',
     icon: 'Sigma',
     description:
-      'A block equation in LaTeX, rendered with KaTeX. In Markdown it sits between `$$` lines, or between single `$` signs in a sentence.\n\nA `$` in ordinary prose starts math too, so `Cost $5$ each` turns into math. `` `$5` `` or `\\$5` keeps a literal dollar sign. A span that starts with a digit stays text when two words in a row stand by themselves in it, not inside a command such as `\\text{…}`: `$12 each roll 18$` is text, and `$$` on both sides makes it a formula.\n\nAn ID needs the JSX form, for example `<Math formula="E = mc^2" id="eq-energy" />`.',
+      'A block equation in LaTeX, rendered with KaTeX. In Markdown it sits between `$$` lines, or between single `$` signs in a sentence.\n\nA `$` in ordinary prose starts math too, so `Cost $5$ each` turns into math. `` `$5` `` or `\\$5` keeps a literal dollar sign. A span that starts with a digit stays text when two words in a row stand by themselves in it, not inside a command such as `\\text{…}`: `$12 each roll 18$` is text, and `$$` on both sides makes it a formula.\n\nAn ID needs the JSX form, for example `<Math formula="E = mc^2" id="eq-energy" />`. For links to it on a published page, use only letters, numbers, `_` and `-` in the ID.',
     example: '$$\nc = \\pm\\sqrt{a^2 + b^2}\n$$',
     props: [
       {

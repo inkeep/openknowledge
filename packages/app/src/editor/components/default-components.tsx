@@ -65,11 +65,11 @@ interface CalloutProps {
 interface ImgProps {
   /** The path or URL of the image. */
   src: string;
-  /** Text that describes the image. Screen readers use it, and it stands in for a failed image. */
+  /** Text that describes the image. Screen readers use it. */
   alt: string;
   /** The display width in pixels. */
   width?: number;
-  /** The display height in pixels. */
+  /** The height in pixels. The image keeps its own proportions, so set `width` to resize it. */
   height?: number;
   /** Image candidates for different screens, as `x.png 1x, y.png 2x`. */
   srcset?: string;
@@ -105,7 +105,10 @@ interface VideoProps {
   poster?: string;
   /** The player width in pixels. */
   width?: number;
-  /** The player height in pixels. */
+  /**
+   * The player height in pixels. A video file keeps its own proportions, so set `width` to
+   * resize it.
+   */
   height?: number;
   /** The tooltip of the video. */
   title?: string;
@@ -126,7 +129,7 @@ export interface AudioProps {
   src: string;
   /** Shows the player controls. */
   controls?: boolean;
-  /** Starts playback as soon as the audio loads. Browsers usually allow this only with `muted`. */
+  /** Starts playback when the audio loads. Browsers can wait for a click, even with `muted`. */
   autoplay?: boolean;
   /** The tooltip of the player. */
   title?: string;
@@ -177,7 +180,7 @@ export interface AccordionProps {
   title: string;
   /** Starts the section open. */
   defaultOpen?: boolean;
-  /** A Lucide icon next to the title, as `lucide:Rocket`. */
+  /** A Lucide icon next to the title, as `lucide:BookOpen`. */
   icon?: string;
   /** A subtitle under the title. */
   description?: string;
@@ -349,8 +352,7 @@ export const defaultComponents = {
   /**
    * A downloadable file, shown as one row with its name, size and a download link.
    *
-   * When the wiki embed `![[data.zip]]` is alone in its paragraph, it shows the same row, with
-   * fewer props than the tag.
+   * When the wiki embed `![[data.zip]]` is alone in its paragraph, it shows the same row.
    *
    * @example
    * ```mdx
@@ -429,7 +431,8 @@ export const defaultComponents = {
    * in a row stand by themselves in it, not inside a command such as `\text{…}`:
    * `$12 each roll 18$` is text, and `$$` on both sides makes it a formula.
    *
-   * An ID needs the JSX form, for example `<Math formula="E = mc^2" id="eq-energy" />`.
+   * An ID needs the JSX form, for example `<Math formula="E = mc^2" id="eq-energy" />`. For links
+   * to it on a published page, use only letters, numbers, `_` and `-` in the ID.
    *
    * @example
    * ```md

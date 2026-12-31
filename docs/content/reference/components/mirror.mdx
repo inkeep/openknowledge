@@ -8,8 +8,8 @@ keywords: "mirror, sync, synced, transclude, embed, reference, shared block"
 
 <ComponentPreview>
   <MirrorPreview src="specs/architecture.md" name="overview-diagram">
-    This body renders live from wherever the `<MirrorSource name="overview-diagram">`
-    with a matching name lives — edits there ripple here without a copy step.
+    This body shows the `<MirrorSource name="overview-diagram">` block in
+    `specs/architecture.md`. Edits there appear here.
   </MirrorPreview>
 </ComponentPreview>
 
@@ -27,8 +27,8 @@ A block that is the source of truth for Mirror blocks. Each Mirror of it updates
 
 <ComponentPreview>
   <MirrorSourcePreview name="overview-diagram">
-    The canonical content this block owns. Every `<Mirror>` that references
-    this name anywhere in the brain reads from here.
+    The content this block owns. Every `<Mirror>` with this page as its `src`
+    and this name reads from here.
   </MirrorSourcePreview>
 </ComponentPreview>
 
