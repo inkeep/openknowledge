@@ -1,7 +1,7 @@
 import { EditorState as MarkdownState, type TransactionSpec } from '@codemirror/state';
 import { type Connection, Hocuspocus, MessageType } from '@hocuspocus/server';
 import { sharedExtensions } from '@inkeep/openknowledge-core';
-import { Editor } from '@tiptap/core';
+import { Editor, getExtensionField } from '@tiptap/core';
 import { EditorState, type Plugin } from '@tiptap/pm/state';
 import { initProseMirrorDoc, ySyncPlugin, yUndoPlugin, yUndoPluginKey } from '@tiptap/y-tiptap';
 import * as encoding from 'lib0/encoding';
@@ -21,8 +21,14 @@ import {
   SourceText,
   writeEditorChanges,
 } from '../../src/components/text-source-collab';
+import { BlockMover } from '../../src/editor/extensions/block-mover';
+import { FormattingShortcuts } from '../../src/editor/extensions/formatting-shortcuts';
+import { LinkEnd } from '../../src/editor/extensions/link-end';
 import { SourceDirtyObserver } from '../../src/editor/extensions/source-dirty-observer';
+import { StepsEndAtRestore } from '../../src/editor/extensions/steps-end-at-restore';
 import { TableRowEnter } from '../../src/editor/extensions/table-row-enter';
+import { PageHistory } from '../../src/editor/page-history';
+import { createSourceUndoFlipTracker } from '../../src/editor/source-undo-mode-flip';
 
 function message(type: MessageType, write: (encoder: encoding.Encoder) => void) {
   const encoder = encoding.createEncoder();
@@ -120,6 +126,13 @@ export function markdownEditor(doc: Y.Doc) {
     captureTimeout: Number.POSITIVE_INFINITY,
   });
   onTestFinished(() => history.destroy());
+  const tracker = createSourceUndoFlipTracker({
+    documentPath: 'a.md',
+    ytext,
+    undoManager: history,
+  });
+  tracker.setSourceModeActive(true);
+  onTestFinished(() => tracker.destroy());
   let state = MarkdownState.create({ doc: binding.source.text });
   ytext.observe((event, { origin }) => {
     const before = binding.source;
@@ -150,13 +163,25 @@ export function pageEditor(doc: Y.Doc) {
   const editor = new Editor({
     element: null,
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
-    extensions: [...sharedExtensions, SourceDirtyObserver, TableRowEnter],
+    extensions: [
+      ...sharedExtensions,
+      FormattingShortcuts,
+      LinkEnd,
+      BlockMover,
+      SourceDirtyObserver,
+      TableRowEnter,
+      StepsEndAtRestore,
+      PageHistory,
+    ],
   });
   const page = initProseMirrorDoc(fragment, editor.schema);
   const binding: Plugin = ySyncPlugin(fragment, { mapping: page.mapping });
   const history = yUndoPlugin();
   const view = editor.view;
-  view.hasFocus = () => false;
+  Object.defineProperty(editor, 'view', { value: view });
+  view.dispatch = editor.extensionManager.dispatchTransaction(view.dispatch);
+  Object.assign(view, { dom: { ownerDocument: { getSelection: () => null } } });
+  view.hasFocus = () => true;
   view.someProp = () => undefined;
   view.updateState(
     EditorState.create({
@@ -165,7 +190,10 @@ export function pageEditor(doc: Y.Doc) {
     }),
   );
   yUndoPluginKey.getState(view.state).undoManager.captureTimeout = Number.POSITIVE_INFINITY;
-  for (const plugin of [binding, history]) {
+  const historyPlugins = [PageHistory, StepsEndAtRestore].flatMap((extension) =>
+    getExtensionField<() => Plugin[]>(extension, 'addProseMirrorPlugins', { editor })(),
+  );
+  for (const plugin of [binding, history, ...historyPlugins]) {
     const sync = plugin.spec.view?.(view);
     let previous = view.state;
     editor.on('transaction', () => {

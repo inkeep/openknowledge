@@ -1,18 +1,25 @@
-import { defaultKeymap } from '@codemirror/commands';
+import { copyLineDown, defaultKeymap, moveLineDown, moveLineUp } from '@codemirror/commands';
 import { markdownLanguage, markdown as markdownSupport } from '@codemirror/lang-markdown';
-import { EditorState, type Transaction } from '@codemirror/state';
+import { EditorState, type StateCommand, type Transaction } from '@codemirror/state';
 import { type EditorView, keymap } from '@codemirror/view';
 import { isTransactionOrigin } from '@hocuspocus/server';
 import { parsedBodyOf } from '@inkeep/openknowledge-core';
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core/bridge';
+import { type ChainedCommands, getExtensionField, isMacOS } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
-import { redo, undo, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
+import type { Plugin } from '@tiptap/pm/state';
+import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { withoutEscapeMarks } from '../../../server/src/escape-marks.ts';
 import { mdManager, schema } from '../../../server/src/md-manager.ts';
 import { createHandlePaste } from '../../src/editor/clipboard/handle-paste';
+import { clearFormatting } from '../../src/editor/extensions/formatting-shortcuts';
 import { leaveMarkdownList } from '../../src/editor/extensions/leave-markdown-list';
+import { SlashCommand } from '../../src/editor/extensions/slash-command';
+import { getSlashCommandItems } from '../../src/editor/slash-command/items';
+import * as suggestions from '../../src/editor/suggestion-menu/suggestion-trigger';
+import { undoManagerOf } from '../../src/editor/undo-isolation';
 import { markdownEditor, openPage, pageEditor } from './word-edits.test-helper.ts';
 
 type Page = Awaited<ReturnType<typeof openPage>>;
@@ -60,6 +67,7 @@ function markdown(client: Y.Doc) {
     replace(insert, { from, to: from + remove });
   }
   return {
+    history,
     endOf,
     select(anchor: number, head: number) {
       editor.update({ selection: { anchor, head } });
@@ -107,6 +115,16 @@ function markdown(client: Y.Doc) {
       const next = editor.state.doc.line(line.number + 2);
       replace(`${next.text}\n\n${line.text}`, { from: line.from, to: next.to });
     },
+    changeLines(command: StateCommand) {
+      assert(
+        command({
+          state: editor.state,
+          dispatch({ changes, newSelection }) {
+            editor.update({ changes, selection: newSelection });
+          },
+        }),
+      );
+    },
     caret: () => editor.state.selection.main.head,
     newline() {
       const target = {
@@ -131,6 +149,20 @@ const handlePaste = createHandlePaste({ mdManager });
 function visual(client: Y.Doc) {
   const { editor, endOf } = pageEditor(client);
   const { view } = editor;
+  const history = undoManagerOf(view.state);
+  assert(history);
+  function press(chord: string) {
+    const [key, ...held] = chord.split('-').reverse();
+    const event = {
+      key,
+      shiftKey: held.includes('Shift'),
+      ctrlKey: held.includes('Mod') && !isMacOS(),
+      metaKey: held.includes('Mod') && isMacOS(),
+    } as KeyboardEvent;
+    assert(
+      view.state.plugins.some((plugin) => plugin.props.handleKeyDown?.call(plugin, view, event)),
+    );
+  }
   return {
     endOf,
     select(from: number, to: number) {
@@ -138,6 +170,20 @@ function visual(client: Y.Doc) {
     },
     insert(text: string) {
       view.dispatch(view.state.tr.insertText(text));
+    },
+    typeKeys(keys: string) {
+      let literal: Node | undefined;
+      for (const key of keys) {
+        const { state } = view;
+        const { from, to } = state.selection;
+        const insert = () => state.tr.insertText(key, from, to);
+        const handled = state.plugins.some((plugin) =>
+          plugin.props.handleTextInput?.call(plugin, view, from, to, key, insert),
+        );
+        literal = handled ? insert().doc : undefined;
+        if (!handled) view.dispatch(insert());
+      }
+      return literal;
     },
     paste(text: string) {
       const event = {
@@ -164,10 +210,10 @@ function visual(client: Y.Doc) {
       );
     },
     undo() {
-      assert(undo(view.state));
+      assert(editor.commands.undo());
     },
     redo() {
-      assert(redo(view.state));
+      assert(editor.commands.redo());
     },
     bold() {
       assert(editor.commands.toggleMark('strong'));
@@ -187,13 +233,15 @@ function visual(client: Y.Doc) {
     outdent() {
       assert(editor.commands.liftListItem('listItem'));
     },
+    moveUp() {
+      press('Mod-Shift-ArrowUp');
+    },
     moveDown() {
-      const { doc, selection, tr } = view.state;
-      const start = selection.$from.before(1);
+      const { doc, selection } = view.state;
       const next = selection.$from.after(1);
       const block = doc.nodeAt(next);
       assert(block);
-      view.dispatch(tr.delete(next, next + block.nodeSize).insert(start, block));
+      press('Mod-Shift-ArrowDown');
     },
     replaceComponent(text: string) {
       const { tr, doc } = view.state;
@@ -206,12 +254,10 @@ function visual(client: Y.Doc) {
       view.dispatch(tr.setMeta('paste', true));
     },
     editor,
+    history,
     caret: () => view.state.selection.head,
     newline(shiftKey = false) {
-      const event = { key: 'Enter', shiftKey } as KeyboardEvent;
-      assert(
-        view.state.plugins.some((plugin) => plugin.props.handleKeyDown?.call(plugin, view, event)),
-      );
+      press(shiftKey ? 'Shift-Enter' : 'Enter');
     },
     visible: () => shown(view.state.doc),
   };
@@ -239,15 +285,31 @@ function pageOf(doc: Y.Doc) {
 async function writer(client: Y.Doc, page: Page, mode: 'page' | 'Markdown') {
   const edit = mode === 'page' ? { ...visual(client), mode } : { ...markdown(client), mode };
   const send = await connect(page, client);
-  async function pause() {
+  const saved = () => page.server.getText('source').toString();
+  let beforeUndo: { text: string; shown: string } | undefined;
+  async function settle() {
     await send();
     await vi.runAllTimersAsync();
+  }
+  async function pause() {
+    edit.history.stopCapturing();
+    await settle();
   }
   return {
     ...edit,
     client,
+    settle,
     pause,
-    saved: () => page.server.getText('source').toString(),
+    saved,
+    get beforeUndo() {
+      return beforeUndo;
+    },
+    undo() {
+      if (!edit.history.canRedo()) {
+        beforeUndo = { text: saved(), shown: shown(pageOf(page.server)) };
+      }
+      edit.undo();
+    },
     after(word: string, offset = 0) {
       const at = edit.endOf(word) + offset;
       edit.select(at, at);
@@ -284,6 +346,53 @@ function report(title: string, initial: string, want: string, file: string, live
 }
 
 type Writer = Awaited<ReturnType<typeof writer>>;
+
+async function roundTrip(
+  w: Writer,
+  page: Page,
+  title: string,
+  initial: string,
+  want: string,
+  intended: string,
+) {
+  async function travel(direction: 'undo' | 'redo', text: string, expected: string) {
+    const remaining = () =>
+      direction === 'undo' ? w.history.undoStack.length : w.history.redoStack.length;
+    expect(remaining(), direction).toBeGreaterThan(0);
+    while (remaining()) {
+      const before = remaining();
+      if (w.mode === 'page') assert(w.editor.commands[direction]());
+      else assert(w.history[direction]());
+      await w.pause();
+      expect(remaining(), direction).toBeLessThan(before);
+    }
+    const source = w.saved();
+    const live = pageOf(page.server);
+    const saved = await page.reopenDocument();
+    const file = saved.getText('source').toString();
+    const message = direction + ' ' + report(title, initial, text, file, live);
+    expect(source, message).toBe(text);
+    expect(file, message).toBe(text);
+    expect(w.client.getText('source').toString(), message).toBe(text);
+    expect(w.visible(), message).toBe(w.mode === 'page' ? expected : text.replaceAll('\r\n', '\n'));
+    expect(shown(live), message).toBe(expected);
+    expect(shown(pageOf(saved)), message).toBe(expected);
+    return live;
+  }
+
+  if (!w.history.canUndo()) {
+    expect(want).toBe(initial);
+    const { beforeUndo } = w;
+    assert(beforeUndo);
+    expect(beforeUndo.text).not.toBe(initial);
+    await travel('redo', beforeUndo.text, beforeUndo.shown);
+    return travel('undo', initial, intended);
+  }
+
+  await travel('undo', initial, expectedPage(initial));
+  return travel('redo', want, intended);
+}
+
 function story(
   name: string,
   initial: string,
@@ -322,6 +431,7 @@ function story(
       expect(w.visible(), message).toBe(mode === 'page' ? intended : want.replaceAll('\r\n', '\n'));
       expect(shown(live), message).toBe(intended);
       expect(shown(pageOf(saved)), message).toBe(intended);
+      await roundTrip(w, page, title, initial, want, intended);
     });
   }
 }
@@ -332,7 +442,51 @@ const across = 'birds sing here\neagle flies';
 const surround = (body: string) => `cairn dense\n\n${body}\n\nwiden puist\n`;
 async function pauseAfterSpaces(w: Writer) {
   w.after('here');
-  await w.type(' ', 'admiral ', 'triduan rarity');
+  w.insert(' ');
+  await (w.mode === 'page' && !w.saved().includes('<mark') ? w.settle() : w.pause());
+  await w.type('admiral ', 'triduan rarity');
+}
+function backToFirstStep(
+  mode: Writer['mode'],
+  name: string,
+  initial: string,
+  firstStep: string,
+  want: string,
+  act: (w: Writer) => Promise<void>,
+) {
+  test(`${mode} ${name}, back to the first step and forward again`, async () => {
+    const page = await openPage(11, initial);
+    const client = page.replica(Y.encodeStateAsUpdate(page.server));
+    const w = await writer(client, page, mode);
+    await act(w);
+    expect(w.saved()).toBe(want);
+    while (w.history.undoStack.length > 1) {
+      w.undo();
+      await w.pause();
+    }
+    expect(w.saved()).toBe(firstStep);
+    while (w.history.canRedo()) {
+      w.redo();
+      await w.pause();
+    }
+    expect(w.saved()).toBe(want);
+    expect(await page.reopen()).toBe(want);
+    expect(w.visible()).toBe(mode === 'page' ? expectedPage(want) : want);
+    expect(shown(pageOf(page.server))).toBe(expectedPage(want));
+  });
+}
+function pauseAfterOneSpace(name: string, initial: string) {
+  backToFirstStep(
+    'page',
+    `pause after one space in ${name}`,
+    initial,
+    initial.replace('here', 'here '),
+    initial.replace('here', `here${extra}`),
+    (w) => {
+      w.after('here');
+      return w.type(' ', 'admiral ', 'triduan rarity');
+    },
+  );
 }
 for (const [name, body] of Object.entries({
   paragraph: across,
@@ -351,6 +505,7 @@ for (const [name, body] of Object.entries({
     initial.replace('here', `here${extra}`),
     pauseAfterSpaces,
   );
+  if (!body.includes('<mark')) pauseAfterOneSpace(name, initial);
 }
 const windows = surround(across).replaceAll('\n', '\r\n');
 story(
@@ -359,6 +514,7 @@ story(
   windows.replace('here', `here${extra}`),
   pauseAfterSpaces,
 );
+pauseAfterOneSpace('Windows', windows);
 
 const coloured = 'Leave <mark style="background: #fc0">early</mark> birds sing here\neagle flies\n';
 for (const [kind, raw] of [
@@ -534,8 +690,22 @@ action('undo a split with backspace', `${line} admiral`, async (w) => {
   w.enter();
   await w.pause();
   w.backspace();
-  await w.type(' admiral');
+  await w.type(' ', 'admiral');
 });
+backToFirstStep(
+  'Markdown',
+  'pause after a split, then backspace',
+  surround(line),
+  surround(`${line}\n`),
+  surround(`${line} admiral`),
+  async (w) => {
+    w.after('here');
+    w.enter();
+    await w.pause();
+    w.backspace();
+    await w.type(' admiral');
+  },
+);
 action(
   'remove a soft break',
   `${line} and eagle flies`,
@@ -625,6 +795,221 @@ action('paste a bold word and a link', `${line + rich} rarity`, (w) => {
   w.paste(rich);
   return w.type(' rarity');
 });
+
+action('pause after a single space between words', `birds sing${extra} here`, (w) => {
+  w.after('sing');
+  return w.type(' ', 'admiral ', 'triduan rarity');
+});
+action('undo a split in the middle with backspace', 'birds sing admiral here', async (w) => {
+  w.after('sing');
+  w.enter();
+  await w.pause();
+  w.backspace();
+  await w.type(' admiral');
+});
+action('undo two edits back to the start', line, async (w) => {
+  w.after('birds');
+  await w.type(' still');
+  w.after('here');
+  await w.type(' today');
+  expect(w.saved()).toBe(surround('birds still sing here today'));
+  w.undo();
+  await w.pause();
+  expect(w.saved()).toBe(surround('birds still sing here'));
+  w.undo();
+});
+
+function pasteAndType(w: Writer, text: string, word: string) {
+  w.paste(text);
+  if (!word) return;
+  if (w.mode === 'page') w.typeKeys(word);
+  else return w.type(word);
+}
+
+const address = 'https://a.example/b';
+const linked = `[birds sing](${address})`;
+for (const word of ['', ' dawn']) {
+  const then = word ? ' and type' : '';
+  for (const [name, pasted] of [
+    ['plain text', 'red\nblue'],
+    ['Markdown', '**blue** wings'],
+    ['a highlight', 'blue ==wings=='],
+  ]) {
+    action(`paste ${name}${then}`, `birds ${pasted}${word} here`, (w) => {
+      w.selectWord('sing');
+      return pasteAndType(w, pasted, word);
+    });
+  }
+
+  for (const [name, pasted] of [
+    ['a table', '| sky | sea |\n| --- | --- |\n| bird | fish |'],
+    ['a picture line', '![bird](./bird.png)'],
+  ]) {
+    action(
+      `paste ${name}${then}`,
+      pasted + word,
+      (w) => {
+        w.selectWord('birds', 'here');
+        return pasteAndType(w, pasted, w.mode === 'page' ? word.trimStart() : word);
+      },
+      line,
+      pasted + (word ? '\n\ndawn' : '\n'),
+    );
+  }
+  for (const [name, marker] of [
+    ['selected', ''],
+    ['bold', '**'],
+  ]) {
+    const inSentence = (words: string) => `${marker}${words} here${marker}`;
+    action(
+      `paste a link over ${name} words${then}`,
+      inSentence(address + word),
+      (w) => {
+        w.selectWord('birds', 'sing');
+        return pasteAndType(w, address, word);
+      },
+      inSentence('birds sing'),
+      inSentence(linked + word),
+    );
+  }
+}
+
+for (const [name, marked] of [
+  ['link', `[sing](${address})`],
+  ['highlight', '==sing=='],
+]) {
+  action(
+    `paste just before a ${name}`,
+    `birds still ${marked} here`,
+    (w) => {
+      w.after('birds', 1);
+      w.paste('still ');
+    },
+    `birds ${marked} here`,
+  );
+}
+
+action(
+  'make one word bold inside inline code',
+  'Read `birds **sing** here` today.',
+  (w) => {
+    w.selectWord('sing');
+    w.bold();
+  },
+  'Read `birds sing here` today.',
+  'Read `birds `**`sing`**` here` today.',
+);
+
+const firstEdit = surround(line).replace('dense', 'densely');
+const secondEdit = firstEdit.replace('sing', 'fly');
+const thirdEdit = secondEdit.replace('puist', 'puist now');
+story('three places, back two steps and forward again', surround(line), thirdEdit, async (w) => {
+  function check(text: string) {
+    expect(w.saved()).toBe(text);
+    expect(w.visible()).toBe(w.mode === 'page' ? expectedPage(text) : text);
+  }
+  w.after('dense');
+  await w.type('ly');
+  w.selectWord('sing');
+  await w.type('fly');
+  w.after('puist');
+  await w.type(' now');
+  check(thirdEdit);
+  w.undo();
+  await w.pause();
+  check(secondEdit);
+  w.undo();
+  await w.pause();
+  check(firstEdit);
+  w.redo();
+  await w.pause();
+  check(secondEdit);
+  w.redo();
+});
+
+for (const [direction, moveLine, source, page] of [
+  [
+    'up',
+    moveLineUp,
+    `cairn dense\n${line}\n\n\nwiden puist\n`,
+    `${line}\n\ncairn dense\n\nwiden puist\n`,
+  ],
+  [
+    'down',
+    moveLineDown,
+    `cairn dense\n\n\n${line}\nwiden puist\n`,
+    `cairn dense\n\nwiden puist\n\n${line}\n`,
+  ],
+] as const) {
+  const move = (w: Writer) => {
+    w.after('here');
+    if (w.mode === 'Markdown') w.changeLines(moveLine);
+    else if (direction === 'up') w.moveUp();
+    else w.moveDown();
+  };
+  story(`move a block or line ${direction}`, surround(line), source, move, page);
+  const above = `- ${line}\n- eagle flies`;
+  const below = `- eagle flies\n- ${line}`;
+  action(
+    `move a list item ${direction}`,
+    direction === 'up' ? above : below,
+    move,
+    direction === 'up' ? below : above,
+  );
+}
+
+for (const [format, marked, toggle] of [
+  ['bold', '**sing**', (c) => c.toggleBold()],
+  ['italic', '*sing*', (c) => c.toggleItalic()],
+  ['underline', '<u>sing</u>', (c) => c.toggleUnderline()],
+  ['strikethrough', '~~sing~~', (c) => c.toggleStrike()],
+  ['inline code', '`sing`', (c) => c.toggleCode()],
+  ['highlight', '==sing==', (c) => c.toggleHighlight()],
+  ['link', `[sing](${address})`, (c) => c.setLink({ href: address })],
+] satisfies [string, string, (chain: ChainedCommands) => ChainedCommands][]) {
+  action(`format a selection as ${format}`, `birds ${marked} here`, (w) => {
+    w.selectWord('sing');
+    if (w.mode === 'page') assert(toggle(w.editor.chain().focus()).run());
+    else w.insert(marked);
+  });
+}
+action(
+  'clear formatting on a selection',
+  line,
+  (w) => {
+    if (w.mode === 'Markdown') {
+      w.selectWord('***sing***');
+      w.insert('sing');
+    } else {
+      w.selectWord('sing');
+      assert(clearFormatting(w.editor));
+    }
+  },
+  'birds ***sing*** here',
+);
+
+async function typeSigns(w: Writer, keys: string) {
+  if (w.mode === 'Markdown') return w.type(keys);
+  const literal = w.typeKeys(keys);
+  assert(literal, `No input rule handled ${keys}`);
+  await w.pause();
+  w.undo();
+  await w.pause();
+  expect(w.visible()).toBe(shown(literal));
+  w.redo();
+}
+for (const marker of ['## ', '- ', '1. ', '- [ ] ', '> ']) {
+  action(`type ${marker.trim()} for a block`, marker + line, (w) => {
+    w.after('birds', -5);
+    return typeSigns(w, marker);
+  });
+}
+for (const marked of ['**sing**', '*sing*', '~~sing~~', '==sing==', '`sing`']) {
+  action(`type ${marked} for a mark`, `birds ${marked} here`, (w) => {
+    w.selectWord('sing');
+    return typeSigns(w, marked);
+  });
+}
 
 function correct(w: Writer) {
   const at = w.endOf('sing') - 3;
@@ -918,6 +1303,8 @@ function resume(
     expect(shown(live), message).toBe(shown(typed));
     expect(shown(pageOf(saved)), message).toBe(shown(typed));
     expect(live.toString(), message).toBe(intended.toString());
+    const replayed = await roundTrip(w, page, title, initial, want, shown(typed));
+    expect(replayed.toString(), title).toBe(intended.toString());
   });
 }
 
@@ -1049,6 +1436,32 @@ resume(
   0,
   splitLine,
 );
+const pastedRows = '| sky | sea |\n| - | - |\n| bird | fish |';
+resume(
+  'page',
+  'rows pasted above a quote',
+  'birds\n\n> eagle\n',
+  `birds\n\n${pastedRows}\n\ndawn\n\n> eagle\n`,
+  0,
+  (w) => w.paste('sky\tsea\nbird\tfish'),
+);
+resume(
+  'page',
+  'rows pasted above a list',
+  'birds\n\n- eagle\n- lime\n',
+  `birds\n\n${pastedRows}\n\ndawn\n\n- eagle\n- lime\n`,
+  0,
+  (w) => w.paste('sky\tsea\nbird\tfish'),
+);
+const titledTip = '> [!TIP] A **bright** morning\n> birds';
+resume(
+  'page',
+  'lines pasted under a formatted callout title',
+  titledTip,
+  `${titledTip} fly\n> at dawn`,
+  0,
+  (w) => w.paste(' fly\nat '),
+);
 const tableWithBirds = singleCell.replace('@', 'birds');
 resume('page', 'a new table row', tableWithBirds, `${tableWithBirds}\n| dawn |  |`, 0, splitLine);
 resume(
@@ -1123,6 +1536,72 @@ for (const [kind, body, make] of [
   );
 }
 
+for (const [command, body] of [
+  ['heading2', '## dawn'],
+  ['bulletList', '- dawn'],
+  ['orderedList', '1. dawn'],
+  ['taskList', '- [ ] dawn'],
+  ['blockquote', '> dawn'],
+  ['codeBlock', codeFence.replace('@', 'dawn')],
+  ['table', '| dawn |  |  |\n| - | - | - |\n|  |  |  |\n|  |  |  |'],
+  ['separator', '---\n\ndawn'],
+]) {
+  const typed = `/${command}`;
+  resume(
+    'page',
+    `the ${typed} menu command`,
+    'birds\n',
+    `birds\n\n${body}\n`,
+    0,
+    splitLine,
+    (w) => {
+      assert(w.mode === 'page');
+      w.typeKeys(typed);
+      const item = getSlashCommandItems().find((entry) => entry.name === command);
+      assert(item);
+      const { editor } = w;
+      using trigger = vi.spyOn(suggestions, 'suggestionTrigger');
+      getExtensionField<() => Plugin[]>(SlashCommand, 'addProseMirrorPlugins', {
+        editor,
+        options: SlashCommand.options,
+      })();
+      const [{ command: pick }] = trigger.mock.calls[0];
+      assert(pick);
+      const to = w.caret();
+      pick({ editor, props: item, range: { from: to - typed.length, to } });
+    },
+    (w) => {
+      w.undo();
+      expect(w.visible()).toBe(expectedPage(`birds\n\n${typed}\n`));
+    },
+    (w) => w.redo(),
+  );
+}
+
+resume(
+  'page',
+  'a move between two edits',
+  'birds\n\neagle flies',
+  'eagle flies\n\nbirds sing at dawn',
+  0,
+  (w) => {
+    assert(w.mode === 'page');
+    w.typeKeys(' sing');
+    w.moveDown();
+    w.typeKeys(' at ');
+  },
+  (w) => {
+    w.undo();
+    expect(w.visible()).toBe(expectedPage(surround('eagle flies\n\nbirds sing')));
+  },
+  (w) => {
+    w.undo();
+    expect(w.visible()).toBe(expectedPage(surround('birds sing\n\neagle flies')));
+  },
+  (w) => w.redo(),
+  (w) => w.redo(),
+);
+
 const hidden = tightNote.replace('@', 'birds');
 resume('page', 'leaving a cleared note', hidden, 'dawn', 0, clearWord, splitLine);
 resume(
@@ -1132,6 +1611,18 @@ resume(
   tightNote.replace('@', '\\\ndawnbirds'),
   -5,
   (w) => w.newline(true),
+);
+resume(
+  'Markdown',
+  'a duplicated line',
+  'birds sing at dusk',
+  'birds sing at dawn\nbirds sing at dusk',
+  0,
+  (w) => {
+    assert(w.mode === 'Markdown');
+    w.changeLines(copyLineDown);
+    w.selectWord('dusk');
+  },
 );
 resume('Markdown', 'a new task', 'birds', '- [ ] dawn', 0, clearWord, (w) => w.insert('- [ ] '));
 for (const [name, before] of [
@@ -1184,3 +1675,28 @@ resume(
   splitLine,
   splitLine,
 );
+
+const pastedNote = 'page keeps the second paragraph typed in a pasted note through Undo and Redo';
+test(pastedNote, async () => {
+  const initial = 'birds\n\nSouth\n';
+  const pasted = 'birds\n\n%%\nfirst\n%%\n\n\nSouth\n';
+  const edited = pasted.replace('first', 'first\n\nsecond');
+  const page = await openPage(11, initial);
+  const client = page.replica(Y.encodeStateAsUpdate(page.server));
+  const w = await writer(client, page, 'page');
+  assert(w.mode === 'page');
+  w.after('birds');
+  w.paste('%%\nfirst\n%%');
+  await w.pause();
+  expect(w.saved()).toBe(pasted);
+  expect(w.visible()).toBe(expectedPage(pasted));
+  w.after('first');
+  w.newline();
+  w.history.stopCapturing();
+  w.insert('second');
+  await w.pause();
+  expect(w.saved()).toBe(edited);
+  expect(w.visible()).toBe(expectedPage(edited));
+  expect(await page.reopen()).toBe(edited);
+  await roundTrip(w, page, pastedNote, initial, edited, expectedPage(edited));
+});
