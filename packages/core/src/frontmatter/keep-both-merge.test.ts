@@ -76,6 +76,137 @@ describe('mergeFrontmatterKeepingBoth', () => {
       keptAside: theirs,
     });
   });
+
+  test('CRLF frontmatter removes a deleted last key when the other side appends a new key', () => {
+    const crlfBase = '---\r\ntitle: Plan\r\nstatus: draft\r\n---\r\n';
+    const withAdded = '---\r\ntitle: Plan\r\nstatus: draft\r\nowner: sam\r\n---\r\n';
+    const withDeleted = '---\r\ntitle: Plan\r\n---\r\n';
+    const expected = {
+      fenced: '---\r\ntitle: Plan\r\nowner: sam\r\n---\r\n',
+      keptAside: '',
+    };
+
+    expect(mergeFrontmatterKeepingBoth(crlfBase, withAdded, withDeleted)).toEqual(expected);
+    expect(mergeFrontmatterKeepingBoth(crlfBase, withDeleted, withAdded)).toEqual(expected);
+  });
+
+  test('CRLF frontmatter applies an incoming edit to the old last key without a false conflict', () => {
+    const crlfBase = '---\r\ntitle: Plan\r\nstatus: draft\r\n---\r\n';
+    expect(
+      mergeFrontmatterKeepingBoth(
+        crlfBase,
+        '---\r\ntitle: Plan\r\nstatus: draft\r\nowner: sam\r\n---\r\n',
+        '---\r\ntitle: Plan\r\nstatus: live\r\n---\r\n',
+      ),
+    ).toEqual({
+      fenced: '---\r\ntitle: Plan\r\nstatus: live\r\nowner: sam\r\n---\r\n',
+      keptAside: '',
+    });
+  });
+
+  test('CRLF frontmatter preserves CRLF in keptAside on a true conflict', () => {
+    const crlfBase = '---\r\ntitle: Plan\r\nstatus: draft\r\n---\r\n';
+    expect(
+      mergeFrontmatterKeepingBoth(
+        crlfBase,
+        '---\r\ntitle: Plan\r\nstatus: mine\r\n---\r\n',
+        '---\r\ntitle: Plan\r\nstatus: theirs\r\n---\r\n',
+      ),
+    ).toEqual({
+      fenced: '---\r\ntitle: Plan\r\nstatus: mine\r\n---\r\n',
+      keptAside: 'status: theirs\r\n',
+    });
+  });
+
+  test.each([
+    {
+      name: 'the local side rewrote CRLF properties with LF',
+      last: '---\r\ntitle: Plan\r\nstatus: draft\r\n---\r\n',
+      appended: '---\ntitle: Plan\nstatus: draft\nowner: sam\n---\n',
+      deleted: '---\r\ntitle: Plan\r\n---\r\n',
+      edited: '---\r\ntitle: Plan\r\nstatus: live\r\n---\r\n',
+    },
+    {
+      name: 'a blank line stands before the closing fence',
+      last: '---\ntitle: Plan\nstatus: draft\n\n---\n',
+      appended: '---\ntitle: Plan\nstatus: draft\nowner: sam\n\n---\n',
+      deleted: '---\ntitle: Plan\n\n---\n',
+      edited: '---\ntitle: Plan\nstatus: live\n\n---\n',
+    },
+  ])('an old last key counts as untouched when $name', ({ last, appended, deleted, edited }) => {
+    const properties = ({ fenced, keptAside }: { fenced: string; keptAside: string }) => ({
+      lines: fenced.split(/\r?\n/).filter((line) => line !== ''),
+      keptAside,
+    });
+    const withoutStatus = { lines: ['---', 'title: Plan', 'owner: sam', '---'], keptAside: '' };
+
+    expect(properties(mergeFrontmatterKeepingBoth(last, appended, deleted))).toEqual(withoutStatus);
+    expect(properties(mergeFrontmatterKeepingBoth(last, deleted, appended))).toEqual(withoutStatus);
+    expect(properties(mergeFrontmatterKeepingBoth(last, appended, edited))).toEqual({
+      lines: ['---', 'title: Plan', 'status: live', 'owner: sam', '---'],
+      keptAside: '',
+    });
+  });
+
+  test.each([
+    ['the base', '---\nstatus: draft\n---\n'],
+    ['the local side', '---\nstatus: live\n---\n'],
+  ])(
+    'an incoming copy that differs from %s only in line endings sets nothing aside',
+    (_, theirs) => {
+      const ours = '---\r\nstatus: live\r\n---\r\n';
+      expect(mergeFrontmatterKeepingBoth('---\r\nstatus: draft\r\n---\r\n', ours, theirs)).toEqual({
+        fenced: ours,
+        keptAside: '',
+      });
+    },
+  );
+
+  test.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('a blank line an incoming %s copy added to an untouched |+ block scalar lands', (_, eol) => {
+    const note = `note: |+${eol}  hello${eol}${eol}`;
+    expect(
+      mergeFrontmatterKeepingBoth(
+        `---${eol}title: Plan${eol}${note}---${eol}`,
+        '---\ntitle: Plan v2\nnote: |+\n  hello\n\n---\n',
+        `---${eol}title: Plan${eol}${note}${eol}---${eol}`,
+      ),
+    ).toEqual({ fenced: `---\ntitle: Plan v2\n${note}${eol}---\n`, keptAside: '' });
+  });
+
+  test('a blank line in an emptied region does not compete with a comment the other side added', () => {
+    const onlyStatus = '---\nstatus: draft\n---\n';
+    const emptied = '---\n\n---\n';
+    const commented = '---\n# note\nstatus: live\n---\n';
+
+    expect(mergeFrontmatterKeepingBoth(onlyStatus, emptied, commented)).toEqual({
+      fenced: commented,
+      keptAside: '',
+    });
+    expect(mergeFrontmatterKeepingBoth(onlyStatus, commented, emptied)).toEqual({
+      fenced: commented,
+      keptAside: '',
+    });
+  });
+
+  test.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('an untouched YAML |+ trailing block scalar keeps its blank line under %s', (_label, eol) => {
+    const blockBase = `---${eol}title: Plan${eol}status: draft${eol}note: |+${eol}  hello${eol}${eol}---${eol}`;
+    expect(
+      mergeFrontmatterKeepingBoth(
+        blockBase,
+        `---${eol}title: Plan v2${eol}status: draft${eol}note: |+${eol}  hello${eol}${eol}---${eol}`,
+        `---${eol}title: Plan${eol}status: live${eol}note: |+${eol}  hello${eol}${eol}---${eol}`,
+      ),
+    ).toEqual({
+      fenced: `---${eol}title: Plan v2${eol}status: live${eol}note: |+${eol}  hello${eol}${eol}---${eol}`,
+      keptAside: '',
+    });
+  });
 });
 
 test.each([

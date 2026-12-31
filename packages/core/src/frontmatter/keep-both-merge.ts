@@ -1,5 +1,5 @@
 import { isMap, isScalar } from 'yaml';
-import { FRONTMATTER_RE, unwrapFrontmatterFences } from '../extensions/frontmatter.ts';
+import { FRONTMATTER_RE } from '../extensions/frontmatter.ts';
 import { parseYamlWithUniqueKeys } from './unique-keys.ts';
 
 export interface FrontmatterKeepBothResult {
@@ -29,8 +29,10 @@ export function mergeFrontmatterKeepingBoth(
 
   const aside: string[] = [];
   const pick = (b: string | undefined, o: string | undefined, t: string | undefined) => {
-    if (t === b || o === t) return o;
-    if (o === b) return t;
+    for (const spelling of [withLf, withoutTrailingSpace]) {
+      if (spelling(t) === spelling(b) || spelling(o) === spelling(t)) return o;
+      if (spelling(o) === spelling(b)) return t;
+    }
     if (t !== undefined) aside.push(t);
     return o;
   };
@@ -49,7 +51,10 @@ export function mergeFrontmatterKeepingBoth(
   for (const key of theirEntries.keys) {
     if (ourEntries.segments.has(key)) continue;
     const kept = theirEntries.segments.get(key);
-    if (kept !== undefined && kept !== baseEntries.segments.get(key)) merged.push(kept);
+    const before = baseEntries.segments.get(key);
+    if (kept !== undefined && withoutTrailingSpace(kept) !== withoutTrailingSpace(before)) {
+      merged.push(kept);
+    }
   }
 
   const yaml = preamble + merged.join('');
@@ -63,8 +68,17 @@ export function mergeFrontmatterKeepingBoth(
   };
 }
 
+function withLf(text: string | undefined): string | undefined {
+  return text?.replaceAll('\r\n', '\n');
+}
+
+function withoutTrailingSpace(text: string | undefined): string | undefined {
+  return withLf(text)?.trimEnd();
+}
+
 function yamlOf(fenced: string): string {
-  const yaml = unwrapFrontmatterFences(fenced);
+  const match = fenced.match(FRONTMATTER_RE);
+  const yaml = match ? (match[1] ?? '') : fenced;
   return yaml === '' || yaml.endsWith('\n') ? yaml : `${yaml}\n`;
 }
 
