@@ -4687,7 +4687,8 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
 }
 
 .ProseMirror .ok-chunk-wrapper[data-ok-selection-block],
-.ProseMirror .ok-chunk-wrapper[data-ok-fresh-block] {
+.ProseMirror .ok-chunk-wrapper[data-ok-fresh-block],
+.ProseMirror ol.ok-chunk-wrapper[start]:not([start="1"]) {
   content-visibility: visible;
   contain-intrinsic-size: none;
   transition: none;
