@@ -58,6 +58,9 @@ const LIST_OR_TABLE_LINE_RE = new RegExp(
   'i',
 );
 const DIFF_RE = /^(?:\+ .*\n- |- .*\n\+ |@@ -\d)/m;
+const ADDED_LINE_RE = /^\+ /m;
+const FREE_LINK_OR_STRONG_RE = /(?<![\w)\]])(?:\[[^\]\n]+\]\(|\*\*(?!\s)[^*\n]+(?<!\s)\*\*)/;
+const LIST_SIGN_RE = /^[ \t]*(?:\* |\d+[.)] |[-+] \[[ x]\] )|^[ \t]+[-+] |^#{1,6} /im;
 const QUOTED_LINE_RE = /^>(?: |$)/;
 const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
 const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
@@ -104,6 +107,26 @@ function isSentence(line: string): boolean {
 
 function filledLines(sample: string): string[] {
   return sample.split('\n').filter((line) => line.trim() !== '');
+}
+
+function withoutMargin(sample: string): string {
+  const lines = filledLines(sample);
+  const margin = /^[ \t]*/.exec(lines[0] ?? '')?.[0];
+  if (!margin || !lines.every((line) => line.startsWith(margin))) return sample;
+  return sample.replace(new RegExp(`^${margin}`, 'gm'), '');
+}
+
+function isChange(sample: string): boolean {
+  return DIFF_RE.test(withoutMargin(sample));
+}
+
+function addsLines(sample: string): boolean {
+  const text = withoutMargin(sample);
+  return (
+    ADDED_LINE_RE.test(text) &&
+    !LIST_SIGN_RE.test(text) &&
+    !text.split('\n').some((line) => /^[^\s+-]/.test(line) && isSentence(line))
+  );
 }
 
 function isWritten(line: string): boolean {
@@ -185,11 +208,13 @@ function keepsNumbers(
 export function isMarkdownInCodeBlock(text: string): boolean {
   const sample = sampleForHeuristic(text);
   const lines = filledLines(sample);
-  if (lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line)) && lines.every(isWritten)) return true;
+  const adds = addsLines(sample);
+  if (!adds && lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line)) && lines.every(isWritten))
+    return true;
   const isList = BULLET_RE.test(sample) || NUMBERED_RE.test(sample);
   const body = lines.filter((line) => !HEADING_RE.test(line));
   const readsAsText =
-    !DIFF_RE.test(sample) &&
+    !isChange(sample) &&
     body.every(
       (line) => LIST_OR_TABLE_LINE_RE.test(line) || (isSentence(line) && PROSE_RE.test(line)),
     );
@@ -202,13 +227,14 @@ export function isMarkdownInCodeBlock(text: string): boolean {
   if (body.length < lines.length && readsAsText && (hasWrittenList || hasProseWith(INLINE_CODE_RE)))
     return true;
   if (BLOCKQUOTE_RE.test(sample) && hasProseWith(STRONG_STAR_RE)) return true;
+  const styled = !adds || FREE_LINK_OR_STRONG_RE.test(sample);
   const signs = [
     TITLE_RE.test(sample),
     FENCE_RE.test(sample),
     isList,
-    INLINE_LINK_RE.test(sample),
+    styled && INLINE_LINK_RE.test(sample),
     TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample),
-    STRONG_STAR_RE.test(sample),
+    styled && STRONG_STAR_RE.test(sample),
   ];
   return signs.filter(Boolean).length >= 2;
 }
@@ -360,7 +386,7 @@ function matchesMarkdown(sample: string, onPage: boolean): boolean {
     root.children[0]?.type === 'code'
   )
     return false;
-  if (DIFF_RE.test(sample)) return false;
+  if (isChange(sample)) return false;
   if (total === 0) return isSentence(lines[0]) && root.children[1]?.type === 'list';
   if (weakHeading) return true;
   const list = root.children.every((node) => node.type === 'list');

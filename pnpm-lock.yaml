@@ -198,7 +198,7 @@ patchedDependencies:
   micromark-extension-gfm-strikethrough@2.1.0: b1d2b3c9bb72ca701b0ffbcd4abfcef4104fd99d3aa59c9732c7013f10c92028
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
-  prosemirror-tables@1.8.5: 499f08d3b83cd3a397e724bbcb17f891fbe0b8332ff6d94dfcbb19b9c03e7f61
+  prosemirror-tables@1.8.5: 2f0d6edfad3dd3177e8b4ce83dd78ffa335fbec07b8d29c937a61c7629fd8cf4
   prosemirror-transform@1.12.0: 144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52
   prosemirror-view@1.44.3: 46c00a19f3eb15780ab840bd7795520010d5b45c142733b935a67d276eada894
   react-resizable-panels@4.12.1: bd17d922d19720e50c1805aeb59f56599bf2b15eefbb6e93fc84f7a548793f77
@@ -26021,7 +26021,7 @@ snapshots:
       prosemirror-model: 1.25.12
       prosemirror-schema-list: 1.5.1
       prosemirror-state: 1.4.4
-      prosemirror-tables: 1.8.5(patch_hash=499f08d3b83cd3a397e724bbcb17f891fbe0b8332ff6d94dfcbb19b9c03e7f61)
+      prosemirror-tables: 1.8.5(patch_hash=2f0d6edfad3dd3177e8b4ce83dd78ffa335fbec07b8d29c937a61c7629fd8cf4)
       prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=46c00a19f3eb15780ab840bd7795520010d5b45c142733b935a67d276eada894)
 
@@ -32974,7 +32974,7 @@ snapshots:
       prosemirror-transform: 1.12.0(patch_hash=144aaa5c77b1573760af51d130d242190c3a1ab200d0ee811954a110d514fa52)
       prosemirror-view: 1.44.3(patch_hash=46c00a19f3eb15780ab840bd7795520010d5b45c142733b935a67d276eada894)
 
-  prosemirror-tables@1.8.5(patch_hash=499f08d3b83cd3a397e724bbcb17f891fbe0b8332ff6d94dfcbb19b9c03e7f61):
+  prosemirror-tables@1.8.5(patch_hash=2f0d6edfad3dd3177e8b4ce83dd78ffa335fbec07b8d29c937a61c7629fd8cf4):
     dependencies:
       prosemirror-keymap: 1.2.3
       prosemirror-model: 1.25.12

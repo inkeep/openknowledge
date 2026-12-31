@@ -1170,6 +1170,11 @@ describe('text that reads as Markdown beside HTML', () => {
       '> RPUSH beds "beans"\n(integer) 1\n> LRANGE beds 0 -1\n1) "beans"',
     ],
     ['an unlabeled change of a page', '', '# Rename the command\n- Run `old`.\n+ Run `new`.'],
+    ['an unlabeled line to add', '', '+ use nginx'],
+    ['an unlabeled line of code to add', '', '+ total = a**2 + b**2'],
+    ['an unlabeled line of code to add, set in', '', '  + total = a**2 + b**2'],
+    ['an unlabeled line to add with calls', '', '+ area = f(x)**2 + f(y)**2'],
+    ['an unlabeled change of a time', '', '- 09:00 Paris\n+ 10:00 Tokyo'],
     [
       'an unlabeled command whose output holds two patterns',
       '',
@@ -1204,6 +1209,14 @@ describe('text that reads as Markdown beside HTML', () => {
   test.each<[string, string, string]>([
     ['a list', '- beans\n- peas with water', '<pre><code>- beans\n- peas with water</code></pre>'],
     ['a title above a list', '# Garden\n- Dig\n- sow', '<pre># Garden\n- Dig\n- sow</pre>'],
+    ['a title above a list of plus signs', '# Garden\n+ Dig', '<pre># Garden\n+ Dig</pre>'],
+    ['a list with two kinds of signs', '+ Oranges\n* Bread', '<pre>+ Oranges\n* Bread</pre>'],
+    ['a list in a list', '+ Fruit\n  - Apples', '<pre>+ Fruit\n  - Apples</pre>'],
+    [
+      'a sentence above a list of plus signs',
+      'We need this for Friday:\n\n+ Milk',
+      '<pre>We need this for Friday:\n\n+ Milk</pre>',
+    ],
     [
       'a title above tasks',
       '# Garden\n- [x] dig\n- [x] Sow',
@@ -1215,6 +1228,7 @@ describe('text that reads as Markdown beside HTML', () => {
       '# Setup\n\nRun `npm start`.',
       '<pre># Setup\n\nRun `npm start`.</pre>',
     ],
+    ['a bold point behind a plus', '+ **Bring water**', '<pre>+ **Bring water**</pre>'],
     ['a quote and bold text', '> Dig\n\nSaid **Ana**', '<pre>&gt; Dig\n\nSaid **Ana**</pre>'],
     [
       'a list above a change in a fence',
