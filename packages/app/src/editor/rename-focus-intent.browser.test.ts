@@ -35,6 +35,7 @@ import {
   beginCreatedFileFocus,
   beginDomOwnedRenameFocus,
   beginExplicitRenameFocus,
+  cancelOpenPageRename,
   cancelRenameFocusIntent,
   claimRenameFocus,
   clearRenameFocusIdentity,
@@ -540,6 +541,20 @@ describe('rename focus handoff', () => {
     cancelRenameFocusIntent(nextGeneration);
     expect(getRenameFocusTarget()).toBeNull();
   });
+
+  test.each(['old', 'new'])(
+    'a page that is getting a new name keeps its wait until the page under its %s name goes, whatever becomes of another',
+    (documentPath) => {
+      const source = registeredSource();
+      publishRenameFocusIdentity({ documentPath: 'old', mode: 'wysiwyg' });
+      source.focus();
+      beginDomOwnedRenameFocus('old', 'new');
+      cancelOpenPageRename('notes');
+      expect(getRenameFocusTarget()).toBe('new');
+      cancelOpenPageRename(documentPath);
+      expect(getRenameFocusTarget()).toBeNull();
+    },
+  );
 
   test('a warm destination scroll click keeps focus intent, but a control click cancels it', () => {
     const host = document.createElement('div');

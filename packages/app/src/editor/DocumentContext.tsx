@@ -1850,7 +1850,9 @@ export function DocumentProvider({
             carry !== null && keysRef.current.get(carry.address) === carry.key,
         );
         for (const { documentPath } of carried) carriedFocus.delete(documentPath);
-        for (const generation of carriedFocus.values()) cancelOpenPageRename(generation);
+        for (const [fromPath, generation] of carriedFocus) {
+          cancelOpenPageRename(fromPath, generation);
+        }
         if (carried.length === 0) return;
         const destinations = new Map(carried.map((carry) => [carry.address, carry.to]));
         remapTabIds((tab) => destinations.get(tab) ?? tab, {

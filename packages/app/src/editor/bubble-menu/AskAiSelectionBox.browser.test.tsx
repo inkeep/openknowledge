@@ -134,6 +134,7 @@ async function openBox(): Promise<HTMLElement> {
   });
   const field = await screen.findByRole('textbox', { name: 'Ask about this passage' });
   await waitFor(() => expect(document.activeElement).toBe(field));
+  await screen.findByRole('button', { name: 'Send' });
   return field;
 }
 
@@ -447,7 +448,7 @@ describe('the Ask AI box under a selection', () => {
       },
     ],
   ] as const)(
-    '%s gives up the keyboard as soon as the box is asked for, so a letter typed before the box is there cannot replace the marked words',
+    '%s hands the keyboard straight to the question so the first letter reaches it',
     async ([, keyboardHolder]) => {
       const editor = editorWithSelection();
       renderAskAi(editor);
@@ -457,13 +458,38 @@ describe('the Ask AI box under a selection', () => {
 
       act(() => {
         requestAskAiBox();
-        expect(document.activeElement).toBe(document.body);
+        expect(screen.getByRole('textbox', { name: 'Ask about this passage' })).toHaveFocus();
       });
 
       const field = await screen.findByRole('textbox', { name: 'Ask about this passage' });
       await waitFor(() => expect(document.activeElement).toBe(field));
     },
   );
+
+  test('the caret of a kept question stays where a key moved it as soon as the box had the keyboard', async () => {
+    const editor = editorWithSelection();
+    renderAskAi(editor);
+    const kept = await openBox();
+    await keyboardUser.keyboard('Kept{Escape}');
+    await waitFor(() => expect(kept.isConnected).toBe(false));
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+
+    const held: FrameRequestCallback[] = [];
+    const frames = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((frame) => held.push(frame));
+    onTestFinished(() => frames.mockRestore());
+    askForBox();
+    const field = screen.getByRole('textbox', { name: 'Ask about this passage' });
+    expect(field).toHaveFocus();
+    window.getSelection()?.collapse(boxParagraph(field).firstChild, 2);
+    frames.mockRestore();
+    expect(held).not.toHaveLength(0);
+    for (const frame of held) frame(performance.now());
+
+    await keyboardUser.keyboard('-');
+    await waitFor(() => expect(field.textContent).toBe('Ke-pt'));
+  });
 
   test('asking again while the box is open puts the keyboard back into it, and never takes it out of it', async () => {
     const editor = editorWithSelection();

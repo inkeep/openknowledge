@@ -2,9 +2,12 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { brainThreadServer } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
+import { requestOpenAgentChat } from '@/comments/open-agent-chat';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { currentRoute } from '@/lib/app-route';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { pageBrainKey } from '@/lib/storage-scope';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import {
@@ -17,6 +20,8 @@ import {
 const AGENT = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 const WIDE = { width: 1600, height: 900 };
 const NARROW = { width: 767, height: 800 };
+
+const NEW_CHAT = '{ControlOrMeta>}{Shift>}j{/Shift}{/ControlOrMeta}';
 
 const openChat: ThreadInfo = {
   threadId: 'open-chat',
@@ -68,6 +73,8 @@ async function openWindowWithHiddenChat(
   await expect.element(paneUnit('agents')).not.toBeVisible();
   return server;
 }
+
+const shownBrain = () => pageBrainKey() ?? expect.unreachable('the window shows a brain');
 
 const tabs = () => page.getByRole('tablist', { name: 'Agent chats' }).getByRole('tab');
 
@@ -174,6 +181,46 @@ test('a chat keeps the word being composed when a narrow window widens and narro
   await userEvent.keyboard(' here');
   await expect.element(composer).toHaveTextContent('Write 花 here');
 });
+
+test.each<{ asked: string; besideChat?: boolean; ask: () => Promise<void> }>([
+  { asked: 'the open chat', ask: async () => emitLocalMenuAction('toggle-agent-panel') },
+  {
+    asked: 'a chat opened from its notification',
+    besideChat: true,
+    ask: async () => requestOpenAgentChat(openChat.threadId, shownBrain()),
+  },
+  { asked: 'a new chat', ask: () => userEvent.keyboard(NEW_CHAT) },
+  {
+    asked: 'a new chat about its marked text',
+    ask: () => userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${NEW_CHAT}`),
+  },
+])(
+  '$asked takes the keyboard while the page just made is still being saved',
+  async ({ besideChat = false, ask }) => {
+    const saved = Promise.withResolvers<Response>();
+    onTestFinished(() => saved.resolve(Response.error()));
+    await openWindowWithHiddenChat({
+      answerRequest: ({ pathname }, { method }) =>
+        method === 'POST' && pathname.endsWith('/documents') ? saved.promise : undefined,
+    });
+    if (besideChat) await paneButton('Agents').click();
+    emitLocalMenuAction('new-doc');
+    await page.getByRole('navigation', { name: 'File sidebar' }).getByRole('textbox').fill('plan');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(currentRoute).toMatch(/plan\.md/);
+    const text = page.getByRole('textbox', { name: 'Page content' });
+    await expect.element(text).toHaveFocus();
+    await userEvent.keyboard('Plan');
+
+    await ask();
+
+    const composer = page.getByRole('textbox', { name: 'Message Claude' });
+    await expect.element(composer).toHaveFocus();
+    await userEvent.keyboard('What is next?');
+    await expect.element(composer).toHaveTextContent('What is next?');
+    await expect.element(text).toHaveTextContent('Plan');
+  },
+);
 
 test('a page opened from the search window leaves the keyboard in the message one was writing', async () => {
   await openWindowWithHiddenChat({

@@ -67,8 +67,10 @@ function createPorts(
       focusOperations.push(`begin:${from}>${to}`);
       return ++nextFocusGeneration;
     },
-    cancelRenameFocus: (generation) =>
-      focusOperations.push(generation === undefined ? 'cancel' : `cancel:${generation}`),
+    cancelRenameFocus: (documentPath, generation) =>
+      focusOperations.push(
+        `cancel:${documentPath}:${generation === undefined ? 'any' : generation}`,
+      ),
     captureRenameSnapshots: (renamed) =>
       log.push(`capture:${renamed.map((entry) => `${entry.fromPath}>${entry.toPath}`).join(',')}`),
     getActivePoolPath: () => activePoolPath,
@@ -152,7 +154,7 @@ describe('ClientRemovalReconciler', () => {
       wasActive: true,
     });
 
-    expect(focusOperations).toEqual(['cancel']);
+    expect(focusOperations).toEqual(['cancel:untitled:any']);
     expect(log).toEqual(['remove-tab:untitled', 'clear-target:untitled', 'navigate:home']);
   });
 
@@ -201,7 +203,7 @@ describe('ClientRemovalReconciler', () => {
     });
     expect(focusOperations).toEqual(['begin:old>new']);
     await reconciler.reconcileAuthRemoval({ documentPath: 'new' });
-    expect(focusOperations).toEqual(['begin:old>new', 'cancel']);
+    expect(focusOperations).toEqual(['begin:old>new', 'cancel:new:any']);
   });
 
   test('failed auth cleanup cancels its focus request and preserves the rejection', async () => {
@@ -213,7 +215,7 @@ describe('ClientRemovalReconciler', () => {
         announce: true,
       }),
     ).rejects.toThrow('clear failed');
-    expect(focusOperations).toEqual(['begin:old>new', 'cancel:1']);
+    expect(focusOperations).toEqual(['begin:old>new', 'cancel:old:1']);
   });
 
   test('captures local rename before clears and remaps after every clear settles', async () => {

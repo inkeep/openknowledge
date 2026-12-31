@@ -7,6 +7,8 @@ import { commands, page, userEvent } from 'vitest/browser';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
+import { askForChat } from '@/editor/page-taking-typing';
+import { beginDomOwnedRenameFocus } from '@/editor/rename-focus-intent';
 import type { AgentCatalog } from '@/lib/acp/catalog';
 import type { AgentThreadLaunchRequest } from '@/lib/acp/launch-agent-thread';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
@@ -28,6 +30,7 @@ import { cssColorToHex } from '@/lib/css-color-to-hex';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { moveChatHistory } from '@/lib/sidebar-side-store';
 import { IN_APP_THREAD_ID, saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
+import { openPageOnScreen } from '@/test-utils/page-on-screen.test-helper';
 import { advanceTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withUsableEditorHeader } from './editor-pane-focus.test-helper';
@@ -2323,6 +2326,50 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  test.each([
+    { arrival: 'a chat that was loading is ready', chatWaits: true },
+    { arrival: 'a new chat opens the panel', chatWaits: false },
+  ])('typing stays on a page that is getting a new name when $arrival', async ({ chatWaits }) => {
+    const control = makeControl();
+    const chat = makeThread({ threadId: 't1', title: 'Draft' });
+    threadViewHeld = chatWaits;
+    if (chatWaits) setOpenThreads([chat]);
+    askForChat();
+    render(<Harness initialVisible={false} control={control} />);
+    await act(async () => {});
+    if (chatWaits) act(() => control.current?.setVisible(true));
+
+    const page = openPageOnScreen('draft.md');
+    page.view.focus();
+    beginDomOwnedRenameFocus('draft.md', 'outline.md');
+    page.view.dom.remove();
+    threadViewHeld = false;
+    if (chatWaits) act(() => control.current?.rerender());
+    else act(() => setOpenThreads([chat]));
+    await screen.findByTestId('agent-thread-composer');
+
+    await userEvent.keyboard('one');
+    const outline = openPageOnScreen('outline.md');
+    await userEvent.keyboard('{Enter}two');
+    expect(outline.getHTML()).toBe('<p>one</p><p>two</p>');
+  });
+
+  test('typing stays on a page that is getting a new name when chats load after a click on a notification', async () => {
+    setOpenThreads([makeThread({ threadId: 't1', title: 'Draft' })]);
+    requestOpenAgentChat('t1', CHAT_HOST);
+    const draft = openPageOnScreen('draft.md');
+    draft.view.focus();
+    beginDomOwnedRenameFocus('draft.md', 'outline.md');
+    draft.view.dom.remove();
+    render(<Harness initialVisible={false} />);
+    await expect.element(page.getByTestId('agent-thread-composer')).toBeVisible();
+
+    await userEvent.keyboard('one');
+    const outline = openPageOnScreen('outline.md');
+    await userEvent.keyboard('{Enter}two');
+    expect(outline.getHTML()).toBe('<p>one</p><p>two</p>');
+  });
+
   test('a late-arriving thread view lands focus on the next mutation after the user defocuses', async () => {
     const control = makeControl();
     threadViewHeld = true;
@@ -3437,6 +3484,33 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         attempt.resolve('failed');
       });
       await expect.element(retry).toHaveFocus();
+    });
+
+    test('typing stays on a page that is getting a new name when a chat fails to start again', async () => {
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
+      mockLaunchOutcome = 'failed';
+      setInitialRosterIds(new Set());
+      render(<Harness initialVisible />);
+      const retry = page.getByRole('button', { name: 'Try again', exact: true });
+      const attempt = Promise.withResolvers<'failed'>();
+      await expect.element(retry).toBeVisible();
+      launchAgentThread.mockReturnValueOnce(attempt.promise);
+      await retry.click();
+      await expect.element(page.getByTestId('sessions-dock-loading')).toBeVisible();
+
+      const draft = openPageOnScreen('draft.md');
+      draft.view.focus();
+      beginDomOwnedRenameFocus('draft.md', 'outline.md');
+      draft.view.dom.remove();
+      await act(async () => {
+        attempt.resolve('failed');
+      });
+      await expect.element(retry).toBeVisible();
+
+      await userEvent.keyboard('one');
+      const outline = openPageOnScreen('outline.md');
+      await userEvent.keyboard('{Enter}two');
+      expect(outline.getHTML()).toBe('<p>one</p><p>two</p>');
     });
 
     test('revealing a panel that already has a conversation does not create another', async () => {

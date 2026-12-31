@@ -8,6 +8,8 @@ import {
 import { openBrainWindow } from '@/components/brain-window.test-helper';
 import { getVisibleEditorForDoc } from '@/editor/active-editor';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 
 const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 const PASSAGE = 'The quick brown fox jumps over the lazy dog.';
@@ -20,6 +22,7 @@ beforeEach(() => {
   sessionStorage.clear();
   reloadRegisteredAgentsFromStorage();
   onTestFinished(() => {
+    delete window.__OK_EDITOR_MODE__;
     localStorage.clear();
     reloadRegisteredAgentsFromStorage();
   });
@@ -78,7 +81,7 @@ async function openNote(
   };
 }
 
-async function askAbout(passage: string, question: string) {
+async function selectPassage(passage: string) {
   await expect
     .poll(() => {
       const editor = getVisibleEditorForDoc('note.md');
@@ -87,6 +90,10 @@ async function askAbout(passage: string, question: string) {
     })
     .toBe(true);
   getVisibleEditorForDoc('note.md')?.commands.focus();
+}
+
+async function askAbout(passage: string, question: string) {
+  await selectPassage(passage);
   await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
   await expect.element(page.getByRole('textbox', { name: 'Ask about this passage' })).toHaveFocus();
   await cdp().send('Input.insertText', { text: question });
@@ -100,6 +107,124 @@ async function askAboutThePassage(threads: readonly ThreadInfo[], question: stri
   await askAbout(PASSAGE, question);
   return { messages };
 }
+
+test('asking by the shortcut takes the first input and Escape restores the selected text', async () => {
+  await openNote([]);
+  await selectPassage(PASSAGE);
+  await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);
+
+  emitLocalMenuAction('toggle-agent-panel');
+  await cdp().send('Input.imeSetComposition', { text: 'はな', selectionStart: 2, selectionEnd: 2 });
+  await cdp().send('Input.insertText', { text: '花' });
+  await expect
+    .element(page.getByRole('textbox', { name: 'Ask about this passage' }))
+    .toHaveTextContent('花');
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);
+  expect(window.getSelection()?.toString()).toBe(PASSAGE);
+});
+
+test('a question asked again before the next frame goes on where it was, and leaves the keyboard to its buttons', async ({
+  signal,
+}) => {
+  await openNote([]);
+  await selectPassage(PASSAGE);
+  await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);
+  emitLocalMenuAction('toggle-agent-panel');
+  const question = page.getByRole('textbox', { name: 'Ask about this passage' });
+  await expect.element(question).toHaveFocus();
+  await userEvent.keyboard('Why');
+
+  question
+    .element()
+    .dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+  await Promise.resolve();
+  expect(question.query()).toBeNull();
+  emitLocalMenuAction('toggle-agent-panel');
+  await framesPassed(signal);
+  await userEvent.keyboard(' here?');
+
+  await expect.element(question).toHaveTextContent('Why here?');
+  expect(getVisibleEditorForDoc('note.md')?.state.doc.firstChild?.textContent).toBe(PASSAGE);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);
+  emitLocalMenuAction('toggle-agent-panel');
+  const emoji = page.getByTestId('ask-ai-box').getByRole('button', { name: 'Emoji' });
+  emoji.element().focus();
+  await framesPassed(signal);
+  await expect.element(emoji).toHaveFocus();
+});
+
+test.for([
+  { chat: 'the open chat', threads: [CHAT] },
+  { chat: 'a new chat', threads: [] },
+])(
+  'a click back into the question from the menu goes on writing it, and after Add to draft the next word goes to $chat and leaves the passage',
+  async ({ threads }, { signal }) => {
+    await openNote(threads);
+    await selectPassage(PASSAGE);
+    await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);
+    emitLocalMenuAction('toggle-agent-panel');
+    await userEvent.keyboard('Why');
+    const menuButton = page.getByRole('button', { name: 'More send options' });
+    const menu = page.getByRole('menu', { name: 'Send options' });
+    await menuButton.click();
+    await expect.element(menu).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(menuButton).toHaveFocus();
+
+    const question = page.getByRole('textbox', { name: 'Ask about this passage' });
+    await menuButton.click();
+    await expect.element(menu).toBeVisible();
+    await framesPassed(signal);
+    await question.click();
+    await expect.element(menu).not.toBeInTheDocument();
+    await framesPassed(signal);
+    await userEvent.keyboard(' here');
+    await expect.element(question).toHaveTextContent('Why here');
+
+    await menuButton.click();
+    await page.getByRole('menuitem', { name: /^Add to draft/ }).click();
+
+    const composer = agentPanel.getByTestId('agent-thread-composer');
+    await expect
+      .element(agentPanel.getByTestId('agent-thread-pending-passage'))
+      .toMatchTextContent(PASSAGE);
+    await expect.element(composer).toHaveFocus();
+    await userEvent.keyboard('later');
+    await expect.element(composer).toHaveTextContent('later');
+    expect(getVisibleEditorForDoc('note.md')?.state.doc.firstChild?.textContent).toBe(PASSAGE);
+  },
+);
+
+test.each([
+  { chat: 'the chat of a closed panel', threads: [CHAT] },
+  { chat: 'a new chat', threads: [] },
+])(
+  'typing right after asking from Markdown leaves the selected text, and $chat takes the keyboard',
+  async ({ threads }) => {
+    const { messages } = await openNote(threads);
+    if (threads.length > 0) await agentPanelButton.click();
+    await expect.element(agentPanelButton).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: 'Markdown editor' }).click();
+    const source = page.getByRole('textbox', { name: 'Markdown source' });
+    await source.getByText(PASSAGE).click();
+    await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
+
+    emitLocalMenuAction('toggle-agent-panel');
+    await userEvent.keyboard('why violet');
+
+    await expect.element(agentPanel.getByTestId('agent-thread-composer')).toHaveFocus();
+    await expect
+      .element(agentPanel.getByTestId('agent-thread-pending-passage'))
+      .toMatchTextContent(PASSAGE);
+    await expect.element(source).toHaveTextContent(`${PASSAGE}${NEXT_PASSAGE}`);
+    expect(messages()).toHaveLength(threads.length === 0 ? 1 : 0);
+  },
+);
 
 test('a passage added to the draft with no chat open starts one chat holding it once, unsent', async () => {
   const { messages } = await askAboutThePassage([], NOTE);

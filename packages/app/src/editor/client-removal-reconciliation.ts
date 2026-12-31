@@ -52,7 +52,7 @@ export interface ClientRemovalReconciler {
 export interface ClientRemovalReconciliationPorts {
   captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): void;
   beginAuthRenameFocus(fromDocumentPath: string, toDocumentPath: string): number | null;
-  cancelRenameFocus(expectedGeneration?: number | null): void;
+  cancelRenameFocus(documentPath: string, expectedGeneration?: number | null): void;
   getActivePoolPath(): string | null;
   focusedPaneShows(documentPaths: readonly string[]): boolean;
   hasPooledDocument(documentPath: string): boolean;
@@ -185,14 +185,14 @@ export function createClientRemovalReconciler(
           if (announce) ports.announceFollowedRename(fromDocumentPath, toDocumentPath);
         }
       } catch (error) {
-        ports.cancelRenameFocus(focusGeneration);
+        ports.cancelRenameFocus(fromDocumentPath, focusGeneration);
         throw error;
       }
     },
 
     reconcileDraftChangedElsewhere({ fromDocumentPath, toDocumentPath, wasActive }) {
       const sidebarActivation = ports.arrivedChangeActivation();
-      ports.cancelRenameFocus();
+      ports.cancelRenameFocus(fromDocumentPath);
       if (toDocumentPath === null) {
         ports.removeDocumentTab(fromDocumentPath, sidebarActivation);
         ports.clearActiveTargetForRemoval(fromDocumentPath);
@@ -214,7 +214,7 @@ export function createClientRemovalReconciler(
 
     async reconcileAuthRemoval({ documentPath, onActiveTabClosed }) {
       const sidebarActivation = ports.arrivedChangeActivation();
-      ports.cancelRenameFocus();
+      ports.cancelRenameFocus(documentPath);
       const wasActive = ports.getActivePoolPath() === documentPath;
       const skillBundle = parseBrainSkillBundleDoc(documentPath);
       const wasSkillRelocating =

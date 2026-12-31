@@ -1,4 +1,5 @@
 import type { BrainKey, HomeKey } from '@inkeep/openknowledge-core/names';
+import { askForChat } from '@/editor/page-taking-typing';
 import { pageEvent } from '@/lib/page-event';
 
 export type AgentChatHost = BrainKey | HomeKey;
@@ -14,6 +15,7 @@ const subscribers = new Map<AgentChatHost, number>();
 let pending: OpenAgentChatRequest | null = null;
 
 export function requestOpenAgentChat(chatId: string, host: AgentChatHost): void {
+  askForChat();
   if (!subscribers.has(host)) {
     pending = { host, chatId };
     return;

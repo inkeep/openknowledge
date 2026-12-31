@@ -47,6 +47,7 @@ import { TabsContent } from '@/components/ui/base-tabs';
 import { Spinner } from '@/components/ui/spinner';
 import { useAgentInstallHint } from '@/components/use-agent-install-hint';
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
+import { pageKeepsKeyboardFromChat } from '@/editor/page-taking-typing';
 import {
   HISTORY_PANEL_WIDTH_PX,
   useHistoryPresentationMode,
@@ -300,16 +301,20 @@ function sameSavedTabs(a: AgentsDockSessionOrder, b: AgentsDockSessionOrder): bo
   );
 }
 
+function takeKeyboard(element: HTMLElement | null): boolean {
+  if (element === null || pageKeepsKeyboardFromChat()) return false;
+  element.focus();
+  return document.activeElement === element;
+}
+
 function focusThreadComposer(id: string, root: ParentNode = document): boolean {
-  const composer = root.querySelector<HTMLElement>(threadSessionFocusSelector(id));
-  composer?.focus();
-  return composer !== null && document.activeElement === composer;
+  return takeKeyboard(root.querySelector<HTMLElement>(threadSessionFocusSelector(id)));
 }
 
 function focusThreadSession(id: string): boolean {
   if (id === '') return false;
   if (focusThreadComposer(id)) return true;
-  threadTabFocusElement(id)?.focus();
+  takeKeyboard(threadTabFocusElement(id));
   return false;
 }
 
@@ -404,7 +409,7 @@ function focusNewChatOnceMounted(
   const deadline = window.setTimeout(() => {
     stop();
     if (focusMoved()) return;
-    threadTabFocusElement(focus.threadId)?.focus();
+    takeKeyboard(threadTabFocusElement(focus.threadId));
     stopFallbackFocus = focusComposerFromFallbackTab(focus.threadId, hostEl);
   }, REVEAL_FOCUS_LANDING_TIMEOUT_MS);
   const stop = () => {
@@ -506,8 +511,7 @@ function focusAvailableButton(candidate: HTMLButtonElement | null): HTMLButtonEl
     if (style.display === 'none' || style.visibility === 'hidden') return null;
     current = current.parentElement;
   }
-  candidate.focus();
-  return document.activeElement === candidate ? candidate : null;
+  return takeKeyboard(candidate) ? candidate : null;
 }
 
 function emptyAgentStateFallbackButton(hostEl: HTMLElement): HTMLButtonElement | null {
@@ -858,7 +862,7 @@ export function SessionsHost({
     if (emptyAgentLaunchState !== 'failed' && emptyAgentLaunchState !== 'deduped') return;
     const frame = window.requestAnimationFrame(() => {
       retryFocusRequestedRef.current = false;
-      emptyAgentActionButtonRef.current?.focus();
+      takeKeyboard(emptyAgentActionButtonRef.current);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [emptyAgentLaunchState]);

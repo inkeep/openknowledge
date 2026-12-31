@@ -176,6 +176,37 @@ test.each([
   expect(field.textContent).toBe(kept);
 });
 
+test('a long comment opens at its end, and shows its caret again when the emoji picker is closed', async () => {
+  const inputRef: { current: CommentMentionInputHandle | null } = { current: null };
+  renderWithI18n(
+    <>
+      <CommentMentionInput
+        inputRef={inputRef}
+        value={'One more line.\n\n'.repeat(30)}
+        mentions={[]}
+        onChange={() => {}}
+        onSubmit={() => {}}
+        focusOnMount="end"
+        ariaLabel="Long comment"
+        placeholder="Comment"
+      />
+      <CommentEmojiButton inputRef={inputRef} />
+    </>,
+  );
+  const field = await screen.findByRole('textbox', { name: 'Long comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await waitFor(() => expect(field.scrollTop).toBeGreaterThan(0));
+
+  await userEvent.click(screen.getByRole('button', { name: 'Emoji' }));
+  const search = await screen.findByPlaceholderText('Search emoji');
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  field.scrollTop = 0;
+  await userEvent.keyboard('{Escape}');
+
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await waitFor(() => expect(field.scrollTop).toBeGreaterThan(0));
+});
+
 function pasteText(text: string): void {
   const clipboardData = new DataTransfer();
   clipboardData.setData('text/plain', text);

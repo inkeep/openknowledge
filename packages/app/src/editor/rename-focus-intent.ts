@@ -17,7 +17,7 @@ import {
   focusPageForReading,
 } from './document-scrollports';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
-import { tellWhetherPageTakesTyping } from './page-taking-typing';
+import { tellWhichPageTakesTyping } from './page-taking-typing';
 import {
   type HeldInput,
   heldKeyInput,
@@ -91,7 +91,7 @@ export function awaitsListingOf(documentPath: string): boolean {
   return pending?.toDocumentPath === documentPath && !pending.opensBeforeItIsMade;
 }
 
-tellWhetherPageTakesTyping(() => getRenameFocusTarget() !== null);
+tellWhichPageTakesTyping(() => (pending?.toDocumentPath ? pending.generation : null));
 
 export function hasInputWaitingFor(documentPath: string): boolean {
   return orphanedInput.some((waiting) => waiting.documentPath === documentPath);
@@ -469,8 +469,14 @@ export function cancelRenameFocusIntent(expectedGeneration?: number | null): voi
   settleHeldInput(cancelled);
 }
 
-export function cancelOpenPageRename(expectedGeneration?: number | null): void {
-  if (pending?.fromDocumentPath !== null) cancelRenameFocusIntent(expectedGeneration);
+export function cancelOpenPageRename(
+  documentPath: string,
+  expectedGeneration?: number | null,
+): void {
+  if (!pending || pending.fromDocumentPath === null) return;
+  if (pending.fromDocumentPath === documentPath || pending.toDocumentPath === documentPath) {
+    cancelRenameFocusIntent(expectedGeneration);
+  }
 }
 
 export function dropRenameFocus(generation: number | null): void {

@@ -15,6 +15,7 @@ import {
   type RefObject,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -79,11 +80,20 @@ export interface CommentMentionInputHandle {
   followSent(): () => boolean;
 }
 
-function inputHandle(instance: Editor | null): CommentMentionInputHandle {
+function takeKeyboard(editor: Editor): void {
+  if (editor.isDestroyed || editor.view.hasFocus()) return;
+  editor.view.focus();
+  editor.commands.scrollIntoView();
+}
+
+function inputHandle(instance: Editor | null, focusAtOnce: boolean): CommentMentionInputHandle {
   const editor = instance?.isDestroyed ? null : instance;
   let stopFollowing = () => {};
   return {
-    focus: () => editor?.commands.focus(),
+    focus: () => {
+      if (editor && focusAtOnce) takeKeyboard(editor);
+      else editor?.commands.focus();
+    },
     focusEnd: () => editor?.chain().focus('end').run(),
     insertEmoji: (emoji) => {
       if (editor) insertEmojiAtCaret(editor, emoji);
@@ -220,6 +230,7 @@ export function CommentMentionInput({
   className,
   inputRef,
   focusOnMount,
+  focusAtOnce = false,
   minHeight = 36,
   variant = 'standalone',
   actions,
@@ -238,6 +249,7 @@ export function CommentMentionInput({
   className?: string;
   inputRef?: Ref<CommentMentionInputHandle>;
   focusOnMount?: 'start' | 'end';
+  focusAtOnce?: boolean;
   minHeight?: number;
 }) {
   const allowMentions = audience === 'shared';
@@ -253,7 +265,7 @@ export function CommentMentionInput({
   useWorkspaceMentionIds({ enabled: allowMentions && needsWorkspaceCandidates(people.data) });
   const portalSlotRef = useRef<HTMLDivElement | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const slot = portalSlotRef.current;
     if (!slot) return;
     const target = document.createElement('div');
@@ -416,7 +428,7 @@ export function CommentMentionInput({
     editorRef.current = editor?.isDestroyed ? null : editor;
   }, [editor]);
 
-  useImperativeHandle(inputRef, () => inputHandle(editor), [editor]);
+  useImperativeHandle(inputRef, () => inputHandle(editor, focusAtOnce), [editor, focusAtOnce]);
 
   useEffect(() => {
     if (editor && !editor.isDestroyed) setCommentMentionScope(editor, { audience, agents });
@@ -446,11 +458,17 @@ export function CommentMentionInput({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    if (focusOnMount) editor.commands.focus(parked.current?.caret ?? focusOnMount);
+    const caret = parked.current?.caret ?? focusOnMount;
+    if (caret !== undefined && focusAtOnce) {
+      editor.commands.setTextSelection(
+        caret === 'end' ? editor.state.doc.content.size : caret === 'start' ? 0 : caret,
+      );
+      takeKeyboard(editor);
+    } else if (focusOnMount) editor.commands.focus(caret);
     return () => {
       parked.current = { content: editor.getJSON(), caret: editor.state.selection.head };
     };
-  }, [editor, focusOnMount]);
+  }, [editor, focusAtOnce, focusOnMount]);
 
   const field = (
     <>
@@ -470,7 +488,7 @@ export function CommentMentionInput({
     <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- pointer clicks only delegate focus to the comment's editable; keyboard users focus it directly with Tab.
       data-comment-composer=""
       onMouseDown={(event) =>
-        focusComposerInputOnCardPointer(event, { current: inputHandle(editor) })
+        focusComposerInputOnCardPointer(event, { current: inputHandle(editor, focusAtOnce) })
       }
       className={cn(
         'relative min-w-0',

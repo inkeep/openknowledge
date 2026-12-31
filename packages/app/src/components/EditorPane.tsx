@@ -17,7 +17,9 @@ import { TagDialog } from '@/editor/components/TagDialog';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { RAW_MDX_NAV_EVENT, type RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
 import { captureModeSwitchAnchor, requestViewInSource } from '@/editor/mode-switch-landing';
+import { askForChat } from '@/editor/page-taking-typing';
 import { requestPreviewTabPromotion } from '@/editor/preview-tab-promotion';
+import { cancelRenameFocusIntent } from '@/editor/rename-focus-intent';
 import {
   getSelectionContext,
   readCurrentSelectionContext,
@@ -357,6 +359,7 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
           onSettled?: (outcome: ThreadLaunchOutcome) => void;
         },
       ) => {
+        askForChat();
         const { newTab, target, note, submit = false, onSettled } = options;
         const { askAiPassageCards, cliCommandName, holdShortcut } = current.current;
         const noteForAgent =
@@ -391,7 +394,13 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
       requestAskAiBox()
     )
       return true;
-    return sendSelectionToTerminal(false, 'agents');
+    const taken = sendSelectionToTerminal(false, 'agents');
+    const focused = document.activeElement;
+    if (taken && focused instanceof HTMLElement && isInCodeEditor(focused)) {
+      cancelRenameFocusIntent();
+      focused.blur();
+    }
+    return taken;
   });
   const [askAiAboutSelection] = useState(
     () =>
@@ -934,8 +943,10 @@ export function EditorPane() {
         return;
       }
       if (pane === 'agents' && !agentsAvailable) return;
-      if (pane === 'agents' && open && reason === 'user')
+      if (pane === 'agents' && open && reason === 'user') {
+        askForChat();
         setAgentsFocusRevealNonce((nonce) => nonce + 1);
+      }
       if (pane === 'terminal' && terminalAvailable && open && reason === 'user')
         setTerminalFocusRevealNonce((nonce) => nonce + 1);
       if (pane === 'agents') handleAgentsVisibleChange(open);
@@ -956,6 +967,7 @@ export function EditorPane() {
   }
 
   function launchNewChat() {
+    askForChat();
     if (!requestPreferredSession()) preferredRequestOwnerRef.current.pending += 1;
   }
 
@@ -996,8 +1008,10 @@ export function EditorPane() {
 
   function toggleAgents() {
     const next = !effectiveAgentsVisible;
-    if (next) setAgentsFocusRevealNonce((nonce) => nonce + 1);
-    else if (offersAgentSetup && placements.agents.container?.contains(document.activeElement))
+    if (next) {
+      askForChat();
+      setAgentsFocusRevealNonce((nonce) => nonce + 1);
+    } else if (offersAgentSetup && placements.agents.container?.contains(document.activeElement))
       focusEditorOrFallback();
     handleAgentsVisibleChange(next);
   }
