@@ -4,15 +4,17 @@ import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { shownTextCaretFrom } from '../block-ux/keyboard-nav';
 import { type HeldInput, replayIntoProseMirror } from '../rename-focus-held-input';
+import { letGoOfNextBlock } from '../selection/marked-lines';
 import { emptyBodyCaret, insertParagraphAt } from '../selection/place-caret';
 import { undoManagerOf } from '../undo-isolation';
 import { chunkWrapperDecorationKey } from './chunk-wrapper-decoration';
 
-function staysInOneTextBlock(selection: Selection): boolean {
-  return (
-    selection.empty ||
-    (selection instanceof TextSelection && selection.$from.sameParent(selection.$to))
-  );
+function isLeftToTheBrowser(selection: Selection): boolean {
+  if (selection.empty) return true;
+  const { $from, $to } = selection;
+  const coversTheLineAfterABreak =
+    $from.nodeBefore?.type.name === 'hardBreak' && $to.pos === $to.end();
+  return selection instanceof TextSelection && $from.sameParent($to) && !coversTheLineAfterABreak;
 }
 
 const BACKSPACE: HeldInput = {
@@ -56,6 +58,8 @@ function placeCaretForTyping(view: EditorView): false {
   if (!view.editable || selection.empty) return false;
   if (selection instanceof TextSelection) {
     deleteAcrossTabs(view);
+    const markedLines = letGoOfNextBlock(view.state);
+    if (markedLines) view.dispatch(markedLines);
     return false;
   }
   let below = selection.to;
@@ -76,18 +80,29 @@ function placeCaretForTyping(view: EditorView): false {
   return false;
 }
 
+function clearMarkedLines(view: EditorView): boolean {
+  const markedLines = letGoOfNextBlock(view.state);
+  if (markedLines) view.dispatch(markedLines.deleteSelection().scrollIntoView());
+  return markedLines !== null;
+}
+
 export const CrossBlockNativeEdit = Extension.create({
   name: 'crossBlockNativeEdit',
 
   addKeyboardShortcuts() {
     const beforeLineBreak = () => {
       const { view } = this.editor;
+      if (clearMarkedLines(view)) return false;
       const { doc, selection } = view.state;
       placeCaretForTyping(view);
       const hasOpenedLine = view.state.doc !== doc;
       return hasOpenedLine && !(selection instanceof TextSelection);
     };
-    return { 'Shift-Enter': beforeLineBreak, 'Mod-Enter': beforeLineBreak };
+    return {
+      Enter: ({ editor }) => clearMarkedLines(editor.view),
+      'Shift-Enter': beforeLineBreak,
+      'Mod-Enter': beforeLineBreak,
+    };
   },
 
   addProseMirrorPlugins() {
@@ -98,7 +113,7 @@ export const CrossBlockNativeEdit = Extension.create({
           handleDOMEvents: {
             compositionstart: placeCaretForTyping,
             beforeinput: (view, event) => {
-              if (!event.cancelable || staysInOneTextBlock(view.state.selection)) return false;
+              if (!event.cancelable || isLeftToTheBrowser(view.state.selection)) return false;
               const input = editorInputFor(event);
               if (input === null) return false;
               event.preventDefault();

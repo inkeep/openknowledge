@@ -1,0 +1,29 @@
+import type { ResolvedPos } from '@tiptap/pm/model';
+import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { chunkWrapperDecorationKey } from '../extensions/chunk-wrapper-decoration.ts';
+
+export function startsLine({ nodeBefore }: ResolvedPos): boolean {
+  if (!nodeBefore) return true;
+  return nodeBefore.type.name === 'hardBreak' || nodeBefore.text?.endsWith('\n') === true;
+}
+
+function inFrontOfTag($pos: ResolvedPos): ResolvedPos {
+  const startsTag = $pos.parent.isInline && $pos.parentOffset === 0;
+  return startsTag ? $pos.doc.resolve($pos.before()) : $pos;
+}
+
+export function letGoOfNextBlock({ selection, tr }: EditorState): Transaction | null {
+  if (!(selection instanceof TextSelection) || selection.ranges.length > 1) return null;
+  const $from = inFrontOfTag(selection.$from);
+  const $to = inFrontOfTag(selection.$to);
+  const shared = $from.sharedDepth($to.pos);
+  if ($from.depth === shared || !startsLine($from) || $to.parentOffset > 0) return null;
+  for (let depth = $to.depth - 1; depth > shared; depth--)
+    tr.delete($to.start(depth), $to.before(depth + 1));
+  tr.delete($from.after(shared + 1), $to.before(shared + 1));
+  for (let depth = shared + 1; depth < $from.depth; depth++)
+    tr.delete($from.after(depth + 1), $from.end(depth));
+  return tr
+    .setSelection(TextSelection.create(tr.doc, $from.pos, $from.end()))
+    .setMeta(chunkWrapperDecorationKey, { releaseFresh: true });
+}

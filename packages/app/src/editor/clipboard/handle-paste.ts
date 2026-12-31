@@ -36,6 +36,7 @@ import { TabSelection } from '../extensions/tab-selection';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
+import { letGoOfNextBlock } from '../selection/marked-lines.ts';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
@@ -703,8 +704,10 @@ function plainTextSlice(state: EditorState, text: string): Slice {
 }
 
 function insertPlainText(view: EditorView, text: string): void {
-  const { schema, selection, tr } = view.state;
   if (!text) return;
+  const markedLines = isCursorInCodeBlock(view) ? null : letGoOfNextBlock(view.state);
+  if (markedLines) view.dispatch(markedLines);
+  const { schema, selection, tr } = view.state;
   if (takesSeveralParagraphs(selection.$from)) {
     tr.replaceSelection(plainTextSlice(view.state, text));
   } else {

@@ -19,6 +19,7 @@ import realVideoUrl from '../../tests/stress/_fixtures/real-video.mp4?url';
 import { getEditorForDoc } from './active-editor';
 import { dispatchClipboardEvent } from './clipboard/clipboard-editor.test-helper';
 import { resetPasteFailureThrottle } from './clipboard/paste-failure-toast';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { layOutEveryBlock } from './lay-out-every-block.test-helper';
 import { applyRemoteChange, buildSeededPatternDProvider } from './pattern-d-provider.test-helper';
@@ -938,6 +939,175 @@ test('typing replaces highlighted text and part of a table, and keeps a whole ta
     await userEvent.keyboard('x');
     expect(saved()).toBe(`First x word\n\n${rows}\n`);
   }
+});
+
+const markUpTo = (text: string, first = 'Old') => {
+  editor.view.focus();
+  const [from, to] = [first, text].map((words) => textPosition(editor, words));
+  editor.commands.setTextSelection({ from, to });
+};
+const pasteWords = async (text: string) => {
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', text);
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+};
+const compose = async (text: string) => {
+  const caret = { selectionStart: text.length, selectionEnd: text.length };
+  await cdp().send('Input.imeSetComposition', { text, ...caret });
+  await cdp().send('Input.insertText', { text });
+};
+const clearThenType = async (text: string) => {
+  await userEvent.keyboard('{Enter}');
+  expect(saved()).not.toContain('Old');
+  await userEvent.keyboard(text);
+};
+
+test.each(
+  [
+    { marked: 'a line above a callout', source: `Old\n\n${CALLOUT}`, becomes: `New\n\n${CALLOUT}` },
+    {
+      marked: 'a task above one that is done',
+      source: '- [ ] Old\n- [x] Inside\n',
+      becomes: '- [ ] New\n- [x] Inside\n',
+    },
+    {
+      marked: 'a heading and a divider above code',
+      source: '## Old\n\n---\n\n```js\nInside\n```\n',
+      becomes: '## New\n\n```js\nInside\n```\n',
+    },
+    {
+      marked: 'a line and the first of two tasks',
+      source: 'Old\n\n- [ ] Gone\n- [x] Inside\n',
+      becomes: 'New\n\n- [x] Inside\n',
+    },
+    {
+      marked: 'a task with a task of its own',
+      source: '- [ ] Old\n  - [ ] Gone\n- [x] Inside\n',
+      becomes: '- [ ] New\n- [x] Inside\n',
+    },
+    {
+      marked: 'the last line of a paragraph above a heading',
+      source: 'Keep\\\nOld\n\n## Inside\n',
+      becomes: 'Keep\\\nNew\n\n## Inside\n',
+    },
+    {
+      marked: 'the last line of a paragraph wrapped without a break',
+      source: 'Keep\nOld\n\n## Inside\n',
+      becomes: 'Keep\nNew\n\n## Inside\n',
+    },
+  ].flatMap((page) => [
+    { ...page, how: 'typed', put: (text: string) => userEvent.keyboard(text) },
+    { ...page, how: 'typed after Enter', put: clearThenType },
+    { ...page, how: 'pasted', put: pasteWords },
+    { ...page, how: 'composed', put: compose },
+  ]),
+)(
+  '$marked, marked as whole lines: words $how take their place, leave the next block alone and go in one Undo',
+  async ({ source, becomes, put }) => {
+    await open(source);
+    joinQuickChangesIntoOneUndoStep(editor);
+    const before = saved();
+    markUpTo('Inside');
+
+    await put('New');
+    expect(saved()).toBe(becomes);
+
+    await undo();
+    expect(saved()).toBe(before);
+  },
+);
+
+test.each([
+  { how: 'typed', put: (text: string) => userEvent.keyboard(text) },
+  { how: 'pasted', put: pasteWords },
+])('words $how over a whole line that is a link keep its address', async ({ put }) => {
+  await open('[Old](./guide.md)\n\n## Inside\n');
+  markUpTo('Inside');
+  await put('New');
+  expect(saved()).toBe('[New](./guide.md)\n\n## Inside\n');
+});
+
+test('words typed over the last lines of a code box leave the block below alone', async () => {
+  await open('```js\nKeep\nOld\nmore\n```\n\n## Inside\n');
+  markUpTo('Inside');
+  await userEvent.keyboard('New');
+  expect(saved()).toBe('```js\nKeep\nNew\n```\n\n## Inside\n');
+});
+
+test.each([
+  { what: 'a paragraph', source: 'Old\n\nGone\n\n## Inside\n', becomes: '\\\nNew\n\n## Inside\n' },
+  {
+    what: 'a code box',
+    source: '```js\nOld\n```\n\nGone\n\n## Inside\n',
+    becomes: '```js\n\n```\n\nNew\n\n## Inside\n',
+  },
+])(
+  'Shift+Enter over $what and the lines below it clears them all, and one Undo brings them back',
+  async (page) => {
+    await open(page.source);
+    joinQuickChangesIntoOneUndoStep(editor);
+    markUpTo('Inside');
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}New');
+    expect(saved()).toBe(page.becomes);
+
+    await undo();
+    expect(saved()).toBe(page.source);
+  },
+);
+
+test('Enter clears marked lines again after Undo, also when the first of them is empty', async () => {
+  const before = 'Keep\n\n\n\nOld\n\n## Inside\n';
+  await open(before);
+  markUpTo('Inside');
+  const { from, to } = editor.state.selection;
+  const emptyLine = from - 2;
+  for (const start of [from, emptyLine]) {
+    editor.commands.setTextSelection({ from: start, to });
+    await userEvent.keyboard('{Enter}');
+    const cleared = saved();
+    expect(cleared).toBe(start === from ? 'Keep\n\n\n\n\n## Inside\n' : 'Keep\n\n\n\n## Inside\n');
+
+    await undo();
+    expect(saved()).toBe(before);
+    await userEvent.keyboard('{Enter}');
+    expect(saved()).toBe(cleared);
+    await undo();
+  }
+});
+
+test.each(['New', '{Enter}New'])(
+  '%s over a line that begins with an inline tag replaces the tag too',
+  async (keys) => {
+    await open('- <Badge>Old</Badge> words\n- Inside\n');
+    markUpTo('Inside', '<Badge>');
+    await userEvent.keyboard(keys);
+    expect(saved()).toBe('- New\n- Inside\n');
+    expect(editor.view.dom.querySelector('[data-jsx-inline]')).toBeNull();
+  },
+);
+
+test.each([
+  { tag: 'that begins the next line', source: 'Old\\\n<Badge>Inside</Badge>\n\nNext\n' },
+  { tag: 'in the middle of a line', source: 'Old\n\nGone <Badge>Inside</Badge>\n\nNext\n' },
+])('words typed over everything up to an inline tag $tag stand in front of it', async (page) => {
+  await open(page.source);
+  markUpTo('<Badge>');
+  await userEvent.keyboard('New');
+  expect(saved()).toBe('New<Badge>Inside</Badge>\n\nNext\n');
+});
+
+test('the browser never replaces the whole last line after a Shift+Enter break, since Firefox removes the break', async () => {
+  await open('Keep\\\nOld\n');
+  const from = textPosition(editor, 'Old');
+  editor.view.focus();
+  editor.commands.setTextSelection({ from, to: from + 'Old'.length });
+  const isTakenFromTheBrowser: boolean[] = [];
+  editor.view.dom.addEventListener('beforeinput', ({ defaultPrevented }) =>
+    isTakenFromTheBrowser.push(defaultPrevented),
+  );
+  await userEvent.keyboard('x');
+  expect(isTakenFromTheBrowser).toEqual([true]);
+  expect(saved()).toBe('Keep\\\nx\n');
 });
 
 test('composition starts and finishes below a selected divider', async () => {

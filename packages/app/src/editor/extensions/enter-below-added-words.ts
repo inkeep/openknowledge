@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, type Selection, TextSelection } from '@tiptap/pm/state';
+import { startsLine } from '../selection/marked-lines';
 import { bringsSomebodyElsesChange } from './switched-on-marks';
 
 const caretStoodAtEndOfLine = new PluginKey<boolean>('caretStoodAtEndOfLine');
@@ -23,9 +24,8 @@ function isAtEndOfLine(selection: Selection): boolean {
   return empty && $from.parent.isTextblock && endOfLine(selection) === from;
 }
 
-function isBehindWordsOfItsLine({ $from: { parent, nodeBefore } }: Selection): boolean {
-  if (!parent.isTextblock || !nodeBefore) return false;
-  return nodeBefore.type.name !== 'hardBreak' && !nodeBefore.text?.endsWith('\n');
+function isBehindWordsOfItsLine({ $from }: Selection): boolean {
+  return $from.parent.isTextblock && !startsLine($from);
 }
 
 function hasTheSameBehind({ $from: before }: Selection, { $from: after }: Selection): boolean {
