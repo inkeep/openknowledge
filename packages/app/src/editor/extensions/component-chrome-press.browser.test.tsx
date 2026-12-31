@@ -3,8 +3,10 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
+import type { ReactNode } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { subscribeStartComment } from '@/comments/thread-bus';
 import {
   clickWithPointer,
   dragPointer,
@@ -280,6 +282,211 @@ function pagePart(editor: Editor, selector: string): HTMLElement {
 
 const tabs = (first: string) =>
   `<Tabs>\n<Tab label="A">\n\n${first}\n\n</Tab>\n<Tab label="B">\n\n</Tab>\n</Tabs>`;
+
+const inPane = (content: ReactNode) => (
+  <section className="editor-doc-scroll" data-testid="editor-scroll-container" tabIndex={-1}>
+    {content}
+  </section>
+);
+
+const accordion = '<Accordion title="Plans">\n\nSpring\n\n</Accordion>';
+const details = '<details>\n<summary>Plans</summary>\n\nSpring\n\n</details>';
+const chart = '```mermaid\nflowchart LR\n A[First] --> B[Last]\n```';
+const preview = '```html preview h=220\n<p>Itinerary</p>\n```';
+const checklist = '| Done | Job |\n| --- | --- |\n| [ ] | Pack |';
+const codeAndTabs = `\`\`\`js\nlet a = 1;\nlet b = 2;\n\`\`\`\n\n${tabs('Spring')}`;
+
+test.each([
+  ['a line', 'another tab', tabs('Spring'), '[role="tab"][aria-selected="false"]'],
+  ['a line', 'the open tab', tabs('Spring'), '[role="tab"][aria-selected="true"]'],
+  ['a line', 'a heading link', '## Plans', '.ok-heading-link'],
+  ['a line', 'a file', '<File src="plan.zip" />', '.ok-file-attachment'],
+  ['a line', 'empty space in a diagram', chart, '.mermaid-ready .ok-mermaid-svg'],
+  ['a line', 'the diagram background', chart, '.mermaid-ready svg.mermaid'],
+  ['a line', 'a preview resize handle', preview, '.ok-resize-handle--br'],
+  ['two cells', 'another tab', tabs('Spring'), '[role="tab"][aria-selected="false"]'],
+  ['a block', 'the open tab', tabs('Spring'), '[role="tab"][aria-selected="true"]'],
+  ['a table', 'its own checkbox', checklist, 'td input'],
+  ['a code line', 'another tab', codeAndTabs, '[role="tab"][aria-selected="false"]'],
+  ['the page', 'a folded section arrow', accordion, '.accordion-chevron'],
+  ['the page', 'a folded section title', accordion, '.accordion-title'],
+  ['the page', 'a details arrow', details, '.accordion-chevron'],
+  ['the page', 'a details title', details, '.accordion-title'],
+  ['the page', 'a callout icon', '> [!NOTE] Plans\n> Spring', '.callout-icon'],
+  ['the page', 'a folded callout arrow', '> [!TIP]- Plans\n> Spring', '.callout-chevron'],
+  ['the page', 'a checkbox', '[ ] Ready', '.ok-markdown-checkbox'],
+  ['the page', 'a table checkbox', checklist, 'td input'],
+  ['the page', 'Copy code', '```js\nlet a = 1;\n```', '[aria-label="Copy code"]'],
+])('a key leaves %s intact after clicking %s', async (mark, _, block, target) => {
+  const { editor, saved } = openPropertyPage(
+    'note.md',
+    `Ship on Friday\n\n| Place | Time |\n| --- | --- |\n| Park | Noon |\n\n${block}\n\nEnd\n`,
+    inPane,
+  );
+  const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  onTestFinished(() => copied.mockRestore());
+  await expect.element(page.getByText('End', { exact: true })).toBeVisible();
+  if (block === chart) await expect.element(page.getByTestId('mermaid-actions')).toBeVisible();
+  const cell = (word: string) => editor.state.doc.resolve(textPosition(editor, word)).before(-1);
+  if (mark === 'two cells') {
+    editor.commands.setCellSelection({ anchorCell: cell('Park'), headCell: cell('Noon') });
+  } else if (mark === 'a block') selectBoxAround(editor, 'Noon');
+  else if (mark === 'a table') selectBoxAround(editor, 'Pack');
+  else if (mark === 'the page') editor.commands.selectAll();
+  else if (mark === 'a code line') selectLine(editor, 'let a = 1;');
+  else selectLine(editor, 'Ship on Friday');
+  editor.view.focus();
+  const before = saved();
+
+  if (block === preview) await userEvent.hover(pagePart(editor, '.ok-codeblock-preview'));
+  await userEvent.click(
+    pagePart(editor, target),
+    block === chart ? { position: { x: 24, y: 3 } } : {},
+  );
+  await userEvent.keyboard(mark === 'a block' || mark === 'a table' ? '{Backspace}' : 'q');
+
+  expect(saved()).toBe(before.replace('[ ]', '[x]'));
+  await expect.element(page.getByTestId('editor-scroll-container')).toHaveFocus();
+});
+
+test('after Select all, a click ticks the checkbox in the last cell of the page', async () => {
+  const { editor, saved } = openPropertyPage(
+    'note.md',
+    '| Job | Done |\n| --- | --- |\n| Pack | [ ] |\n',
+    inPane,
+  );
+  await expect.element(page.getByText('Pack')).toBeVisible();
+  editor.commands.selectAll();
+  editor.view.focus();
+  const before = saved();
+
+  await userEvent.click(pagePart(editor, 'td input'));
+  await userEvent.keyboard('q');
+
+  expect(saved()).toBe(before.replace('[ ]', '[x]'));
+});
+
+test('on a page of nothing but Files, a click on the open tab marks only the File it opens', async () => {
+  const { editor } = openPropertyPage(
+    'note.md',
+    '<Tabs>\n<File src="./plan.zip" name="Plan" />\n\n<File src="./notes.zip" name="Notes" />\n</Tabs>\n',
+    inPane,
+  );
+  await expect.element(page.getByRole('tab', { name: 'Tab 1' })).toBeVisible();
+  editor.commands.setNodeSelection(1);
+  editor.view.focus();
+
+  await userEvent.click(page.getByRole('tab', { name: 'Tab 1' }));
+
+  await expect.element(page.getByRole('dialog', { name: 'File Properties' })).toBeVisible();
+  expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+  expect(editor.state.selection.from).toBe(1);
+});
+
+test.each([
+  [
+    'a comment gets the marked code line',
+    '[data-testid="ok-codeblock-ask-ai-btn"]',
+    ['let a = 1;'],
+  ],
+  ['a preview leaves no code line marked under it', '[aria-label="Show HTML preview"]', []],
+])('when a button takes no focus, as in Safari, %s', async (_, button, commentedOn) => {
+  const { editor, saved } = openPropertyPage(
+    'note.md',
+    '```html\nlet a = 1;\nlet b = 2;\n```\n\nEnd\n',
+    inPane,
+  );
+  await expect.element(page.getByText('End', { exact: true })).toBeVisible();
+  const comments: string[] = [];
+  onTestFinished(subscribeStartComment(editor, () => comments.push(selectedText(editor))));
+  selectLine(editor, 'let a = 1;');
+
+  const target = pagePart(editor, button);
+  const frame: FrameRequestCallback[] = [];
+  const nextFrame = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((callback) => frame.push(callback));
+  onTestFinished(() => nextFrame.mockRestore());
+  for (const type of ['pointerdown', 'mousedown', 'click'])
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 }));
+  await new Promise((resolve) => setTimeout(resolve));
+  nextFrame.mockRestore();
+  for (const callback of frame) callback(performance.now());
+
+  await expect.element(page.getByTestId('editor-scroll-container')).toHaveFocus();
+  expect(comments).toEqual(commentedOn);
+  await userEvent.keyboard('q');
+  expect(saved()).toContain('let a = 1;\nlet b = 2;');
+});
+
+test('a line stays intact when somebody else writes above it during the click', async () => {
+  const { editor, saved, otherWriter } = openPropertyPage(
+    'note.md',
+    `Top\n\nShip on Friday\n\n${tabs('Spring')}\n`,
+    inPane,
+  );
+  await expect.element(page.getByText('Spring')).toBeVisible();
+  selectLine(editor, 'Ship on Friday');
+  const written = saved().replace('Top', 'Top of the page');
+
+  const tab = pagePart(editor, '[role="tab"][aria-selected="false"]');
+  const release = await pressPointerOn(tab);
+  const { left, top, width, height } = tab.getBoundingClientRect();
+  otherWriter(written);
+  await expect.poll(() => document.elementFromPoint(left + width / 2, top + height / 2)).toBe(tab);
+  await release();
+  await userEvent.keyboard('q');
+
+  expect(saved()).toBe(written);
+});
+
+test('a line stays intact when a key follows the click before the next frame', async () => {
+  const { editor, saved } = openPropertyPage(
+    'note.md',
+    `Ship on Friday\n\n${tabs('Spring')}\n`,
+    inPane,
+  );
+  await expect.element(page.getByText('Spring')).toBeVisible();
+  selectLine(editor, 'Ship on Friday');
+  const before = saved();
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+  onTestFinished(() => frame.mockRestore());
+
+  await clickWithPointer(pagePart(editor, '[role="tab"][aria-selected="false"]'));
+  await userEvent.keyboard('q{Backspace}');
+
+  expect(saved()).toBe(before);
+});
+
+test.each([
+  ['Select all', 'End', 'En'],
+  ['a marked File', 'Plans', 'Plan'],
+])(
+  'after %s and a click on a heading link, Backspace takes one letter once the text has the keys again',
+  async (mark, word, shortened) => {
+    const { editor, saved } = openPropertyPage(
+      'note.md',
+      mark === 'Select all'
+        ? '## Plans\n\nEnd\n'
+        : '## Plans\n\n<Tabs>\n<File src="./plan.zip" name="Plan" />\n</Tabs>\n',
+      inPane,
+    );
+    const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    onTestFinished(() => copied.mockRestore());
+    await expect.element(page.getByText(word, { exact: true })).toBeVisible();
+    if (mark === 'Select all') editor.commands.selectAll();
+    else editor.commands.setNodeSelection(textPosition(editor, 'Plans') + 2);
+    editor.view.focus();
+    const before = saved();
+
+    await userEvent.click(pagePart(editor, '.ok-heading-link'));
+    await expect.element(page.getByTestId('editor-scroll-container')).toHaveFocus();
+    editor.view.focus();
+    await userEvent.keyboard('{Backspace}');
+
+    expect(saved()).toBe(before.replace(word, shortened));
+  },
+);
 
 test.each([
   ['Callout', '.callout-header', '<Callout type="note">\n</Callout>'],

@@ -111,7 +111,8 @@ test.for(['visual', 'Markdown'] as const)(
       await userEvent.hover(element('h2'));
       await userEvent.click(element('h2 .ok-heading-link'));
       await expect.poll(() => copied.mock.lastCall?.[0], SETTLES).toMatch(/\/long\.md#section-1$/);
-      expect(reader()).toEqual(before);
+      await expect.poll(reader, SETTLES).toEqual({ ...before, selected: 0, typesIn: false });
+      expect(document.activeElement).toBe(openPage());
     }
 
     await outlineRow('Section 30').click();

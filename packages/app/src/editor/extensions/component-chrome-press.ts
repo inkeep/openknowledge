@@ -1,7 +1,10 @@
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
+import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '../document-scrollports';
 import { isRenderedElement } from '../utils/rendered-element.ts';
+import { positionsAt, type SelectionPlace, selectionPlace } from '../ysync-positions';
+import { isSelfClosingComponent } from './self-closing-component-selection.ts';
 
 export function isComponentChromeTarget(
   editorDom: HTMLElement,
@@ -71,16 +74,67 @@ function selectTextInsteadOfDraggingComponent(view: EditorView, event: MouseEven
   );
 }
 
+function letGoOfMark(view: EditorView, place: SelectionPlace | undefined): boolean {
+  if (view.isDestroyed || !view.hasFocus()) return false;
+  const { selection } = view.state;
+  const marked = positionsAt(view.state, place);
+  if (selection.empty || selection.anchor !== marked?.anchor || selection.head !== marked.head)
+    return false;
+  view.dom.blur();
+  focusPageForReading(view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR));
+  const { $head } = view.state.selection;
+  const caret = Selection.findFrom($head, 1, true) ?? Selection.findFrom($head, -1, true);
+  if (caret) view.dispatch(view.state.tr.setSelection(caret));
+  return true;
+}
+
 export function componentChromePressPlugin(): Plugin {
+  let pressed: SelectionPlace | undefined;
+  let clicked: SelectionPlace | undefined;
+  const finishClick = (view: EditorView): boolean => {
+    const place = clicked;
+    clicked = undefined;
+    return letGoOfMark(view, place);
+  };
   return new Plugin({
     view(view) {
       trackInputModality();
+      const onPointerDown = () => {
+        pressed = selectionPlace(view.state);
+      };
       const onMouseDown = (event: MouseEvent) => selectTextInsteadOfDraggingComponent(view, event);
+      const onClick = (event: MouseEvent) => {
+        if (event.detail === 0 || event.button !== 0 || lastInputWasTouch()) return;
+        const { selection } = view.state;
+        const { target } = event;
+        if (event.shiftKey || !view.editable || !(target instanceof Element)) return;
+        if (target.closest('[contenteditable]')?.getAttribute('contenteditable') !== 'false')
+          return;
+        if (
+          selection instanceof NodeSelection &&
+          (selection.node.isInline ||
+            selection.node.isAtom ||
+            isSelfClosingComponent(selection.node)) &&
+          view.nodeDOM(selection.from)?.contains(target)
+        )
+          return;
+        clicked = pressed;
+        setTimeout(() => requestAnimationFrame(() => finishClick(view)));
+      };
+      view.dom.addEventListener('pointerdown', onPointerDown, true);
       view.dom.addEventListener('mousedown', onMouseDown, true);
-      return { destroy: () => view.dom.removeEventListener('mousedown', onMouseDown, true) };
+      view.dom.addEventListener('click', onClick, true);
+      return {
+        destroy() {
+          view.dom.removeEventListener('pointerdown', onPointerDown, true);
+          view.dom.removeEventListener('mousedown', onMouseDown, true);
+          view.dom.removeEventListener('click', onClick, true);
+        },
+      };
     },
     props: {
       handleDOMEvents: {
+        keydown: finishClick,
         mousedown: (view, event) => {
           if (isComponentChromeTarget(view.dom, event.target)) return true;
           if (view.editable && !view.hasFocus()) view.focus();
