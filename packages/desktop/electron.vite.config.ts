@@ -1,6 +1,7 @@
 import { renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type RendererViteConfig } from 'electron-vite';
+import { defaultServerConditions } from 'vite';
 import svgr from 'vite-plugin-svgr';
 import { injectAppVersionEnv } from '../app/src/build/app-version';
 import { chromeTokensVitePlugin } from '../app/src/build/chrome-tokens-vite-plugin';
@@ -39,6 +40,7 @@ injectAppVersionEnv();
  * `packages/app`.
  */
 
+const bundledSources = /\/packages\/(cli|core|daemon|local-brain|server|sqlite-storage)\/src\//;
 const appRoot = resolve(__dirname, '../app');
 const developmentRenderer: RendererViteConfig = {
   root: appRoot,
@@ -79,6 +81,34 @@ export default defineConfig(({ command, mode }) => {
     main: {
       plugins: [
         {
+          name: 'workspace-package-files',
+          enforce: 'pre',
+          transform(code, id) {
+            const replace = (from: string, to: string) => {
+              if (!code.includes(from)) this.error(`Expected ${from} in ${id}`);
+              return { code: code.replaceAll(from, to), map: null };
+            };
+            if (id.endsWith('/packages/cli/src/commands/editors.ts')) {
+              return replace(
+                'import.meta.dirname',
+                "dirname(require.resolve('@inkeep/openknowledge'))",
+              );
+            }
+            if (id.endsWith('/packages/cli/src/native/load-native-config.ts')) {
+              return replace('import.meta.url', "import.meta.resolve('@inkeep/openknowledge')");
+            }
+            if (
+              id.endsWith('/packages/server/src/version-constants.ts') ||
+              id.endsWith('/packages/server/src/build-skill-zip.ts')
+            ) {
+              return replace(
+                'import.meta.url',
+                "import.meta.resolve('@inkeep/openknowledge-server')",
+              );
+            }
+          },
+        },
+        {
           name: 'desktop-build-manifest',
           writeBundle(options) {
             const main = resolve(options.dir ?? 'out/main');
@@ -102,10 +132,29 @@ export default defineConfig(({ command, mode }) => {
         __OK_ACP_PREVIEW_AVAILABLE__: JSON.stringify(supportsAcpPreview(manifest)),
       },
       build: {
-        externalizeDeps: true,
+        ...(command === 'serve' ? { watch: { exclude: bundledSources } } : {}),
+        externalizeDeps: {
+          exclude: [
+            '@inkeep/openknowledge',
+            '@inkeep/openknowledge-core',
+            '@inkeep/openknowledge-daemon',
+            '@inkeep/openknowledge-local-brain',
+            '@inkeep/openknowledge-server',
+            '@inkeep/openknowledge-sqlite-storage',
+            '@modelcontextprotocol/sdk',
+            'mdast-util-to-markdown',
+            'remark-gfm',
+            'remark-math',
+            'remark-parse',
+            'unified',
+          ],
+        },
         sourcemap: 'hidden',
         rolldownOptions: {
-          external: ['node-pty'],
+          external: ['node-pty', '@parcel/watcher'],
+          treeshake: {
+            moduleSideEffects: [{ test: bundledSources, sideEffects: false }],
+          },
           input: {
             index: resolve(__dirname, 'src/main/entry.ts'),
             'app-main': resolve(__dirname, 'src/main/index.ts'),
@@ -131,8 +180,10 @@ export default defineConfig(({ command, mode }) => {
           output: { format: 'es', entryFileNames: '[name].js' },
         },
       },
+      ssr: { resolve: { conditions: ['@inkeep/source', ...defaultServerConditions] } },
       resolve: {
         alias: {
+          '@inkeep/openknowledge': resolve(__dirname, '../cli/src/index.ts'),
           '@/shared': resolve(__dirname, 'src/shared'),
         },
       },

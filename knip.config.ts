@@ -199,6 +199,7 @@ export default {
         '@vitejs/plugin-react',
         'oxc-transform-react',
         '@inkeep/openknowledge-native-config',
+        'better-sqlite3',
       ],
       project: 'src/**',
       'electron-vite': { config: [] },

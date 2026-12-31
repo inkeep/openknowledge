@@ -130,17 +130,6 @@ const helperInItsOwnFile = {
     id === './brain-check-helper.ts' ? { id: './brain-check-helper.mjs', external: true } : null,
 };
 
-// `cli` and `index` build apart because of how yjs resolves. yjs keeps a
-// module-level singleton and breaks `instanceof` across duplicate copies
-// (yjs/yjs#438), and the desktop's main + utility processes import BOTH this
-// package's library entry AND `@inkeep/openknowledge-server` — the server
-// leaves yjs external, so a library entry with yjs inlined loads a second
-// copy into those processes ("Yjs was already imported" at packaged startup).
-// The standalone bin (dist/cli.mjs), by contrast, runs with no node_modules
-// beside it and MUST keep yjs inlined. tsdown's externalization is global per
-// build, so the two entries get their own builds. `clean` stays off in all:
-// the `build:cli` script wipes dist/ up front instead, so no build can
-// clobber another's output.
 export default defineConfig([
   {
     // `parse-worker` ships as its own entry so the server's parse pool can

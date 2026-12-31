@@ -624,7 +624,7 @@ importers:
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=2f3593a157acc395c360d1d7daf73483b62fb7ee9c04278eebd9699f012a752a)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=46c00a19f3eb15780ab840bd7795520010d5b45c142733b935a67d276eada894))(y-protocols@1.0.7(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9))
       '@tiptap/extension-drag-handle':
         specifier: 3.30.5
-        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(c0a25773eb1ca44b4a46b08084a5a96a)
+        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(279b20497de24ff1b2173a39a3bf0dd6)
       '@tiptap/extension-file-handler':
         specifier: 3.30.5
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5))(@tiptap/extension-text-style@3.30.5(@tiptap/core@3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)))(@tiptap/pm@3.30.5)
@@ -1392,6 +1392,9 @@ importers:
       '@vue/compiler-dom':
         specifier: ~3.5.47
         version: 3.5.47
+      better-sqlite3:
+        specifier: 13.0.3
+        version: 13.0.3
       electron-updater:
         specifier: 6.8.4
         version: 6.8.4(patch_hash=78f72aec0e6a03baf11388d4f896cd9523d241187fb4f2ac6892859efe4749f0)(supports-color@7.2.0)
@@ -25892,7 +25895,7 @@ snapshots:
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)
 
-  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(c0a25773eb1ca44b4a46b08084a5a96a)':
+  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(279b20497de24ff1b2173a39a3bf0dd6)':
     dependencies:
       '@floating-ui/dom': 1.8.0
       '@tiptap/core': 3.30.5(patch_hash=f566e3147fc1424b58e588738f78995efb3d2daebfcb4c0d8bfa3ef518f97379)(@tiptap/pm@3.30.5)
