@@ -27,6 +27,7 @@ import {
   OBSERVER_SYNC_ORIGIN,
   setupServerObservers,
 } from './server-observers.ts';
+import { stageFileContent } from './staged-file-content.ts';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 const schema = getSchema(sharedExtensions);
@@ -97,6 +98,11 @@ const boldItsLine: Command = ({ selection: { $from }, tr }, dispatch) => {
 
 const deleteItsParagraph: Command = ({ selection: { $from }, tr }, dispatch) => {
   dispatch?.(tr.delete($from.before(), $from.after()));
+  return true;
+};
+
+const deleteItsItem: Command = ({ selection: { $from }, tr }, dispatch) => {
+  dispatch?.(tr.delete($from.before(-1), $from.after(-1)));
   return true;
 };
 
@@ -1079,6 +1085,102 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     expect(ytext.toString()).toBe(seed);
     return { doc, xmlFragment, ytext, cleanup };
   }
+
+  const TYPING = { source: 'connection' };
+
+  test.each([
+    ['', '  Water\n\n  Feed', 'page', 0],
+    [' in a pause and the page also indents the text', 'Water\n\nFeed', 'page', 3_000],
+    [' by an agent', '  Water\n\n  Feed', 'agent', 0],
+    [' by a program that saves the file', '  Water\n\n  Feed', 'file', 0],
+  ])(
+    'a callout keeps its closing tag when the paragraph a peer types in goes%s',
+    (_how, paragraphs, taker, pause) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const seed = `Care\n\n<Callout type="info">\n${paragraphs}\n</Callout>\n\nDone\n`;
+      const kept = 'Care\n\n<Callout type="info">\n  Water\n</Callout>\n\nDone\n';
+      const { doc, xmlFragment, ytext, cleanup } = observed(seed);
+      onTestFinished(cleanup);
+      const peer = createTestDoc();
+      Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc));
+      const end = seed.indexOf('\n</Callout>');
+      peer.ytext.insert(end, ' soon');
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+      vi.advanceTimersByTime(pause);
+      peer.ytext.insert(end + ' soon'.length, '!');
+
+      if (taker === 'agent') {
+        doc.transact(() => composeAndWriteRawBody(doc, kept, 'agent'), AGENT_WRITE_ORIGIN);
+      } else if (taker === 'file') {
+        Y.applyUpdate(doc, stageFileContent(Y.encodeStateAsUpdate(doc), kept), FILE_WATCHER_ORIGIN);
+      } else {
+        const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+        const state = EditorState.create({ doc: page, selection: endOfText(page, 'Feed') });
+        inItsCallout(deleteItsParagraph)(state, (tr) =>
+          doc.transact(() => {
+            updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
+          }, 'page'),
+        );
+      }
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+
+      const block = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).child(1);
+      expect({ source: ytext.toString(), type: block.type.name, text: block.textContent }).toEqual({
+        source: kept.replace('Water', 'Water!'),
+        type: 'jsxComponent',
+        text: 'Water!',
+      });
+    },
+  );
+
+  test('an item opened above one that is emptied and deleted keeps the words typed in it', () => {
+    const { doc, xmlFragment, ytext, cleanup } = observed('- Care\n- Feed\n');
+    onTestFinished(cleanup);
+    const editLastItem = (command: Command) => {
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+      command(EditorState.create({ doc: page, selection: TextSelection.atEnd(page) }), (tr) =>
+        doc.transact(() => {
+          updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
+        }, 'page'),
+      );
+    };
+    editLastItem(deleteItsWords);
+    const peer = createTestDoc();
+    Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc));
+    peer.ytext.insert('- Care'.length, '\n- ');
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+    peer.ytext.insert('- Care\n- '.length, 'Water');
+
+    editLastItem(deleteItsItem);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+
+    expect(ytext.toString()).toBe('- Care\n- Water\n');
+  });
+
+  test('a line that two delete at once goes whole ten seconds after somebody typed there', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { doc, ytext, cleanup } = observed('Care\nFeed\n## Water\n');
+    onTestFinished(cleanup);
+    const [writer, peer] = [createTestDoc(), createTestDoc()];
+    Y.applyUpdate(writer.doc, Y.encodeStateAsUpdate(doc));
+    writer.ytext.insert('Care\nFeed'.length, ' soon');
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(writer.doc), TYPING);
+    Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc));
+    vi.advanceTimersByTime(10_000);
+
+    peer.ytext.delete('Care\n'.length, 'Feed soon\n'.length);
+    const kept = 'Care\n## Water\n';
+    doc.transact(() => composeAndWriteRawBody(doc, kept, 'agent'), AGENT_WRITE_ORIGIN);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+
+    expect(ytext.toString()).toBe(kept);
+  });
 
   test.each([
     ['bold', ' **b** c', ' \\*\\*b\\*\\* c'],

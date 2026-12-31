@@ -55,8 +55,11 @@ import {
   structuralDivergence,
 } from '@inkeep/openknowledge-core';
 import {
+  applyLiveDiff,
   applySourceEdits,
+  isSomebodyWritingIn,
   replaceChangedWords,
+  tryDeleteLines,
 } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { composesAmbiguously } from '@inkeep/openknowledge-core/bridge/compose';
 import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
@@ -146,6 +149,7 @@ import {
 } from './pre-drain-discriminator.ts';
 import { createPrintedTextReader, type PrintedTextReader } from './printed-text.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
+import { noteSourceWriters, recentSourceWriters } from './source-writers.ts';
 import { returnStrandedProperties } from './stranded-properties.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 import {
@@ -475,6 +479,17 @@ function readHeadWitness(source: string, fragment: Y.XmlFragment): HeadWitness |
   };
 }
 
+function takesOutLineBeingWritten(
+  ytext: Y.Text,
+  currentText: string,
+  { spliceStart, spliceEnd, newSlice }: YTextMapDrivenSplice,
+): boolean {
+  const linesOfWords = (text: string) => text.match(/[\p{L}\p{N}].*/gu)?.length ?? 0;
+  const taken = currentText.slice(spliceStart, spliceEnd);
+  if (linesOfWords(newSlice) >= linesOfWords(taken)) return false;
+  return isSomebodyWritingIn(ytext, spliceStart, spliceEnd, recentSourceWriters(ytext.doc));
+}
+
 function applyMapDrivenSplice(
   ytext: Y.Text,
   currentText: string,
@@ -482,6 +497,11 @@ function applyMapDrivenSplice(
   keepsWords = false,
 ): void {
   const removed = currentText.slice(splice.spliceStart, splice.spliceEnd);
+  const left = currentText.slice(0, splice.spliceStart);
+  const right = currentText.slice(splice.spliceEnd);
+  const line = { left, removed, added: splice.newSlice, right };
+  const writers = recentSourceWriters(ytext.doc);
+  if (tryDeleteLines(ytext, splice.spliceStart, line, writers)) return;
   if (
     splice.spliceEnd === currentText.length &&
     removed.endsWith('\n') &&
@@ -493,7 +513,7 @@ function applyMapDrivenSplice(
     return;
   }
   if (keepsWords) {
-    replaceChangedWords(ytext, splice.spliceStart, removed, splice.newSlice);
+    replaceChangedWords(ytext, splice.spliceStart, removed, splice.newSlice, writers);
     return;
   }
   replaceKeepingCommonEdges(ytext, splice.spliceStart, removed, splice.newSlice);
@@ -1628,7 +1648,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           } else {
             const insideComponent =
               comparesComponents &&
-              !ytextQuiescent &&
+              (!ytextQuiescent || takesOutLineBeingWritten(ytext, currentText, mapDrivenSplice)) &&
               transactions?.some((tx) =>
                 [...tx.changedParentTypes.keys()].some(
                   (type) => type instanceof Y.XmlElement && type.nodeName === 'jsxComponent',
@@ -1637,7 +1657,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             applyMapDrivenSplice(ytext, currentText, mapDrivenSplice, insideComponent);
           }
         } else if (ytextInSync && !residualMergeEligible) {
-          if (!applyTarget(printFragment(), applyIncrementalDiff)) return;
+          const applyPrinted: typeof applyFastDiff = (text, before, after) =>
+            applyIncrementalDiff(text, before, after, recentSourceWriters(doc));
+          if (!applyTarget(printFragment(), applyPrinted)) return;
         } else {
           const unmarked = (text: string): string => splitDocumentHeadBom(text).source;
           const sourceText = unmarked(currentText);
@@ -1717,7 +1739,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               return;
             }
           }
-          if (!applyTarget(mergedText, applyFastDiff)) return;
+          const applyMerged: typeof applyFastDiff = (text, before, after) =>
+            applyLiveDiff(text, before, after, recentSourceWriters(doc));
+          if (!applyTarget(mergedText, applyMerged)) return;
           if (residualRepair && !drainRefusedMerge) {
             if (residualRepair === 'map-driven-splice') {
               telemetry.effect(() => incrementObserverAResidualMergeSpliceLanded());
@@ -2078,7 +2102,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       return;
     }
 
-    if (isConnectionOrigin(transaction.origin)) lastExternalEditorChangeMs = Date.now();
+    if (isConnectionOrigin(transaction.origin)) {
+      lastExternalEditorChangeMs = Date.now();
+      noteSourceWriters(transaction);
+    }
 
     lastExternalYtextChangeMs = Date.now();
     textDirty = true;

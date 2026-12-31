@@ -3,7 +3,7 @@
  * `composeAndWriteRawBody`, `replaceRawBody` and `deriveFragmentFromYtext`, each owning one
  * paired-write semantics. No primitive calls `doc.transact()`; the caller wraps.
  */
-import { applyFastDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
+import { applyLiveDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
 import { parseWithFallback } from '@inkeep/openknowledge-core/markdown';
 import type { JSONContent } from '@tiptap/core';
@@ -18,6 +18,7 @@ import {
 import type { DeriveLossDetectOptions } from './bridge-loss-detector.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { getLogger } from './runtime-logger.ts';
+import { recentSourceWriters } from './source-writers.ts';
 import { type AgentWriteContext, isStagingRequest } from './storage/providers.ts';
 import { setActiveSpanAttributes, withSpanSync } from './telemetry-api.ts';
 import { withWaitingSpelling } from './waiting-spelling.ts';
@@ -234,7 +235,7 @@ export function composeAndWriteRawBody(
       );
 
       if (currentYText !== rawContent) {
-        applyFastDiff(ytext, currentYText, rawContent);
+        applyLiveDiff(ytext, currentYText, rawContent, recentSourceWriters(ytext.doc));
       }
 
       const meta = { mapping: new Map(), isOMark: new Map() };
