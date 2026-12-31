@@ -27,6 +27,7 @@ import {
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   HOLD_REQUEST,
+  ICON_CONNECTED_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   type LocalEndpointValue,
   QUIT_WINDOWS_ASK,
@@ -59,7 +60,7 @@ import { createLocalEndpointValue } from '../../local-endpoint/endpoint-value.ts
 import { applySpelling } from '../../spellcheck-languages.ts';
 import { buildSpellcheckMenuTemplate } from '../../spellcheck-menu.ts';
 import { BACKGROUND_START_TRIES, BACKGROUND_START_TRY_WINDOW_MS } from '../start-tries.ts';
-import { startCloudBackgroundHost } from './app-host.ts';
+import { OPENED_BY_APP_ARGUMENT, startCloudBackgroundHost } from './app-host.ts';
 import { createBrainServerClient } from './brain-server.ts';
 import type { DetachedLaunchRequest } from './detached-launch.ts';
 import {
@@ -2263,6 +2264,67 @@ test.for([
     expect(launches).toHaveLength(2);
   },
 );
+
+test('one focus before the app has connected looks for the tray, and a focus after the tray has gone looks again while the earlier answers are pending', async ({
+  task,
+}) => {
+  const observe = observingWithin(task);
+  let trayRuns = true;
+  let asked = 0;
+  const earlierAnswers = Promise.withResolvers<void>();
+  await serveBackgroundProcess({
+    [HOLD_REQUEST]: () => null,
+    [ICON_CONNECTED_REQUEST]: async () => {
+      const connected = trayRuns;
+      asked += 1;
+      if (connected) await earlierAnswers.promise;
+      return { connected };
+    },
+  });
+  const launches: DetachedLaunchRequest[] = [];
+  const host = startCloudBackgroundHost({
+    home,
+    version: 'test',
+    launch: {
+      platform: 'linux',
+      isPackaged: true,
+      channel: 'dev',
+      execPath: join(home, 'Electron'),
+      cliMjsPath: join(home, 'cli.mjs'),
+      env: {},
+    },
+    forkDetachedLauncher: () => ({
+      once: () => undefined,
+      postMessage: (request) => launches.push(request),
+      kill: () => true,
+    }),
+    showItemInFolder: () => undefined,
+    iconSetting: { read: () => true, subscribe: () => () => undefined },
+    answers: {
+      promptFolder: async () => null,
+      confirmSeedFolder: async () => false,
+      updateFromCli: async () => null,
+    },
+    appBindings: () => [],
+    mirrorBindings: () => undefined,
+    currentPrincipal: () => null,
+    logger: silent,
+    startWaitMs: 0,
+    reconnectMs: 60_000,
+  });
+  teardown.push(async () => host.close());
+  expect(host.status()).toBe('connecting');
+  const beforeConnected = host.ensureUi();
+  await vi.waitFor(() => expect(asked).toBe(2), observe());
+
+  trayRuns = false;
+  const afterTrayLeft = host.ensureUi();
+  await vi.waitFor(() => expect(asked).toBe(3), observe());
+  earlierAnswers.resolve();
+  await Promise.all([beforeConnected, afterTrayLeft]);
+
+  expect(launches.map(({ args }) => args)).toEqual([['--background', OPENED_BY_APP_ARGUMENT]]);
+});
 
 test('device attach becomes ready without importing or mirroring Cloud folders', async () => {
   const calls: string[] = [];

@@ -469,9 +469,13 @@ export function startCloudBackgroundHost(
         resolve();
       });
     });
-  const ensureUi = async () => {
-    await serving();
-    if (!closed) await reopenUi();
+  let pendingEnsureUi: Promise<void> | undefined;
+  const ensureUi = () => {
+    pendingEnsureUi ??= serving().then(() => {
+      pendingEnsureUi = undefined;
+      if (!closed) return reopenUi();
+    });
+    return pendingEnsureUi;
   };
   let stopWaitingForIconSetting = () => {};
   const iconSettingRead = new Promise<void>((resolve) => {
