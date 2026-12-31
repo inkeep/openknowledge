@@ -428,11 +428,13 @@ export class AssetLinkFixer {
       admissions.set(path, admission);
       return admission;
     };
-    for (const link of [
-      ...this.#custody.pendingLinkRemovals(this.#ws),
-      ...this.#custody.pendingLinkFixes(this.#ws),
-    ]) {
-      if (admissionOf(link.localPath).kind === 'excluded') this.excluded(link.localFold);
+    const removals = this.#custody.pendingLinkRemovals(this.#ws);
+    const fixes = this.#custody.pendingLinkFixes(this.#ws);
+    const excluded = new Set<PathFold>();
+    for (const link of [...removals, ...fixes]) {
+      if (admissionOf(link.localPath).kind !== 'excluded' || excluded.has(link.localFold)) continue;
+      this.excluded(link.localFold);
+      excluded.add(link.localFold);
     }
     const now = this.#now();
     const calls = new Map<string, LinkCall>();
@@ -446,17 +448,15 @@ export class AssetLinkFixer {
       wakeAtMs = Math.min(wakeAtMs, retry.untilMs);
       return false;
     };
-    const removalLineages: AssetLink[][] = [];
-    for (const link of this.#custody.pendingLinkRemovals(this.#ws)) {
-      const lineage = removalLineages.find((links) =>
-        links.some(
-          (prior) => prior.documentPath === link.documentPath && sameLinkOwnership(prior, link),
-        ),
-      );
-      if (lineage === undefined) removalLineages.push([link]);
+    const removalLineages = new Map<string, AssetLink[]>();
+    for (const link of removals) {
+      if (excluded.has(link.localFold)) continue;
+      const key = JSON.stringify([link.documentPath, link.localFold, link.sha256, link.pageId]);
+      const lineage = removalLineages.get(key);
+      if (lineage === undefined) removalLineages.set(key, [link]);
       else lineage.push(link);
     }
-    for (const links of removalLineages) {
+    for (const links of removalLineages.values()) {
       if (links.map(due).some((ready) => !ready)) continue;
       const paths = [
         ...new Set(
@@ -470,7 +470,8 @@ export class AssetLinkFixer {
       if (call.kind === 'remove') call.links.push(...links);
       calls.set(callKey, call);
     }
-    for (const pending of this.#custody.pendingLinkFixes(this.#ws)) {
+    for (const pending of fixes) {
+      if (excluded.has(pending.localFold)) continue;
       const { fix } = pending;
       if (
         fix === null ||

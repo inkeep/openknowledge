@@ -597,3 +597,48 @@ test('an old acknowledgment preserves a replacement page repair at the same path
   expect(rig.custody.linkAt(WS, FOLD, 'notes')).toEqual(before);
   await vi.waitFor(() => expect(rig.http.rewriteAssetLinks).toHaveBeenCalledTimes(2));
 });
+
+test.each([
+  { other: 'another file with the same bytes', changed: { relPath: 'copy.png' as RelPath } },
+  { other: 'other bytes at the same path', changed: { sha256: sha256Bytes(Uint8Array.of(4, 5)) } },
+  { other: 'a page that replaced the first at its path', changed: { pageId: 'page-2' } },
+  { other: 'another page', changed: { documentPath: 'journal' } },
+])('a removal waiting to retry does not hold back the removal of $other', async ({ changed }) => {
+  const rig = createRig();
+  const waiting = {
+    relPath: PATH,
+    documentPath: 'notes',
+    sha256: SHA,
+    pageId: 'page-1',
+    createdMs: 0,
+  };
+  rig.custody.recordLink(WS, waiting);
+  rig.custody.moveLink(WS, FOLD, 'notes', 'moved.png' as RelPath, null);
+  rig.custody.markLinksRemoved(WS, FOLD, SHA);
+  await rig.fixer.flushRemovals();
+  const requests = () =>
+    rig.http.removeAssetLinks.mock.calls.map(([paths, pages]) => [paths, pages]);
+  expect(requests()).toEqual([[['moved.png'], ['notes']]]);
+
+  const next = { ...waiting, ...changed };
+  rig.custody.recordLink(WS, next);
+  rig.custody.markLinksRemoved(WS, pathFold(next.relPath), next.sha256);
+  await rig.fixer.flushRemovals();
+
+  expect(requests().slice(1)).toEqual([[[next.relPath], [next.documentPath]]]);
+});
+
+test('the removal of a link with a planned rename names both its paths', async () => {
+  const rig = createRig();
+  rig.record('notes');
+  rig.custody.planLinkFix(WS, FOLD, 'notes', { to: 'renamed.png' as RelPath, trigger: 'naming' });
+  rig.custody.markLinksRemoved(WS, FOLD, SHA);
+
+  await rig.fixer.flushRemovals();
+
+  expect(rig.http.removeAssetLinks).toHaveBeenCalledTimes(1);
+  expect(rig.http.removeAssetLinks.mock.calls[0]?.slice(0, 2)).toEqual([
+    [PATH, 'renamed.png'],
+    ['notes'],
+  ]);
+});
