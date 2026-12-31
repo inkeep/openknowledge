@@ -1,0 +1,89 @@
+diff --git a/packages/just-bash/src/commands/find/matcher.ts b/packages/just-bash/src/commands/find/matcher.ts
+index 6327d49e..f1aaeed2 100644
+--- a/packages/just-bash/src/commands/find/matcher.ts
++++ b/packages/just-bash/src/commands/find/matcher.ts
+@@ -119,34 +119,7 @@ export function evaluateExpressionWithPrune(
+       const pattern = expr.pattern;
+       const path = ctx.relativePath;
+ 
+-      // Fast path 1: Check for required directory segments (e.g., "*/pulls/*" requires "/pulls/")
+-      // Look for literal path segments in the pattern
+-      const segments = pattern.split("/");
+-      for (let i = 0; i < segments.length - 1; i++) {
+-        const seg = segments[i];
+-        // If segment is literal (no wildcards) and not special (. or ..), path must contain this segment
+-        if (
+-          seg &&
+-          seg !== "." &&
+-          seg !== ".." &&
+-          !seg.includes("*") &&
+-          !seg.includes("?") &&
+-          !seg.includes("[")
+-        ) {
+-          const requiredSegment = `/${seg}/`;
+-          if (expr.ignoreCase) {
+-            if (!path.toLowerCase().includes(requiredSegment.toLowerCase())) {
+-              return { matches: false, pruned: false, printed: false };
+-            }
+-          } else {
+-            if (!path.includes(requiredSegment)) {
+-              return { matches: false, pruned: false, printed: false };
+-            }
+-          }
+-        }
+-      }
+-
+-      // Fast path 2: Check extension before full glob match for patterns like "*.json"
++      // Fast path: Check extension before full glob match for patterns like "*.json"
+       const extMatch = pattern.match(/\*(\.[a-zA-Z0-9]+)$/);
+       if (extMatch) {
+         const requiredExt = extMatch[1];
+@@ -465,34 +438,6 @@ export function evaluateSimpleExpression(
+     }
+     case "path": {
+       const pattern = expr.pattern;
+-      // Fast path: Check for required directory segments
+-      const segments = pattern.split("/");
+-      for (let i = 0; i < segments.length - 1; i++) {
+-        const seg = segments[i];
+-        if (
+-          seg &&
+-          seg !== "." &&
+-          seg !== ".." &&
+-          !seg.includes("*") &&
+-          !seg.includes("?") &&
+-          !seg.includes("[")
+-        ) {
+-          const requiredSegment = `/${seg}/`;
+-          if (expr.ignoreCase) {
+-            if (
+-              !relativePath
+-                .toLowerCase()
+-                .includes(requiredSegment.toLowerCase())
+-            ) {
+-              return { matches: false, pruned: false, printed: false };
+-            }
+-          } else {
+-            if (!relativePath.includes(requiredSegment)) {
+-              return { matches: false, pruned: false, printed: false };
+-            }
+-          }
+-        }
+-      }
+       // Fast path: Check extension
+       const extMatch = pattern.match(/\*(\.[a-zA-Z0-9]+)$/);
+       if (extMatch) {
+diff --git a/packages/just-bash/src/utils/glob.ts b/packages/just-bash/src/utils/glob.ts
+index 742246a6..0bcfedac 100644
+--- a/packages/just-bash/src/utils/glob.ts
++++ b/packages/just-bash/src/utils/glob.ts
+@@ -187,6 +187,9 @@ function globToRegex(pattern: string, ignoreCase?: boolean): RegexLike {
+       regex += ".*";
+     } else if (c === "?") {
+       regex += ".";
++    } else if (c === "\\" && i + 1 < pattern.length) {
++      i++;
++      regex += escapeRegexLiteral(pattern[i]);
+     } else if (c === "[") {
+       const closeIdx = findClosingBracket(pattern, i, scanState);
+       if (closeIdx === -1) {

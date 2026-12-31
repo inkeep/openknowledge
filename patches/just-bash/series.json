@@ -314,6 +314,12 @@
       "source": "this queue; sed finds Latin terms beside other scripts and keeps combining marks with named letter classes and Unicode letter ranges",
       "upstreamPr": null,
       "dropWhen": "upstream sed uses Unicode letters for alpha, alnum, upper, lower and word in basic and extended expressions, treats a change between Latin letters, digits or underscore and other letters as both a word end and a word start, keeps marks with named letter classes and Unicode letter ranges even in back-references, matches marks individually in lists and negated classes and routes a single escaped digit in brackets through the rule in 0051"
+    },
+    {
+      "file": "patches/0053-find-path.patch",
+      "source": "this queue; find compares a -path pattern with the path and no longer looks for its folders first, and a backslash in a glob makes the next sign literal",
+      "upstreamPr": null,
+      "dropWhen": "upstream find matches -path 'notes/old/*' and -path 'notes/my\\ plans/*' under find notes"
     }
   ]
 }

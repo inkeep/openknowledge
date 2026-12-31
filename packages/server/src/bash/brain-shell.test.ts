@@ -115,6 +115,31 @@ describe('shell commands behave as bash does', () => {
     expect(result.changes?.wrote).toEqual([{ path: 'old/b.md', op: 'delete' }]);
   });
 
+  const notes = { 'notes/a.md': 'a', 'notes/my plans/c.md': 'c', 'notes/old/b.md': 'b' };
+
+  test.each([
+    [`find notes -type f ! -path 'notes/old/*' -delete`, ['notes/a.md', 'notes/my plans/c.md']],
+    [`find notes -type f ! -path 'notes/my\\ plans/*' -delete`, ['notes/a.md', 'notes/old/b.md']],
+    [`find notes -ipath 'NOTES/old/*' -delete`, ['notes/old/b.md']],
+    [
+      `find notes -path notes/old -prune -o -type f -exec rm {} +`,
+      ['notes/a.md', 'notes/my plans/c.md'],
+    ],
+  ])('%s deletes only what it names', async (command, deleted) => {
+    const result = await runBrainCommand({ store: memoryStore(notes), command });
+    expect(result.exitCode).toBe(0);
+    expect(result.changes?.wrote).toEqual(deleted.map((path) => ({ path, op: 'delete' })));
+  });
+
+  test.each([
+    [`find notes -path 'notes/old/*'`, 'notes/old/b.md\n'],
+    [`find notes -name 'my\\ plans'`, 'notes/my plans\n'],
+    [`grep -rl --include='c\\.md' c notes`, 'notes/my plans/c.md\n'],
+  ])('%s lists what it names', async (command, stdout) => {
+    const result = await runBrainCommand({ store: memoryStore(notes), command });
+    expect(result).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+  });
+
   test('sort -z puts items in order', async () => {
     const result = await runBrainCommand({
       store: memoryStore({}),
