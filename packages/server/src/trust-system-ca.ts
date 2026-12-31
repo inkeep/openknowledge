@@ -1,3 +1,4 @@
+import { X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import tls from 'node:tls';
 import { getLogger } from './runtime-logger.ts';
@@ -28,6 +29,10 @@ function systemStoreExists(): boolean {
   );
 }
 
+function hasExpired(pem: string): boolean {
+  return new X509Certificate(pem).validToDate.getTime() < Date.now();
+}
+
 export function trustSystemCertificates(): void {
   if (applied) return;
   const api = tls as unknown as {
@@ -45,7 +50,7 @@ export function trustSystemCertificates(): void {
   try {
     api.setDefaultCACertificates([
       ...api.getCACertificates('default'),
-      ...api.getCACertificates('system'),
+      ...api.getCACertificates('system').filter((pem) => !hasExpired(pem)),
     ]);
     applied = true;
   } catch (err) {

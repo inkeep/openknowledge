@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,6 +150,19 @@ describe.runIf(process.platform === 'linux')('the system certificates on Linux',
     const file = join(folder, 'company-ca.pem');
     expect(trustedWith({ SSL_CERT_FILE: file, SSL_CERT_DIR: '' }).added).toBe(1);
     expect(trustedWith({ SSL_CERT_FILE: '', SSL_CERT_DIR: folder }).added).toBe(1);
+  });
+
+  test('a certificate that has expired is left out, and the one beside it is trusted', () => {
+    const valid = makeLocalEndpointCertificate().certificatePem;
+    const bytes = new X509Certificate(valid).raw;
+    bytes.write('20210101000000Z', bytes.indexOf('99991231235959Z'), 'ascii');
+    const expired = new X509Certificate(bytes).toString();
+    const file = join(folder, 'store.pem');
+
+    writeFileSync(file, expired);
+    expect(trustedWith({ SSL_CERT_FILE: file, SSL_CERT_DIR: '' }).added).toBe(0);
+    writeFileSync(file, expired + valid);
+    expect(trustedWith({ SSL_CERT_FILE: file, SSL_CERT_DIR: '' }).added).toBe(1);
   });
 
   test('a certificate folder that the person names and that cannot be opened is still reported', () => {
