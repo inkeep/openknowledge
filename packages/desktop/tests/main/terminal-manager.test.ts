@@ -2252,6 +2252,32 @@ describe('createTerminalManager — lifecycle reap', () => {
     expect(recorded).toHaveLength(1);
   });
 
+  test('Quit waits for the closing host to record its final folder', async () => {
+    const recorded: unknown[] = [];
+    const h = makeManager({ onShutdownSessions: (sessions) => recorded.push(...sessions) });
+    const ptyId = startedPtyId(
+      createStartedTerminal(h.mgr, {
+        windowId: 1,
+        webContents: makeWebContents(),
+        projectRoot: BRAIN,
+        scope: terminalScope('brain:a'),
+        cols: 80,
+        rows: 24,
+      }),
+    );
+    h.mgr.setSessionMeta({ windowId: 1, ptyId, ordinal: 1 });
+    const host = h.forked[0];
+    if (!host) throw new Error('missing PTY host');
+    h.mgr.killForWindow(1);
+    expect(host.posted).toContainEqual({ type: 'shutdown' });
+    const atQuit = h.mgr.killAll('quit').then(() => [...recorded]);
+    host.emitMessage({ type: 'shutdown-state', ptyId, cwd: '/tmp' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(recorded).toEqual([]);
+    host.emitExit(0);
+    expect(await atQuit).toEqual([expect.objectContaining({ cwd: '/tmp', ordinal: 1 })]);
+  });
+
   test('killAll settles only after the working folders it was told about are recorded', async () => {
     const recorded: unknown[] = [];
     const h = makeManager({ onShutdownSessions: (sessions) => recorded.push(sessions) });
