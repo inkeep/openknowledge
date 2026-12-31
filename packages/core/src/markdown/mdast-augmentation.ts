@@ -272,6 +272,7 @@ declare module 'mdast' {
     sourceGuardedDestinationOpen?: true;
   }
   interface ImageData {
+    dollarsPairUp?: true;
     sourceUrlForm?: 'angle-bracketed';
     sourceGuardedDestinationOpen?: true;
   }

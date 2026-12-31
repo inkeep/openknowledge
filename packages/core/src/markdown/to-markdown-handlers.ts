@@ -31,6 +31,7 @@ import {
 } from './autolink-void-html-guard.ts';
 import { widenFenceLength } from './code-fence.ts';
 import { containsLineBreak } from './comment-promoter.ts';
+import { escapeDollarRuns } from './dollars-in-words.ts';
 import { findCode, isInsideFence } from './fence-regions.ts';
 import {
   type CommentBlockMdast,
@@ -373,15 +374,13 @@ export const toMarkdownHandlers = {
     const exit = state.enter('image');
     const subexit = state.enter('label');
     let value = tracker.move('![');
+    const alt = state.safe(node.alt ?? '', {
+      before: value,
+      after: '](',
+      ...tracker.current(),
+    });
     value += tracker.move(
-      escapeHtmlNoteMarks(
-        state,
-        state.safe(node.alt ?? '', {
-          before: value,
-          after: '](',
-          ...tracker.current(),
-        }),
-      ),
+      escapeHtmlNoteMarks(state, node.data?.dollarsPairUp ? escapeDollarRuns(alt) : alt),
     );
     value += tracker.move('](');
     subexit();
@@ -1471,6 +1470,7 @@ function narrowTextSegmentUnsafe(
 ): State['unsafe'] {
   return unsafe
     .filter((u) => {
+      if (u.inConstruct === 'image') return false;
       if (u.character === '&' && u.after === '[#A-Za-z]') return false;
       if (u.character === '<') return false;
       if (u.character === '[' && !inLinkLabel) return false;

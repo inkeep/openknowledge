@@ -6,7 +6,7 @@ import {
 } from '@handlewithcare/remark-prosemirror';
 import type { Node as PmNode, Schema } from '@tiptap/pm/model';
 import type { Root as MdastRoot, RootContent } from 'mdast';
-import type { Unsafe } from 'mdast-util-to-markdown';
+import type { ConstructName, Unsafe } from 'mdast-util-to-markdown';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -35,6 +35,7 @@ import {
   materializeDocEdgeBlankRuns,
   splitDocumentHeadBom,
 } from './doc-edge-blank-runs.ts';
+import { escapeDollarsThatPairUp } from './dollars-in-words.ts';
 import { emptyTaskItemUnmintPlugin } from './empty-task-item.ts';
 import { restoreEntityRefsPlugin } from './entity-ref-guard.ts';
 import { escapeProvenancePlugin } from './escape-provenance.ts';
@@ -145,7 +146,14 @@ export function createParseProcessor(opts: PipelineOptions): Processor {
   return processor.freeze();
 }
 
-const HEADING_ALT_UNSAFE: Unsafe[] = [
+const BESIDE_IMAGE_ALT: ConstructName[] = [
+  'reference',
+  'titleQuote',
+  'destinationLiteral',
+  'destinationRaw',
+];
+
+const PAGE_UNSAFE: Unsafe[] = [
   {
     character: '`',
     inConstruct: ['okAtxHeading', 'okSetextHeading'],
@@ -154,9 +162,10 @@ const HEADING_ALT_UNSAFE: Unsafe[] = [
   {
     character: '<',
     inConstruct: 'image',
-    notInConstruct: ['reference', 'titleQuote', 'destinationLiteral', 'destinationRaw'],
+    notInConstruct: BESIDE_IMAGE_ALT,
     after: '[a-zA-Z/?!]',
   },
+  { character: '{', inConstruct: 'image', notInConstruct: BESIDE_IMAGE_ALT },
 ];
 
 export function createSerializeProcessor(
@@ -175,7 +184,7 @@ export function createSerializeProcessor(
       fences: true,
       rule: '-',
       join: [positionAwareBlankLineJoin],
-      unsafe: HEADING_ALT_UNSAFE,
+      unsafe: PAGE_UNSAFE,
       ...(opts.toMarkdownHandlers ? { handlers: opts.toMarkdownHandlers } : {}),
     });
   processor.freeze();
@@ -351,6 +360,8 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: Saved
   moveMarksInsideLinks(mdast);
 
   doubleDollarsWhereMisread(mdast, saved);
+
+  escapeDollarsThatPairUp(mdast);
 
   pruneZeroEmissionBlocks(mdast);
 
