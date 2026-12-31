@@ -11,14 +11,18 @@ const linesOf = (text: string): Lines => text.split('\n');
 function isLeftAsSaved(
   saved: Lines,
   edits: readonly Change[],
+  firstEdit: number,
   { sideStart, sideEnd }: Change,
 ): boolean {
   const textLines = saved.slice(sideStart, sideEnd).findLastIndex(isText) + 1;
   const end = textLines > 0 ? sideStart + textLines : sideEnd;
-  return edits.every((edit) => {
+  for (let index = firstEdit; index < edits.length; index += 1) {
+    const edit = edits[index];
+    if (edit.baseStart > sideEnd) break;
     const distance = textLines === 0 && edit.sideStart < edit.sideEnd ? 1 : 0;
-    return edit.baseEnd + distance <= sideStart || end + distance <= edit.baseStart;
-  });
+    if (edit.baseEnd + distance > sideStart && end + distance > edit.baseStart) return false;
+  }
+  return true;
 }
 
 function timesOf(lines: Lines): (line: string) => number {
@@ -38,7 +42,12 @@ export function textBothHaveSeen(synced: string, saved: string, file: string): s
     removed.filter(hasWords).every((line) => inFile(line) <= inSave(line));
   if (!holdsSameLines || ![...added, ...removed].some(hasWords)) return synced;
   const edits = alignTokens(written, theirs);
-  return changes.every((change) => isLeftAsSaved(written, edits, change)) ? saved : synced;
+  let first = 0;
+  for (const change of changes) {
+    while (first < edits.length && edits[first].baseEnd < change.sideStart) first += 1;
+    if (!isLeftAsSaved(written, edits, first, change)) return synced;
+  }
+  return saved;
 }
 
 export function keepsLinesOfBoth(page: string, file: string, merged: string): boolean {
