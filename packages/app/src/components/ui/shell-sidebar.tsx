@@ -240,7 +240,7 @@ function ShellSidebarDrawer({ className, children, ...props }: ShellSidebarProps
   } as React.CSSProperties;
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitive.Portal keepMounted>
+      <DialogPrimitive.Portal data-slot="shell-sidebar-dialog-portal" keepMounted>
         <DialogPrimitive.Backdrop
           data-slot="shell-sidebar-scrim"
           style={drawerStyle}
@@ -254,7 +254,7 @@ function ShellSidebarDrawer({ className, children, ...props }: ShellSidebarProps
           data-slot="shell-sidebar-drawer"
           style={drawerStyle}
           className={cn(
-            'fixed start-0 bottom-0 z-50 flex w-80 max-w-[85vw] flex-col border-e border-foreground/10 bg-desk shadow-lg outline-none transition-transform duration-(--shell-sidebar-duration) ease-out [-webkit-app-region:no-drag] data-ending-style:-translate-x-full data-starting-style:-translate-x-full motion-reduce:transition-none rtl:data-ending-style:translate-x-full rtl:data-starting-style:translate-x-full',
+            'fixed start-0 bottom-0 z-50 flex w-80 max-w-[85vw] flex-col border-e border-foreground/10 bg-desk pb-[min(var(--ok-toast-room,0px),max(7rem,100dvh_-_30rem))] shadow-lg outline-none transition-[translate,padding-bottom] duration-(--shell-sidebar-duration) ease-out [-webkit-app-region:no-drag] data-ending-style:-translate-x-full data-starting-style:-translate-x-full motion-reduce:transition-none rtl:data-ending-style:translate-x-full rtl:data-starting-style:translate-x-full',
             isOkDesktopHost() ? 'top-(--ok-app-header-height)' : 'top-0',
           )}
         >

@@ -3,10 +3,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, onTestFinished, tes
 import { commands, page, userEvent } from 'vitest/browser';
 import { recordCloseWatchers } from '@/components/ui/close-watcher.test-helper';
 import type { SettingsApiBrainSeed } from '@/lib/data/settings-api.test-helper';
+import { toast } from '@/lib/toast';
 import {
   sidebarBrainMenuButton,
   sidebarBrainNames,
   sidebarBrainRow,
+  sidebarBrainRowLocator,
 } from './shell-brain-tree.test-helper';
 import {
   ACME,
@@ -101,6 +103,50 @@ test('on a phone-width screen the workspace sidebar takes no room until opened, 
   await waitFor(() => expect(document.activeElement).toBe(trigger()));
 
   expect(localStorage.getItem(SAVED_SIDEBAR_OPEN)).toBeNull();
+});
+
+test('on a phone-width screen a message that stays leaves the account menu at the foot of the drawer in reach', async () => {
+  await showAtPhoneWidth();
+  await openShellAt('/acme');
+  await screen.findByRole('heading', { level: 1 });
+  act(() => {
+    toast.show({
+      title: "Couldn't upload the route map.",
+      tone: 'error',
+      lifetime: { kind: 'until-closed' },
+    });
+  });
+  await screen.findByText("Couldn't upload the route map.");
+
+  const drawer = await openDrawer();
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Account menu for / }));
+
+  await screen.findByRole('menuitem', { name: 'Sign out' });
+  expect(screen.getByText("Couldn't upload the route map.")).toBeTruthy();
+});
+
+test('on a small phone several messages that stay leave the brains in the drawer in view', async () => {
+  await page.viewport(375, 667);
+  await openShellAt('/acme');
+  await screen.findByRole('heading', { level: 1 });
+  act(() => {
+    for (const title of [
+      "Couldn't upload the route map.",
+      "Couldn't save the packing list.",
+      "Couldn't move the ferry times.",
+    ])
+      toast.show({
+        title,
+        description: 'Check your connection and try again.',
+        tone: 'error',
+        lifetime: { kind: 'until-closed' },
+      });
+  });
+  await screen.findByText("Couldn't move the ferry times.");
+
+  const drawer = await openDrawer();
+  await within(drawer).findByText('Get set up');
+  await expect.element(sidebarBrainRowLocator(LAUNCH.name)).toBeInViewport({ ratio: 0.5 });
 });
 
 test('on a phone-width screen choosing a destination in the drawer closes it, the page already shown included', async () => {
