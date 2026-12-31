@@ -11,6 +11,7 @@ const CRON_LINE = String.raw`(?:[*\d][\d*,/-]*[ \t]+){3}(?:(?:[\d*,/-]|${MONTH_O
 const CRON_LINE_RE = new RegExp(`^${CRON_LINE}`, 'i');
 const BULLET_RE = new RegExp(`^(?!${CRON_LINE})[-*+] `, 'im');
 const TODO_RE = /^[ \t]*- \[[ x]\] /m;
+const TODO_LINE_RE = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ x]\][ \t]/i;
 const NUMBERED_RE = /^\d+[.)] /m;
 const INLINE_LINK_RE = /\[[^\]\n]+\]\([^)\n]+\)/;
 const TABLE_ROW_RE = /^\|.*\|$/m;
@@ -49,6 +50,7 @@ const INLINE_SIGNS = [
 const SECOND_TITLE_RE = /^#{2,6} /m;
 const TIMED_NOTE_RE = /^\d\d?:\d\d[\d:\s–-]*[\p{Lu}\p{Lo}]/u;
 const TITLE_RE = /^#{1,6} .*\n[ \t]*$/m;
+const LINE_OF_CODE_RE = /^[ \t]*(`+)(?:(?!\1).)+\1[ \t]*$/;
 const PROSE_RE = /^[^\p{L}\p{N}]*[\p{Lu}\p{Lo}]|[\p{L}\p{N}]\.$|[!?…]$/u;
 const WORDS_RE = /(?<!\p{L})(?:\p{L}+[\s,;:]+){2}\p{L}|\p{L}[\s,;:]+\p{L}+[.!?…]$/u;
 const LINK_STRONG_OR_TAG_RE =
@@ -313,6 +315,7 @@ function keepsLayout(
 }
 
 function isDataLine(line: string): boolean {
+  if (TODO_LINE_RE.test(line)) return false;
   const start = line.trimStart();
   return LOG_RE.test(line) || CRON_LINE_RE.test(start) || PROGRAM_RE.test(start);
 }
@@ -325,7 +328,19 @@ function isQuotation(lines: string[]): boolean {
   return start > 0 || words.filter(isSentence).length * 2 >= words.length;
 }
 
-function bodySupportsMarkdown(lines: string[], signs: number, enough: boolean): boolean {
+function commandsBelowTheirTitle(sample: string): ReadonlySet<string> {
+  const commands = new Set<string>();
+  const lines = sample.split('\n');
+  let isSetApart = false;
+  for (const [i, line] of lines.entries()) {
+    if (HEADING_RE.test(line)) isSetApart = lines[i + 1]?.trim() === '';
+    else if (isSetApart && LINE_OF_CODE_RE.test(line)) commands.add(line);
+  }
+  return commands;
+}
+
+function bodySupportsMarkdown(sample: string, signs: number, enough: boolean): boolean {
+  const lines = filledLines(sample);
   const body = lines.filter((line) => !HEADING_RE.test(line));
   const hasHeading = body.length < lines.length;
   const clearStructure = hasHeading
@@ -333,9 +348,11 @@ function bodySupportsMarkdown(lines: string[], signs: number, enough: boolean): 
       (signs > 1 && body.some((line) => PROSE_RE.test(line) && isSentence(line)))
     : enough;
   const hasSentence = !clearStructure && body.some(isSentence);
+  const commands = commandsBelowTheirTitle(sample);
   const hasSchedule =
     body.flatMap((line) => TIMED_NOTE_RE.exec(line)?.[0].match(/\d:\d\d/g) ?? []).length > 1;
   const supporting = body.filter((line) => {
+    if (commands.has(line)) return true;
     if (isDataLine(line)) return false;
     if (clearStructure || /\p{Lo}{4}/u.test(line)) return true;
     if (hasHeading)
@@ -370,7 +387,7 @@ function matchesMarkdown(sample: string, onPage: boolean): boolean {
   if (lines.length === 1) return enough && (strong || !isDataLine(lines[0]));
   if (signs >= 3 || (strong && !/\d[.)][ \t]/.test(sample))) return true;
   const weakHeading = !strong && !enough && HEADING_RE.test(sample);
-  if (weakHeading && !bodySupportsMarkdown(lines, signs, enough)) return false;
+  if (weakHeading && !bodySupportsMarkdown(sample, signs, enough)) return false;
 
   const read = beginning(sample);
   let root: MdastRoot;
@@ -390,5 +407,5 @@ function matchesMarkdown(sample: string, onPage: boolean): boolean {
   if (total === 0) return isSentence(lines[0]) && root.children[1]?.type === 'list';
   if (weakHeading) return true;
   const list = root.children.every((node) => node.type === 'list');
-  return bodySupportsMarkdown(lines, signs, enough || list || isQuotation(lines));
+  return bodySupportsMarkdown(sample, signs, enough || list || isQuotation(lines));
 }

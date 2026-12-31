@@ -1261,6 +1261,11 @@ describe('text that reads as Markdown beside HTML', () => {
       '<pre><code class="language-MD">Water **early**\nand stop.</code></pre>',
     ],
     [
+      'a title and a command that their page calls Markdown',
+      '# Quick start\n\n`npm install`',
+      '<pre><code class="language-markdown"># Quick start\n\n`npm install`</code></pre>',
+    ],
+    [
       'lines from the Markdown view',
       'Water **early**\nand stop.',
       '<meta charset="utf-8"><pre class="mdx-component"><code>Water **early**\nand stop.</code></pre>',
