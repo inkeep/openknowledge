@@ -22,6 +22,11 @@ export interface CommittedPublicationEmbeds {
   readonly resolveSize?: (basename: string, sourcePath: string) => number | null;
 }
 
+function isWithin(root: Y.XmlFragment, type: unknown): boolean {
+  if (!(type instanceof Y.AbstractType)) return false;
+  return type === root || isWithin(root, type.parent);
+}
+
 export function applyCommittedPublication(
   document: Y.Doc,
   documentPath: string,
@@ -61,7 +66,11 @@ function applyPublication(
       if (!isBridged) return;
       const before = Y.snapshot(document);
       const embedResolver = embeds && { ...embeds, sourcePath: documentPath };
-      deriveFragmentFromYtext(document, embedResolver, undefined, sourceBefore);
+      const isOnPage = [...transaction.changed.keys()].some((type) =>
+        isWithin(document.getXmlFragment('default'), type),
+      );
+      const sourceOfPage = isOnPage ? document.getText('source').toString() : sourceBefore;
+      deriveFragmentFromYtext(document, embedResolver, undefined, sourceOfPage);
       derived = returned || !Y.equalSnapshots(before, Y.snapshot(document));
     }, session.origin);
   } finally {

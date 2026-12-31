@@ -1913,6 +1913,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         collapseSpacesKeepingBreaks(lastSyncedYTextBytes) === collapseSpacesKeepingBreaks(md) &&
         fencedLinesOf(stripFrontmatter(lastSyncedYTextBytes).body) === fencedLinesOf(body) &&
         !docEdgeRunsDiffer(lastSyncedYTextBytes, md) &&
+        (lastSyncedYTextBytes === md || !hasListBreak(xmlFragment)) &&
         (headWitness === undefined ||
           headWitness.count === 0 ||
           (leadingBreakRun(md)?.match(/\r?\n/g) ?? []).length === headWitness.count)

@@ -196,6 +196,10 @@ test.each([
 const bullets = (...items: string[]) => parse(items.map((item) => `- ${item}\n`).join('')).child(0);
 const emptyLine = schema.nodes.paragraph.create();
 
+function hasEmptyLine(page: Pick<Session, 'projected'>): boolean {
+  return page.projected().children.some((block) => block.eq(emptyLine));
+}
+
 function listsOn(page: Pick<Session, 'projected'>): string[] {
   const lists: string[] = [];
   page.projected().descendants(({ type, attrs, children }) => {
@@ -501,6 +505,7 @@ test('the numbers an agent gives the steps of a list with a gap stay, and so do 
 test.each([
   ['a line break', '- Red\n  wine\n', 'Red', 'Red  '],
   ['spaces at the end of a line of code', '- Red\n\n  ```\n  one  \n  ```\n', 'one  ', 'one'],
+  ['a tab on an empty line of code', '- Red\n\n  ```\n  1\n\n  3\n  ```\n', '1\n\n', '1\n  \t\n'],
   ['two quotes in place of one', '- Red\n  > one\n  >\n  > two\n', '\n  >\n', '\n\n'],
 ])('%s that the Markdown gets in a list with a gap comes to the page', (_, list, from, to) => {
   const page = pageWithGaps(`${list}\nNote\n\n- Blue\n`);
@@ -589,6 +594,36 @@ test.each([
 
   expect(JSON.stringify(page.projected().child(0))).toContain('new/kit.png');
   expect(bulletsPerList(page)).toEqual([2, 1]);
+});
+
+test('the middle one of three links that touch follows its address in a list with a gap', () => {
+  const definitions = '[a]: guide.md\n[b]: guide.md\n[c]: plan.md\n';
+  const page = pageWithGaps(`- See [1][a][2][b][3][c]\n\nNote\n\n- Blue\n\n${definitions}`);
+  const before = page.drained();
+  const markdown = before.replace('[b]: guide.md', '[b]: plan.md');
+  expect(markdown).not.toBe(before);
+
+  rederive(page, markdown);
+
+  const addresses: unknown[] = [];
+  page.projected().descendants(({ marks }) => {
+    for (const { attrs } of marks) if ('href' in attrs) addresses.push(attrs.href);
+  });
+  expect(addresses).toEqual(['guide.md', 'plan.md', 'plan.md']);
+});
+
+test('a list with a gap stays when words change elsewhere, also with a sign that was once read as letters', () => {
+  const page = pageWithGaps('- Red\n- Sign\n\nNote\n\n- Blue\n\nEnd\n');
+  const sign = xmlTextContaining(page.fragment, 'Sign');
+  sign.insert(4, ' <!-- x -->');
+  const markdown = page.drained();
+  expect(markdown).toContain('Sign <!-- x -->');
+  expect(parse(markdown).textContent).not.toContain('<!--');
+  const before = sign.toJSON();
+
+  rederive(page, markdown.replace('End', 'The end'));
+
+  expect(sign.toJSON()).toBe(before);
 });
 
 test('an empty line that goes from an inner list in the Markdown goes from the page', () => {
@@ -1529,8 +1564,8 @@ describe('through the real observers a source block someone types in', () => {
       }),
     );
   };
-  const openWithLineOnPageAlone = (): Y.Doc => {
-    const { server, dispose } = open(SPACED);
+  const openWithLineOnPageAlone = (markdown = SPACED): Y.Doc => {
+    const { server, dispose } = open(markdown);
     dispose();
     const [top, list, end] = pageOf(server).projected().children;
     const part = (from: number, to: number) =>
@@ -1538,7 +1573,7 @@ describe('through the real observers a source block someone types in', () => {
     const parted = schema.nodes.doc.create(null, [top, part(0, 1), emptyLine, part(1, 3), end]);
     applyTarget(server, server.getXmlFragment('default'), parted);
     observeAgain(server);
-    expect(server.getText('source').toString()).toBe(SPACED);
+    expect(server.getText('source').toString()).toBe(markdown);
     return server;
   };
 
@@ -1642,18 +1677,21 @@ describe('through the real observers a source block someone types in', () => {
   describe.each([
     [
       'an agent runs a command',
-      (server: Y.Doc, staged: Y.Doc) =>
-        withDerivedFragment(
-          server,
-          captureTransactionUpdate(staged, () => staged.getText('source').insert(3, '!')),
-          undefined,
-        ),
+      (server: Y.Doc, staged: Y.Doc, from = 'Top', to = 'Top!') => {
+        const source = staged.getText('source');
+        const at = source.toString().indexOf(from);
+        const change = () => {
+          source.delete(at, from.length);
+          source.insert(at, to);
+        };
+        return withDerivedFragment(server, captureTransactionUpdate(staged, change), undefined);
+      },
     ],
     [
       'an agent writes the whole page',
-      (_server: Y.Doc, staged: Y.Doc) =>
+      (_server: Y.Doc, staged: Y.Doc, from = 'Top', to = 'Top!') =>
         captureTransactionUpdate(staged, () => {
-          const next = staged.getText('source').toString().replace('Top', 'Top!');
+          const next = staged.getText('source').toString().replace(from, to);
           applyAgentMarkdownWrite(
             asDocument(staged),
             next,
@@ -1667,8 +1705,8 @@ describe('through the real observers a source block someone types in', () => {
     ],
     [
       'a program saves the file',
-      (_server: Y.Doc, staged: Y.Doc) =>
-        stageFileContentInto(staged, staged.getText('source').toString().replace('Top', 'Top!')),
+      (_server: Y.Doc, staged: Y.Doc, from = 'Top', to = 'Top!') =>
+        stageFileContentInto(staged, staged.getText('source').toString().replace(from, to)),
     ],
   ])('when %s after each of them', (_label, stage) => {
     test.each([
@@ -1705,7 +1743,46 @@ describe('through the real observers a source block someone types in', () => {
 
       expect(server.getText('source').toString()).toBe(SPACED.replace('Top', 'Top!'));
       expect(listsOn(pageOf(server))).toEqual(['Red', 'Blue\n\nGreen']);
+      expect(hasEmptyLine(pageOf(server))).toBe(true);
     });
+
+    test.each([
+      ['a new bullet below it', '- Blue', '- Pink\n\n- Blue', ['Red\n\nPink', 'Blue\n\nGreen']],
+      ['a bullet that changes above it', '- Red', '- Dark red', ['Dark red', 'Blue\n\nGreen']],
+      ['both of its bullets changed', 'Red\n\n- Bl', 'Rose\n\n- L', ['Rose', 'Lue\n\nGreen']],
+    ])(
+      'keeps the empty line that only the page has beside %s',
+      (_what, written, becomes, lists) => {
+        const server = openWithLineOnPageAlone();
+
+        const staged = new Y.Doc();
+        onTestFinished(() => staged.destroy());
+        Y.applyUpdate(staged, Y.encodeStateAsUpdate(server));
+        const update = stage(server, staged, written, becomes);
+        applyCommittedPublication(server, 'page', update, undefined);
+
+        expect(server.getText('source').toString()).toBe(SPACED.replace(written, becomes));
+        expect(listsOn(pageOf(server))).toEqual(lists);
+        expect(hasEmptyLine(pageOf(server))).toBe(true);
+      },
+    );
+  });
+
+  test('the empty line goes when a command that brings only Markdown takes a blank line out there', () => {
+    const server = openWithLineOnPageAlone(SPACED.replace('- Blue', '\n- Blue'));
+    const staged = new Y.Doc();
+    onTestFinished(() => staged.destroy());
+    Y.applyUpdate(staged, Y.encodeStateAsUpdate(server));
+    const source = staged.getText('source');
+
+    const update = captureTransactionUpdate(staged, () =>
+      source.delete(source.toString().indexOf('\n- Blue'), 1),
+    );
+    applyCommittedPublication(server, 'page', update, undefined);
+
+    expect(server.getText('source').toString()).toBe(SPACED);
+    expect(listsOn(pageOf(server))).toEqual(['Red\n\nBlue\n\nGreen']);
+    expect(hasEmptyLine(pageOf(server))).toBe(false);
   });
 
   test.each([

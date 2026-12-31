@@ -258,6 +258,20 @@ test.each(
   expect(page.ytext.toString()).toBe(markdown.replace('end', 'end!'));
 });
 
+test('a gap closed in Markdown is closed on the page at once, and a word typed there arrives', () => {
+  const page = openListInTwoParts('-');
+  page.editSource((text) => text.delete(text.toString().indexOf('\n\n- Green'), 2));
+
+  const parts: string[] = [];
+  page.server.getXmlFragment('default').forEach((block) => {
+    if (block instanceof Y.XmlElement) parts.push(block.nodeName);
+  });
+  expect(parts).toEqual(['list', 'paragraph']);
+  page.editSource((text) => text.insert(text.toString().indexOf('End'), 'The '));
+  page.editPage((next) => replaceWord(next, 'Green', 'Dark green'));
+  expect(page.ytext.toString()).toBe('- Red\n- Blue\n- Dark green\n\nThe End\n');
+});
+
 test('a list made right behind another one leaves the lines above as somebody spelled them', () => {
   const source = `Begin\n\n${'- About ~20 days\n'.repeat(40)}\nThen\n\n- Red\n`;
   const page = openPage(source);

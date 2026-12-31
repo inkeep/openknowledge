@@ -452,19 +452,21 @@ function evenlySpaced(node: PMNode): PMNode {
 const RESOLVED_ATTRS = ['props', 'src', 'resolved', 'resolvedSrc', 'href', 'title'];
 
 function resolvedIn(nodes: readonly PMNode[]): string {
-  const found: string[] = [];
+  let last = '';
+  let found = '';
   const visit = (node: PMNode) => {
     if (isEmptyLine(node)) return;
-    const resolved = JSON.stringify(
-      [node, ...node.marks].flatMap(({ attrs }) =>
-        RESOLVED_ATTRS.flatMap((name) => attrs[name] ?? []),
-      ),
+    const values = [node, ...node.marks].flatMap(({ attrs }) =>
+      RESOLVED_ATTRS.flatMap((name) => attrs[name] ?? []),
     );
-    if (resolved !== found.at(-1)) found.push(resolved);
+    const resolved = JSON.stringify(values);
+    if (resolved !== last) found += resolved;
+    last = resolved;
+    if (node.isText && values.length > 0) found += node.textContent.replace(/\s+/g, '');
     node.children.forEach(visit);
   };
   nodes.forEach(visit);
-  return found.join('\n');
+  return found;
 }
 
 function withoutLastEmptyLines(node: PMNode): PMNode {
@@ -724,8 +726,12 @@ function withListBreaks(
         .join('\n');
     const letters = (blocks: readonly PMNode[]) =>
       blocks.map(({ textContent }) => textContent.replace(/\s+/g, '')).join('');
+    const codeIn = (blocks: readonly PMNode[]) =>
+      blocks.flatMap((node) => nodesOf(node, 'codeBlock').map(({ textContent }) => textContent));
     const hasSameLines =
-      lines(rowsShown) === lines(rowsOf(print([block]))) && letters(shown) === letters([block]);
+      lines(rowsShown) === lines(rowsOf(print([block]))) &&
+      letters(shown) === letters([block]) &&
+      JSON.stringify(codeIn(shown)) === JSON.stringify(codeIn([block]));
     return (
       (hasSameLines || textEvenlySpaced(shown) === textEvenlySpaced([block])) &&
       resolvedIn(shown) === resolvedIn([block])
