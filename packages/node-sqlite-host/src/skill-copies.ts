@@ -107,15 +107,29 @@ export function createFolderSkillCopies(options: FolderSkillCopyOptions): Folder
     let closed = false;
     const report = (scope: 'project' | 'global') => (error: unknown) =>
       log.warn({ err: error, scope }, 'Recorded skill copies were not refreshed');
-    const recordedAtStart = resync.conversion.converted().then((done) => {
-      retired = done;
-      return done ? [] : recordedSkillCopies(options.brainDir, options.contentDir);
-    });
+    const retire = () => {
+      retired = true;
+      stopResync();
+    };
+    const readCopies = () =>
+      resync.conversion
+        .converted()
+        .then((done) => {
+          if (done) return retire();
+          return recordedSkillCopies(options.brainDir, options.contentDir);
+        })
+        .catch((error: unknown) => {
+          recordedAtStart = undefined;
+          report('project')(error);
+        });
+    let recordedAtStart: ReturnType<typeof readCopies> | undefined = readCopies();
     let edits = 0;
     const resyncBrain = (attempt: number, edit: number) =>
       run(async () => {
+        if (closed) return;
+        recordedAtStart ??= readCopies();
         const rows = await recordedAtStart;
-        if (closed || retired) return;
+        if (closed || rows === undefined) return;
         if (!(await options.settleProjection(PROJECTION_BUDGET_MS))) {
           const superseded = edit !== edits;
           const retrying = !superseded && attempt < RESYNC_ATTEMPTS;
@@ -142,7 +156,7 @@ export function createFolderSkillCopies(options: FolderSkillCopyOptions): Folder
         await resync.conversion.convert(rows, async () => {
           await forgetAllSkillCopyPlacements(options.brainDir);
           await resync.conversion.markConverted();
-          retired = true;
+          retire();
         });
       });
     let pending = { attempt: 1, edit: 0 };
@@ -183,6 +197,7 @@ export function createFolderSkillCopies(options: FolderSkillCopyOptions): Folder
       fire();
     };
     stopResync = () => {
+      if (closed) return;
       closed = true;
       for (const stop of stops) stop?.();
       if (timer !== undefined) clearTimeout(timer);
@@ -191,8 +206,7 @@ export function createFolderSkillCopies(options: FolderSkillCopyOptions): Folder
     const startupSkills = scanInPlaceSkills(options.contentDir);
     if (startupSkills.length > 0)
       run(async () => {
-        await recordedAtStart;
-        if (closed || retired) return;
+        if ((await recordedAtStart) === undefined || closed) return;
         if (!(await options.settleProjection(PROJECTION_BUDGET_MS))) {
           log.warn(
             {},

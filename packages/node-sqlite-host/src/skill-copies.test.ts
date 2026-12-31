@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { readdirSync, writeFileSync } from 'node:fs';
 import {
   lstat,
@@ -21,7 +22,7 @@ import {
   recordedSkillCopies,
   recordSkillPlacement,
 } from '@inkeep/openknowledge-server/skill-placements';
-import type { DocId } from '@inkeep/openknowledge-server/storage-runtime';
+import { type DocId, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, expect, test, vi } from 'vitest';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 import { createFolderSkillCopies } from './skill-copies.ts';
@@ -74,12 +75,12 @@ async function boot(
   return host;
 }
 
-async function ledger(box: Folder) {
-  return JSON.parse(await readFile(box.ledgerPath, 'utf8')) as {
-    skills: Record<string, { path: string; mode: string; hash?: string }[]>;
-    preferences?: Record<string, string>;
-    sources?: Record<string, string>;
-  };
+async function ledger(box: Folder): Promise<{
+  skills: Record<string, { path: string; mode: string; hash?: string }[]>;
+  preferences?: Record<string, string>;
+  sources?: Record<string, string>;
+}> {
+  return JSON.parse(await readFile(box.ledgerPath, 'utf8'));
 }
 
 function databaseRows(box: Folder, sql: string): unknown[] {
@@ -109,10 +110,33 @@ async function writeSkillAt(base: string, dir: string, body: string): Promise<st
   return parseSkillDir(join(base, dir))?.contentHash ?? '';
 }
 
+test('folder creation avoids synchronous catalog scans after conversion and on reopen', async () => {
+  const box = await folder();
+  for (const path of ['first', 'reopened']) {
+    const host = await boot(box);
+    await host.opening;
+    await host.runtime.skillCopySync?.settled();
+    const { docRegistry, skillCopyPlacements } = host.localBrain.storage;
+    expect(await skillCopyPlacements.converted()).toBe(true);
+    const snapshot = vi.spyOn(docRegistry, 'catalogSnapshot');
+    expect(docRegistry.catalogSnapshot().map((entry) => entry.path)).toContain('welcome.md');
+    snapshot.mockClear();
+    const scans: number[] = [];
+    const stop = docRegistry.onChange(() => scans.push(snapshot.mock.calls.length));
+
+    const attribution = { actor: 'tester', session: 'skill-copies', summary: undefined };
+    expect(await docRegistry.createFolder({ path, attribution })).toEqual({ ok: true });
+
+    expect.soft(scans, path).toEqual([0]);
+    stop();
+    snapshot.mockRestore();
+    await host.close();
+  }
+});
+
 test('a host given only a config home refreshes the global skills under that home', async () => {
   const box = await folder();
   const home = join(box.root, 'home');
-  await writeSkillAt(home, '.agents/skills/kept-in-sync', '# New\n');
   const stale = await writeSkillAt(home, '.codex/skills/kept-in-sync', '# Old\n');
   await recordSkillPlacement(home, NAME, {
     path: '.codex/skills/kept-in-sync',
@@ -120,13 +144,16 @@ test('a host given only a config home refreshes the global skills under that hom
     hash: stale,
   });
 
-  const host = await boot(box, {});
-  await host.opening;
-  await host.runtime.skillCopySync?.settled();
-
-  expect(await readFile(join(home, '.codex/skills/kept-in-sync/SKILL.md'), 'utf8')).toContain(
-    '# New',
-  );
+  const copy = join(home, '.codex/skills/kept-in-sync/SKILL.md');
+  for (const body of ['# New\n', '# Updated on reopen\n']) {
+    await writeSkillAt(home, '.agents/skills/kept-in-sync', body);
+    const host = await boot(box, {});
+    await host.opening;
+    await host.runtime.skillCopySync?.settled();
+    expect(await host.localBrain.storage.skillCopyPlacements.converted()).toBe(true);
+    expect(await readFile(copy, 'utf8')).toContain(body);
+    await host.close();
+  }
 });
 
 test('a boot over recorded copies refreshes an untouched stale copy into a link once and keeps a fork and the other records', async () => {
@@ -269,7 +296,7 @@ async function resyncRig(settle: () => Promise<boolean>) {
   await copies.recorder.settled();
   settleProjection.mockClear();
   projection = settle;
-  return { copies, settleProjection, edit: () => edit('id' as DocId) };
+  return { copies, settleProjection, edit: () => edit(parseDocId('id')) };
 }
 
 test('settled waits for a resync retry the projection has not let through yet', async () => {
@@ -349,48 +376,178 @@ test('a same-hash copy present at startup stays paired when the canonical change
   expect(recorded.skills[NAME]?.map((entry) => entry.path)).toEqual(['.codex/skills/kept-in-sync']);
 });
 
-async function conversionRig(box: Folder) {
+function conversionRig(
+  box: Folder,
+  {
+    converted = notConverted.converted,
+    markConverted = notConverted.markConverted,
+    settleProjection = async () => true,
+  } = {},
+) {
   const conversions: { readonly given: string[]; readonly recorded: string[] }[] = [];
-  let edit: (id: DocId) => void = () => {};
+  const events = new EventEmitter<{ append: [DocId]; change: [] }>();
+  const stopAppended = vi.fn(() => events.removeAllListeners('append'));
+  const stopCatalog = vi.fn(() => events.removeAllListeners('change'));
+  const pathForId = vi.fn(() => `.agents/skills/${NAME}/SKILL.md`);
+  const paths: string[] = [];
+  const catalogPaths = vi.fn(() => paths);
   const copies = createFolderSkillCopies({
     brainDir: box.folder,
     contentDir: box.folder,
-    settleProjection: async () => true,
+    settleProjection,
   });
   closers.push(() => copies.close());
   copies.startResync({
     skillsHome: join(box.root, 'home'),
-    pathForId: () => `.agents/skills/${NAME}/SKILL.md`,
+    pathForId,
     onAppended: (listener) => {
-      edit = listener;
-      return () => {};
+      events.on('append', listener);
+      return stopAppended;
     },
-    onCatalogChange: () => () => {},
-    catalogPaths: () => [],
+    onCatalogChange: (listener) => {
+      events.on('change', listener);
+      return stopCatalog;
+    },
+    catalogPaths,
     onRefreshed: () => {},
     conversion: {
-      converted: async () => false,
-      convert: async (rows) => {
+      converted,
+      convert: async (rows, finish) => {
         conversions.push({
           given: rows.map((row) => row.copyPath).sort(),
           recorded: recordedSkillCopies(box.folder, box.folder)
             .map((row) => row.copyPath)
             .sort(),
         });
-        return false;
+        await finish();
+        return true;
       },
-      markConverted: async () => {},
+      markConverted,
     },
   });
-  await copies.recorder.settled();
   return {
     conversions,
-    edit: async () => {
-      edit('id' as DocId);
-      await copies.recorder.settled();
+    copies,
+    stopAppended,
+    stopCatalog,
+    catalogPaths,
+    pathForId,
+    append: () => events.emit('append', parseDocId('id')),
+    change: () => {
+      paths.push(`.agents/skills/${NAME}/SKILL.md`);
+      events.emit('change');
     },
   };
 }
+
+async function expectRetired(rig: ReturnType<typeof conversionRig>) {
+  rig.catalogPaths.mockClear();
+  rig.pathForId.mockClear();
+  rig.append();
+  rig.change();
+  expect.soft(rig.catalogPaths).not.toHaveBeenCalled();
+  expect.soft(rig.pathForId).not.toHaveBeenCalled();
+  expect.soft(rig.stopAppended).toHaveBeenCalledTimes(1);
+  expect.soft(rig.stopCatalog).toHaveBeenCalledTimes(1);
+  await rig.copies.close();
+  expect(rig.stopAppended).toHaveBeenCalledTimes(1);
+  expect(rig.stopCatalog).toHaveBeenCalledTimes(1);
+}
+
+test('an existing conversion cancels pending edits and releases both listeners before close', async ({
+  onTestFinished,
+}) => {
+  const box = await folder();
+  await writeSkillAt(box.folder, `.agents/skills/${NAME}`, '# Existing\n');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const check = Promise.withResolvers<boolean>();
+  const settleProjection = vi.fn(async () => true);
+  const rig = conversionRig(box, { converted: () => check.promise, settleProjection });
+  rig.catalogPaths.mockClear();
+  rig.append();
+  rig.change();
+  check.resolve(true);
+  expect(rig.catalogPaths).toHaveBeenCalledTimes(1);
+  expect(rig.pathForId).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(1);
+
+  await check.promise;
+
+  expect.soft(vi.getTimerCount()).toBe(0);
+  await rig.copies.recorder.settled();
+  expect(settleProjection).not.toHaveBeenCalled();
+  await expectRetired(rig);
+});
+
+test('close during the conversion check releases each listener once', async () => {
+  const box = await folder();
+  const check = Promise.withResolvers<boolean>();
+  const rig = conversionRig(box, { converted: () => check.promise });
+  const closing = rig.copies.close();
+  check.resolve(true);
+  expect(rig.stopAppended).toHaveBeenCalledTimes(1);
+  expect(rig.stopCatalog).toHaveBeenCalledTimes(1);
+  await closing;
+  await expectRetired(rig);
+});
+
+test('a failed conversion marker write leaves both listeners available for retry', async () => {
+  const box = await folder();
+  const dir = join(box.root, 'markers');
+  const marker = join(dir, 'converted');
+  const markConverted = vi.fn(() => writeFile(marker, 'done'));
+  const rig = conversionRig(box, { markConverted });
+  await rig.copies.recorder.settled();
+  expect(markConverted).toHaveBeenCalledTimes(1);
+  await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(rig.stopAppended).not.toHaveBeenCalled();
+  expect(rig.stopCatalog).not.toHaveBeenCalled();
+
+  await mkdir(dir);
+  rig.change();
+  await rig.copies.recorder.settled();
+
+  expect(await readFile(marker, 'utf8')).toBe('done');
+  await expectRetired(rig);
+});
+
+test('a failed marker read can discover an existing conversion on the next skill edit', async () => {
+  const box = await folder();
+  const marker = join(box.root, 'converted');
+  await writeSkillAt(box.folder, `.agents/skills/${NAME}`, '# Existing\n');
+  const converted = vi.fn(async () => (await readFile(marker, 'utf8')) === 'done');
+  const rig = conversionRig(box, { converted });
+  await rig.copies.recorder.settled();
+  expect(rig.conversions).toEqual([]);
+  expect(rig.stopAppended).not.toHaveBeenCalled();
+  expect(rig.stopCatalog).not.toHaveBeenCalled();
+
+  expect(converted).toHaveBeenCalled();
+  await writeFile(marker, 'done');
+  rig.append();
+  await rig.copies.recorder.settled();
+
+  expect(rig.conversions).toEqual([]);
+  await expectRetired(rig);
+});
+
+test('a skill edit before the first resync still discovers a conversion its startup check failed to read', async () => {
+  const box = await folder();
+  const converted = vi
+    .fn(async () => true)
+    .mockRejectedValueOnce(new Error('the marker could not be read'));
+  const rig = conversionRig(box, { converted });
+  expect(converted).toHaveBeenCalledTimes(1);
+  rig.append();
+
+  await rig.copies.recorder.settled();
+
+  expect(rig.conversions).toEqual([]);
+  await expectRetired(rig);
+});
 
 test('a recorded copy whose skill folder links outside the folder holds the copy-to-link conversion', async () => {
   const box = await folder();
@@ -405,7 +562,8 @@ test('a recorded copy whose skill folder links outside the folder holds the copy
     hash: stale,
   });
 
-  const rig = await conversionRig(box);
+  const rig = conversionRig(box);
+  await rig.copies.recorder.settled();
 
   expect(rig.conversions).toEqual([]);
   expect(await readFile(join(box.folder, '.codex/skills', NAME, 'SKILL.md'), 'utf8')).toContain(
@@ -428,20 +586,26 @@ test('once a refused refresh stops holding it, the copy-to-link conversion is gi
     mode: 'copy',
     hash: stale,
   });
-  const rig = await conversionRig(box);
+  const rig = conversionRig(box);
+  await rig.copies.recorder.settled();
   expect(rig.conversions).toEqual([]);
 
   await writeSkillAt(box.folder, `.opencode/skills/${NAME}`, '# New\n');
-  await rig.edit();
+  rig.append();
+  await rig.copies.recorder.settled();
   expect(rig.conversions).toEqual([]);
   expect(recordedSkillCopies(box.folder, box.folder).map((row) => row.copyPath)).toContain(
     `.opencode/skills/${NAME}`,
   );
 
+  expect(rig.stopAppended).not.toHaveBeenCalled();
+  expect(rig.stopCatalog).not.toHaveBeenCalled();
   await rm(outsideLink);
-  await rig.edit();
+  rig.append();
+  await rig.copies.recorder.settled();
 
   expect(rig.conversions).toHaveLength(1);
   expect(rig.conversions[0]?.given).toEqual([`.codex/skills/${NAME}`]);
   expect(rig.conversions[0]?.recorded).toContain(`.opencode/skills/${NAME}`);
+  await expectRetired(rig);
 });
