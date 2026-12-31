@@ -258,6 +258,10 @@ const PLACE_VALUE =
   /^[\s.,]*(?:[十万萬亿億십천만억]|[百백](?![分帕분])|조(?!각)|[千兆](?![兆米瓦赫帕焦伏卡升安牛]|克(?![朗拉])|字[节節]|比特|位元))/u;
 
 const CURRENCY_CODES = [...Intl.supportedValuesOf('currency'), 'CNH'].join('|');
+const CENTS_BEHIND_A_CODE = new RegExp(
+  String.raw`(?<!\p{L})(?:${CURRENCY_CODES})(?=[.,]\d\d?(?![.,]?\d|[ '’٬]\d{3}))`,
+  'u',
+);
 const ATTACHED_CURRENCY = new RegExp(
   String.raw`(?<=[\p{L}\p{M}])(?:[A-Z]{1,2}\p{Sc}|(?:${CURRENCY_CODES})\b)|(?<=^\s*\p{L}{1,2})(?:usd|eur|gbp)\b`,
   'u',
@@ -297,6 +301,14 @@ function decimalSignIn(text: string, isDecimalComma: boolean): string | undefine
   return signs.every((sign) => sign === last) ? undefined : last;
 }
 
+function hasCents(currency: string): boolean {
+  const { maximumFractionDigits = 0 } = new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency,
+  }).resolvedOptions();
+  return maximumFractionDigits > 0;
+}
+
 function withCentsOnTheLine(input: string): string {
   const onTheLine = (figures: string) => figures.normalize('NFKC');
   const text = input.replace(RAISED_BEHIND_A_SIGN, onTheLine);
@@ -322,6 +334,7 @@ export function parseNumberInput(
     .replace(/[٠-٩۰-۹०-९০-৯]/g, (digit) => String(NATIVE_DIGITS.indexOf(digit) % 10))
     .replace(/٫/g, '.')
     .replace(/[−–]/g, '-')
+    .replace(CENTS_BEHIND_A_CODE, (code) => (hasCents(code) ? `${code}0` : code))
     .trim();
   if (text === '') return null;
   const [, minus = '', entered, exponent = '', suffix = ''] = ONE_NUMBER.exec(text) ?? [];
