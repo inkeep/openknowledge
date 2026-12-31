@@ -1,8 +1,10 @@
+import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
+import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { mirrorSourceFilesReadOptions } from '@/editor/components/mirror-source-pages';
 import { browserReleaseCadence } from './cloud-release-watch';
-import { queryClient } from './data/query-client';
+import { queryClient, readFailedAgain } from './data/query-client';
 import { DEVICE_ROOT } from './data/query-roots';
 import { documentVersionsOptions } from './document-versions-client';
 import { resetPageActivity, resumeAfterUnlock } from './input-modality';
@@ -145,4 +147,30 @@ test('an unlock reuses a fresh read but rereads one that was signalled or has gr
   await vi.advanceTimersByTimeAsync(0);
   expect(quiet).toHaveBeenCalledTimes(2);
   expect(signalled).toHaveBeenCalledTimes(2);
+});
+
+test('what is left of the wait after a refusal is never under a millisecond, which a timer would repeat without a pause', async () => {
+  const api = createPublicApiClient({
+    connection: { connectionType: 'cli' },
+    origin: 'https://app.example.test',
+    validation: 'full',
+    fetch: async () =>
+      new Response(publicApiErrorEnvelope('BRAIN_BUSY', 'The brain is busy.').body, {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '2' },
+      }),
+  });
+  const error = await api.workspaces.list({}).then(
+    () => null,
+    (refusal: Error) => refusal,
+  );
+  const read = {
+    state: { error, errorUpdatedAt: Date.now(), dataUpdatedAt: 0, fetchStatus: 'fetching' },
+  } as const;
+  const wait = readFailedAgain(read);
+  expect(wait).toBeGreaterThanOrEqual(2_000);
+
+  vi.setSystemTime(Date.now() + Math.floor(Number(wait)));
+
+  expect(readFailedAgain(read)).toBeGreaterThanOrEqual(1);
 });

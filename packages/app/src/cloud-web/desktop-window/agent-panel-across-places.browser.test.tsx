@@ -127,11 +127,19 @@ test('going back to a cloud brain returns to the unsent message and its caret', 
   (composer.element() as HTMLElement).focus();
   await userEvent.keyboard('unsent reply{ArrowLeft>6/}');
   await expect.element(composer).toHaveTextContent('unsent reply');
+  const caret = () => document.getSelection()?.focusOffset;
+  const left = caret();
 
   await window.goTo('q');
+  const caretWithTheKeyboard = Promise.withResolvers<number | undefined>();
+  const noteCaret = ({ target }: FocusEvent) => {
+    if (target === composer.query()) queueMicrotask(() => caretWithTheKeyboard.resolve(caret()));
+  };
+  document.addEventListener('focusin', noteCaret);
+  onTestFinished(() => document.removeEventListener('focusin', noteCaret));
   await window.goTo('p');
 
-  await expect.element(composer).toHaveFocus();
+  expect(await caretWithTheKeyboard.promise).toBe(left);
   await userEvent.keyboard('X');
   await expect.element(composer).toHaveTextContent('unsentX reply');
 });

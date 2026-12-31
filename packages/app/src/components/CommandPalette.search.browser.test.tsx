@@ -1591,7 +1591,7 @@ test.each(['offline', 'disabled'])(
     const dialog = await typeInPalette('estuary');
     if (mode === 'offline')
       await expect.element(dialog.getByText(/^Not available offline/)).toBeVisible();
-    expect(dialog.getByTestId(`command-palette-nav-file-${skill}`).query()).not.toBeNull();
+    await expect.element(dialog.getByTestId(`command-palette-nav-file-${skill}`)).toBeVisible();
   },
 );
 

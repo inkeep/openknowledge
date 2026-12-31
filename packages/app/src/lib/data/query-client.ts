@@ -81,7 +81,7 @@ const REFUSED_READ_SPREAD = 1 + Math.random() / 2;
 
 function refusalDelay(attempt: number, named: number) {
   if (named > REFUSED_READ_LONGEST_WAIT_MS) return false;
-  return retryDelayMs(attempt, named) * REFUSED_READ_SPREAD;
+  return Math.ceil(retryDelayMs(attempt, named) * REFUSED_READ_SPREAD);
 }
 
 interface FailingRead {
@@ -262,7 +262,7 @@ export function recoverRead<T, K extends QueryKey>(
     if (!current() || !isTransientFailure({ status, source })) return;
     const delay = refusalDelay(attempt++, namedWaitMs(reason) ?? 0);
     if (delay === false) return;
-    const due = Date.now() + Math.ceil(delay);
+    const due = Date.now() + delay;
     const poll = () => {
       if (!current() || !onlineManager.isOnline()) return;
       const left = due - Date.now();

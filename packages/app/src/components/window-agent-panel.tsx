@@ -2,6 +2,7 @@ import type { OkHeldChat } from '@inkeep/openknowledge-core/desktop-bridge';
 import { brainKey, type CloudPlaceRef, placeKey, placeOf } from '@inkeep/openknowledge-core/names';
 import { useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -226,8 +227,10 @@ function restoreFocus(record: RecordedFocus): boolean {
   if (!element.isConnected) return true;
   if (element.closest('[inert],[hidden]') !== null) return false;
   element.focus({ preventScroll: true });
-  if (selection === null || !selection.anchorNode.isConnected || !selection.focusNode.isConnected)
+  if (selection === null || !selection.anchorNode.isConnected || !selection.focusNode.isConnected) {
+    (element as TiptapEditorHTMLElement).editor?.view.focus();
     return true;
+  }
   document
     .getSelection()
     ?.setBaseAndExtent(
