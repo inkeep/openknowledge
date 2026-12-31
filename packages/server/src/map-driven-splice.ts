@@ -417,6 +417,11 @@ function computeLfBodySplice(
   let oldChildren: readonly RootContent[];
   let newBody: string;
   let newChildren: readonly RootContent[];
+  const printsTheSame = (oldBlock: RootContent, newBlock: RootContent): boolean =>
+    structurallyEqual(oldBlock, newBlock) ||
+    (plainTextOf(oldBlock) === plainTextOf(newBlock) &&
+      mdManager.serialize(mdManager.parse(sliceOf(oldBody, oldBlock))) ===
+        mdManager.serialize(mdManager.parse(sliceOf(newBody, newBlock))));
   try {
     oldChildren = editorMdastChildren(mdManager, oldBody, memo, onMemoHit, tally);
     newBody = spellLineEndings(
@@ -424,6 +429,28 @@ function computeLfBodySplice(
       '\n',
     );
     newChildren = editorMdastChildren(mdManager, newBody, memo, undefined, tally);
+    if (options.editorHolds && /<mark\s/.test(oldBody)) {
+      const oldBlocks = textBlocks(oldChildren);
+      const newBlocks = textBlocks(newChildren);
+      const { prefixLen, suffixLen } = unchangedEnds(oldBlocks, newBlocks, printsTheSame);
+      const before = oldBlocks.slice(prefixLen, oldBlocks.length - suffixLen);
+      const after = newBlocks.slice(prefixLen, newBlocks.length - suffixLen);
+      const isInHighlightedText =
+        after.length > 0 && before.some((block) => /<mark\s/.test(sliceOf(oldBody, block)));
+      for (const boundary of isInHighlightedText ? ['text', 'mark', 'format'] : []) {
+        const splice = spellingKeptSplice(
+          { body: oldBody, children: inlineParts(before, boundary !== 'text') },
+          { body: newBody, children: inlineParts(after, boundary !== 'text') },
+          undefined,
+          boundary === 'format' ? structurallyEqual : (a, b) => plainTextOf(a) === plainTextOf(b),
+          options.editorHolds,
+        );
+        if (!splice) continue;
+        if (splice.spliceStart === splice.spliceEnd && !splice.newSlice) break;
+        if (boundary === 'text' && spliceHoldsTag(oldBody, splice)) continue;
+        return splice;
+      }
+    }
   } catch (err) {
     onFallback?.('parse-error', err);
     return null;
@@ -486,11 +513,7 @@ function computeLfBodySplice(
         { body: oldBody, children: oldChildren },
         { body: newBody, children: newChildren },
         walked,
-        (oldBlock, newBlock) =>
-          structurallyEqual(oldBlock, newBlock) ||
-          (plainTextOf(oldBlock) === plainTextOf(newBlock) &&
-            mdManager.serialize(mdManager.parse(sliceOf(oldBody, oldBlock))) ===
-              mdManager.serialize(mdManager.parse(sliceOf(newBody, newBlock)))),
+        printsTheSame,
         options.editorHolds,
       );
       if (splice) walked = { narrowed: true, splice };
@@ -506,6 +529,10 @@ function computeLfBodySplice(
     }
   }
   return walked.splice;
+}
+
+function spliceHoldsTag(body: string, { spliceStart, spliceEnd }: MapDrivenSplice): boolean {
+  return /<\/?[a-z]/i.test(body.slice(spliceStart, spliceEnd));
 }
 
 function spliced(body: string, { spliceStart, spliceEnd, newSlice }: MapDrivenSplice): string {
@@ -527,6 +554,26 @@ function readsAs(
   );
 }
 
+const holdsText = ({ type }: RootContent): boolean =>
+  type === 'paragraph' || type === 'heading' || type === 'tableCell';
+
+function textBlocks(nodes: readonly RootContent[]): RootContent[] {
+  return nodes.flatMap((node): RootContent[] =>
+    'children' in node && !holdsText(node) && node.children.every(({ position }) => position)
+      ? textBlocks(node.children)
+      : [node],
+  );
+}
+
+function inlineParts(nodes: readonly RootContent[], keepMarks: boolean): RootContent[] {
+  return nodes.flatMap((node): RootContent[] => {
+    if (node.type === 'text' || node.type === 'inlineCode') return [node];
+    if (!('children' in node)) return [];
+    if (!node.children.every(({ position }) => position)) return [node];
+    return keepMarks && holdsText(node) ? node.children : inlineParts(node.children, keepMarks);
+  });
+}
+
 function plainTextOf(node: Nodes): string {
   if ('value' in node) return node.value;
   if (!('children' in node)) return '';
@@ -539,33 +586,44 @@ function sliceOf(body: string, block: RootContent): string {
   return body.slice(blockStartOffset(block), blockEndOffset(block));
 }
 
-function spellingKeptSplice(
-  old: ParsedEditorBody,
-  next: ParsedEditorBody,
-  walked: { readonly prefixLen: number; readonly suffixLen: number },
-  sameBlock: (oldBlock: RootContent, newBlock: RootContent) => boolean,
-  editorHolds: (body: string) => boolean,
-): MapDrivenSplice | null {
+interface UnchangedEnds {
+  readonly prefixLen: number;
+  readonly suffixLen: number;
+}
+
+function unchangedEnds(
+  old: readonly RootContent[],
+  next: readonly RootContent[],
+  same: (oldNode: RootContent, newNode: RootContent) => boolean,
+): UnchangedEnds {
   let prefixLen = 0;
   while (
-    prefixLen < old.children.length &&
-    prefixLen < next.children.length &&
-    sameBlock(old.children[prefixLen], next.children[prefixLen])
+    prefixLen < old.length &&
+    prefixLen < next.length &&
+    same(old[prefixLen], next[prefixLen])
   ) {
     prefixLen++;
   }
   let suffixLen = 0;
   while (
-    suffixLen < old.children.length - prefixLen &&
-    suffixLen < next.children.length - prefixLen &&
-    sameBlock(
-      old.children[old.children.length - 1 - suffixLen],
-      next.children[next.children.length - 1 - suffixLen],
-    )
+    suffixLen < old.length - prefixLen &&
+    suffixLen < next.length - prefixLen &&
+    same(old[old.length - 1 - suffixLen], next[next.length - 1 - suffixLen])
   ) {
     suffixLen++;
   }
-  if (prefixLen === walked.prefixLen && suffixLen === walked.suffixLen) return null;
+  return { prefixLen, suffixLen };
+}
+
+function spellingKeptSplice(
+  old: ParsedEditorBody,
+  next: ParsedEditorBody,
+  walked: UnchangedEnds | undefined,
+  sameBlock: (oldBlock: RootContent, newBlock: RootContent) => boolean,
+  editorHolds: (body: string) => boolean,
+): MapDrivenSplice | null {
+  const { prefixLen, suffixLen } = unchangedEnds(old.children, next.children, sameBlock);
+  if (walked && prefixLen === walked.prefixLen && suffixLen === walked.suffixLen) return null;
   const oldEnd = old.children.length - suffixLen;
   const newEnd = next.children.length - suffixLen;
   const blockBounded = prefixLen < oldEnd && prefixLen < newEnd;

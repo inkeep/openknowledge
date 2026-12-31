@@ -25,6 +25,29 @@ function pmFromMd(md: string): JSONContent {
 
 describe('computeMapDrivenBodySplice', () => {
   describe('byte preservation outside the splice', () => {
+    test.each([
+      ['bold words', 'Bring **<mark class="now">tea</mark>** for two.\n', 'tea', 'teas'],
+      ['a less-than sign', 'Keep <mark title="Ana"><5%</mark> on file.\n', '<5', '<50'],
+    ])('a letter typed inside a highlight with %s keeps its tags', (_what, source, from, to) => {
+      const edited = source.replace(from, to);
+      const page = pmFromMd(edited);
+      const splice = computeMapDrivenBodySplice(source, page, mdManager, {
+        editorHolds: (body) => mdManager.serialize(pmFromMd(body)) === mdManager.serialize(page),
+      });
+      expect(splice && applySplice(source, splice)).toBe(edited);
+    });
+
+    test('typing against bold delimiters leaves the next highlight as written', () => {
+      const aside = ' and <mark class="later">cake</mark>.\n';
+      const source = `Bring **<mark style="background: #fab">tea</mark>**${aside}`;
+      const edited = `Bring x==**tea**==${aside}`;
+      const page = pmFromMd(edited);
+      const splice = computeMapDrivenBodySplice(source, page, mdManager, {
+        editorHolds: (body) => mdManager.serialize(pmFromMd(body)) === mdManager.serialize(page),
+      });
+      expect(splice && applySplice(source, splice)).toBe(edited);
+    });
+
     test('single-block edit produces splice covering only the edited block', () => {
       const oldBody = '# Heading\n\nFirst paragraph.\n\nSecond paragraph.\n';
       const newBody = '# Heading\n\nFirst paragraph EDITED.\n\nSecond paragraph.\n';

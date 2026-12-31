@@ -9,11 +9,12 @@ import {
 } from '@inkeep/openknowledge-core';
 import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
 import type { JSONContent } from '@tiptap/core';
-import type { Node as PmNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { withDerivedFragment } from './bash/commit-staged.ts';
 import {
   composeAndWriteRawBody,
@@ -259,6 +260,7 @@ const LINES_SPELLED_ANOTHER_WAY = [
   'one *==two==* three',
   'one ~~==two==~~ three',
   'one <mark>two</mark> three',
+  'one <mark style="background-color: #edb850">two</mark> three',
   'one [<u>two</u>](https://a.example/) three',
   'one [==two==](https://a.example/) three',
   'one <u>==two==</u> three',
@@ -337,6 +339,116 @@ test('a letter taken out of a comment that ends in a link, and typed again, leav
     'See <!-- ask [Ana](https://example.com/) --> today.\n',
   ]);
 });
+
+test('the first letters typed inside a coloured highlight stay on the page and in the file', async () => {
+  withoutDevelopmentChecks();
+  const source = '- The <mark style="background: #efca44">cot</mark> is clear.\n';
+  const { document } = await load(source, source);
+  const line = xmlTextContaining(document.getXmlFragment('default'), 'cot');
+  document.transact(() => line.insert('The co'.length, 'a'), 'someone');
+  document.transact(() => line.insert('The coa'.length, 's'), 'someone');
+  expect.soft(pageOf(document).textContent).toBe('The coast is clear.');
+  expect(document.getText('source').toString()).toBe(source.replace('cot', 'coast'));
+});
+
+test('a word taken back in the Markdown stays back when somebody types in a coloured highlight', async () => {
+  withoutDevelopmentChecks();
+  const source =
+    'The <mark style="background: #efca44">cot</mark> is clear.\n\nThe <mark class="blue">hat</mark> is dry.\n';
+  const { document } = await load(source, source);
+  const text = document.getText('source');
+  const line = xmlTextContaining(document.getXmlFragment('default'), 'cot');
+  document.transact(() => text.insert(source.indexOf('at</mark>'), 'e'), 'colleague');
+  document.transact(() => line.insert('The co'.length, 'a'), 'someone');
+  document.transact(() => text.delete(text.toString().indexOf('eat</mark>'), 1), 'colleague');
+  expect.soft(pageOf(document).lastChild?.textContent).toBe('The hat is dry.');
+  document.transact(() => line.insert('The coat is clear.'.length, '!'), 'someone');
+  expect(text.toString()).toBe(source.replace('cot', 'coat').replace('clear.', 'clear.!'));
+});
+
+test.each([
+  [
+    'a replaced word',
+    'The <mark class="a">red</mark> one.',
+    'red',
+    'urgent',
+    'The <mark class="a">urgent</mark> one.',
+  ],
+  ['a deleted word', '<mark class="a">red</mark>', 'red', '', ''],
+  ['a deleted word behind a quoted sign', '<mark title="a > b">red</mark>', 'red', '', ''],
+])('the first edit in a coloured highlight keeps %s', async (_what, line, from, to, saved) => {
+  withoutDevelopmentChecks();
+  const source = `Above.\n\n${line}\n\nBelow.\n`;
+  const { document } = await load(source, source);
+  const page = pageOf(document);
+  const { from: start, to: end } = rangeOf(page, from);
+  const marks = page.resolve(start + 1).marks();
+  const edited = new Transform(page).replaceWith(start, end, to ? schema.text(to, marks) : []).doc;
+  expect(save(document, edited)).toBe(source.replace(line, saved).replace('\n\n\n\n', '\n\n\n'));
+  expect(pageOf(document).eq(edited)).toBe(true);
+});
+
+test.each([
+  ['removing', [0, 2], 'Above.\n\nBelow.\n'],
+  ['moving', [0, 2, 1], 'Above.\n\nBelow.\n\nThe red one.\n'],
+])('%s a paragraph with a coloured highlight can be the first edit', async (_what, kept, words) => {
+  withoutDevelopmentChecks();
+  const source = 'Above.\n\nThe <mark class="a">red</mark> one.\n\nBelow.\n';
+  const { document } = await load(source, source);
+  const page = pageOf(document);
+  const edited = page.copy(Fragment.from(kept.map((at) => page.child(at))));
+  expect(save(document, edited).replace(/<\/?mark[^>]*>|==/g, '')).toBe(words);
+  expect(pageOf(document).eq(edited)).toBe(true);
+});
+
+const BLUE = '<mark class="blue">blue</mark>';
+
+test.each([
+  ['a word below them', 'Next.', 'Next!'],
+  ['the label of a wiki link below them', '[[Page|old]]', '[[Page|new]]'],
+  ['the highlight before another one', `<mark class="red">red</mark> ${BLUE}`, BLUE],
+])(
+  'coloured highlights stay as written when an edit after a write by an agent changes %s',
+  async (_what, from, to) => {
+    withoutDevelopmentChecks();
+    const source = `A <mark class="a">tea</mark><mark title="Due">cake</mark>.\n\n${from}\n`;
+    const { document } = await load('Older.\n', 'Older.\n');
+    document.transact(() => composeAndWriteRawBody(document, source, 'agent'), AGENT_WRITE_ORIGIN);
+    const edited = source.replace(from, to);
+    expect(save(document, schema.nodeFromJSON(mdManager.parse(edited)))).toBe(edited);
+  },
+);
+
+test.each([
+  [
+    'words below a coloured highlight',
+    '<mark title="Due">May</mark>\n\n',
+    '- Order 1 crate of **paper**\n',
+    '- Order 1 crate of **ink**\n',
+  ],
+  [
+    'highlight title',
+    '',
+    '- <mark title="Ana">Monday</mark> at 1 am\n',
+    '- <mark title="Ben">Monday</mark> at 1 pm\n',
+  ],
+])(
+  'deleting an item leaves a similar one its %s while a colleague types there',
+  async (_what, above, deleted, similar) => {
+    withoutDevelopmentChecks();
+    const source = above + deleted + similar;
+    const { document } = await load('Older.\n', 'Older.\n');
+    document.transact(() => composeAndWriteRawBody(document, source, 'agent'), AGENT_WRITE_ORIGIN);
+    const colleague = new Y.Doc();
+    Y.applyUpdate(colleague, Y.encodeStateAsUpdate(document));
+    colleague.getText('source').insert(source.lastIndexOf('1') + 1, '0');
+    const page = pageOf(document);
+    const inItem = page.resolve(rangeOf(page, '1').from);
+    save(document, new Transform(page).delete(inItem.before(-1), inItem.after(-1)).doc);
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(colleague), 'colleague');
+    expect(document.getText('source').toString()).toBe(above + similar.replace('1', '10'));
+  },
+);
 
 test.each([
   ['a colour', 'one two\nRead <mark style="background: #fc0">later</mark> here\n'],
@@ -1180,6 +1292,26 @@ function typeBelow(document: Y.Doc): void {
   const words = xmlTextContaining(document.getXmlFragment('default'), 'Last words');
   document.transact(() => words.insert('Last words'.length, ', typed'), 'a person');
 }
+
+test('splitting a highlight leaves other highlights on its line and above it as written', async () => {
+  withoutDevelopmentChecks();
+  const above = 'Use **<mark style="background: #ea8">flour</mark>**.\n\n';
+  const beside = ' with <mark class="blue">water</mark>.\n';
+  const source = `${above}Mix <mark style="background: #bce">dough</mark>${beside}`;
+  const { document } = await load(source, source);
+  const page = pageOf(document);
+  const split = new Transform(page).split(page.child(0).nodeSize + 1 + 'Mix do'.length).doc;
+  expect(save(document, split)).toBe(`${above}Mix ==do==\n\n==ugh==${beside}`);
+});
+
+test('a coloured highlight over two lines keeps its tags when somebody types a space in it first', async () => {
+  withoutDevelopmentChecks();
+  const source = 'Bring <mark style="background: #eb9">water\nand fruit</mark> along.\n';
+  const { document } = await load(source, source);
+  const line = xmlTextContaining(document.getXmlFragment('default'), 'water');
+  document.transact(() => line.insert('Bring water'.length, ' '), 'someone');
+  expect(document.getText('source').toString()).toBe(source.replace('water', 'water '));
+});
 
 test('a highlight over two lines keeps its tags while somebody starts an item above it', async () => {
   withoutDevelopmentChecks();

@@ -622,6 +622,15 @@ function settlesSplitBrain(
 
 const holdsHighlightTag = (text: string): boolean => text.includes('<mark');
 
+function highlightsLineBreak(page: PMNode): boolean {
+  let found = false;
+  page.descendants((node) => {
+    const breaks = node.type.name === 'hardBreak' || node.text?.includes('\n');
+    if (breaks && node.marks.some(({ type }) => type.name === 'highlight')) found = true;
+  });
+  return found;
+}
+
 function carrierKind(child: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
   if (child instanceof Y.XmlElement) return child.nodeName;
   if (child instanceof Y.XmlText) return '#text';
@@ -915,7 +924,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
   /**
    * STOP: the Path A/B router strict-compares this witness against
-   * `ytext.toString()`, and the body of `mergeThreeWay`'s diverged-branch base
+   * `ytext.toString()`, except on the first edit under `openedHighlight`, which
+   * starts from the text as opened. The body of `mergeThreeWay`'s diverged-branch base
    * must be a true Y.Text ancestor. It must only ever hold a real Y.Text byte
    * snapshot — never assign a serialized/recomposed string here.
    * `recordDivergedAttachBaselines` is the one existing exception; its
@@ -1016,9 +1026,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     return equivalent;
   };
   let lastReadAsPage: { readonly text: string; readonly print: string } | undefined;
+  const wasReadAsPage = (text: string, print: string): boolean =>
+    lastReadAsPage?.text === text && lastReadAsPage.print === print;
   const isSettledSpelling = (text: string, print: string): boolean =>
-    (lastReadAsPage?.text === text && lastReadAsPage.print === print) ||
-    isRestingParseEquivalent(text, print);
+    wasReadAsPage(text, print) || isRestingParseEquivalent(text, print);
 
   const settlesSplitBrainChecked = (
     settledText: string,
@@ -1417,12 +1428,22 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         return true;
       }
 
-      const preMergeBaseline = lastSyncedYTextBytes;
-      const ytextInSync = currentText === lastSyncedYTextBytes;
+      const openedHighlight =
+        opts.isPageReadFromText &&
+        isTextAsOpened &&
+        transactions?.some((tx) => tx.changed.size > 0) &&
+        /<mark\s/.test(currentText) &&
+        !highlightsLineBreak(page) &&
+        keepsTextPastFormatSigns(
+          currentText.replace(/<mark\s(?:"[^"]*"|'[^']*'|[^<>"'])*>/g, ''),
+          lastSyncedCanonicalMd,
+        );
+      const preMergeBaseline = openedHighlight ? currentText : lastSyncedYTextBytes;
+      const ytextInSync = currentText === preMergeBaseline;
       const residualMergeEligible =
         ytextInSync &&
-        canonicalWitnessCoherent &&
-        lastSyncedYTextBytes !== lastSyncedCanonicalMd &&
+        (canonicalWitnessCoherent || openedHighlight) &&
+        preMergeBaseline !== lastSyncedCanonicalMd &&
         normCurrent !== normalized(lastSyncedCanonicalMd);
       telemetry.attributes({
         'observer.a.path': ytextInSync
@@ -1448,6 +1469,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           transactions &&
           editedOnlyByPeers(transactions) &&
           (!residualMergeEligible ||
+            openedHighlight ||
             (transactions.length > 0 &&
               transactions.every((tx) =>
                 [...tx.changed.keys()].every((type) => type instanceof Y.XmlText),
@@ -1458,7 +1480,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             : tryComputeMapDrivenSplice({
                 editorHolds: keepBlockSpelling ? readsAsPage : undefined,
                 currentText,
-                lastSyncedXmlMd: lastSyncedYTextBytes,
+                lastSyncedXmlMd: preMergeBaseline,
                 mdManager,
                 documentPath: opts.documentPath,
                 mdastMemo: useEditCaches().mdast,
@@ -1547,6 +1569,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                 { start: splice.spliceStart, end: splice.spliceEnd },
                 splice.newSlice,
               ) &&
+              !openedHighlight &&
               !(holdsHighlightTag(currentText) && lacksEdits())
             ) {
               telemetry.effect(() => incrementObserverAResidualMergeSpliceBlockedLossy());
@@ -1967,7 +1990,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON(),
         );
         const freshFragmentMd = composeDerivedBodyMd(frontmatter, freshFragmentBody).md;
-        if (fragmentHoldsPendingContent(freshFragmentMd, md, lastConvergedFragmentMd)) {
+        if (
+          !wasReadAsPage(lastSyncedYTextBytes, freshFragmentMd) &&
+          fragmentHoldsPendingContent(freshFragmentMd, md, lastConvergedFragmentMd)
+        ) {
           if (consecutiveDeriveTimingDefers >= MAX_DERIVE_TIMING_DEFERS) {
             forceResolveExhaustedDefer(
               pendingContentLines(freshFragmentMd, md, lastConvergedFragmentMd),
