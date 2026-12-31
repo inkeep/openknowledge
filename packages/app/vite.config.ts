@@ -1,5 +1,5 @@
 import { copyFileSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import {
@@ -9,6 +9,7 @@ import {
   mergeConfig,
   type Plugin,
   type PluginOption,
+  type Rolldown,
   type UserConfig,
 } from 'vite';
 import svgr from 'vite-plugin-svgr';
@@ -70,6 +71,24 @@ if (
 // rewrites chunk hashes mid-flight for any peer worker's browser. Unset
 // everywhere else (production `vite build`, plain `bun run dev`) → Vite default.
 const viteCacheDir = process.env.OK_TEST_VITE_CACHE_DIR;
+
+const cloudStartup: Rolldown.CodeSplittingGroup = {
+  test: /[\\/]packages[\\/]app[\\/]src[\\/].*\.tsx?$/,
+  tags: ['$initial'],
+  minShareCount: 2,
+  includeDependenciesRecursively: false,
+  name(id, graph) {
+    const entries: string[] = [];
+    const importers = new Set([id]);
+    for (const moduleId of importers) {
+      const info = graph.getModuleInfo(moduleId);
+      if (!info) return null;
+      if (info.isEntry) entries.push(basename(moduleId, '.html'));
+      else for (const importer of info.importers) importers.add(importer);
+    }
+    return entries.length ? `startup-${entries.sort().join('-')}` : null;
+  },
+};
 
 const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig => ({
   base: './',
@@ -192,6 +211,7 @@ const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig =
               name: 'excalidraw-worker-runtime',
               test: /[\\/]@excalidraw[\\/]excalidraw[\\/]dist[\\/](?:prod[\\/]chunk-(?:A66AFZZU|SRAX5OIU)|dev[\\/]chunk-(?:XDFCUUT6|Y3BTNZQY))\.js$/,
             },
+            ...(mode === 'cloud' ? [cloudStartup] : []),
           ],
         },
       },
