@@ -7,10 +7,13 @@ import { BLOCK, textOf } from './text-of.ts';
 const PRESERVES_LINES = /^(?:pre|pre-wrap|pre-line|break-spaces|preserve|preserve-breaks)$/;
 
 export const rehypeKeepTypedLines: Plugin<[], Root> = () => {
-  return (tree) => keepLines(tree, false);
+  return (tree) => {
+    let messages = 0;
+    keepLines(tree, false, () => ++messages);
+  };
 };
 
-function keepLines(block: Root | Element, preserve: boolean): void {
+function keepLines(block: Root | Element, preserve: boolean, nextMessage: () => number): void {
   const children: RootContent[] = [];
   let run: ElementContent[] = [];
   const endRun = () => {
@@ -19,7 +22,10 @@ function keepLines(block: Root | Element, preserve: boolean): void {
     if (paragraphs.length === 1) {
       for (const child of paragraphs[0]) children.push(child);
     } else {
-      for (const paragraph of paragraphs) children.push(element('p', paragraph));
+      const pastedMessage = nextMessage();
+      for (const paragraph of paragraphs) {
+        children.push({ ...element('p', paragraph), properties: { pastedMessage } });
+      }
       if (block.type === 'element' && block.tagName === 'p') block.tagName = 'div';
     }
     run = [];
@@ -35,7 +41,7 @@ function keepLines(block: Root | Element, preserve: boolean): void {
     }
     endRun();
     if (child.type === 'element' && !/^(?:pre|math|h[1-6])$/.test(child.tagName))
-      keepLines(child, preservesLines(child, preserve));
+      keepLines(child, preservesLines(child, preserve), nextMessage);
     children.push(child);
   }
   endRun();

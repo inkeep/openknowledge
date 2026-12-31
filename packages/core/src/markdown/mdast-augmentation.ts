@@ -184,6 +184,9 @@ declare module 'mdast' {
   interface RootData {
     sourceDocBoundary?: SourceDocBoundary;
   }
+  interface ParagraphData {
+    pastedMessage?: number;
+  }
   interface TextData {
     escapedChars?: EscapeProvenanceEntry[];
     sourceRaw?: string;

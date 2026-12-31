@@ -78,6 +78,7 @@ test.each([
   ['tabs', 'text/plain', '<Tabs>\n<Tab title="One">\nFirst\n</Tab>\n</Tabs>'],
   ['a divider from a web page', 'text/html', '<hr>'],
   ['a quote that ends in a table', 'text/plain', '> Stops\n>\n> | Stop |\n> | --- |\n> | Mill |'],
+  ['a message of two lines', 'text/html', '<p style="white-space:pre-wrap">Mill\nPier</p>'],
 ])('Undo of a word typed right behind %s leaves what was pasted', async (_what, type, copied) => {
   const page = new Y.Doc();
   onTestFinished(() => page.destroy());

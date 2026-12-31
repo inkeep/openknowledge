@@ -7,6 +7,8 @@ import type {
   Nodes as MdastNodes,
   Parents as MdastParents,
   Root as MdastRoot,
+  Paragraph,
+  PhrasingContent,
   Strong,
 } from 'mdast';
 import { defaultHandlers, type Handle, type Join } from 'mdast-util-to-markdown';
@@ -339,8 +341,20 @@ const baseHandler: RehypeRemarkHandler = (state, node) => {
   };
 };
 
+const paragraphHandler: RehypeRemarkHandler = (state, node) => {
+  const words = state.all(node) as PhrasingContent[];
+  const start = words.findIndex(({ type }) => type !== 'break');
+  if (start === -1) return;
+  const paragraph: Paragraph = { type: 'paragraph', children: words.slice(start) };
+  const { pastedMessage } = node.properties;
+  if (typeof pastedMessage === 'number') paragraph.data = { pastedMessage };
+  state.patch(node, paragraph);
+  return paragraph;
+};
+
 const elementHandlers: RehypeRemarkHandlers = {
   base: baseHandler,
+  p: paragraphHandler,
   math: formulaFromHtml,
   u: underlineWrapperHandler('u'),
   ins: underlineWrapperHandler('ins'),
@@ -432,6 +446,25 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   return mdast;
 }
 
+export function joinAcrossBlankLines<Tree extends MdastParents>(tree: Tree): Tree {
+  const children: MdastNodes[] = [];
+  for (const child of tree.children) {
+    const node: MdastNodes = 'children' in child ? joinAcrossBlankLines(child) : child;
+    const above = children.at(-1);
+    if (
+      above?.type === 'paragraph' &&
+      node.type === 'paragraph' &&
+      node.data?.pastedMessage !== undefined &&
+      node.data.pastedMessage === above.data?.pastedMessage
+    ) {
+      const isBetweenWords = above.children.length > 0 && node.children.length > 0;
+      if (isBetweenWords) above.children.push({ type: 'break' }, { type: 'break' });
+      for (const part of node.children) above.children.push(part);
+    } else children.push(node);
+  }
+  return { ...tree, children };
+}
+
 function starred(marker: '*' | '**'): Handle {
   const write: Handle = (node: Emphasis | Strong, _parent, state, info) => {
     const exit = state.enter(node.type);
@@ -444,12 +477,12 @@ function starred(marker: '*' | '**'): Handle {
   return Object.assign(write, { peek: () => '*' });
 }
 
-function onOneLineBeforeHtml(write: Handle): Handle {
+function onOneLineBeforeHtml(write: Handle, lineEnd: RegExp, instead: string): Handle {
   return (node, parent, state, info) => {
     const written = write(node, parent, state, info);
     const next = parent?.children[(state.indexStack.at(-1) ?? 0) + 1];
     const isInLineWithHtml = info.after === '<' && next?.type === 'html';
-    return isInLineWithHtml ? written.replace(/(?:\r?\n|\r)$/, ' ') : written;
+    return isInLineWithHtml ? written.replace(lineEnd, instead) : written;
   };
 }
 
@@ -476,8 +509,8 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BY
         join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
         handlers: {
           ...formulas,
-          text: onOneLineBeforeHtml(text),
-          break: onOneLineBeforeHtml(defaultHandlers.break),
+          text: onOneLineBeforeHtml(text, /(?:\r?\n|\r)$/, ' '),
+          break: onOneLineBeforeHtml(defaultHandlers.break, /\\\n$/, '<br />'),
           emphasis: starred('*'),
           strong: starred('**'),
         },

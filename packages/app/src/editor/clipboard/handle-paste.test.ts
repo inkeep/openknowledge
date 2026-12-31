@@ -3018,6 +3018,85 @@ describe('cells of a spreadsheet pasted into a table', () => {
   }
 });
 
+describe('a copied message with a blank line stays in', () => {
+  const message = 'Hi there\n\nBye now';
+  const formatted = 'Hi <b>there</b>\n\nBye now';
+  const keepsLines = (tag: string) => `<${tag} style="white-space:pre-wrap">${formatted}</${tag}>`;
+  const page = (cells: string) => `| Order | Owner |\n| --- | --- |\n| ${cells} |`;
+
+  test.each([
+    ['a bullet', '- Ann said: @\n- Next', '- Ann said: Hi **there**\\\n  \\\n  Bye now!\n- Next'],
+    [
+      'an empty to-do',
+      '- [ ] One\n- [ ] @\n- [ ] Next',
+      '- [ ] One\n- [ ] Hi **there**\\\n  \\\n  Bye now!\n- [ ] Next',
+    ],
+    [
+      'a step below a bullet',
+      '- Top\n  1. @\n  2. Next',
+      '- Top\n  1. Hi **there**\\\n     \\\n     Bye now!\n  2. Next',
+    ],
+    ['a table cell', page('@ | Lee'), page('Hi **there**<br /><br />Bye now! | Lee')],
+  ])('%s', (_place, before, after) => {
+    const editor = editorWith('');
+    placeCaret(editor, before);
+
+    expect(paste(editor, { 'text/plain': message, 'text/html': keepsLines('div') })).toBe(true);
+    expect(typedInto(editor, '!')).toBe(after);
+  });
+
+  test('its item when underlined words stand below the blank line', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '- One\n- @');
+
+    const html = '<div style="white-space:pre-wrap">Hi there\n\n<u>Bye</u> now</div>';
+    expect(paste(editor, { 'text/plain': message, 'text/html': html })).toBe(true);
+    expect(typedInto(editor, '!')).toBe('- One\n- Hi there\\\n  <br /><u>Bye</u> now!');
+  });
+
+  test.each([
+    ['ordinary text', 'Ann said: @', 'Ann said:\n\nHi **there**\n\nBye now!'],
+    [
+      'a heading below a bullet',
+      '- Top\n\n  ## @Next',
+      '- Top\n\nHi **there**\n\nBye now!\n\n- ## Next',
+    ],
+    [
+      'a quote in a bullet',
+      '- Top\n\n  > @Next',
+      '- Top\n\n  > Hi **there**\n  >\n  > Bye now!\n  >\n  > Next',
+    ],
+  ])('but takes two paragraphs in %s', (_place, before, after) => {
+    const editor = editorWith('');
+    placeCaret(editor, before);
+
+    expect(paste(editor, { 'text/plain': message, 'text/html': keepsLines('div') })).toBe(true);
+    expect(typedInto(editor, '!')).toBe(after);
+  });
+
+  test('its own cell when it was copied with the row', () => {
+    const editor = editorWith('');
+    placeCaret(editor, page('@Pending | None'));
+
+    const row = `<table><tbody><tr>${keepsLines('td')}<td>Anna</td></tr></tbody></table>`;
+    expect(paste(editor, { 'text/plain': `${message}\tAnna`, 'text/html': row })).toBe(true);
+    expect(typedInto(editor, '!')).toBe(page('Hi **there**<br /><br />Bye now | Anna!'));
+  });
+
+  test.each([
+    ['a list', '<ul><li>milk</li></ul>', '\n\n- milk'],
+    ['a second message', '<div>See you</div>', '\n\nSee you'],
+  ])('but keeps its paragraphs in front of %s', (_what, html, after) => {
+    const editor = editorWith('');
+    placeCaret(editor, '- One\n- @');
+
+    expect(paste(editor, { 'text/plain': message, 'text/html': keepsLines('div') + html })).toBe(
+      true,
+    );
+    expect(typedInto(editor, '!')).toBe(`- One\n\nHi **there**\n\nBye now${after}!`);
+  });
+});
+
 describe('a copied list item pasted into the text of a paragraph or heading', () => {
   test.each<[string, Clipboard, string, string]>([
     ['a bullet', { 'text/plain': '- eggs' }, 'This is line @.', 'This is line eggs!.'],

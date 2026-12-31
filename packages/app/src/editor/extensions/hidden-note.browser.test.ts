@@ -64,6 +64,10 @@ const TWO_PARAGRAPHS: Formats = {
   'text/html': '<p>one <b>1</b></p><p>two</p>',
   'text/plain': 'one 1\n\ntwo',
 };
+const MESSAGE: Formats = {
+  'text/html': '<div style="white-space:pre-wrap">one <b>1</b>\n\ntwo</div>',
+  'text/plain': 'one 1\n\ntwo',
+};
 
 describe('what is pasted into a hidden note stays hidden', () => {
   test.each<[string, Formats, string]>([
@@ -192,9 +196,12 @@ describe('what is pasted into a hidden note stays hidden', () => {
     },
   );
 
-  test('two paragraphs in a list item, in lines of their own', async () => {
+  test.each([
+    ['two paragraphs', TWO_PARAGRAPHS],
+    ['a message with a blank line', MESSAGE],
+  ])('%s in a list item, in lines of their own', async (_what, formats) => {
     const item = '- a\n- %%ask Ana about it%%\n- b';
-    expect(await pastedAt('about', clipboardWith(TWO_PARAGRAPHS), item)).toBe(
+    expect(await pastedAt('about', clipboardWith(formats), item)).toBe(
       '- a\n- %%ask Ana one **1**%%\n\n  %%twoabout it%%\n- b',
     );
   });

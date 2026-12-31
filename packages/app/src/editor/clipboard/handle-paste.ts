@@ -5,6 +5,7 @@ import { asideToCallout, type MarkdownManager } from '@inkeep/openknowledge-core
 import {
   formulasInLines,
   htmlToMdast,
+  joinAcrossBlankLines,
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { t } from '@lingui/core/macro';
@@ -1187,10 +1188,19 @@ type ReadHtml =
   | { readonly mdast: ClipboardMdast }
   | { readonly mdast?: undefined; readonly error: unknown };
 
-function readClipboardHtml(view: EditorView, html: string): ReadHtml {
+function isInParagraphOfItem({ selection: { $from } }: EditorState): boolean {
+  return $from.parent.type.name === 'paragraph' && $from.node(-1).type.name === 'listItem';
+}
+
+function readClipboardHtml({ state }: EditorView, html: string): ReadHtml {
   try {
-    const notionCallouts = !isInTable(view.state);
-    return { mdast: htmlToMdast(html, { dropComments: true, notionCallouts }) };
+    const mdast = htmlToMdast(html, { dropComments: true, notionCallouts: !isInTable(state) });
+    const inTable = startsInTable(state);
+    if (isInHiddenNote(state) || !(inTable || isInParagraphOfItem(state))) return { mdast };
+    const whole = joinAcrossBlankLines(mdast);
+    const [only, ...others] = whole.children;
+    const isOneMessage = only?.type === 'paragraph' && others.length === 0;
+    return { mdast: inTable || isOneMessage ? whole : mdast };
   } catch (error) {
     return { error };
   }
@@ -1905,7 +1915,7 @@ function applyJsonSlice(
       (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
       replaceSelectionWithBlocks(view.state, node);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
-    if (inlineOrCells) view.dispatch(tr);
+    if (inlineParagraph ? isOneLineOfText(inlineParagraph) : inlineOrCells) view.dispatch(tr);
     else dispatchAsOwnUndoStep(view, tr);
     return true;
   } catch (err) {
