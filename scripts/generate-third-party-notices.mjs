@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { argv, exit } from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -80,24 +80,20 @@ function loadPatchedDeps() {
       if (entry) patches[entry[2]] = entry[3];
     }
   }
-  const series = join(REPO_ROOT, 'patches/just-bash/series.json');
-  const queued = existsSync(series)
-    ? readJson(series).patches.map(({ file }) => ({
-        name: 'just-bash',
-        version: `${
-          readJson(
+  const queue = 'patches/just-bash/patches/';
+  const queued = existsSync(join(REPO_ROOT, queue))
+    ? [
+        {
+          name: 'just-bash',
+          version: readJson(
             join(
               resolvePackageDir('just-bash', join(REPO_ROOT, 'packages/server')),
               'package.json',
             ),
-          ).version
-        }+${
-          /-([0-9a-f]{12})\.tgz$/.exec(
-            readJson(join(REPO_ROOT, 'packages/server/package.json')).dependencies['just-bash'],
-          )[1]
-        }`,
-        patchFile: `patches/just-bash/${file}`,
-      }))
+          ).version,
+          patchFile: queue,
+        },
+      ]
     : [];
   return Object.entries(patches)
     .map(([nameVersion, patchFile]) => {
@@ -114,7 +110,7 @@ function loadPatchedDeps() {
 
 function resolvePackageDir(name, fromDir) {
   let dir = fromDir;
-  while (dir.length >= REPO_ROOT.length) {
+  while (dir.length >= REPO_ROOT.length && basename(dir) !== '.pnpm') {
     const candidate = join(dir, 'node_modules', name);
     if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
     const parent = dirname(dir);
@@ -196,7 +192,13 @@ function collectClosure(workspaces) {
 
     for (const depName of Object.keys(deps)) {
       const depDir = resolvePackageDir(depName, pkgDir);
-      if (!depDir) continue;
+      if (!depDir) {
+        if (pkg.optionalDependencies?.[depName]) continue;
+        throw new Error(
+          `${pkg.name}@${pkg.version} needs ${depName}, which is not installed here, so the notices would leave it out. ` +
+            'Install the packages anew (`pnpm clean && pnpm install`), then run `pnpm run notices` again.',
+        );
+      }
       if (visitedDirs.has(depDir)) continue;
       queue.push(depDir);
     }
