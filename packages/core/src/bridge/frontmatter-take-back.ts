@@ -7,6 +7,7 @@ import { applyFastDiff } from './apply-diff.ts';
 import { composeWithDerivedFrontmatter } from './compose.ts';
 import { type Diff3MergeRegion, diff3Merge } from './diff3-merge.ts';
 import { detectFmRegion, fmRegionSizeError } from './frontmatter-region.ts';
+import { stableStringify } from './pm-structural-equivalence.ts';
 
 export interface FrontmatterEdit {
   readonly before: string;
@@ -32,6 +33,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function countListEntries(list: readonly unknown[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const entry of list) {
+    const key = stableStringify(entry);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function takesBackOnlyTheEdit(
   before: unknown,
   after: unknown,
@@ -53,13 +63,15 @@ function takesBackOnlyTheEdit(
     !Array.isArray(merged)
   )
     return false;
-  const count = (list: unknown[], entry: unknown) =>
-    list.filter((held) => frontmatterValuesEqual(held, entry)).length;
-  return [...before, ...after, ...current, ...merged].every((entry) => {
-    const was = count(before, entry);
-    const now = count(current, entry);
-    const next = count(merged, entry);
-    return next === was + now - count(after, entry) && next <= Math.max(was, now);
+  const [was, had, now, next] = [before, after, current, merged].map(countListEntries);
+  const entries = new Set([was, had, now, next].flatMap((counts) => [...counts.keys()]));
+  return [...entries].every((entry) => {
+    const [wasCount, hadCount, nowCount, nextCount] = [was, had, now, next].map(
+      (counts) => counts.get(entry) ?? 0,
+    );
+    return (
+      nextCount === wasCount + nowCount - hadCount && nextCount <= Math.max(wasCount, nowCount)
+    );
   });
 }
 
