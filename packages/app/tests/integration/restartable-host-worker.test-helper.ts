@@ -1,3 +1,6 @@
+import { enableCompileCache } from 'node:module';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import type { RestartWorkerMessage } from './restartable-server.test-helper.ts';
 
 type LocalFolderHost = Awaited<
@@ -50,6 +53,8 @@ function stop(code: number): Promise<void> {
 process.once('disconnect', () => {
   void stop(1);
 });
+
+enableCompileCache(join(userInfo().homedir, 'node-compile-cache'));
 
 const {
   startLocalFolderHost,
