@@ -508,7 +508,7 @@ export class SqliteNamespaceRepository {
         const asset =
           this.#assetRows(tx, named('deleted_at IS NULL'), params)[0] ??
           this.#uploadRows(tx, named(HELD_UPLOAD), params)[0];
-        if (asset !== undefined) return this.#materialize(asset, joinPath(folder.path, leaf));
+        if (asset !== undefined) return this.#materialize(asset, joinPath(folder.path, asset.name));
         const link = this.#symlinkRows(tx, named('deleted_at IS NULL'), params)[0];
         return link === undefined ? undefined : { link: joinPath(folder.path, link.name) };
       },

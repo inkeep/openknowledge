@@ -446,7 +446,10 @@ describe('SqliteNamespaceRepository', () => {
       id: imageId,
       path: 'img/logo.png',
     });
-    expect(await repository.fileAtPath('asset', 'img/LOGO.png')).toMatchObject({ id: imageId });
+    expect(await repository.fileAtPath('asset', 'img/LOGO.png')).toMatchObject({
+      id: imageId,
+      path: 'img/logo.png',
+    });
     expect(await repository.fileAtPath('asset', 'logo-link.png')).toMatchObject({
       kind: 'asset',
       id: imageId,
@@ -460,6 +463,12 @@ describe('SqliteNamespaceRepository', () => {
     expect(await repository.fileAtPath('asset', 'clip.mp4')).toMatchObject({
       id: uploadingId,
       state: 'uploading',
+      path: 'clip.mp4',
+    });
+    expect(await repository.fileAtPath('asset', 'CLIP.mp4')).toMatchObject({
+      id: uploadingId,
+      state: 'uploading',
+      path: 'clip.mp4',
     });
     expect(await repository.fileAtPath('folder', 'img/readme.md')).toBeUndefined();
     expect(await repository.fileAtPath('asset', 'img/readme.md')).toBeUndefined();
@@ -468,7 +477,8 @@ describe('SqliteNamespaceRepository', () => {
 
   test('reads an asset at a path only in its own folder, matching its name in any case', async () => {
     const topId = await createImage('', 'top.png');
-    const logoId = await createImage('img', 'logo.png');
+    const logoId = await createImage('img', 'MixedLogo.png');
+    const clipId = await reserveHeldUpload('DraftClip.mp4', 'mp4');
 
     expect(await repository.fileAtPath('asset', 'top.png')).toMatchObject({
       kind: 'asset',
@@ -476,10 +486,24 @@ describe('SqliteNamespaceRepository', () => {
       id: topId,
       path: 'top.png',
     });
-    expect(await repository.fileAtPath('asset', 'TOP.png')).toMatchObject({ id: topId });
-    expect(await repository.fileAtPath('asset', 'img/logo.png')).toMatchObject({ id: logoId });
+    expect(await repository.fileAtPath('asset', 'TOP.png')).toMatchObject({
+      id: topId,
+      path: 'top.png',
+    });
+    expect(await repository.fileAtPath('asset', 'img/mixedlogo.png')).toMatchObject({
+      id: logoId,
+      path: 'img/MixedLogo.png',
+    });
+    expect(await repository.fileAtPath('asset', 'img/MIXEDLOGO.PNG')).toEqual(
+      await repository.fileById('asset', logoId),
+    );
+    expect(await repository.fileAtPath('asset', 'DRAFTCLIP.MP4')).toMatchObject({
+      id: clipId,
+      state: 'uploading',
+      path: 'DraftClip.mp4',
+    });
     expect(await repository.fileAtPath('asset', 'missing.png')).toBeUndefined();
-    expect(await repository.fileAtPath('asset', 'logo.png')).toBeUndefined();
+    expect(await repository.fileAtPath('asset', 'MixedLogo.png')).toBeUndefined();
     expect(await repository.fileAtPath('asset', 'img/top.png')).toBeUndefined();
   });
 
