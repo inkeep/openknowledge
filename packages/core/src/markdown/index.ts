@@ -1906,12 +1906,16 @@ function buildPmToMdastHandlers(
           alias = visibleText;
           label = visibleText;
         }
-        return {
+        const embed = {
           type: 'wikiLinkEmbed' as const,
           value: label,
           data: { target, anchor, alias, sourceTarget, sourceAnchor, sourceAlias },
           children: [{ type: 'text' as const, value: label }],
         } as unknown as MdastNodes;
+        const [note, ...others] = children;
+        return note?.type === 'comment' && others.length === 0
+          ? { ...note, children: [embed] }
+          : embed;
       }
       const style: LinkStyle | undefined = mark.attrs.linkStyle;
       if (style === 'autolink') {
