@@ -553,13 +553,33 @@ describe('hidden notes in pasted words', () => {
     expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe('For all.Also. And for Bo.');
   });
 
-  test('a note with words below it gets lines of its own in front of a word', () => {
-    const editor = editorWith('For all.And for Bo.');
-    editor.commands.setTextSelection('For all.'.length + 1);
+  test.each([
+    '%%\nnot yet\n%%',
+    '%%\nnot yet\n%%\nAlso. ',
+    '%%\nnot yet\n%%\n\nAlso. ',
+    'Later.\n\n%%\nnot yet\n%%\n\nAlso. ',
+  ])('a note over lines is one at once in front of words: %s', (text) => {
+    for (const page of ['For all.And for Bo.', 'For all.\n\nAnd for Bo.']) {
+      const editor = editorWith(page);
+      selectText(editor, 'And for Bo.');
+      editor.commands.setTextSelection(editor.state.selection.from);
 
-    paste(editor, { 'text/plain': '%%\nnot yet\n%%\nAlso. ' });
+      paste(editor, { 'text/plain': text });
 
-    expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe('For all.Also. And for Bo.');
+      const shown = `For all.${text.replace(/%%[^%]+%%/, '').replaceAll('\n', '')}And for Bo.`;
+      expect(wordsShown(editor)).toBe(shown);
+      expect(savedMarkdown(editor)).toContain('%%\nnot yet\n%%');
+      expect(wordsShown(editorWith(savedMarkdown(editor)))).toBe(shown);
+    }
+  });
+
+  test('words behind pasted paragraphs that end in a short note stay in its line', () => {
+    const editor = editorWith('today');
+    editor.commands.setTextSelection(1);
+
+    paste(editor, { 'text/plain': 'Read this.\n\n<!-- draft --> ' });
+
+    expect(savedMarkdown(editor)).toBe('Read this.\n\n<!-- draft --> today\n');
   });
 
   test('a note pasted over one line of a paragraph stays between the others', () => {
@@ -653,16 +673,19 @@ describe('double brackets in pasted words', () => {
     expect(savedMarkdown(editor)).toBe('Read ==today== and more\n');
   });
 
-  test('words typed after a note that was pasted right in front of another one stay outside both', () => {
-    const editor = editorWith('Read %%Ask Bo%%');
-    editor.commands.setTextSelection('Read '.length + 1);
+  test.each(['%%not yet%%', 'First.\n\nThen %%not yet%%'])(
+    'words typed after a note that was pasted right in front of another one stay outside both: %s',
+    (text) => {
+      const editor = editorWith('Read %%Ask Bo%%');
+      editor.commands.setTextSelection('Read '.length + 1);
 
-    paste(editor, { 'text/plain': '%%not yet%%' });
-    editor.view.dispatch(editor.state.tr.setStoredMarks(null));
-    editor.view.dispatch(editor.state.tr.insertText('Later.'));
+      paste(editor, { 'text/plain': text });
+      editor.view.dispatch(editor.state.tr.setStoredMarks(null));
+      editor.view.dispatch(editor.state.tr.insertText('Later.'));
 
-    expect(savedMarkdown(editor)).toBe('Read %%not yet%%Later.%%Ask Bo%%\n');
-  });
+      expect(savedMarkdown(editor)).toBe(`Read ${text}Later.%%Ask Bo%%\n`);
+    },
+  );
 
   test('typing goes on behind the indent that a pasted text ends with', () => {
     const editor = editorWith('');

@@ -843,11 +843,14 @@ function plainTextSlice(state: EditorState, text: string, asReopened: boolean): 
     const savesTheSame = withoutBlanks(manager.serialize(reopened)) === withoutBlanks(written);
     const { $to } = state.selection;
     const isBeforeNote = $to.nodeAfter?.marks.some(({ type }) => NOTES.has(type.name));
-    const isText = reopened.content.every(({ content = [] }) =>
-      content.every(({ type }) => type === 'text'),
+    const partsLine = opensNote || parts.length > 1;
+    const isWords = reopened.content.every(
+      (block) =>
+        (partsLine && isNoteOverLines(block)) ||
+        (block.content ?? []).every(({ type }) => type === 'text'),
     );
-    const keepsLineWhole = $to.pos === $to.end() || (isText && !isBeforeNote);
-    if (isShownAtOnce && savesTheSame && keepsLineWhole) {
+    const fits = $to.pos === $to.end() || (isWords && !isBeforeNote);
+    if (isShownAtOnce && savesTheSame && fits) {
       blocks = reopened.content.map((node) => schema.nodeFromJSON(node));
       if (isBesideWords) blocks[0] = blocks[0].cut(1);
       const [blanks] = /[ \t\n]*$/.exec(parts.at(-1) ?? '') ?? [''];
