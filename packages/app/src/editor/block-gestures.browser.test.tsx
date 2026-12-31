@@ -1550,3 +1550,48 @@ test('Enter on an empty group of tabs adds its first tab', async () => {
   expect(saved()).toMatch(/<Tabs>\s*<Tab\b/);
   await expect.element(add).not.toBeInTheDocument();
 });
+
+function itemLooksSelected(pos: number): boolean {
+  const node = editor.view.nodeDOM(pos);
+  assert(node instanceof HTMLElement);
+  return [node, ...node.querySelectorAll('*')].some(
+    (part) =>
+      part.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+      hasVisibleOutline(part),
+  );
+}
+
+test.for([
+  { item: 'a page link', markdown: '[[Harbor]]' },
+  { item: 'a tag', markdown: '#travel' },
+  { item: 'a mention', markdown: '<@usr_sampleuser01>' },
+  { item: 'a footnote', markdown: '[^1]\n\n[^1]: Tide times' },
+  { item: 'an image', markdown: `![Pier](${SHOT})` },
+  { item: 'a reference image', markdown: `![Pier][photo]\n\n[photo]: ${SHOT}` },
+  { item: 'an embedded file', markdown: 'there', uploaded: 'plan.pdf' },
+])('ArrowRight visibly selects $item in a line of text', async ({ markdown, uploaded }) => {
+  await open(`See ${markdown}\n`);
+  editor.view.focus();
+  caretAfter('See ');
+  const pos = editor.state.selection.from;
+  if (uploaded) {
+    editor.commands.insertContent({ type: 'wikiLinkEmbed', attrs: { target: uploaded } });
+    editor.commands.setTextSelection(pos);
+  }
+  await keysReachTheEditor();
+  expect(itemLooksSelected(pos)).toBe(false);
+  await userEvent.keyboard('{ArrowRight}');
+  expect(editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: pos });
+  expect(itemLooksSelected(pos)).toBe(true);
+});
+
+test('an image inside a longer selection looks selected', async () => {
+  await open(`See ![Pier](${SHOT}) there\n`);
+  editor.view.focus();
+  caretAfter('See ');
+  const pos = editor.state.selection.from;
+  expect(itemLooksSelected(pos)).toBe(false);
+  editor.commands.setTextSelection({ from: pos - 1, to: pos + 2 });
+  await expect.poll(() => itemLooksSelected(pos)).toBe(true);
+  expect(editor.state.selection.toJSON().type).toBe('text');
+});

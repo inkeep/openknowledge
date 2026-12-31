@@ -2265,9 +2265,36 @@ body > .excalidraw.excalidraw-modal-container {
   content: none;
 }
 
-.ProseMirror img.ProseMirror-selectednode {
+.ProseMirror img.ProseMirror-selectednode,
+:is(.ProseMirror-hideselection span, .ProseMirror .node-image).ProseMirror-selectednode:not(
+    .ProseMirror-selectednode *,
+    .selectedCell *
+  )
+  :is(.ok-image-slot, .ok-image-unavailable) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+
+  &::selection,
+  & img::selection {
+    background: transparent;
+  }
+}
+
+.ProseMirror.ProseMirror-hideselection
+  .ProseMirror-selectednode:not(.ProseMirror-selectednode *, .selectedCell *):is(
+    [data-wiki-link],
+    .node-tag,
+    [data-user-mention],
+    [data-footnote-ref],
+    .wiki-link-embed-chip
+  ) {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--selection-soft) 50%, transparent);
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+
+  &[data-footnote-ref] {
+    outline-offset: 0;
+  }
 }
 
 .ProseMirror
