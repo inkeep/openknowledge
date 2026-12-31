@@ -14,7 +14,7 @@ import {
   respondForbidden,
 } from '@inkeep/openknowledge-server';
 import { answerBrainMcpPreflight, BRAIN_MCP_PATH } from '@inkeep/openknowledge-server/brain-mcp';
-import { answerAppOriginPreflight, fromAppOrigin } from './app-origin-grant.ts';
+import { answerAppOriginPreflight, fromAppOrigin, grantAppOrigin } from './app-origin-grant.ts';
 import { BRAIN_OPEN_HOLD_MS, BRAIN_OPEN_READ_HOLD_MS } from './brain-open-gate.ts';
 import { isAppOriginGrantedPath, publicApiOriginRefusal } from './browser-api.ts';
 import {
@@ -35,6 +35,7 @@ interface HeldInGap {
   readonly response: ServerResponse;
   readonly kind: 'read' | 'write';
   readonly arrivedAt: number;
+  readonly expiresAt: number;
   readonly deadline: ReturnType<typeof setTimeout>;
 }
 
@@ -185,6 +186,16 @@ export function createRestartGap(routes: RestartGapRoutes): RestartGap {
   };
   const held = new Set<HeldInGap>();
   let refused = false;
+  const refuseExpired = ({ request, response, kind, arrivedAt }: HeldInGap): void => {
+    log.info(
+      { kind, waitedMs: Math.round(performance.now() - arrivedAt) },
+      'A request held while the brain was imported again waited too long and was refused',
+    );
+    const path = request.url?.split('?')[0] ?? '';
+    if (routes.ownsLocal(path)) response.setHeader('Vary', 'Origin');
+    if (fromAppOrigin(request) && isAppOriginGrantedPath(path)) grantAppOrigin(response);
+    void (kind === 'read' ? answerRead : answerWrite)(request, response);
+  };
   const take = (): HeldInGap[] => {
     const taken = [...held];
     held.clear();
@@ -203,18 +214,16 @@ export function createRestartGap(routes: RestartGapRoutes): RestartGap {
         return;
       }
       const limitMs = kind === 'read' ? BRAIN_OPEN_READ_HOLD_MS : BRAIN_OPEN_HOLD_MS;
+      const arrivedAt = performance.now();
       const entry: HeldInGap = {
         request,
         response,
         kind,
-        arrivedAt: performance.now(),
+        arrivedAt,
+        expiresAt: arrivedAt + limitMs,
         deadline: setTimeout(() => {
           if (!held.delete(entry)) return;
-          log.info(
-            { kind, waitedMs: limitMs },
-            'A request held while the brain was imported again waited too long and was refused',
-          );
-          void (kind === 'read' ? answerRead : answerWrite)(request, response);
+          refuseExpired(entry);
         }, limitMs),
       };
       held.add(entry);
@@ -223,14 +232,20 @@ export function createRestartGap(routes: RestartGapRoutes): RestartGap {
       });
     },
     release(route) {
-      const released = take();
+      const released: HeldInGap[] = [];
+      for (const entry of take()) {
+        if (performance.now() >= entry.expiresAt) {
+          refuseExpired(entry);
+          continue;
+        }
+        released.push(entry);
+        sinceArrival(entry.arrivedAt, () => route(entry.request, entry.response));
+      }
       if (released.length > 0)
         log.info(
           heldCounts(released),
           'Requests held while the brain was imported again went to the new copy',
         );
-      for (const { request, response, arrivedAt } of released)
-        sinceArrival(arrivedAt, () => route(request, response));
     },
     refuse() {
       refused = true;

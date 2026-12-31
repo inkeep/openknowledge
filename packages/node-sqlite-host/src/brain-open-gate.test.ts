@@ -45,10 +45,18 @@ function recorder() {
 test('writes held while the brain checks run in the order they were sent once it opens, and the open waits for them', async () => {
   const gate = createBrainOpenGate();
   const { ran, write } = recorder();
+  const controller = new AbortController();
+  const reason = new Error('abandoned predecessor');
 
+  const abandoned = gate.admit(write('abandoned'), {
+    operationId: 'abandoned',
+    signal: controller.signal,
+  });
   const first = gate.admit(write('first'), { operationId: 'a' });
   const second = gate.admit(write('second'), { operationId: 'b' });
   const third = gate.admit(write('third'), {});
+  controller.abort(reason);
+  await expect(abandoned).rejects.toBe(reason);
   await Promise.resolve();
   expect(ran).toEqual([]);
 
@@ -508,4 +516,90 @@ test('each change of open state is logged with what moved it, and progress withi
     { trigger: 'brain-closed', from: 'open', to: 'closed' },
     { trigger: 'check-failed', from: 'checking', to: 'failed' },
   ]);
+});
+
+test('a held write or read whose limit passes during the check, before its timer fires, is refused at the open as waiting for the check', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let now = 1_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const gate = createBrainOpenGate({ holdMs: 1_000 });
+  const { ran, write } = recorder();
+  const expiredWrite = refusalOf(gate.admit(write('expired'), { operationId: 'expired' }));
+  const expiredRead = refusalOf(gate.waitToRead({ operationId: 'expired-read' }));
+
+  now += BRAIN_OPEN_READ_HOLD_MS + 1_000;
+  const timelyWrite = gate.admit(write('timely'), { operationId: 'timely' });
+
+  await gate.open();
+  expect(await expiredWrite).toMatchObject({
+    status: 503,
+    type: 'urn:openknowledge:error:brain-busy',
+    data: {
+      retryAfterSeconds: 2,
+      detail: expect.stringContaining("still checking this brain's files, so nothing was applied"),
+    },
+  });
+  expect(await expiredRead).toMatchObject({
+    status: 503,
+    type: 'urn:openknowledge:error:brain-busy',
+    data: {
+      retryAfterSeconds: 2,
+      detail: expect.stringContaining("still checking this brain's files and has not loaded"),
+    },
+  });
+  await expect(timelyWrite).resolves.toBe('timely');
+  expect(ran).toEqual(['timely']);
+});
+
+test('a write that waited before this gate existed is refused at the open once its original limit has passed, even when its timer has not fired', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let now = 50_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const gate = createBrainOpenGate({ holdMs: 1_000 });
+  const { ran, write } = recorder();
+  const spent = refusalOf(sinceArrival(now - 1_000, () => gate.admit(write('spent'), {})));
+  const partlySpent = refusalOf(sinceArrival(now - 600, () => gate.admit(write('partly'), {})));
+
+  now += 400;
+  await gate.open();
+  const busy = {
+    status: 503,
+    type: 'urn:openknowledge:error:brain-busy',
+    data: { retryAfterSeconds: 2 },
+  };
+  expect(await spent).toMatchObject(busy);
+  expect(await partlySpent).toMatchObject(busy);
+  expect(ran).toEqual([]);
+});
+
+test('a queued write whose limit passes behind a slow write, before its timer fires, is refused without running', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let now = 10_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const gate = createBrainOpenGate({ holdMs: 1_000 });
+  const { ran, write } = recorder();
+  const started = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<void>();
+
+  const first = gate.admit(async () => {
+    ran.push('first');
+    started.resolve();
+    await slow.promise;
+  }, {});
+  const stale = refusalOf(gate.admit(write('stale'), {}));
+
+  const opened = gate.open();
+  await started.promise;
+  now += 1_500;
+  const fresh = gate.admit(write('fresh'), {});
+  slow.resolve();
+  await Promise.all([opened, first]);
+
+  expect(await stale).toMatchObject({
+    status: 503,
+    type: 'urn:openknowledge:error:brain-busy',
+    data: { detail: expect.stringContaining('still saving changes sent while it checked') },
+  });
+  await expect(fresh).resolves.toBe('fresh');
+  expect(ran).toEqual(['first', 'fresh']);
 });

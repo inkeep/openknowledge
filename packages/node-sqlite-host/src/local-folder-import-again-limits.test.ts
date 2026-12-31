@@ -33,10 +33,10 @@ vi.mock('./request-arrival.ts', async (importOriginal) => {
   const arrival = await importOriginal<typeof import('./request-arrival.ts')>();
   return {
     ...arrival,
-    waitedSinceArrival: () => {
-      const waited = arrival.waitedSinceArrival();
-      carriedWaits.push(waited);
-      return waited;
+    requestArrivedAt: () => {
+      const arrivedAt = arrival.requestArrivedAt();
+      carriedWaits.push(performance.now() - arrivedAt);
+      return arrivedAt;
     },
   };
 });

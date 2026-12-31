@@ -27,7 +27,7 @@ import {
   brainOpenGateStateOf,
   stepBrainOpenGate,
 } from './brain-open-gate-machine.ts';
-import { waitedSinceArrival } from './request-arrival.ts';
+import { requestArrivedAt } from './request-arrival.ts';
 
 export const BRAIN_OPEN_ANSWER_MARGIN_MS = 5_000;
 
@@ -69,7 +69,7 @@ export interface BrainOpenGate extends WriteAdmission {
 interface HeldRequest {
   readonly kind: 'read' | 'write';
   readonly operationId: string | undefined;
-  readonly start: () => Promise<void>;
+  readonly start: () => Promise<boolean>;
   readonly refuse: (error: unknown) => void;
   readonly waitBehindEarlierWrites: () => void;
 }
@@ -161,6 +161,8 @@ export function createBrainOpenGate(
   ): Promise<T> => {
     const { signal } = call;
     if (signal?.aborted) return Promise.reject(signal.reason);
+    const arrivedAt = requestArrivedAt();
+    const expiresAt = arrivedAt + limitMs;
     const answer = Promise.withResolvers<T>();
     const settle = (): void => {
       clearTimeout(deadline);
@@ -172,38 +174,44 @@ export function createBrainOpenGate(
       entry.refuse(error);
     };
     const onAbort = (): void => leave(signal?.reason);
-    const refuseLate = (late: () => BrainOpenRefusal): void => {
+    let late = refusal;
+    const refuseLate = (): void => {
       const error = late();
       log.info(
-        { operation: call.operationId ?? 'unnamed', stage: error.stage, waitedMs: limitMs },
+        {
+          operation: call.operationId ?? 'unnamed',
+          stage: error.stage,
+          waitedMs: Math.round(performance.now() - arrivedAt),
+        },
         kind === 'read'
           ? 'A read held while the brain opened waited too long and was refused'
           : 'A write held while the brain opened waited too long and was refused',
       );
       leave(error);
     };
-    let late = refusal;
-    const deadline = setTimeout(
-      () => refuseLate(late),
-      Math.max(0, limitMs - waitedSinceArrival()),
-    );
+    const deadline = setTimeout(refuseLate, Math.max(0, expiresAt - performance.now()));
     const entry: HeldRequest = {
       kind,
       operationId: call.operationId,
       start: async () => {
+        if (performance.now() >= expiresAt) {
+          refuseLate();
+          return false;
+        }
         settle();
         try {
           answer.resolve(await run(write));
         } catch (error) {
           answer.reject(error);
         }
+        return true;
       },
       refuse: (error) => {
         settle();
         answer.reject(error);
       },
       waitBehindEarlierWrites: () => {
-        late = BrainOpenRefusal.applying;
+        if (performance.now() < expiresAt) late = BrainOpenRefusal.applying;
       },
     };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -240,8 +248,7 @@ export function createBrainOpenGate(
     const startedAt = performance.now();
     const ran: HeldRequest[] = [];
     for (let next = held.shift(); next !== undefined; next = held.shift()) {
-      ran.push(next);
-      await next.start();
+      if (await next.start()) ran.push(next);
     }
     send({ kind: 'held-applied' });
     if (ran.length > 0)
