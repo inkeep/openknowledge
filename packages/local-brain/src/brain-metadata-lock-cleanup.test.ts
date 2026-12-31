@@ -1,11 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-const faults = vi.hoisted(() => ({ release: 0, temporaryRemoval: 0, metadata: 0 }));
+interface Faults {
+  release: number;
+  temporaryRemoval: number;
+  metadata: number;
+  diskFillsAt: ((fileName: string) => boolean) | undefined;
+  diskFull: boolean;
+}
+
+const faults = vi.hoisted(
+  (): Faults => ({
+    release: 0,
+    temporaryRemoval: 0,
+    metadata: 0,
+    diskFillsAt: undefined,
+    diskFull: false,
+  }),
+);
 
 vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@inkeep/openknowledge-server')>();
@@ -17,6 +33,14 @@ vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
         throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
       }
       return actual.removeLockIfUnchanged(path, text);
+    },
+    tracedWriteFile: async (
+      ...[path, data, options]: Parameters<typeof actual.tracedWriteFile>
+    ) => {
+      if (faults.diskFillsAt?.(basename(String(path)))) faults.diskFull = true;
+      if (!faults.diskFull) return actual.tracedWriteFile(path, data, options);
+      await actual.tracedWriteFile(path, '', options);
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
     },
     tracedRename: async (from: string, to: string) => {
       if (basename(to) === 'local.json' && faults.metadata > 0) {
@@ -45,6 +69,7 @@ beforeEach(async () => {
   faults.release = 0;
   faults.temporaryRemoval = 0;
   faults.metadata = 0;
+  freeDiskSpace();
 });
 
 afterEach(async () => {
@@ -60,6 +85,15 @@ async function importedBrain(folderName: string): Promise<string> {
     contentRoot: join('/work', folderName),
   });
   return brainId;
+}
+
+function freeDiskSpace() {
+  faults.diskFillsAt = undefined;
+  faults.diskFull = false;
+}
+
+async function temporaryFiles(): Promise<string[]> {
+  return (await readdir(brainsRoot, { recursive: true })).filter((name) => name.endsWith('.tmp'));
 }
 
 const aliasLock = () => join(brainsRoot, '.aliases', '.lock');
@@ -120,6 +154,108 @@ test('a failed metadata write leaves a new alias unclaimed', async () => {
   expect(faults.metadata).toBe(0);
   expect(aliasClaimOwner(brainsRoot, 'journal')).toBeUndefined();
   expect(readImportedMetadata(brainsRoot, notes)?.alias).toBe('notes');
+});
+
+test('a failed import metadata write leaves a free alias unclaimed', async () => {
+  const failed = randomUUID();
+  await mkdir(join(brainsRoot, failed), { recursive: true });
+  faults.metadata = 1;
+  await expect(
+    recordImportedBrain({
+      projectsRoot: brainsRoot,
+      projectId: failed,
+      contentRoot: join('/work', 'notes'),
+    }),
+  ).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.metadata).toBe(0);
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBeUndefined();
+  expect(readImportedMetadata(brainsRoot, failed)).toBeUndefined();
+
+  const other = await importedBrain('notes');
+  expect(readImportedMetadata(brainsRoot, other)?.alias).toBe('notes');
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(other);
+});
+
+test('a failed import metadata write gives a former alias back to the brain that held it', async () => {
+  const notes = await importedBrain('notes');
+  await changeLocalAlias({ projectsRoot: brainsRoot, projectId: notes, alias: 'journal' });
+  const failed = randomUUID();
+  await mkdir(join(brainsRoot, failed), { recursive: true });
+  faults.metadata = 1;
+  await expect(
+    recordImportedBrain({
+      projectsRoot: brainsRoot,
+      projectId: failed,
+      contentRoot: join('/work', 'notes'),
+    }),
+  ).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.metadata).toBe(0);
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(notes);
+  expect(readImportedMetadata(brainsRoot, failed)).toBeUndefined();
+  expect(
+    await changeLocalAlias({ projectsRoot: brainsRoot, projectId: notes, alias: 'notes' }),
+  ).toEqual({ kind: 'changed', alias: 'notes' });
+});
+
+test('a former alias can be taken back after a full disk fails the import that took it', async () => {
+  const notes = await importedBrain('notes');
+  await changeLocalAlias({ projectsRoot: brainsRoot, projectId: notes, alias: 'journal' });
+  faults.diskFillsAt = (fileName) => fileName.startsWith('.local-');
+  await expect(importedBrain('notes')).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.diskFull).toBe(true);
+
+  freeDiskSpace();
+  expect(
+    await changeLocalAlias({ projectsRoot: brainsRoot, projectId: notes, alias: 'notes' }),
+  ).toEqual({ kind: 'changed', alias: 'notes' });
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(notes);
+  expect(await temporaryFiles()).toEqual([]);
+});
+
+test('a full disk while claiming a free alias leaves that alias free', async () => {
+  faults.diskFillsAt = (fileName) => !fileName.startsWith('.lock-');
+  await expect(importedBrain('notes')).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.diskFull).toBe(true);
+
+  freeDiskSpace();
+  const notes = await importedBrain('notes');
+  expect(readImportedMetadata(brainsRoot, notes)?.alias).toBe('notes');
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(notes);
+  expect(await temporaryFiles()).toEqual([]);
+});
+
+test('a failed import metadata write leaves a disambiguated alias unclaimed', async () => {
+  const live = await importedBrain('notes');
+  const failed = randomUUID();
+  const suffix = failed.replaceAll('-', '').slice(0, 8);
+  await mkdir(join(brainsRoot, failed), { recursive: true });
+  faults.metadata = 1;
+  await expect(
+    recordImportedBrain({
+      projectsRoot: brainsRoot,
+      projectId: failed,
+      contentRoot: join('/work', 'notes'),
+    }),
+  ).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.metadata).toBe(0);
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(live);
+  expect(aliasClaimOwner(brainsRoot, `notes-${suffix}`)).toBeUndefined();
+  expect(readImportedMetadata(brainsRoot, failed)).toBeUndefined();
+});
+
+test('a failed import metadata write preserves an already held alias claim', async () => {
+  const brainId = await importedBrain('notes');
+  await rm(join(brainsRoot, brainId, 'local.json'), { force: true });
+  faults.metadata = 1;
+  await expect(
+    recordImportedBrain({
+      projectsRoot: brainsRoot,
+      projectId: brainId,
+      contentRoot: join('/work', 'notes'),
+    }),
+  ).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(faults.metadata).toBe(0);
+  expect(aliasClaimOwner(brainsRoot, 'notes')).toBe(brainId);
 });
 
 test('a lock record that cannot be removed after taking the lock does not stop the change or keep the lock', async () => {

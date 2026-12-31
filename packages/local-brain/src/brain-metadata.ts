@@ -89,15 +89,16 @@ async function writeImportedMetadata(
   const path = importedMetadataPath(brainsRoot, metadata.projectId);
   const temporary = join(dirname(path), `.local-${randomUUID()}.tmp`);
   const stored = writeStoredBrainKeys(metadata, IMPORTED_METADATA_BRAIN_KEYS);
-  await tracedWriteFile(temporary, `${JSON.stringify(stored)}\n`, {
-    flag: 'wx',
-    mode: 0o600,
-    flush: true,
-  });
   try {
+    await tracedWriteFile(temporary, `${JSON.stringify(stored)}\n`, {
+      flag: 'wx',
+      mode: 0o600,
+      flush: true,
+    });
     await tracedRename(temporary, path);
-  } finally {
-    await tracedRm(temporary, { force: true });
+  } catch (error) {
+    await removeQuietly(temporary, 'temporary local brain metadata');
+    throw error;
   }
 }
 
@@ -179,23 +180,32 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
+function temporaryClaimPath(path: string): string {
+  return join(dirname(path), `.claim-${randomUUID()}.tmp`);
+}
+
 async function writeNewClaim(path: string, brainId: string): Promise<boolean> {
+  const temporary = temporaryClaimPath(path);
   try {
-    await tracedWriteFile(path, `${brainId}\n`, { flag: 'wx', mode: 0o600, flush: true });
+    await tracedWriteFile(temporary, `${brainId}\n`, { flag: 'wx', mode: 0o600, flush: true });
+    await tracedLink(temporary, path);
     return true;
   } catch (error) {
     if (errorCode(error) !== 'EEXIST') throw error;
     return false;
+  } finally {
+    await removeQuietly(temporary, 'temporary alias claim');
   }
 }
 
 async function replaceClaim(path: string, brainId: string): Promise<void> {
-  const temporary = join(dirname(path), `.claim-${randomUUID()}.tmp`);
-  await tracedWriteFile(temporary, `${brainId}\n`, { flag: 'wx', mode: 0o600, flush: true });
+  const temporary = temporaryClaimPath(path);
   try {
+    await tracedWriteFile(temporary, `${brainId}\n`, { flag: 'wx', mode: 0o600, flush: true });
     await tracedRename(temporary, path);
-  } finally {
-    await tracedRm(temporary, { force: true });
+  } catch (error) {
+    await removeQuietly(temporary, 'temporary alias claim');
+    throw error;
   }
 }
 
@@ -230,6 +240,8 @@ type ClaimResult =
   | { readonly kind: 'created'; readonly file: string }
   | { readonly kind: 'replaced'; readonly file: string; readonly previousOwner: string };
 
+type GrantedClaim = Exclude<ClaimResult, { readonly kind: 'refused' }>;
+
 async function tryClaim(brainsRoot: string, alias: string, brainId: string): Promise<ClaimResult> {
   const held = claimHolding(brainsRoot, alias);
   if (held?.owner === brainId) {
@@ -257,16 +269,26 @@ async function tryClaim(brainsRoot: string, alias: string, brainId: string): Pro
   return { kind: 'replaced', file: held.file, previousOwner: held.owner };
 }
 
-async function undoClaim(brainsRoot: string, claim: ClaimResult): Promise<void> {
-  if (claim.kind !== 'created' && claim.kind !== 'replaced') return;
+async function undoClaim(brainsRoot: string, claim: GrantedClaim): Promise<void> {
+  if (claim.kind === 'held') return;
   const path = claimPath(brainsRoot, claim.file);
+  if (claim.kind === 'replaced') {
+    try {
+      await replaceClaim(path, claim.previousOwner);
+      return;
+    } catch (error) {
+      log.warn(
+        { claimPath: path, code: errorCode(error) },
+        `Could not return the local alias claim at ${path} to its previous owner; releasing it instead`,
+      );
+    }
+  }
   try {
-    if (claim.kind === 'created') await tracedRm(path, { force: true });
-    else await replaceClaim(path, claim.previousOwner);
+    await tracedRm(path, { force: true });
   } catch (error) {
     log.error(
       { claimPath: path, code: errorCode(error) },
-      `Could not return the local alias claim at ${path} after its alias change failed`,
+      `Could not release the local alias claim at ${path} after its alias change failed`,
     );
   }
 }
@@ -511,17 +533,21 @@ function aliasDisambiguators(brainId: string): readonly [string, string, string]
   return [compact.slice(0, 8), compact.slice(0, 16), compact];
 }
 
-async function claimFreeAlias(brainsRoot: string, brainId: string, base: string): Promise<string> {
+async function claimFreeAlias(
+  brainsRoot: string,
+  brainId: string,
+  base: string,
+): Promise<{ readonly alias: string; readonly claim: GrantedClaim }> {
   const [short, longer, whole] = aliasDisambiguators(brainId);
   const candidates = [base, `${base}-${short}`, `${base}-${longer}`];
-  for (const candidate of candidates)
-    if (
-      isLocalAlias(candidate) &&
-      (await tryClaim(brainsRoot, candidate, brainId)).kind !== 'refused'
-    )
-      return candidate;
+  for (const candidate of candidates) {
+    if (!isLocalAlias(candidate)) continue;
+    const claim = await tryClaim(brainsRoot, candidate, brainId);
+    if (claim.kind !== 'refused') return { alias: candidate, claim };
+  }
   const fallback = `${base}-${whole}`;
-  if ((await tryClaim(brainsRoot, fallback, brainId)).kind !== 'refused') return fallback;
+  const claim = await tryClaim(brainsRoot, fallback, brainId);
+  if (claim.kind !== 'refused') return { alias: fallback, claim };
   throw new Error(`No free local project name could be claimed for ${base}.`);
 }
 
@@ -541,14 +567,24 @@ export function recordImportedBrain(
     if (!lstatSync(directory).isDirectory())
       throw new Error('The brain store entry is not a directory.');
     const existing = readImportedMetadata(brainsRoot, brainId);
-    const alias =
+    const existingClaim =
+      existing?.alias !== undefined
+        ? await tryClaim(brainsRoot, existing.alias, brainId)
+        : undefined;
+    const { alias, claim } =
       existing?.alias !== undefined &&
-      (await tryClaim(brainsRoot, existing.alias, brainId)).kind !== 'refused'
-        ? existing.alias
+      existingClaim !== undefined &&
+      existingClaim.kind !== 'refused'
+        ? { alias: existing.alias, claim: existingClaim }
         : await claimFreeAlias(brainsRoot, brainId, aliasBase(options.contentRoot));
     const next: ImportedBrainMetadata = { version: 1, projectId: brainId, alias };
     if (existing !== undefined && existing.alias === next.alias) return existing;
-    await writeImportedMetadata(brainsRoot, next);
+    try {
+      await writeImportedMetadata(brainsRoot, next);
+    } catch (error) {
+      await undoClaim(brainsRoot, claim);
+      throw error;
+    }
     return next;
   });
 }
