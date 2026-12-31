@@ -481,6 +481,35 @@ describe('a block both sides changed keeps both versions, ours first', () => {
 describe('edits to different lines of one block', () => {
   const rows = '| Item | Count |\n| --- | --- |\n| Pears | 1 |\n| Plums | 2 |';
 
+  test('distinguishes an insertion from a split that matches the edit here', () => {
+    const base = '- Wash and dry\n- Pack\n';
+    const ours = '- Wash\n- Pack\n';
+    const insert = '- Wash and dry\n- Dry\n- Pack\n';
+    const split = '- Wash\n- Dry\n- Pack\n';
+
+    expect(reconcile({ documentPath, base, ours, theirs: insert })).toMatchObject({
+      kind: 'merged',
+      newContent: '- Wash\n- Dry\n- Pack\n',
+    });
+    expect(reconcile({ documentPath, base, ours, theirs: split })).toMatchObject({
+      kind: 'both-kept',
+      newContent: `${ours}\n${split}`,
+    });
+  });
+
+  test.each(['', '\n'])(
+    'a page that ends without a line break here or outside keeps both versions while an item is being typed (%j)',
+    (end) => {
+      const base = '- Plan\n- Send';
+      const ours = `- Plan it\n- Send${end}`;
+      const theirs = `- Plan\n- Book\n- Send${end === '' ? '\n' : ''}`;
+
+      expect(reconcile({ documentPath, base: base + end, ours, theirs })).toMatchObject({
+        kind: 'both-kept',
+      });
+    },
+  );
+
   test.each([
     {
       name: 'the first and last line of a nested quote',
@@ -495,6 +524,41 @@ describe('edits to different lines of one block', () => {
       ours: `Stock.\n\n${rows.replace('| 1 |', '| 10 |')}\n\nEnd.\n`,
       theirs: `Stock.\n\n${rows.replace('| 2 |', '| 20 |')}\n\nEnd.\n`,
       merged: `Stock.\n\n${rows.replace('| 1 |', '| 10 |').replace('| 2 |', '| 20 |')}\n\nEnd.\n`,
+    },
+    {
+      name: 'a line was added outside right after one changed here',
+      base: 'Top.\n\n- Wash\n- Peel\n- Bake\n',
+      ours: 'Top.\n\n- Wash\n- Peel thinly\n- Bake\n',
+      theirs: 'Top.\n\n- Wash\n- Peel\n- Core\n- Bake\n',
+      merged: 'Top.\n\n- Wash\n- Peel thinly\n- Core\n- Bake\n',
+    },
+    {
+      name: 'lines were added outside right below one changed here and further down',
+      base: '- Wash\n- Peel\n- Bake\n',
+      ours: '- Wash\n- Peel thinly\n- Bake\n',
+      theirs: '- Wash\n- Peel\n- Core\n- Slice\n- Bake\n- Serve\n',
+      merged: '- Wash\n- Peel thinly\n- Core\n- Slice\n- Bake\n- Serve\n',
+    },
+    {
+      name: 'a row was added outside right below one changed here',
+      base: `${rows}\n`,
+      ours: `${rows.replace('| 1 |', '| 10 |')}\n`,
+      theirs: `${rows.replace('| 1 |', '| 1 |\n| Figs | 3 |')}\n`,
+      merged: `${rows.replace('| 1 |', '| 10 |\n| Figs | 3 |')}\n`,
+    },
+    {
+      name: 'a step was added outside at the end of a numbered list that is being changed there',
+      base: '1. Plan\n2. Print\n',
+      ours: '1. Plan\n2. Print two\n',
+      theirs: '1. Plan\n2. Print\n3. File\n',
+      merged: '1. Plan\n2. Print two\n3. File\n',
+    },
+    {
+      name: 'an item was added outside right below an empty one filled in here',
+      base: '- Wash\n-\n- Bake\n',
+      ours: '- Wash\n- Peel\n- Bake\n',
+      theirs: '- Wash\n-\n- Core\n- Bake\n',
+      merged: '- Wash\n- Peel\n- Core\n- Bake\n',
     },
     {
       name: 'a row edited here and a later row removed outside',
@@ -637,6 +701,72 @@ describe('edits to different lines of one block', () => {
       theirs: '- Veg\n  - Kale\n  - Leek\n  - Peas\n- Fruit',
     },
     {
+      name: 'an item was indented here and got a child outside',
+      base: '- Tasks\n  - Sort\n- Tasks\n- Done',
+      ours: '- Tasks\n  - Sort\n  - Tasks\n- Done',
+      theirs: '- Tasks\n  - Sort\n- Tasks\n  - Next\n- Done',
+    },
+    {
+      name: 'an item was indented here and children were added outside in two places',
+      base: '- Tasks\n  - Sort\n- Tasks\n  - Pack\n- Done',
+      ours: '- Tasks\n  - Sort\n  - Tasks\n  - Pack\n- Done',
+      theirs: '- Tasks\n  - First\n  - Sort\n- Tasks\n  - Pack\n  - Next\n- Done',
+    },
+    {
+      name: 'a step was removed, one added and the others changed here, and one was added outside',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Peel thinly\n- Bake slowly\n- Serve',
+      theirs: '- Wash\n- Core\n- Peel\n- Bake',
+    },
+    {
+      name: 'the list was numbered anew here and got a first item outside',
+      base: '3. Pack\n4. Ship',
+      ours: '5. Pack\n6. Ship',
+      theirs: '2. Label\n3. Pack\n4. Ship',
+    },
+    {
+      name: 'a step was added here below one that lost its last saved words outside',
+      base: '- Wash\n- Peel thinly\n- Bake',
+      ours: '- Wash\n- Peel thinly\n- Core\n- Bake',
+      theirs: '- Wash twice\n- Peel\n- Bake',
+    },
+    {
+      name: 'steps were edited here on both sides of one that stands twice, and one was added outside',
+      base: '- Add water\n- Stir\n- Add sugar\n- Stir\n- Bake',
+      ours: '- Add brown sugar\n- Stir\n- Bake slowly\n- Cool\n- Serve',
+      theirs: '- Add water\n- Stir\n- Measure sugar\n- Add sugar\n- Stir\n- Bake',
+    },
+    {
+      name: 'a task was checked off here and renamed outside, with a copy of the list below',
+      base: '- [ ] Inspect\n- [ ] Send',
+      ours: '- [x] Inspect\n- [ ] Send',
+      theirs: '- [ ] Inspect truck A\n- [ ] Send\n- [ ] Inspect\n- [ ] Send',
+    },
+    {
+      name: 'two steps changed places here and one was added outside below them',
+      base: '- Wash\n- Peel\n- Bake',
+      ours: '- Wash\n- Bake\n- Peel',
+      theirs: '- Wash\n- Peel\n- Bake\n- Serve',
+    },
+    {
+      name: 'a task was checked off here and renamed outside, with the old one under a new heading',
+      base: '- [ ] Inspect',
+      ours: '- [x] Inspect',
+      theirs: '- [ ] Inspect truck A\n## Tuesday\n- [ ] Inspect',
+    },
+    {
+      name: 'a line was added outside to a paragraph right below one typed on here',
+      base: 'Wash.\nPeel.',
+      ours: 'Wash.\nPeel thinly.',
+      theirs: 'Wash.\nPeel.\nBake.',
+    },
+    {
+      name: 'a line was added outside to a code block right below one typed on here',
+      base: '```yaml\n- wash\n- peel\n```',
+      ours: '```yaml\n- wash\n- peel thinly\n```',
+      theirs: '```yaml\n- wash\n- peel\n- bake\n```',
+    },
+    {
       name: 'the columns were swapped here and a row was added outside',
       base: rows,
       ours: '| Count | Item |\n| --- | --- |\n| 1 | Pears |\n| 2 | Plums |',
@@ -649,10 +779,22 @@ describe('edits to different lines of one block', () => {
       theirs: rows.replace('\n| Plums | 2 |', ''),
     },
     {
-      name: 'a line was added outside right after one changed here',
-      base: '- Wash\n- Peel\n- Bake',
-      ours: '- Wash\n- Peel thinly\n- Bake',
-      theirs: '- Wash\n- Peel\n- Core\n- Bake',
+      name: 'an item was added outside between one changed here and its details',
+      base: '- Plan\n- Book room\n  - Check price\n- Finish',
+      ours: '- Plan\n- Book room for two\n  - Check price\n- Finish',
+      theirs: '- Plan\n- Book room\n- Order lunch\n  - Check price\n- Finish',
+    },
+    {
+      name: 'an item was added outside between one changed here and the rest of its text',
+      base: '- Plan\n- Book room\n  with a view\n- Finish',
+      ours: '- Plan\n- Book rooms\n  with a view\n- Finish',
+      theirs: '- Plan\n- Book room\n- Order lunch\n  with a view\n- Finish',
+    },
+    {
+      name: 'a step was added outside below one changed here with the number of the next one',
+      base: '1. Plan\n2. Print\n3. Finish',
+      ours: '1. Plan\n2. Print two\n3. Finish',
+      theirs: '1. Plan\n2. Print\n3. Copy\n3. Finish',
     },
     {
       name: 'a line was added outside right before one changed here',
@@ -730,6 +872,14 @@ describe('edits to different lines of one block', () => {
   });
 
   test.each([
+    {
+      name: 'a step was added outside below a changed one, and their parent above a blank line changed here',
+      base: '- Upgrade staging\n\n  - Install update\n',
+      ours: '- Upgrade production\n\n  - Install update v2\n',
+      theirs: '- Upgrade staging\n\n  - Install update\n  - Seed orders\n',
+      expected:
+        '- Upgrade production\n\n  - Install update v2\n\n  - Install update\n  - Seed orders\n',
+    },
     {
       name: 'the block was deleted here and the next one changed',
       base: '- Apples\n\n- Bread\n',
@@ -988,6 +1138,10 @@ describe('edits to different lines of one block', () => {
         if (outcome.kind === 'merged') {
           if (ourAdded.length > 0 && theirAdded.length > 0) joined++;
           expect([...result].sort()).toEqual([...new Set(owed)].sort());
+          for (const side of [ourLines, theirLines])
+            expect(result.filter((line) => side.includes(line))).toEqual(
+              side.filter((line) => result.includes(line)),
+            );
           expect(rootTypes(newContent)).toEqual(rootTypes(base));
           if (generated.type === 'list') {
             const sides = [...linesUnderParents(ours), ...linesUnderParents(theirs)];

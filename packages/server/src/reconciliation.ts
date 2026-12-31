@@ -360,18 +360,70 @@ function keepsLineCounts(
   });
 }
 
+const ITEM_OR_ROW = /^[\s>]*(?:(?:[-+*]|\d+[.)])(?:\s|$)|\|)/;
+const CODE_FENCE = /^[\s>]*(?:```|~~~)/;
+
+function itemStart(line: string): string | undefined {
+  return ITEM_OR_ROW.exec(line)?.[0].trimEnd();
+}
+
+function itemLevel(line: string): string | undefined {
+  return itemStart(line)?.replace(/\d+/, '1');
+}
+
+function takesOver(next: string | undefined, added: string): boolean {
+  if (next === undefined) return false;
+  const [depth, addedDepth] = [next, added].map((line) => itemStart(line)?.search(/[^\s>]/) ?? -1);
+  return depth < 0 || depth > addedDepth;
+}
+
+function isCountedUp(level: string, lines: readonly string[]): boolean {
+  return lines
+    .filter((line) => itemLevel(line) === level)
+    .map((line) => Number.parseInt(line, 10))
+    .every((ordinal, i, ordinals) => ordinal === ordinals[0] + i);
+}
+
+function joinItemsAddedBelow(
+  base: readonly string[],
+  ours: readonly string[],
+  theirs: readonly string[],
+): string[] | null {
+  const isBelowAnotherBlock = /^\s/.test(base[0]);
+  const isCode = base.some((line) => CODE_FENCE.test(line));
+  if (ours.length !== base.length || isBelowAnotherBlock || isCode) return null;
+  const known = new Set(base);
+  const changed = base.flatMap((line, i) => (line === ours[i] ? [] : [i]));
+  const [level, ...otherLevels] = new Set(changed.map((i) => itemLevel(base[i])));
+  const isInPlace = (i: number) => !known.has(ours[i]) && itemStart(ours[i]) === itemStart(base[i]);
+  if (level === undefined || otherLevels.length > 0 || !changed.every(isInPlace)) return null;
+  const end = changed[changed.length - 1] + 1;
+  let next = 0;
+  for (const line of theirs) {
+    if (line === base[next]) next++;
+    else if (next < end || known.has(line) || itemLevel(line) !== level) return null;
+    else if (takesOver(base[next], line)) return null;
+  }
+  const isNumbered = /\d/.test(level);
+  if (isNumbered && ![base, theirs].every((lines) => isCountedUp(level, lines))) return null;
+  return next === base.length ? [...ours.slice(0, end), ...theirs.slice(end)] : null;
+}
+
 function joinBlockEdits(
   base: string,
   ours: string,
   theirs: string,
   outputLineEnding: LineEnding | null,
+  isAtOpenPageEnd: boolean,
 ): string | null {
   const lineEnding = outputLineEnding ?? sharedLineEnding([base, ours, theirs]);
   if (lineEnding === null) return null;
   const [baseLines, ourLines, theirLines] = [base, ours, theirs].map((text) =>
     blockIdentity(text).split('\n'),
   );
-  const lines = joinLines(baseLines, ourLines, theirLines);
+  const lines =
+    joinLines(baseLines, ourLines, theirLines) ??
+    (isAtOpenPageEnd ? null : joinItemsAddedBelow(baseLines, ourLines, theirLines));
   if (!lines || !keepsLineCounts(lines, ourLines, theirLines)) return null;
   const joined = lines.join('\n');
   return keepsLineConstructs(joined, blockIdentity(ours), blockIdentity(theirs))
@@ -436,6 +488,8 @@ function mergeBlocks(
           ours.blocks[ourOp.editIndex].text,
           theirs.blocks[theirOp.editIndex].text,
           outputLineEnding,
+          ourOp.editIndex === ours.blocks.length - 1 &&
+            [ours.trailing, theirs.trailing].includes(''),
         );
         if (text !== null) {
           anchored(text);
