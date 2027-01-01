@@ -1,6 +1,8 @@
 import { commands, type Editor, Extension } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Fragment, type Node, type ResolvedPos, Slice } from '@tiptap/pm/model';
 import {
+  NodeSelection,
   Plugin,
   Selection,
   SelectionRange,
@@ -280,6 +282,12 @@ function showSelection({ view }: Editor): void {
   view.dispatch(view.state.tr.scrollIntoView());
 }
 
+function showSelectedBlock({ view }: Editor): void {
+  const block = view.nodeDOM(view.state.selection.from);
+  if (!(block instanceof Element) || block.checkVisibility()) return;
+  revealEditorTarget(block, view.dom);
+}
+
 export const TabSelectionExtension = Extension.create<object, TabSelectionStorage>({
   name: 'tabSelection',
 
@@ -290,8 +298,10 @@ export const TabSelectionExtension = Extension.create<object, TabSelectionStorag
   },
 
   onTransaction({ editor, transaction }) {
-    if (editor.state.selection instanceof TextSelection && isOwnUndoRedo(transaction))
-      showSelection(editor);
+    if (!isOwnUndoRedo(transaction)) return;
+    const { selection } = editor.state;
+    if (selection instanceof TextSelection || selection instanceof GapCursor) showSelection(editor);
+    if (selection instanceof NodeSelection) showSelectedBlock(editor);
   },
 
   addCommands() {

@@ -3,8 +3,9 @@ import { act } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import { type ReactNode, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { XmlElement, XmlText } from 'yjs';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { pushRoute } from '@/lib/app-route';
 import { initializeBrainScope } from '@/lib/brain-scope';
@@ -14,8 +15,10 @@ import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.tes
 import { openPropertyPage } from '../extensions/property-page.test-helper';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
+import { applyRemoteChange } from '../pattern-d-provider.test-helper';
 import { replayIntoProseMirror } from '../rename-focus-held-input';
 import { revealEditorTarget } from '../reveal-editor-target';
+import { ySyncPositions } from '../ysync-positions';
 
 vi.mock('@/lib/brain-listing', () => ({
   listBrainEntries: async () => ({ entries: [], truncated: false }),
@@ -292,19 +295,577 @@ test("a page opens on the first tab, a tab this person adds is the one shown, an
   await expectSelected('First');
 });
 
-test('a jump into the tab shown in place of a deleted one stays there when another tab is added', async () => {
-  const markdown = (...labels: string[]) =>
-    `<Tabs>\n${labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
-  const { editor, anotherWriterSaves } = openMarkdownPage(markdown('First', 'Second', 'Third'));
-  await tab('Third').click();
-  anotherWriterSaves(markdown('First', 'Second'));
-  await expect.element(tab('Third')).not.toBeInTheDocument();
+type NamedTab = readonly [name: string, text: string];
+const groupOf = (tabs: readonly NamedTab[]) =>
+  `<Tabs>\n${tabs.map(([name, text]) => `<Tab label="${name}">\n\n${text}\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
+const MINE = 'I need some paint.';
+const INTRO: NamedTab = ['First', 'What to bring.'];
+const OPEN: NamedTab = ['Second', MINE];
+const LAST: NamedTab = ['Third', 'Notes go here.'];
+const NEW: NamedTab = ['New', 'Make a plan.'];
+
+test.each<{ what: string; before?: NamedTab[]; becomes: NamedTab[] }>([
+  { what: 'adds a tab in front', becomes: [NEW, INTRO, OPEN, LAST] },
+  { what: 'adds one on each side of it', becomes: [INTRO, NEW, OPEN, ['More', 'Check it.'], LAST] },
+  { what: 'removes the one in front', becomes: [OPEN, LAST] },
+  { what: 'removes the one behind', becomes: [INTRO, OPEN] },
+  { what: 'removes the one in front and adds one at the end', becomes: [OPEN, LAST, NEW] },
+  { what: 'puts it first', becomes: [OPEN, INTRO, LAST] },
+  {
+    what: 'adds a step in front and numbers the others anew',
+    before: [
+      ['Step 1', 'What to bring.'],
+      ['Step 2', MINE],
+    ],
+    becomes: [
+      ['Step 1', 'Make a plan.'],
+      ['Step 2', 'What to bring.'],
+      ['Step 3', MINE],
+    ],
+  },
+  {
+    what: 'adds a step in front of two that read nearly the same',
+    before: [
+      ['Step 1', 'I need some chairs.'],
+      ['Step 2', MINE],
+    ],
+    becomes: [
+      ['Step 1', 'Make a plan.'],
+      ['Step 2', 'I need some chairs.'],
+      ['Step 3', MINE],
+    ],
+  },
+  {
+    what: 'puts it before the other step, adds to it and leaves the numbers where they are',
+    before: [
+      ['Step 1', 'What to bring.'],
+      ['Step 2', MINE],
+    ],
+    becomes: [
+      ['Step 1', `${MINE} Save the receipts.`],
+      ['Step 2', 'What to bring.'],
+    ],
+  },
+  { what: 'gives its name to another', becomes: [INTRO, ['Paint', MINE], ['Second', LAST[1]]] },
+  {
+    what: 'gives it the name of a tab that reads nearly the same, and that one its name',
+    before: [INTRO, OPEN, ['Third', 'I need some chairs.']],
+    becomes: [INTRO, ['Third', MINE], ['Second', 'I need some chairs.']],
+  },
+  {
+    what: 'goes on in a tab that says the same and adds one behind',
+    before: [INTRO, OPEN, ['Copy', MINE]],
+    becomes: [INTRO, OPEN, ['Copy', `${MINE} Ask Ana.`], NEW],
+  },
+  {
+    what: 'takes it as the model for a new one and adds a line above',
+    becomes: [INTRO, ['Second', `This is new.\n\n${MINE}`], ['Copy', MINE], LAST],
+  },
+  {
+    what: 'keeps a copy of it in a new one and then corrects it',
+    becomes: [['Copy', MINE], INTRO, ['Second', 'I need some paint for two walls.'], LAST],
+  },
+  {
+    what: 'adds one right behind it, with two copies of it at the end',
+    before: [INTRO, OPEN, ['Copy', MINE], ['Copy', MINE]],
+    becomes: [INTRO, OPEN, NEW, ['Copy', MINE], ['Copy', MINE]],
+  },
+  {
+    what: 'removes a Tab in front and adds a Tab behind',
+    before: [
+      ['Tab', 'What to bring.'],
+      ['Tab', MINE],
+    ],
+    becomes: [
+      ['Tab', MINE],
+      ['Tab', 'Make a plan.'],
+    ],
+  },
+])(
+  'one goes on writing in the tab one has open when somebody else $what',
+  async ({ before = [INTRO, OPEN, LAST], becomes }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf(before));
+    await page.getByRole('tab').nth(1).click();
+    editor.commands.setTextSelection(textPosition(editor, MINE) + 'I need some'.length);
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf(becomes));
+    const names = () =>
+      page
+        .getByRole('tab')
+        .elements()
+        .map((pill) => pill.textContent);
+    await expect.poll(names).toEqual(becomes.map(([name]) => name));
+    await nextFrame();
+    await userEvent.keyboard(' blue');
+
+    await expect.element(page.getByText(/I need some blue/)).toBeVisible();
+    const flat = (markdown: string) => markdown.replaceAll(/\s+/g, ' ');
+    const place = becomes.findIndex(([name, text]) => text.includes('paint') && name !== 'Copy');
+    const written = becomes.map<NamedTab>(([name, text], index) => [
+      name,
+      index === place ? text.replace('some', 'some blue') : text,
+    ]);
+    expect(flat(saved())).toBe(flat(groupOf(written)));
+  },
+);
+
+test('one goes on writing in a group that somebody else has put into a tab when they remove the tabs on both sides', {
+  repeats: 3,
+}, async () => {
+  const pageWith = (inside: string) =>
+    `${groupOf([
+      ['Outside', 'Above.'],
+      ['Inside', inside],
+    ])}\nBelow.\n`;
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(pageWith('Soon.'));
+  await tab('Inside').click();
+  anotherWriterSaves(pageWith(groupOf([INTRO, OPEN, LAST])));
+  await tab('Second').click();
+  editor.commands.setTextSelection(textPosition(editor, MINE) + MINE.length);
+  editor.view.focus();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard(' Blue');
+
+  const without = (page: string, name: string) =>
+    page.replace(new RegExp(`<Tab label="${name}">.*?</Tab>\\s*`, 's'), '');
+  anotherWriterSaves(without(without(saved(), 'First'), 'Third'));
+  await expect.element(tab('First')).not.toBeInTheDocument();
+  await nextFrame();
+  await userEvent.keyboard(' or red.');
+
+  const flat = (markdown: string) => markdown.replaceAll(/\s+/g, ' ');
+  expect(flat(saved())).toBe(flat(pageWith(groupOf([['Second', `${MINE} Blue or red.`]]))));
+});
+
+const HELP = 'Select Plan to see what it costs.';
+
+const TITLE: NamedTab = ['Title', 'Plan'];
+const CORRECTED: NamedTab = ['Title', 'Plans'];
+
+test.each<{ what: string; before?: NamedTab[]; becomes: NamedTab[] }>([
+  { what: 'corrects its only word', becomes: [CORRECTED, ['Help', HELP]] },
+  {
+    what: 'corrects its only word and the tab that names it',
+    becomes: [CORRECTED, ['Help', `${HELP} Cancel any time.`]],
+  },
+  {
+    what: 'corrects its only word and adds a tab that has it too',
+    becomes: [CORRECTED, ['Help', HELP], ['Notes', 'Plan details']],
+  },
+  {
+    what: 'corrects its only word and writes it into another Tab',
+    before: [
+      ['Tab', 'Plan'],
+      ['Tab', 'Costs'],
+    ],
+    becomes: [
+      ['Tab', 'Plans'],
+      ['Tab', 'Plan details'],
+    ],
+  },
+])(
+  'one types over marked letters of the open tab when somebody else $what',
+  async ({ before = [TITLE, ['Help', HELP]], becomes }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf(before));
+    await page.getByRole('tab').first().click();
+    const from = textPosition(editor, 'Plan');
+    editor.commands.setTextSelection({ from, to: from + 'Pl'.length });
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf(becomes));
+    await expect.poll(saved).toContain('Plans');
+    await nextFrame();
+    await userEvent.keyboard('Sp');
+
+    await expect.element(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+    const flat = (markdown: string) => markdown.replaceAll(/\s+/g, ' ');
+    expect(flat(saved())).toBe(flat(groupOf(becomes).replace('Plans', 'Spans')));
+  },
+);
+
+test('one goes on writing in the open tab when an agent writes its only word anew and adds a tab that has the old one', async () => {
+  const help: NamedTab = ['Help', 'Call us any time.'];
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+    groupOf([['Title', 'Installation'], help]),
+  );
+  await tab('Title').click();
+  editor.commands.setTextSelection(textPosition(editor, 'Installation'));
+  editor.view.focus();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  anotherWriterSaves(groupOf([['Title', 'Setup'], help, ['Notes', 'Installation details']]));
+  await expect.element(tab('Notes')).toBeVisible();
+  await nextFrame();
+  await userEvent.keyboard('Quick ');
+
+  await expectSelected('Title');
+  expect(saved()).toContain('Quick Setup');
+});
+
+test.each([
+  {
+    where: 'behind',
+    marks: 'some paint.',
+    key: '{Delete}',
+    text: `${MINE} Save the receipts.`,
+    becomes: 'I need Save the receipts.',
+  },
+  {
+    where: 'behind',
+    marks: '',
+    key: ' Blue.',
+    text: `${MINE} Save the receipts.`,
+    becomes: 'I need some paint. Blue. Save the receipts.',
+  },
+  {
+    where: 'in front of',
+    marks: 'some',
+    key: 'blue',
+    text: `I need soap. ${MINE}`,
+    becomes: 'I need soap. I need blue paint.',
+  },
+  {
+    where: 'in a line above',
+    marks: MINE,
+    key: 'Rest.',
+    text: `I need some chairs.\n\n${MINE}`,
+    becomes: 'I need some chairs. Rest.',
+  },
+])(
+  'what an agent adds $where "$marks|" together with a tab in front stays when one presses $key',
+  async ({ marks, key, text, becomes }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf([INTRO, OPEN, LAST]));
+    await tab('Second').click();
+    const to = textPosition(editor, MINE) + MINE.lastIndexOf(marks) + marks.length;
+    editor.commands.setTextSelection({ from: to - marks.length, to });
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf([NEW, INTRO, ['Second', text], LAST]));
+    await expect.element(tab('New')).toBeVisible();
+    await nextFrame();
+    await userEvent.keyboard(key);
+
+    await expectSelected('Second');
+    expect(saved().replaceAll(/\s+/g, ' ')).toContain(becomes);
+  },
+);
+
+test('two words one has marked are the only ones replaced when a colleague puts one of them on each side and removes the tab in front', async () => {
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+    groupOf([INTRO, ['Second', 'Buy some red paint today.']]),
+  );
+  await tab('Second').click();
+  const from = textPosition(editor, 'red paint');
+  editor.commands.setTextSelection({ from, to: from + 'red paint'.length });
+  editor.view.focus();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  const more = 'Buy some red tape, some red paint and some blue paint today.';
+  anotherWriterSaves(groupOf([['Second', more]]));
+  await expect.element(tab('First')).not.toBeInTheDocument();
+  await nextFrame();
+  await userEvent.keyboard('glue');
+
+  expect(saved()).toContain(more.replace('red paint', 'glue'));
+});
+
+const ALL_WEEK = 'Open Monday through Friday from nine until five.';
+
+test.each<{ what: string; before?: NamedTab[]; becomes: NamedTab[]; written: string }>([
+  {
+    what: 'gives its text to another tab and writes it anew',
+    becomes: [
+      ['Paris', ALL_WEEK],
+      ['London', 'Open weekends only.'],
+    ],
+    written: 'Closed weekends only.',
+  },
+  {
+    what: 'gives its text and more to another tab, and the text of that one to it',
+    becomes: [
+      ['Paris', `${ALL_WEEK} Ring twice.`],
+      ['London', 'By appointment.'],
+    ],
+    written: 'ClosedBy appointment.',
+  },
+  {
+    what: 'gives its text and more to another tab, writes it anew and adds one behind it',
+    becomes: [
+      ['Paris', `${ALL_WEEK} Ring twice.`],
+      ['London', 'Open weekends only.'],
+      ['Rome', 'Ask us.'],
+    ],
+    written: 'Closed weekends only.',
+  },
+  {
+    what: 'exchanges the texts of both and removes the tab in front',
+    before: [INTRO, ['Paris', 'By appointment.'], ['London', ALL_WEEK]],
+    becomes: [
+      ['Paris', ALL_WEEK],
+      ['London', 'By appointment.'],
+    ],
+    written: 'ClosedBy appointment.',
+  },
+  {
+    what: 'renames one that reads the same and removes the tab in front',
+    before: [INTRO, ['Paris', ALL_WEEK], ['London', ALL_WEEK]],
+    becomes: [
+      ['Rome', ALL_WEEK],
+      ['London', ALL_WEEK],
+    ],
+    written: ALL_WEEK.replace('Open', 'Closed'),
+  },
+])(
+  'one goes on in the tab whose name one has chosen when an agent $what',
+  async ({
+    before = [
+      ['Paris', 'By appointment.'],
+      ['London', ALL_WEEK],
+    ],
+    becomes,
+    written,
+  }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf(before));
+    await tab('London').click();
+    let from = 0;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === ALL_WEEK) from = pos;
+    });
+    editor.commands.setTextSelection({ from, to: from + 'Open'.length });
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf(becomes));
+    const flat = (markdown: string) => markdown.replaceAll(/\s+/g, ' ');
+    await expect.poll(() => flat(saved())).toBe(flat(groupOf(becomes)));
+    await nextFrame();
+    await userEvent.keyboard('Closed');
+
+    await expectSelected('London');
+    const now = becomes.map<NamedTab>(([name, text]) => [name, name === 'London' ? written : text]);
+    expect(flat(saved())).toBe(flat(groupOf(now)));
+  },
+);
+
+test.each([
+  {
+    marked: '250',
+    line: 'Pay 250 dollars.',
+    becomes: 'Pay 300 dollars. The bond is 1250 dollars.',
+    keeps: 'is 1250 dollars.',
+  },
+  {
+    marked: 'May',
+    line: 'Ship by May.',
+    becomes: 'Ship by June. Ask Maya first.',
+    keeps: 'Ask Maya first.',
+  },
+  {
+    marked: 'paint.',
+    line: MINE,
+    becomes: 'I need some paints. Save the receipt.',
+    keeps: 'Save the receipt.',
+  },
+  {
+    marked: '50 dollars',
+    line: 'Paris: 50 dollars a day. London: 80 dollars a day.',
+    becomes: 'Paris: 80 dollars a day. London: 50 dollars a day.',
+    keeps: 'London: 50 dollars a day.',
+  },
+  {
+    marked: '50 dollars',
+    line: 'Paris costs 50 dollars a day. London costs 80 dollars a day.',
+    becomes: 'Paris costs 80 dollars a day. London costs 50 dollars a day.',
+    keeps: 'London costs 50 dollars a day.',
+  },
+])(
+  'the word typed over "$marked" leaves "$keeps" as an agent has just written it, also when that adds a tab in front',
+  async ({ marked, line, becomes, keeps }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+      groupOf([INTRO, ['Second', line]]),
+    );
+    await tab('Second').click();
+    const from = textPosition(editor, marked);
+    editor.commands.setTextSelection({ from, to: from + marked.length });
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf([NEW, INTRO, ['Second', becomes]]));
+    await expect.element(tab('New')).toBeVisible();
+    await nextFrame();
+    await userEvent.keyboard('new');
+
+    expect(saved()).toContain(keeps);
+  },
+);
+
+test.each([
+  { what: 'a heading', line: `## ${MINE}` },
+  { what: 'a point', line: `- ${MINE}` },
+])(
+  'a word one has marked in the open tab stays marked, and no other, when an agent adds a tab in front and makes its line $what',
+  async ({ line }) => {
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf([INTRO, OPEN]));
+    await tab('Second').click();
+    const from = textPosition(editor, MINE) + 'I need '.length;
+    editor.commands.setTextSelection({ from, to: from + 'some'.length });
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    anotherWriterSaves(groupOf([NEW, INTRO, ['Second', line]]));
+    await expect.element(tab('New')).toBeVisible();
+    await nextFrame();
+    await userEvent.keyboard('blue');
+
+    expect(saved()).toContain(line.replace('some', 'blue'));
+  },
+);
+
+test("a marked price is let go when a colleague writes the other city's words around it and removes the tab in front", async () => {
+  const { editor } = openMarkdownPage(
+    groupOf([INTRO, ['Second', 'Paris: 50 dollars. London: 80 dollars.']]),
+  );
+  await tab('Second').click();
+  const from = textPosition(editor, '50 dollars');
+  editor.commands.setTextSelection({ from, to: from + '50 dollars'.length });
+  editor.view.focus();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  const sync = ySyncPositions(editor.state);
+  assert(sync);
+  applyRemoteChange(sync.doc, (remote) => {
+    const page = remote.getXmlFragment('default');
+    const text = [...page.createTreeWalker((node) => node instanceof XmlText)].at(-1);
+    const tabs = page.get(0);
+    assert(text instanceof XmlText && tabs instanceof XmlElement);
+    text.delete('Paris: 50 dollars.'.length, ' London: 80 dollars.'.length);
+    text.insert('Paris:'.length, ' 80 dollars. London:');
+    tabs.delete(0, 1);
+  });
+  await expect.element(tab('First')).not.toBeInTheDocument();
+  await nextFrame();
+  await userEvent.keyboard('Z');
+
   await expectSelected('Second');
+  expect(editor.state.doc.textContent).toContain('London: 50 dollars.');
+});
 
-  revealEditorTarget(page.getByText('Second text.').element(), editor.view.dom);
-  anotherWriterSaves(markdown('First', 'Second', 'Fourth'));
+test('a letter somebody else types in the open tab leaves the cursor between its letters', async () => {
+  const { editor } = openMarkdownPage(groupOf([INTRO, ['Second', 'aaaa']]));
+  await tab('Second').click();
+  const start = textPosition(editor, 'aaaa');
+  editor.commands.setTextSelection(start + 2);
+  editor.view.focus();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
 
-  await expect.element(tab('Fourth')).toBeVisible();
+  const sync = ySyncPositions(editor.state);
+  assert(sync);
+  applyRemoteChange(sync.doc, (remote) => {
+    const texts = [...remote.getXmlFragment('default').createTreeWalker(() => true)].filter(
+      (node) => node instanceof XmlText,
+    );
+    const text = texts.find((node) => node.toString() === 'aaaa');
+    assert(text);
+    text.insert(0, 'a');
+  });
+  const words = () => editor.state.doc.textContent;
+  await expect.poll(words).toContain('aaaaa');
+  await userEvent.keyboard('X');
+
+  expect(words()).toContain('aaaXaa');
+});
+
+test('the first words in a tab one has just added stay together when an agent adds one in front', async () => {
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(groupOf([INTRO, OPEN]));
+  await page.getByRole('button', { name: 'Add tab' }).click();
+  await expect.element(tab('Tab')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  anotherWriterSaves(
+    saved().replace('<Tab label="First">', `<Tab label="New">\n\nMake a plan.\n\n</Tab>\n\n$&`),
+  );
+  await expect.element(tab('New')).toBeVisible();
+  await nextFrame();
+  await userEvent.keyboard('draft note');
+
+  await expectSelected('Tab');
+  await expect.element(page.getByText('draft note')).toBeVisible();
+  expect(saved()).toMatch(/label="Tab">\s*draft note\s*<\/Tab>/);
+});
+
+function tabsPage(...labels: string[]): string {
+  const tabs = labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`);
+  return `<Tabs>\n${tabs.join('\n\n')}\n</Tabs>\n`;
+}
+
+test.each([
+  { when: 'at once', jumps: false },
+  { when: 'after a jump into it', jumps: true },
+])(
+  'the tab shown in place of a deleted one stays there when another tab is added $when',
+  async ({ jumps }) => {
+    const { editor, anotherWriterSaves } = openMarkdownPage(tabsPage('First', 'Second', 'Third'));
+    await tab('Third').click();
+    anotherWriterSaves(tabsPage('First', 'Second'));
+    await expect.element(tab('Third')).not.toBeInTheDocument();
+    await expectSelected('Second');
+
+    if (jumps) revealEditorTarget(page.getByText('Second text.').element(), editor.view.dom);
+    anotherWriterSaves(tabsPage('First', 'Second', 'Fourth'));
+
+    await expect.element(tab('Fourth')).toBeVisible();
+    await expectSelected('Second');
+  },
+);
+
+test.each([
+  {
+    chosen: 'Second',
+    what: 'adds one in front of it',
+    labels: ['New', 'First', 'Second', 'Third'],
+  },
+  { chosen: 'Third', what: 'removes one in front of it', labels: ['Second', 'Third'] },
+])(
+  'the $chosen tab, chosen by the keys, keeps the focus when somebody else $what',
+  async ({ chosen, labels }) => {
+    const { anotherWriterSaves } = openMarkdownPage(tabsPage('First', 'Second', 'Third'));
+    await tab(chosen).click();
+    tab(chosen).element().focus();
+
+    anotherWriterSaves(tabsPage(...labels));
+
+    await expect.element(page.getByRole('tab').nth(labels.length - 1)).toHaveTextContent('Third');
+    await expect.element(page.getByRole('tab').nth(labels.length)).not.toBeInTheDocument();
+    await expect.element(tab(chosen)).toHaveFocus();
+    await expectSelected(chosen);
+  },
+);
+
+test('the open tab stays when an agent changes its words and the places of the others', async () => {
+  const { saved, anotherWriterSaves } = openMarkdownPage(tabsPage('First', 'Second', 'Third'));
+  await tab('Third').click();
+  await page.getByText('Third text.').click();
+  await userEvent.keyboard('{Home}');
+
+  anotherWriterSaves(tabsPage('Second', 'First', 'Third').replace('Third text.', 'Revised words.'));
+  await expect.poll(saved).toContain('Revised words.');
+
+  await expectSelected('Third');
+});
+
+test('the tab one has written in is open when one comes back to a page on which somebody else added one in front', async () => {
+  const { show, anotherWriterSaves } = openMarkdownPage(tabsPage('First', 'Second'));
+  await tab('Second').click();
+
+  show(false);
+  anotherWriterSaves(tabsPage('New', 'First', 'Second'));
+  show(true);
+
+  await expect.element(tab('New')).toBeVisible();
   await expectSelected('Second');
 });
 
@@ -359,6 +920,67 @@ ${callout}
   await expect
     .element(page.getByRole('button', { name: 'Callout properties', includeHidden: true }).last())
     .toHaveAttribute('aria-expanded', 'true');
+});
+
+test('Undo of deleting one of two tabs that are the same shows that one, and the next words go into it', async () => {
+  const blank = '  <Tab label="Tab">\n\n  </Tab>';
+  const { editor, saved } = openMarkdownPage(
+    `<Tabs>\n<Tab label="First">\n\nFirst text.\n\n</Tab>\n\n${blank}\n\n${blank}\n</Tabs>\n`,
+  );
+  await tab('Tab').first().click();
+  await page.getByRole('tabpanel', { name: 'Tab', exact: true }).hover();
+  await page.getByRole('button', { name: 'Tab properties', exact: true }).click();
+  await expect.element(page.getByRole('dialog', { name: 'Tab Properties' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('{Delete}');
+  await expect.element(tab('Tab').nth(1)).not.toBeInTheDocument();
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.element(tab('Tab').nth(1)).toBeInTheDocument();
+  await userEvent.keyboard('Now');
+  expect(saved().match(/<Tab /g)).toHaveLength(3);
+  expect(saved()).toMatch(/label="Tab">\s*Now\s*<\/Tab>\s*<Tab label="Tab">/);
+  await expect.element(tab('Tab').first()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Undo shows the tab one has deleted, also when somebody else removed another meanwhile, and the next words go into it', async () => {
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+    tabsPage('First', 'Second', 'Third'),
+  );
+  await tab('Third').click();
+  await page.getByText('Third text.').click();
+  const wholeTab = textPosition(editor, 'Third text.') - 2;
+  editor.chain().setNodeSelection(wholeTab).focus().run();
+  await userEvent.keyboard('{Delete}');
+  await expectSelected('Second');
+  anotherWriterSaves(tabsPage('Second'));
+  await expect.element(tab('First')).not.toBeInTheDocument();
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expectSelected('Third');
+  await userEvent.keyboard('Now');
+
+  expect(saved()).toMatch(/label="Third">[^<]*Now/);
+});
+
+test('Undo shows an empty tab one has deleted with its button, and the next words go into it', async () => {
+  const { editor, saved } = openMarkdownPage(groupOf([INTRO, ['Second', ''], ['Third', MINE]]));
+  await tab('Second').click();
+  const panel = page.getByRole('tabpanel', { name: 'Second', exact: true });
+  await panel.click();
+  await panel.hover();
+  await page.getByRole('button', { name: 'Delete Tab', exact: true }).last().click();
+  await expect.element(tab('Second')).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await tab('First').click();
+  await page.getByText(INTRO[1]).click();
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expectSelected('Second');
+  await userEvent.keyboard('Now');
+
+  expect(saved()).toMatch(/label="Second">\s*Now\s*<\/Tab>/);
 });
 
 const TWO_TABS = `Before the tabs.
