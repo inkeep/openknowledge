@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { readdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import {
   FIRST_MESSAGE_UNSEEN,
   firstMessageWaiting,
@@ -41,6 +40,7 @@ const THREADS_SUBDIR = 'threads';
 const META_VERSION = 1;
 const STORED_PATH = 'docName';
 const READ_CHUNK_SIZE = 512;
+const LF = 0x0a;
 
 export function acpThreadsDir(baseDir: string): string {
   return join(baseDir, THREADS_SUBDIR);
@@ -531,7 +531,7 @@ export class ThreadPersistenceStore {
   ): Promise<void> {
     const path = this.eventsPath(threadId);
     if (fromSeq >= toSeqExclusive || !existsSync(path)) return;
-    let seq = 0;
+    let seq = fromSeq;
     let chunk: ThreadEvent[] = [];
     let chunkFrom = fromSeq;
     const flush = (): void => {
@@ -540,15 +540,17 @@ export class ThreadPersistenceStore {
       chunkFrom += chunk.length;
       chunk = [];
     };
-    await this.forEachCompleteLine(path, (line) => {
-      if (seq >= toSeqExclusive) return false;
-      if (seq >= fromSeq) {
+    await this.forEachCompleteLine(
+      path,
+      (line) => {
+        if (seq >= toSeqExclusive) return false;
         chunk.push(parseEventLine(line));
         if (chunk.length >= READ_CHUNK_SIZE) flush();
-      }
-      seq += 1;
-      return true;
-    });
+        seq += 1;
+        return true;
+      },
+      fromSeq,
+    );
     flush();
   }
 
@@ -586,33 +588,27 @@ export class ThreadPersistenceStore {
   private async forEachCompleteLine(
     path: string,
     onLine: (line: string) => boolean,
+    skip = 0,
   ): Promise<void> {
-    const stream = createReadStream(path, { encoding: 'utf8' });
-    let streamError: Error | null = null;
-    stream.on('error', (err) => {
-      streamError = err;
-    });
-    const rl = createInterface({ input: stream, crlfDelay: Number.POSITIVE_INFINITY });
-    let endedWithNewline = false;
-    let pending: string | null = null;
-    let stopped = false;
-    try {
-      for await (const line of rl) {
-        if (pending !== null && !onLine(pending)) {
-          stopped = true;
-          break;
+    let unread = skip;
+    let partial: Buffer[] = [];
+    const chunks: AsyncIterable<Buffer> = createReadStream(path);
+    for await (const bytes of chunks) {
+      let start = 0;
+      for (let end = bytes.indexOf(LF); end !== -1; end = bytes.indexOf(LF, start)) {
+        if (unread > 0) {
+          unread -= 1;
+        } else {
+          const rest = bytes.subarray(start, end);
+          const whole = partial.length === 0 ? rest : Buffer.concat([...partial, rest]);
+          const line = whole.toString('utf8');
+          partial = [];
+          if (!onLine(line)) return;
         }
-        pending = line;
+        start = end + 1;
       }
-      if (!stopped) {
-        endedWithNewline = await fileEndsWithNewline(path);
-        if (pending !== null && endedWithNewline) onLine(pending);
-      }
-    } finally {
-      rl.close();
-      stream.destroy();
+      if (unread === 0) partial.push(bytes.subarray(start));
     }
-    if (streamError !== null) throw streamError;
   }
 }
 
@@ -664,20 +660,6 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
     (resendOfSeq === undefined || isSeq(resendOfSeq)) &&
     (held === undefined || typeof held === 'boolean')
   );
-}
-
-async function fileEndsWithNewline(path: string): Promise<boolean> {
-  const { open } = await import('node:fs/promises');
-  const handle = await open(path, 'r');
-  try {
-    const { size } = await handle.stat();
-    if (size === 0) return false;
-    const buf = Buffer.alloc(1);
-    await handle.read(buf, 0, 1, size - 1);
-    return buf[0] === 0x0a;
-  } finally {
-    await handle.close();
-  }
 }
 
 function readEventLine(line: string): ThreadEvent | null {

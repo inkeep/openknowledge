@@ -809,3 +809,35 @@ test('stored session directories preserve their order while malformed historical
   writeFileSync(store.metaPath(T1), JSON.stringify(meta(T1)));
   expect(await store.scan()).toEqual([meta(T1)]);
 });
+
+test('a partial replay numbers every batch from the resolved sequence after text with U+2028, U+2029 or characters split between reads', async () => {
+  const store = await makeStore();
+  const events: ThreadEvent[] = [
+    ev(0),
+    { kind: 'agent_stderr', line: 'one\u2028two\u2029three', ts: 1 },
+    { kind: 'agent_stderr', line: '€'.repeat(100_000), ts: 2 },
+    ev(3),
+    { kind: 'agent_stderr', line: '€'.repeat(100_000), ts: 4 },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 5 },
+    ...Array.from(
+      { length: 600 },
+      (_, i): ThreadEvent => ({ kind: 'agent_stderr', line: `later ${i}`, ts: 6 + i }),
+    ),
+  ];
+  store.appendEvents(T1, events);
+  await store.whenIdle(T1);
+
+  const { count, userMessageDigests } = await store.resolveEventLog(T1);
+  expect(count).toBe(events.length);
+  expect([...userMessageDigests.keys()]).toEqual([0, 3]);
+  for (const from of [0, 1, 2, 3, 4, 5]) {
+    expect(await readAll(store, T1, from, count)).toEqual(
+      events.slice(from).map((event, i) => ({ seq: from + i, event })),
+    );
+  }
+  const batchStarts: number[] = [];
+  await store.readEvents(T1, 1, count, (seq) => {
+    batchStarts.push(seq);
+  });
+  expect(batchStarts.length).toBeGreaterThan(1);
+});

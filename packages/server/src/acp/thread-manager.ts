@@ -3905,11 +3905,13 @@ export class AcpThreadManager {
     if (target.kind === 'saved' && agent.conn instanceof PreviewConnection) {
       const history = new PreviewReplay();
       try {
-        if (record.baseSeq > 0) {
+        let lastPrompt = -1;
+        for (const seq of record.userMessageDigests.keys()) lastPrompt = Math.max(lastPrompt, seq);
+        if (lastPrompt >= 0 && lastPrompt < record.baseSeq) {
           await this.persistence.whenIdle(record.info.threadId);
           await this.persistence.readEvents(
             record.info.threadId,
-            Math.max(0, record.baseSeq - REPLAY_CHUNK_SIZE),
+            lastPrompt,
             record.baseSeq,
             (_, events) => history.remember(events),
           );

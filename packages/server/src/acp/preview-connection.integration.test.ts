@@ -14,6 +14,7 @@ function fixture(
   downgrade = false,
   busyOnResume: boolean | 'unknown' | 'reject' | 'start' | 'after-reply' = false,
   readDocText?: () => Promise<string>,
+  extraTools = 0,
 ) {
   const local = tmp(),
     cwd = tmp();
@@ -162,6 +163,7 @@ for await(const line of createInterface({input:process.stdin})){
      notify({sessionUpdate:'state_update',state:'idle',stopReason:'error',error:{code:-32603,message:'failed after insertion'}});
      continue;
    }
+   for(let n=0;n<${extraTools};n++)notify({sessionUpdate:'tool_call_update',toolCallId:'extra-'+n,status:'completed',title:'Read file '+n,kind:'read'});
    notify({sessionUpdate:'agent_message_chunk',messageId:'a',content:{type:'text',text:'hello'}});
    notify({sessionUpdate:'tool_call_update',toolCallId:'call',status:'in_progress',title:'Reading'});
    notify({sessionUpdate:'tool_call_update',toolCallId:'call',status:'completed'});
@@ -872,4 +874,36 @@ test('a preview runs beside a normal thread, waits for idle and resumes on its o
       .at(-1),
   ).toEqual(['initialize', 2]);
   expect(requests().filter(([method]) => method === 'session/resume')).toHaveLength(1);
+});
+
+test('a saved preview turn with more than 512 events still requests replay and recovers its offline completion', async () => {
+  const { manager, open, restart, requests } = fixture(true, false, false, undefined, 520);
+  const { threadId, events } = await open();
+  manager.sendPrompt(threadId, 'remember this');
+  await expect
+    .poll(() => events.some((e) => e.kind === 'turn_ended'), { timeout: 15_000 })
+    .toBe(true);
+  await manager.closeThread(threadId);
+
+  const next = await restart();
+  await next.resumeThread(threadId);
+  await expect.poll(() => next.getInfo(threadId)?.status, { timeout: 15_000 }).toBe('ready');
+  const resumed: ThreadEvent[] = [];
+  await next.subscribe(threadId, 0, (frame) => {
+    if (frame.op === 'events') resumed.push(...frame.events);
+  });
+
+  expect(requests().filter(([m]) => m === 'session/prompt')).toHaveLength(1);
+  expect(
+    resumed.flatMap((e) =>
+      e.kind === 'session_update' &&
+      e.update.sessionUpdate === 'agent_message_chunk' &&
+      e.update.content.type === 'text'
+        ? [[e.update.messageId, e.update.content.text]]
+        : [],
+    ),
+  ).toEqual([
+    ['a', 'hello'],
+    ['a', 'hello finished offline'],
+  ]);
 });

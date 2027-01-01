@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
@@ -315,6 +315,95 @@ describe('AcpRegistry', () => {
     await expect(registry.getAgent('gemini', { ignoreCachedFailure: true })).resolves.toMatchObject(
       { id: 'gemini' },
     );
+  });
+
+  test('offline refresh keeps a fresher warm memory catalog over an older disk copy, while adopting a newer shared copy and serving cold disk fallback', async () => {
+    const localDir = tmp();
+    const sharedCacheDir = tmp();
+    const cacheFile = join(sharedCacheDir, 'acp-registry-cache.json');
+    const makeCatalog = (agents: readonly { id: string; version: string }[]) =>
+      JSON.stringify({
+        version: 1,
+        agents: agents.map(({ id, version }) => ({
+          id,
+          name: id,
+          version,
+          distribution: { npx: { package: `@example/${id}@${version}`, args: ['--acp'] } },
+        })),
+      });
+    const olderDisk = makeCatalog([{ id: 'gemini', version: '1.0.0' }]);
+    const warmOnline = makeCatalog([
+      { id: 'gemini', version: '2.0.0' },
+      { id: 'codex-acp', version: '1.0.0' },
+    ]);
+    const newerShared = makeCatalog([
+      { id: 'gemini', version: '3.0.0' },
+      { id: 'codex-acp', version: '1.1.0' },
+    ]);
+
+    let calls = 0;
+    const warm = new AcpRegistry({
+      localDir,
+      sharedCacheDir,
+      log,
+      ttlMs: 0,
+      fetchImpl: (async () =>
+        ++calls === 1
+          ? new Response(warmOnline, { status: 200 })
+          : new Response(null, { status: 503 })) as typeof fetch,
+    });
+    const online = await warm.getCatalog();
+    expect(online.agents.map((a) => [a.id, a.version])).toEqual([
+      ['gemini', '2.0.0'],
+      ['codex-acp', '1.0.0'],
+    ]);
+
+    writeFileSync(cacheFile, olderDisk);
+    const past = new Date('2020-01-01T00:00:00Z');
+    utimesSync(cacheFile, past, past);
+
+    const staleWarm = await warm.getCatalog();
+    expect(calls).toBe(2);
+    expect(staleWarm.stale).toBe(true);
+    expect(staleWarm.agents.map((a) => [a.id, a.version])).toEqual([
+      ['gemini', '2.0.0'],
+      ['codex-acp', '1.0.0'],
+    ]);
+
+    const cold = new AcpRegistry({
+      localDir: tmp(),
+      sharedCacheDir,
+      log,
+      ttlMs: 0,
+      fetchImpl: (async () => new Response(null, { status: 503 })) as typeof fetch,
+    });
+    const coldFallback = await cold.getCatalog();
+    expect(coldFallback.stale).toBe(true);
+    expect(coldFallback.agents.map((a) => [a.id, a.version])).toEqual([['gemini', '1.0.0']]);
+
+    let adoptCalls = 0;
+    const warmAdopter = new AcpRegistry({
+      localDir: tmp(),
+      sharedCacheDir,
+      log,
+      ttlMs: 0,
+      fetchImpl: (async () =>
+        ++adoptCalls === 1
+          ? new Response(warmOnline, { status: 200 })
+          : new Response(null, { status: 503 })) as typeof fetch,
+    });
+    await warmAdopter.getCatalog();
+    writeFileSync(cacheFile, newerShared);
+    const future = new Date(Date.now() + 10_000);
+    utimesSync(cacheFile, future, future);
+
+    const adopted = await warmAdopter.getCatalog();
+    expect(adoptCalls).toBe(2);
+    expect(adopted.stale).toBe(true);
+    expect(adopted.agents.map((a) => [a.id, a.version])).toEqual([
+      ['gemini', '3.0.0'],
+      ['codex-acp', '1.1.0'],
+    ]);
   });
 
   test('offline with no saved copy, fails fast for a minute before trying the registry again', async () => {

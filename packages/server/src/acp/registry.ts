@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { arch, platform } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -316,7 +316,18 @@ export class AcpRegistry {
     const path = join(this.cacheDir, REGISTRY_CACHE_FILE);
     let text: string;
     try {
-      text = await readFile(path, 'utf8');
+      const file = await open(path, 'r');
+      try {
+        if (
+          this.memory !== null &&
+          this.memory.fetchedAt > 0 &&
+          Math.trunc((await file.stat()).mtimeMs) <= this.memory.fetchedAt
+        )
+          return null;
+        text = await file.readFile('utf8');
+      } finally {
+        await file.close();
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         this.log.warn({ err, path }, '[acp-registry] saved registry copy could not be read');
