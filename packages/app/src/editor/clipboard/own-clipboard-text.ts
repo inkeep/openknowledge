@@ -33,12 +33,13 @@ interface LastCopy {
   markdown: string | null;
   name?: string;
   text?: string;
+  command?: string;
   slice?: unknown;
   page?: CopyPage;
   copiedAt: number;
 }
 
-interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'page'> {
+interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'page' | 'command'> {
   readonly slice: Slice | undefined;
 }
 
@@ -67,10 +68,16 @@ export function withUnixLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n');
 }
 
-export function offerCopiedMarkdown(markdown: string, slice: Slice, state: EditorState): string {
+export function offerCopiedMarkdown(
+  source: string | CopiedCommand,
+  slice: Slice,
+  state: EditorState,
+): string {
+  const markdown = typeof source === 'string' ? source : source.markdown;
   offeredCopy = {
     page: copyPage(state),
     markdown: withUnixLineEndings(markdown),
+    command: typeof source === 'string' ? undefined : source.words,
     slice: contentHtmlWouldChange(slice, state),
   };
   return markdown;
@@ -93,6 +100,20 @@ export interface CopiedCommand {
   readonly markdown: string;
 }
 
+function commandMarkdown(words: string): string {
+  return mdastToMarkdown({
+    type: 'root',
+    children: [{ type: 'paragraph', children: [{ type: 'inlineCode', value: words }] }],
+  }).trimEnd();
+}
+
+const MOST_BLANKS_BEFORE_MARKDOWN = 3;
+
+export function commandBehind(blanks: string, words: string): CopiedCommand {
+  const front = ' '.repeat(Math.min(blanks.length, MOST_BLANKS_BEFORE_MARKDOWN));
+  return { words: front + words, markdown: front + commandMarkdown(words) };
+}
+
 export function isNamedCopy(html: string): boolean {
   return COPY_NAME_RE.test(html);
 }
@@ -104,12 +125,10 @@ export function copiedCommand(html: string, plain: string): CopiedCommand | unde
   const line = body.querySelector(':scope > p:only-child');
   const words = line?.querySelector(':scope > code:only-child')?.textContent;
   if (!line || !words || body.textContent.trim() !== words.trim()) return;
-  const written = mdastToMarkdown({
-    type: 'root',
-    children: [{ type: 'paragraph', children: [{ type: 'inlineCode', value: words }] }],
-  }).trimEnd();
-  if (![words, written].includes(plain.replace(/^&#x20;/, ''))) return;
-  return { words, markdown: line.textContent.replace(words, () => written).trimEnd() };
+  const blanks = line.textContent.slice(0, line.textContent.indexOf(words));
+  const command = commandBehind(blanks, words);
+  const spellings = [words, commandMarkdown(words), command.words, command.markdown];
+  return spellings.includes(plain.replace(/^&#x20;/, '')) ? command : undefined;
 }
 
 export function shownWordsOfCopy(clipboard: DataTransfer): string | undefined {
@@ -190,10 +209,10 @@ function hearOtherWindow({ data }: MessageEvent<CopyMessage>): void {
     if (lastCopy) tellOtherWindows({ kind: 'copied', ...lastCopy });
     return;
   }
-  const { markdown, name, text, slice, page, copiedAt } = data;
+  const { markdown, name, text, command, slice, page, copiedAt } = data;
   const known = lastCopy?.copiedAt ?? 0;
   if (copiedAt < known || (copiedAt === known && name === undefined)) return;
-  lastCopy = { markdown, name, text, slice, page, copiedAt };
+  lastCopy = { markdown, name, text, command, slice, page, copiedAt };
 }
 
 export function watchClipboardCopies(): void {
@@ -208,6 +227,10 @@ export function watchClipboardCopies(): void {
 
 export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
+}
+
+export function lastCopiedCommand(text: string): string | undefined {
+  return isLastCopiedMarkdown(text) ? lastCopy?.command : undefined;
 }
 
 export function pageOfLastCopy(name: string): CopyPage | undefined {

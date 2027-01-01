@@ -1,3 +1,4 @@
+import { screen } from '@testing-library/react';
 import { assert, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
@@ -54,6 +55,60 @@ function sourceText(path: string) {
   assert(provider && provider.configuration.name === path);
   return provider.document.getText('source').toString();
 }
+
+test('Copy after following a footnote takes its mark', async () => {
+  await openWebWindow({
+    documents: { 'orchard.md': 'Pears ripen later.[^1]\n\n[^1]: In June.\n' },
+  });
+  await visual.getByRole('link', { name: '[1]' }).click();
+  await userEvent.keyboard(copy);
+  expect((await commands.readSystemClipboard()).text).toBe('[^1]\n');
+});
+
+test.each([
+  { when: 'after Escape', note: 'Pears ripen later.[^1]', keys: '{Escape}' },
+  {
+    when: 'after Save',
+    note: 'Pears ripen later.[^1]',
+    keys: '{ControlOrMeta>}s{/ControlOrMeta}',
+  },
+  { when: 'in a private note', note: '%%Pears ripen later.[^1]%%', keys: '' },
+])('Copy leaves the clipboard alone $when of a followed footnote', async ({ note, keys }) => {
+  await openWebWindow({ documents: { 'orchard.md': `${note}\n\n[^1]: In June.\n` } });
+  await visual.getByRole('link', { name: '[1]' }).click();
+  await userEvent.keyboard(keys + copy);
+  expect((await commands.readSystemClipboard()).text).toBe('before copy');
+});
+
+test('Copy takes the clicked formula unless text is selected in its field', async () => {
+  await openWebWindow({ documents: { 'area.md': 'Area $x^2$ in square metres.\n' } });
+  await userEvent.click(await screen.findByText('x', { selector: '.katex-html span' }));
+  const field = page.getByRole('dialog', { name: 'Inline Math Properties' }).getByRole('textbox');
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard(copy);
+  expect((await commands.readSystemClipboard()).text).toBe('$x^2$\n');
+  await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}' + copy);
+  expect((await commands.readSystemClipboard()).text).toBe('2');
+});
+
+test('Copy after Select All takes a private note along from a page that holds nothing else', async () => {
+  await openWebWindow({
+    documents: { 'home.md': 'Seasonal produce', 'orchard.md': '%%Pears ripen later.%%\n' },
+  });
+  await visual.getByText('Seasonal produce').click();
+  const reader = await openFromSearch('orchard.md');
+  await expect.element(reader).toHaveFocus();
+  await expect.element(visual).toMatchTextContent('Pears ripen later.');
+  await userEvent.keyboard(selectAll);
+
+  const clipboardData = new DataTransfer();
+  const event = { clipboardData, bubbles: true, cancelable: true };
+  document.activeElement?.dispatchEvent(new ClipboardEvent('copy', event));
+
+  expect(clipboardData.getData('application/x-openknowledge-markdown')).toContain(
+    'Pears ripen later.',
+  );
+});
 
 for (const mode of ['Page content', 'Markdown source']) {
   test(`Select All while reading copies only the page and keeps typing out of ${mode}`, async () => {

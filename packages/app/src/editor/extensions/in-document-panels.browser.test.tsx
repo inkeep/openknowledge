@@ -283,7 +283,12 @@ test('a cleared formula stays cleared in its field on the way to Done', async ()
   const { editor, saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
   editor.commands.setNodeSelection('Left '.length + 1);
   const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
-  await userEvent.fill(panel.getByRole('textbox'), '');
+  const field = panel.getByRole('textbox');
+  await userEvent.fill(field, '');
+  const clipboardData = new DataTransfer();
+  const copy = { clipboardData, bubbles: true, cancelable: true };
+  field.element().dispatchEvent(new ClipboardEvent('copy', copy));
+  expect(clipboardData.types).toHaveLength(0);
   await userEvent.keyboard('{Tab}');
   await expect.element(panel.getByRole('button', { name: 'Done' })).toHaveFocus();
   await expect.element(panel.getByRole('textbox')).toHaveValue('');

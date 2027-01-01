@@ -10,7 +10,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
-import { isLastCopiedMarkdown, shownWordsOfCopy } from './own-clipboard-text';
+import { type CopiedCommand, isLastCopiedMarkdown, shownWordsOfCopy } from './own-clipboard-text';
 import { installPasteWithoutFormattingMenuRoute } from './plain-paste-request';
 import { createSourceClipboardExtension } from './source-clipboard';
 
@@ -344,6 +344,20 @@ test('an ordinary paste of our own copy keeps its formatting when only its text 
 });
 
 describe('Paste without formatting, for text copied from the visual editor', () => {
+  test('a command with Markdown punctuation keeps the space in front of it and leaves its backticks behind', async () => {
+    const command = 'cp *.ts src/*.js';
+    const editor = await mountClipboardEditor('Try `cp *.ts src/*.js` first.');
+    editor.view.focus();
+    const from = textPosition(editor, command) - 1;
+    editor.commands.setTextSelection({ from, to: from + command.length + 2 });
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+
+    expect(await pastedWithoutFormatting(clipboard.getData('text/plain'))).toEqual([
+      ' cp *.ts src/*.js',
+    ]);
+  });
+
   test.each([
     [
       'formatted words and links',
@@ -639,8 +653,8 @@ async function openAnotherWindow(): Promise<OtherWindow> {
   return frame.contentWindow as OtherWindow;
 }
 
-async function copyPageIn(other: OtherWindow, copied: string): Promise<void> {
-  const editor = await mountClipboardEditor(copied);
+async function copyPageIn(other: OtherWindow, copied: string | CopiedCommand): Promise<void> {
+  const editor = await mountClipboardEditor(typeof copied === 'string' ? copied : copied.markdown);
   editor.commands.selectAll();
   const { state } = editor;
   const clipboardData = new other.DataTransfer();
@@ -677,6 +691,16 @@ describe('text copied in one window and pasted in another', () => {
     await copyPageIn(other, 'Copied **over there**.');
     await expect.poll(() => isLastCopiedMarkdown('Copied **over there**.')).toBe(true);
     expect(await pastedWithoutFormatting('Copied **over there**.')).toEqual(['Copied over there.']);
+  });
+
+  test('is pasted there without formatting as the command it was, with the space in front', async () => {
+    const other = await openAnotherWindow();
+    other.copies.watchClipboardCopies();
+    const command = { words: ' cp *.ts src/*.js', markdown: ' `cp *.ts src/*.js`' };
+    await copyPageIn(other, command);
+
+    await expect.poll(() => isLastCopiedMarkdown(command.markdown)).toBe(true);
+    expect(await pastedWithoutFormatting(command.markdown)).toEqual([command.words]);
   });
 
   test('is known to a window opened after the copy', async () => {

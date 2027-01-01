@@ -33,6 +33,8 @@ import { classifyError, logSerializeFail } from './instrument.ts';
 import { hasEnoughSigns } from './is-markdown.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import {
+  type CopiedCommand,
+  commandBehind,
   offerCopiedCells,
   offerCopiedMarkdown,
   offerCopiedPlainText,
@@ -98,7 +100,7 @@ function selectedCommand(
   selected: Slice,
   markdown: string,
   mdManager: MarkdownManager,
-): string | undefined {
+): string | CopiedCommand | undefined {
   const line = lineIn(selected);
   const pieces = line.content.filter(
     (piece) =>
@@ -118,7 +120,10 @@ function selectedCommand(
     / {2}|[\t\n]|<[a-z/!?]|&#?\w+;/i.test(text) ||
     hasEnoughSigns(text) ||
     detectLoneTrustedUrl(text);
-  return isTakenForMore || !readsAsWritten(text, mdManager) ? markdown.trimEnd() : text;
+  const blanks = pieces[0] === line.firstChild ? '' : (line.firstChild?.text ?? '');
+  const command = commandBehind(blanks, text);
+  if (!isTakenForMore && readsAsWritten(text, mdManager)) return command.words;
+  return blanks ? command : markdown.trimEnd();
 }
 
 function plainParagraphText({ content, openEnd }: Slice): string | undefined {
@@ -166,7 +171,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
         ((isWithinLine && selectedCommand(selected, markdown, deps.mdManager)) ||
           (isWithinLine && cutsAddress(selection) && wordsAtCutAddress(selected, deps.mdManager)) ||
           plainParagraphText(selected));
-      if (plain) {
+      if (typeof plain === 'string' && plain) {
         const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
         const body = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');
         if (body !== plain) {

@@ -4,6 +4,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEditorState } from '@tiptap/react';
 import { Button } from '../../components/ui/base-button.tsx';
 import { Popover, PopoverContent, PopoverTitle } from '../../components/ui/base-popover.tsx';
+import { copyClickedItem } from '../clipboard/copy-through-editor.ts';
 import { PropPanel } from '../components/PropPanel.tsx';
 import { useEditorTakesEdits } from '../document-access';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
@@ -81,6 +82,15 @@ export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps
         align="start"
         initialFocus={false}
         data-inline-math-panel=""
+        onCopy={(event) => {
+          const field = event.target;
+          if (!(field instanceof HTMLInputElement) || field.selectionStart !== field.selectionEnd)
+            return;
+          const { selection } = editor.state;
+          if (isCleared || !(selection instanceof NodeSelection) || selection.from !== getPos())
+            return;
+          if (copyClickedItem(editor.view.dom, event.clipboardData)) event.preventDefault();
+        }}
         finalFocus={() => {
           if (!editable && !editor.isDestroyed) closeForOutsidePress();
           return false;

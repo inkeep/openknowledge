@@ -1,5 +1,7 @@
 import { Extension } from '@tiptap/core';
-import { Plugin } from '@tiptap/pm/state';
+import { NodeSelection, Plugin } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { copyClickedItem } from '@/editor/clipboard/copy-through-editor';
 import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '@/editor/document-scrollports';
 import { revealEditorTarget } from '@/editor/reveal-editor-target';
 import {
@@ -8,6 +10,7 @@ import {
 } from '@/editor/scroll-restore-coordination';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { editorHoldsDocument, getEditorPath } from './doc-context';
 
 const FOOTNOTE_HREF_RE = /^#fn(?:ref)?-/;
@@ -42,16 +45,45 @@ function scrollFinished(
   });
 }
 
+function copyWhileReadingNote(view: EditorView, pane: HTMLElement, citation: HTMLElement) {
+  const listening = new AbortController();
+  const { signal } = listening;
+  const stop = () => listening.abort();
+  pane.addEventListener('blur', stop, { signal });
+  pane.addEventListener('pointerdown', stop, { signal });
+  pane.ownerDocument.defaultView?.addEventListener('blur', stop, { signal });
+  const stopAtOtherKey = (event: KeyboardEvent) => {
+    const isCopy = matchesPrimaryModifier(event) && shortcutKey(event) === 'c';
+    if (!isCopy && event.key !== 'Control' && event.key !== 'Meta') stop();
+  };
+  pane.addEventListener('keydown', stopAtOtherKey, { signal });
+  const copy = (event: ClipboardEvent) => {
+    if (event.target !== pane || event.defaultPrevented || !event.clipboardData) return;
+    if (!pane.ownerDocument.getSelection()?.isCollapsed) return;
+    const { selection } = view.state;
+    if (!(selection instanceof NodeSelection) || view.nodeDOM(selection.from) !== citation) return;
+    if (copyClickedItem(view.dom, event.clipboardData)) event.preventDefault();
+  };
+  pane.addEventListener('copy', copy, { signal });
+  return listening;
+}
+
 export const FootnoteAnchorScroll = Extension.create({
   name: 'footnoteAnchorScroll',
 
   addProseMirrorPlugins() {
     const editor = this.editor;
     let cancelPending: (() => void) | undefined;
+    let copying: AbortController | undefined;
     let followedCitation: HTMLElement | null = null;
     return [
       new Plugin({
-        view: () => ({ destroy: () => cancelPending?.() }),
+        view: () => ({
+          destroy() {
+            cancelPending?.();
+            copying?.abort();
+          },
+        }),
         props: {
           handleDOMEvents: {
             mousedown(_view, event) {
@@ -86,6 +118,9 @@ export const FootnoteAnchorScroll = Extension.create({
               const claimedPath = editorHoldsDocument(editor) ? documentPath : null;
               if (claimedPath && !claimScrollerForNavigation(claimedPath, 'footnote')) return true;
               if (event.detail > 0) focusPageForReading(host);
+              copying?.abort();
+              if (pane && pane === doc.activeElement && followedCitation)
+                copying = copyWhileReadingNote(view, pane, followedCitation);
               revealEditorTarget(definition, view.dom);
               const result: unknown = definition.scrollIntoView({
                 behavior: smoothScrollBehavior(),

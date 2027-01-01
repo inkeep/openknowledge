@@ -86,6 +86,7 @@ import {
   isLastCopiedCells,
   isLastCopiedMarkdown,
   isNamedCopy,
+  lastCopiedCommand,
   lastEditorCopy,
   pageOfLastCopy,
   withUnixLineEndings,
@@ -651,6 +652,8 @@ function visibleBlocksOf(
   deps: PasteDispatcherDeps,
   source: ClipboardSource,
 ): VisibleBlock[] {
+  const command = lastCopiedCommand(markdown);
+  if (command) return [command];
   let json: JSONContent;
   try {
     json = deps.mdManager.parse(markdown);

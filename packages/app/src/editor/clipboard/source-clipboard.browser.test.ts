@@ -1483,7 +1483,7 @@ async function copiedForAnotherBrowser(page: string, marked: string): Promise<Da
   const sender = await mountClipboardEditor(page);
   sender.view.focus();
   const words = marked.trimStart();
-  const from = textPosition(sender, words);
+  const from = textPosition(sender, words.trimEnd());
   sender.commands.setTextSelection({
     from: from - (marked.length - words.length),
     to: from + words.length,
@@ -1515,18 +1515,56 @@ test.each([
   expect(pageMarkdown.serialize(page.getJSON())).toBe(`Run \`${command}\`.\n`);
 });
 
-test('the blank marked in front of a command goes along to another browser', async () => {
-  const transfer = await copiedForAnotherBrowser('Use `git status` here.', ' git status');
-  expect(transfer.getData('text/plain')).toBe('git status');
-  const { view, ytext } = openMarkdown('Run now.', { anchor: 3 });
-  send(view, 'paste', transfer);
-  expect.soft(ytext.toString()).toBe('Run `git status` now.');
-  const page = await mountClipboardEditor('Run now.');
-  page.view.focus();
-  page.commands.setTextSelection(4);
-  dispatchClipboardEvent(page, 'paste', transfer);
-  expect(pageMarkdown.serialize(page.getJSON())).toBe('Run `git status` now.\n');
-});
+test.each([
+  [' git status', ' git status', 'Run now.', 3],
+  [' git status ', ' git status', 'Run now.', 3],
+  [' cp *.ts src/*.js', ' `cp *.ts src/*.js`', 'Run now.', 3],
+] as const)(
+  'the blank in front of "%s" goes along to another browser',
+  async (marked, plain, target, at) => {
+    const command = marked.trim();
+    const transfer = await copiedForAnotherBrowser(`Use \`${command}\` here.`, marked);
+    expect.soft(transfer.getData('text/plain')).toBe(plain);
+    const { view, ytext } = openMarkdown(target, { anchor: at });
+    send(view, 'paste', transfer);
+    expect.soft(ytext.toString()).toBe(`Run \`${command}\` now.`);
+    const page = await mountClipboardEditor(target);
+    page.view.focus();
+    page.commands.setTextSelection(at + 1);
+    dispatchClipboardEvent(page, 'paste', transfer);
+    expect(pageMarkdown.serialize(page.getJSON())).toBe(`Run \`${command}\` now.\n`);
+  },
+);
+
+test.each([
+  {
+    marked: 'git checkout <branch> ',
+    from: 'Use `git checkout <branch> --force` here.',
+    into: 'Run old now.',
+    expected: '`git checkout <branch> `',
+  },
+  {
+    marked: 'git checkout <branch> ',
+    from: 'Use `git checkout <branch> --force` here.',
+    into: '```sh\nold\n```',
+    expected: 'git checkout <branch> ',
+  },
+  {
+    marked: ' git status',
+    from: 'Use `git status` here.',
+    into: '```sh\nold\n```',
+    expected: ' git status',
+  },
+])(
+  '"$marked", marked in "$from", arrives whole in $into',
+  async ({ marked, from, into, expected }) => {
+    const transfer = await copiedForAnotherBrowser(from, marked);
+    const anchor = into.indexOf('old');
+    const { view, ytext } = openMarkdown(into, { anchor, head: anchor + 'old'.length });
+    send(view, 'paste', transfer);
+    expect(ytext.toString()).toBe(into.replace('old', expected));
+  },
+);
 
 test.each(['- Use `git status` here.', '> Use `git status` here.'])(
   'a command and the blank before it, copied in "%s", arrive in a line of a page in another browser',

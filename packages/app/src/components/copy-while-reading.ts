@@ -3,6 +3,7 @@ import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { AllSelection } from '@tiptap/pm/state';
 import { type RefObject, useEffectEvent, useLayoutEffect } from 'react';
 import { getVisibleEditorForDoc } from '@/editor/active-editor';
+import { copyThroughEditor } from '@/editor/clipboard/copy-through-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
@@ -51,14 +52,6 @@ function pageAsShown(documentPath: string): PageBeingRead | undefined {
       view.updateState(state);
     },
   };
-}
-
-function copyThroughEditor(content: HTMLElement, clipboard: DataTransfer): void {
-  const copy = new ClipboardEvent('copy', { clipboardData: clipboard, cancelable: true });
-  content.dispatchEvent(copy);
-  const firefoxOwnData = copy.clipboardData;
-  if (firefoxOwnData === null || firefoxOwnData === clipboard) return;
-  for (const type of firefoxOwnData.types) clipboard.setData(type, firefoxOwnData.getData(type));
 }
 
 export function useCopyWhileReading(

@@ -82,14 +82,38 @@ test.each([
   expect(copied).toBe(expected);
 });
 
-test.each(['run `command` now', 'run `command`&#x20;now', 'run\u00a0`command`\u00a0: now'])(
-  'the blanks marked beside a command are not copied: %s',
-  (source) => {
+test.each([
+  ['git checkout <branch> ', '`git checkout <branch> `'],
+  ['ls **/a** ', '`ls **/a** `'],
+])('part of a command, marked with the blank in it, stays code: "%s"', (part, expected) => {
+  const copied = copiedText(`run \`${part}now\``, (doc) => {
+    const { from, to } = textEnds(doc, part, part);
+    return TextSelection.create(doc, from, to);
+  });
+  expect(copied).toBe(expected);
+});
+
+test('a command behind many blanks is copied behind three, which no Markdown takes for a block of code', () => {
+  const source = `run${'\u00a0'.repeat(5)}\`cp *.ts src/*.js\` now`;
+  const copied = copiedText(source, (doc) => {
+    const { from, to } = textEnds(doc, 'cp', '*.js');
+    return TextSelection.create(doc, from - 5, to);
+  });
+  expect(copied).toBe('   `cp *.ts src/*.js`');
+});
+
+test.each([
+  ['run `command` now', ' command'],
+  ['run `command`&#x20;now', ' command'],
+  ['run\u00a0`command`\u00a0: now', ' command'],
+])(
+  'the blank marked in front of a command goes with it, the one behind stays: %s',
+  (source, expected) => {
     const copied = copiedText(source, (doc) => {
       const { from, to } = textEnds(doc, 'command', 'command');
       return TextSelection.create(doc, from - 1, to + 1);
     });
-    expect(copied).toBe('command');
+    expect(copied).toBe(expected);
   },
 );
 
