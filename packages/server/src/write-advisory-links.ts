@@ -132,14 +132,15 @@ export function catalogTextDocumentNames(registry: {
     .filter((path) => !isSupportedDocFile(path));
 }
 
-function registryTargetPaths(registry: WriteTargetInventory) {
-  const { files, folders } = storeFolderGraphTargets(registry.folderGraph());
+type GraphPaths = Pick<ReturnType<typeof storeFolderGraphTargets>, 'files' | 'folders'>;
+
+function registryTargetPaths(registry: WriteTargetInventory, { files, folders }: GraphPaths) {
   const documentFiles = (registry.catalogSnapshot?.() ?? []).map((entry) => entry.path);
   return { folders, files: [...files, ...documentFiles] };
 }
 
-function registryTargetNamespaces(registry: WriteTargetInventory) {
-  const { files, folders } = registryTargetPaths(registry);
+function registryTargetNamespaces(registry: WriteTargetInventory, paths: GraphPaths) {
+  const { files, folders } = registryTargetPaths(registry, paths);
   return {
     folders: asTargetNamespace('folder', folders),
     files: asTargetNamespace('file', files),
@@ -147,29 +148,39 @@ function registryTargetNamespaces(registry: WriteTargetInventory) {
 }
 
 export function registryLinkTargetKeys(registry: WriteTargetInventory): ReadonlySet<string> {
-  const { files, folders } = registryTargetPaths(registry);
+  const { files, folders } = registryTargetPaths(
+    registry,
+    storeFolderGraphTargets(registry.folderGraph()),
+  );
   return new Set([
     ...folders.map((folder) => `folder\u0000${folder}`),
     ...files.map((file) => `file\u0000${file}`),
   ]);
 }
 
-function registryAssetResolvers(registry: WriteTargetInventory) {
-  const { files } = storeFolderGraphTargets(registry.folderGraph());
+function registryAssetResolvers({ files }: GraphPaths) {
   const basenames = createBasenameIndex();
   for (const file of files) basenames.add(file);
   return { basenames, resolveWikiFile: createWikiAssetResolver(files) };
 }
 
 export function registryWriteAdvisoryTargets(registry: WriteTargetInventory): WriteAdvisoryTargets {
+  let graph: GraphPaths | undefined;
+  const paths = () => {
+    if (graph === undefined) {
+      const { files, folders } = storeFolderGraphTargets(registry.folderGraph());
+      graph = { files, folders };
+    }
+    return graph;
+  };
   let namespaces: ReturnType<typeof registryTargetNamespaces> | undefined;
   const resolved = () => {
-    namespaces ??= registryTargetNamespaces(registry);
+    namespaces ??= registryTargetNamespaces(registry, paths());
     return namespaces;
   };
   let assets: ReturnType<typeof registryAssetResolvers> | undefined;
   const assetResolvers = () => {
-    assets ??= registryAssetResolvers(registry);
+    assets ??= registryAssetResolvers(paths());
     return assets;
   };
   return {

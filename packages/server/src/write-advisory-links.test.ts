@@ -589,6 +589,37 @@ describe('registryWriteAdvisoryTargets', () => {
     expect(targets.resolveWikiFile?.('images/Logo.png')).toBe('images/Logo.png');
   });
 
+  test('flattens folderGraph once across exact and basename lookups while observing subsequent renames', () => {
+    let graphCalls = 0;
+    let currentAsset = 'assets/diagram.png';
+    const counted = {
+      folderGraph: () => {
+        graphCalls += 1;
+        return [{ path: 'assets', assets: [asset(currentAsset)] }];
+      },
+      catalogSnapshot: () => [],
+    };
+
+    const first = computeWriteAdvisoryLinks(
+      '![[diagram.png]] and ![[absent.png]]\n',
+      'notes.md',
+      [],
+      registryWriteAdvisoryTargets(counted),
+    );
+    expect(graphCalls).toBe(1);
+    expect(first.map((link) => link.href)).toEqual(['absent.png']);
+
+    currentAsset = 'assets/renamed.png';
+    const second = computeWriteAdvisoryLinks(
+      '![[diagram.png]]\n',
+      'notes.md',
+      [],
+      registryWriteAdvisoryTargets(counted),
+    );
+    expect(graphCalls).toBe(2);
+    expect(second.map((link) => link.href)).toEqual(['diagram.png']);
+  });
+
   test('an editable code document in the catalog is an existing file target', () => {
     const withCatalog = {
       ...registry,

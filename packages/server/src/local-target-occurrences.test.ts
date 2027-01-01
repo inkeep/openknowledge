@@ -90,6 +90,60 @@ describe('admitted inline forms', () => {
   );
 
   test.each([
+    [
+      'leading text before an inline image',
+      '[read ![Map](./map.png)](./guide.md)',
+      [
+        ['link', './guide.md', '[read ![Map](./map.png)](./guide.md)'],
+        ['image', './map.png', '![Map](./map.png)'],
+      ],
+    ],
+    [
+      'trailing text after an inline image',
+      '[![Map](./map.png) guide](./guide.md)',
+      [
+        ['link', './guide.md', '[![Map](./map.png) guide](./guide.md)'],
+        ['image', './map.png', '![Map](./map.png)'],
+      ],
+    ],
+    [
+      'multiple inline images in one link label',
+      '[see ![A](./a.png) and ![B](./b.png)](./guide.md)',
+      [
+        ['link', './guide.md', '[see ![A](./a.png) and ![B](./b.png)](./guide.md)'],
+        ['image', './a.png', '![A](./a.png)'],
+        ['image', './b.png', '![B](./b.png)'],
+      ],
+    ],
+    [
+      'a reference-style image inside an inline link',
+      '[read ![Map][pic]](./guide.md)\n\n[pic]: ./map.png',
+      [
+        ['link', './guide.md', '[read ![Map][pic]](./guide.md)'],
+        ['image', './map.png', '![Map][pic]'],
+      ],
+    ],
+    [
+      'leading bracketed text before an inline image',
+      '[[draft] ![Map](./map.png)](./guide.md)',
+      [
+        ['link', './guide.md', '[[draft] ![Map](./map.png)](./guide.md)'],
+        ['image', './map.png', '![Map](./map.png)'],
+      ],
+    ],
+    [
+      'an unclosed outer bracket before an inline image',
+      '[![Map](./map.png) tail',
+      [['image', './map.png', '![Map](./map.png)']],
+    ],
+  ])('clickable image labels handle %s with exact ranges', (_, md, expected) => {
+    const occurrences = extractLocalTargetOccurrences(md);
+    expect(
+      occurrences.map((occ) => [occ.role, occ.href, md.slice(occ.range.start, occ.range.end)]),
+    ).toEqual(expected);
+  });
+
+  test.each([
     '[outer [literal] and [inner](./real.md) tail](./ghost.md)',
     '[[literal] and [inner](./real.md) tail](./ghost.md)',
   ])('a link inside bracketed link text is the only link in %s', (md) => {

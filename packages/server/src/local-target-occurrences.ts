@@ -177,11 +177,20 @@ function emitInline(ctx: ScanContext, match: MarkdownLinkMatch): void {
 
 function scanLine(ctx: ScanContext, line: string): void {
   const markdownLinkAt = markdownLinkScanner(line, { referenceUses: ctx.uses });
-  const nestedLabelLinkAt = markdownLinkScanner(line, { nestedBracketLabels: true });
+  const nestedLabelLinkAt = markdownLinkScanner(line, {
+    nestedBracketLabels: true,
+    referenceUses: ctx.uses,
+  });
+  let outerLink: MarkdownLinkMatch | undefined;
   const htmlImgAt = htmlImgScanner(line);
   const inlineCodeEndAt = inlineCodeEndScanner(line);
   let idx = 0;
   while (idx < line.length) {
+    if (outerLink && idx >= outerLink.start + 1 + outerLink.label.length) {
+      idx = outerLink.end;
+      outerLink = undefined;
+      continue;
+    }
     const ch = line[idx];
 
     if (ch === '\\') {
@@ -238,12 +247,8 @@ function scanLine(ctx: ScanContext, line: string): void {
       if (wiki) {
         emitWiki(ctx, wiki, idx);
         idx = wiki.end;
-      } else {
-        const inline = markdownLinkAt(idx);
-        if (inline) emitInline(ctx, inline);
-        idx = inline?.end ?? idx + 1;
+        continue;
       }
-      continue;
     }
 
     if (ch === '!' && line[idx + 1] === '[') {
@@ -255,25 +260,16 @@ function scanLine(ctx: ScanContext, line: string): void {
       }
     }
 
-    if (ch === '[') {
-      const innerImage = markdownLinkAt(idx + 1);
-      const outerLink = innerImage?.image ? nestedLabelLinkAt(idx) : null;
-      if (
-        innerImage?.image === true &&
-        outerLink?.image === false &&
-        outerLink.end > innerImage.end &&
-        line[innerImage.end] === ']'
-      ) {
-        emitInline(ctx, outerLink);
-        emitInline(ctx, innerImage);
-        idx = outerLink.end;
-        continue;
-      }
-
-      const inline = markdownLinkAt(idx);
-      if (inline && !inline.image) {
-        emitInline(ctx, inline);
-        idx = inline.end;
+    if (ch === '[' && !outerLink) {
+      const link = nestedLabelLinkAt(idx);
+      if (link) {
+        emitInline(ctx, link);
+        if (link.label.includes('![')) {
+          outerLink = link;
+          idx += 1;
+        } else {
+          idx = link.end;
+        }
         continue;
       }
     }
