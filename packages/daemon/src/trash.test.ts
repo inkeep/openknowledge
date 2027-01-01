@@ -1,18 +1,26 @@
-import {
+import nodeFs, {
   existsSync,
+  lstatSync,
+  lutimesSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  renameSync,
   rmSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import * as fsp from 'node:fs/promises';
+import nodeFsPromises, * as fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { WriteEscapeError } from './folder-escape.ts';
-import { Trash, type TrashFsAdapter } from './trash.ts';
+import { FileChangedWhileMovedError, Trash, type TrashFsAdapter } from './trash.ts';
 
 describe('Trash', () => {
   let root: string;
@@ -196,6 +204,261 @@ describe('Trash', () => {
       }
     },
   );
+
+  function otherDrive(overrides: Partial<TrashFsAdapter> = {}): TrashFsAdapter {
+    return {
+      mkdir: (dir) => fsp.mkdir(dir, { recursive: true }).then(() => undefined),
+      rename: () =>
+        Promise.reject(Object.assign(new Error('cross-device link'), { code: 'EXDEV' })),
+      copyFile: (from, to) => fsp.copyFile(from, to),
+      writeFile: (path, content) => fsp.writeFile(path, content),
+      rm: (path) => fsp.rm(path, { force: true }),
+      ...overrides,
+    };
+  }
+
+  test.each([
+    [
+      'replaces a file',
+      (source: string, text: string) => {
+        writeFileSync(`${source}.save`, text);
+        renameSync(`${source}.save`, source);
+      },
+    ],
+    ['rewrites a file in place at the same length', writeFileSync],
+  ] as const)(
+    'a save that %s during a cross-device recovery stays in the folder and drops the stale trash copy',
+    async (_kind, save) => {
+      const source = join(boundFolder, 'note.md');
+      let copiedTo: string | undefined;
+      writeFileSync(source, 'agreed text');
+      utimesSync(source, 1_000_000_000, 1_000_000_000);
+      const trash = new Trash({
+        boundFolder,
+        trashDir,
+        fsAdapter: otherDrive({
+          copyFile: async (from, to) => {
+            await fsp.copyFile(from, to);
+            copiedTo = to;
+            save(source, 'edited text');
+          },
+        }),
+      });
+
+      await expect(trash.recover('note.md', source)).rejects.toBeInstanceOf(
+        FileChangedWhileMovedError,
+      );
+      expect(readFileSync(source, 'utf8')).toBe('edited text');
+      expect(copiedTo).toBeDefined();
+      if (copiedTo === undefined) throw new Error('expected copy destination');
+      expect(existsSync(copiedTo)).toBe(false);
+    },
+  );
+
+  test('a file removed while it is copied to another drive is recovered from its copy', async () => {
+    const source = join(boundFolder, 'note.md');
+    writeFileSync(source, 'agreed text');
+    const trash = new Trash({
+      boundFolder,
+      trashDir,
+      fsAdapter: otherDrive({
+        copyFile: async (from, to) => {
+          await fsp.copyFile(from, to);
+          unlinkSync(source);
+        },
+      }),
+    });
+
+    const trashed = await trash.recover('note.md', source);
+
+    expect(readFileSync(trashed, 'utf8')).toBe('agreed text');
+    expect(existsSync(source)).toBe(false);
+  });
+
+  test.each([
+    ['is removed', unlinkSync],
+    ['is touched', (trashed: string) => utimesSync(trashed, 1_000_000_000, 1_000_000_000)],
+  ] as const)(
+    'a file put back from another drive stays in the folder when its trash entry %s during the copy',
+    async (_kind, disturb) => {
+      const trashed = join(trashDir, 'batch', 'photo.png');
+      mkdirSync(join(trashDir, 'batch'), { recursive: true });
+      writeFileSync(trashed, 'the only copy');
+      const trash = new Trash({
+        boundFolder,
+        trashDir,
+        fsAdapter: otherDrive({
+          copyFile: async (from, to) => {
+            await fsp.copyFile(from, to);
+            disturb(trashed);
+          },
+        }),
+      });
+
+      await trash.restore('photo.png', trashed);
+
+      expect(readFileSync(join(boundFolder, 'photo.png'), 'utf8')).toBe('the only copy');
+      expect(existsSync(trashed)).toBe(false);
+    },
+  );
+
+  test('a file put back from another drive does not replace one that appeared at its path', async () => {
+    const trashed = join(trashDir, 'batch', 'note.md');
+    const destination = join(boundFolder, 'note.md');
+    mkdirSync(join(trashDir, 'batch'), { recursive: true });
+    writeFileSync(trashed, 'removed text');
+    const rename = vi.spyOn(nodeFsPromises, 'rename').mockImplementationOnce(async () => {
+      writeFileSync(destination, 'newer text');
+      throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+    });
+    syncBuiltinESMExports();
+    onTestFinished(() => {
+      rename.mockRestore();
+      syncBuiltinESMExports();
+    });
+
+    await expect(
+      new Trash({ boundFolder, trashDir }).restore('note.md', trashed),
+    ).rejects.toMatchObject({ code: 'EEXIST' });
+
+    expect(readFileSync(destination, 'utf8')).toBe('newer text');
+    expect(readFileSync(trashed, 'utf8')).toBe('removed text');
+  });
+
+  test.each(['an existing', 'a missing'] as const)(
+    'a link to %s folder is moved as a junction when Windows refuses symlinks',
+    async (kind) => {
+      const target = join(boundFolder, 'docs');
+      const source = join(boundFolder, 'alias');
+      if (kind === 'an existing') mkdirSync(target);
+      symlinkSync(target, source, 'junction');
+      const linkText = readlinkSync(source);
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const nativeSymlink = nodeFs.symlinkSync;
+      const symlink = vi
+        .spyOn(nodeFs, 'symlinkSync')
+        .mockImplementation((linkTarget, path, type) => {
+          if (type !== 'junction')
+            throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+          nativeSymlink(linkTarget, path, type);
+        });
+      syncBuiltinESMExports();
+      onTestFinished(() => {
+        platform.mockRestore();
+        symlink.mockRestore();
+        syncBuiltinESMExports();
+      });
+
+      const trashed = await new Trash({
+        boundFolder,
+        trashDir,
+        fsAdapter: otherDrive(),
+      }).recover('alias', source);
+
+      expect(readlinkSync(trashed)).toBe(linkText);
+      expect(lstatSync(source, { throwIfNoEntry: false })).toBeUndefined();
+    },
+  );
+
+  test.runIf(process.platform === 'linux')(
+    'a link whose target is not UTF-8 keeps its exact target across drives',
+    async () => {
+      const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      const source = join(boundFolder, 'alias');
+      symlinkSync(target, source);
+
+      const trashed = await new Trash({
+        boundFolder,
+        trashDir,
+        fsAdapter: otherDrive(),
+      }).recover('alias', source);
+
+      expect(readlinkSync(trashed, 'buffer').equals(target)).toBe(true);
+    },
+  );
+
+  test.each([
+    [
+      'a file',
+      'target.md',
+      (folder: string) => {
+        writeFileSync(join(folder, 'target.md'), 'target body');
+      },
+    ],
+    [
+      'a folder',
+      'docs',
+      (folder: string) => {
+        mkdirSync(join(folder, 'docs'), { recursive: true });
+        writeFileSync(join(folder, 'docs', 'inside.md'), 'keep me');
+      },
+    ],
+    ['a missing target', 'missing-target', () => {}],
+  ] as const)(
+    'a cross-device move keeps a link to %s as a link on recovery and restore',
+    async (_kind, target, setup) => {
+      setup(boundFolder);
+      const source = join(boundFolder, 'alias');
+      symlinkSync(target, source);
+      const trash = new Trash({
+        boundFolder,
+        trashDir,
+        fsAdapter: otherDrive({
+          copyFile: () => Promise.reject(new Error('copyFile must not follow a link')),
+        }),
+      });
+
+      const trashed = await trash.recover('alias', source);
+
+      expect(lstatSync(source, { throwIfNoEntry: false })).toBeUndefined();
+      expect(lstatSync(trashed).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(trashed)).toBe(target);
+
+      await trash.restore('alias', trashed);
+
+      expect(lstatSync(trashed, { throwIfNoEntry: false })).toBeUndefined();
+      expect(lstatSync(source).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(source)).toBe(target);
+      if (target === 'docs')
+        expect(readFileSync(join(boundFolder, 'docs', 'inside.md'), 'utf8')).toBe('keep me');
+    },
+  );
+
+  test('a link retargeted during a cross-device move stays in place and drops the stale trash link', async () => {
+    const source = join(boundFolder, 'alias');
+    symlinkSync('old-target', source);
+    lutimesSync(source, 1_000_000_000, 1_000_000_000);
+    let retargeted = false;
+    const trash = new Trash({
+      boundFolder,
+      trashDir,
+      fsAdapter: otherDrive({
+        copyFile: () => Promise.reject(new Error('copyFile must not follow a link')),
+      }),
+    });
+
+    await expect(
+      trash.recover('alias', source, () => {
+        if (retargeted || !existsSync(trashDir)) return;
+        const [batch] = readdirSync(trashDir);
+        if (
+          batch !== undefined &&
+          lstatSync(join(trashDir, batch, 'alias'), { throwIfNoEntry: false }) !== undefined
+        ) {
+          retargeted = true;
+          unlinkSync(source);
+          symlinkSync('new-target', source);
+        }
+      }),
+    ).rejects.toBeInstanceOf(FileChangedWhileMovedError);
+    expect(retargeted).toBe(true);
+    expect(readlinkSync(source)).toBe('new-target');
+    const [batch] = readdirSync(trashDir);
+    expect(batch).toBeDefined();
+    expect(
+      lstatSync(join(trashDir, String(batch), 'alias'), { throwIfNoEntry: false }),
+    ).toBeUndefined();
+  });
 
   test('a non-EXDEV rename failure is not swallowed', async () => {
     const failingAdapter: TrashFsAdapter = {

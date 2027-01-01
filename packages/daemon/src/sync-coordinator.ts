@@ -595,7 +595,7 @@ import {
   daemonBuildIdentity,
   FolderSyncIdentityRefusedError,
 } from './transport.ts';
-import { syncTrashDir, Trash, trashStamp } from './trash.ts';
+import { FileChangedWhileMovedError, syncTrashDir, Trash, trashStamp } from './trash.ts';
 import { HOST_NAME_RULES, type HostNameRules, refusesHostName } from './windows-names.ts';
 
 const encoder = new TextEncoder();
@@ -17166,14 +17166,19 @@ export class SyncCoordinator {
     if (cloud === null) {
       const landing = this.#gate.require('local-landing', entry);
       this.#dropBinding(key.docId);
-      const trashedPath =
-        onDisk === null
-          ? null
-          : await landing.cross(() =>
-              this.#trash.recover(entry.relPath, onDisk.absPath, () =>
-                this.#assertDocumentAdmitted(entry.relPath),
-              ),
-            );
+      let trashedPath: string | null = null;
+      if (onDisk !== null) {
+        try {
+          trashedPath = await landing.cross(() =>
+            this.#trash.recover(entry.relPath, onDisk.absPath, () =>
+              this.#assertDocumentAdmitted(entry.relPath),
+            ),
+          );
+        } catch (err) {
+          if (err instanceof FileChangedWhileMovedError) return 'held';
+          throw err;
+        }
+      }
       this.#custody.purgeDoc(key);
       this.#emit({ kind: 'deleted', relPath: entry.relPath, direction: 'remote', trashedPath });
       return 'applied';

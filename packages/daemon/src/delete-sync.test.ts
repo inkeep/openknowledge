@@ -14,9 +14,10 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import type { FileHandle } from 'node:fs/promises';
+import { copyFile, type FileHandle, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
@@ -29,7 +30,7 @@ import type { ConditionalDeleteOutcome } from './folder-sync/document-operations
 import type { ItemRef } from './folder-sync/manifest.ts';
 import { createDaemonLogger } from './logger.ts';
 import { NoticeRecorder } from './notices.ts';
-import { Trash } from './trash.ts';
+import { FileChangedWhileMovedError, Trash } from './trash.ts';
 
 const encoder = new TextEncoder();
 
@@ -40,6 +41,7 @@ interface CloudPage {
 }
 
 const STALE_REFUSAL_FUSE = 20;
+const TOUCHED_COPIES_FUSE = 20;
 
 function conditionalCloud(initial: Record<string, CloudPage>) {
   const pages = new Map(Object.entries(initial));
@@ -720,5 +722,92 @@ describe('DeleteSync', () => {
 
     expect(outcome).toEqual({ kind: 'propagated', trashedPath: null });
     expect(custody.findMappingByPath('ws-1', 'note.md')).toBeNull();
+  });
+
+  function trashOnAnotherDrive(afterCopy: (copies: number) => void) {
+    const copiedTo: string[] = [];
+    const sync = new DeleteSync({
+      workspaceId: 'ws-1',
+      boundFolder: folder,
+      custody,
+      server: conditionalCloud({}).client,
+      notices: new NoticeRecorder(custody, createDaemonLogger('unit', { level: 'silent' })),
+      trash: new Trash({
+        boundFolder: folder,
+        trashDir,
+        fsAdapter: {
+          mkdir: (dir) => mkdir(dir, { recursive: true }).then(() => undefined),
+          rename: () =>
+            Promise.reject(Object.assign(new Error('cross-device link'), { code: 'EXDEV' })),
+          copyFile: async (from, to) => {
+            await copyFile(from, to);
+            copiedTo.push(to);
+            afterCopy(copiedTo.length);
+          },
+          writeFile: (path, content) => writeFile(path, content),
+          rm: (path) => rm(path, { force: true }),
+        },
+      }),
+    });
+    return { sync, copiedTo };
+  }
+
+  test('a page saved while its remote delete copies it to a trash on another drive loses to the save and keeps its custody base', async () => {
+    const key = { workspaceId: 'ws-1', docId: 'race' };
+    seed('race', 'race.md', 'agreed text');
+    const file = join(folder, 'race.md');
+    writeFileSync(file, 'agreed text');
+    const { sync, copiedTo } = trashOnAnotherDrive(() =>
+      writeFileSync(file, 'words written during the copy'),
+    );
+
+    expect(await sync.applyRemoteDelete({ key, relPath: 'race.md', seq: 2 })).toEqual({
+      kind: 'kept',
+      reason: 'delete-lost-to-edit',
+    });
+    expect(custody.readNotices('ws-1')).toMatchObject([
+      { doc: 'race.md', reason: 'delete-lost-to-edit' },
+    ]);
+    expect(readFileSync(file, 'utf8')).toBe('words written during the copy');
+    expect(custody.readBase(key)).not.toBeNull();
+    expect(custody.findMappingByPath('ws-1', 'race.md')?.docId).toBe('race');
+    expect(copiedTo.map((path) => existsSync(path))).toEqual([false]);
+  });
+
+  test('a page whose file is only touched while its remote delete copies it to a trash on another drive is still deleted', async () => {
+    const key = { workspaceId: 'ws-1', docId: 'race' };
+    seed('race', 'race.md', 'agreed text');
+    const file = join(folder, 'race.md');
+    writeFileSync(file, 'agreed text');
+    const { sync, copiedTo } = trashOnAnotherDrive((copies) => {
+      if (copies === 1) utimesSync(file, 1_000_000_000, 1_000_000_000);
+    });
+
+    const outcome = await sync.applyRemoteDelete({ key, relPath: 'race.md', seq: 2 });
+
+    expect(outcome).toEqual({ kind: 'propagated', trashedPath: copiedTo[1] });
+    expect(copiedTo.map((path) => existsSync(path))).toEqual([false, true]);
+    expect(existsSync(file)).toBe(false);
+    expect(custody.readNotices('ws-1')).toEqual([]);
+    expect(custody.findMappingByPath('ws-1', 'race.md')).toBeNull();
+  });
+
+  test('a remote delete whose file keeps being touched during each copy gives up and leaves the page for a later pass', async () => {
+    const key = { workspaceId: 'ws-1', docId: 'race' };
+    seed('race', 'race.md', 'agreed text');
+    const file = join(folder, 'race.md');
+    writeFileSync(file, 'agreed text');
+    const { sync, copiedTo } = trashOnAnotherDrive((copies) => {
+      if (copies <= TOUCHED_COPIES_FUSE)
+        utimesSync(file, 1_000_000_000 + copies, 1_000_000_000 + copies);
+    });
+
+    await expect(
+      sync.applyRemoteDelete({ key, relPath: 'race.md', seq: 2 }),
+    ).rejects.toBeInstanceOf(FileChangedWhileMovedError);
+
+    expect(readFileSync(file, 'utf8')).toBe('agreed text');
+    expect(copiedTo.filter((path) => existsSync(path))).toEqual([]);
+    expect(custody.findMappingByPath('ws-1', 'race.md')?.docId).toBe('race');
   });
 });

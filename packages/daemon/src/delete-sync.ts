@@ -13,7 +13,7 @@ import type { ConditionalDeleteOutcome } from './folder-sync/document-operations
 import type { ItemRef } from './folder-sync/manifest.ts';
 import type { NoticeRecorder } from './notices.ts';
 import { PublicationFileError } from './publication.ts';
-import type { Trash } from './trash.ts';
+import { FileChangedWhileMovedError, type Trash } from './trash.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -229,6 +229,15 @@ export class DeleteSync {
   }
 
   async applyRemoteDelete(intent: RemoteDeleteIntent): Promise<RemoteDeleteOutcome> {
+    try {
+      return await this.#trashIfUnchanged(intent);
+    } catch (err) {
+      if (!(err instanceof FileChangedWhileMovedError)) throw err;
+      return this.#trashIfUnchanged(intent);
+    }
+  }
+
+  async #trashIfUnchanged(intent: RemoteDeleteIntent): Promise<RemoteDeleteOutcome> {
     const permit = this.#safety?.require('local-landing', {
       docId: intent.key.docId,
       relPath: intent.relPath,
