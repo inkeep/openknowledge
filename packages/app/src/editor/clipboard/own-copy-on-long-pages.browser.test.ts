@@ -1089,7 +1089,13 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
       expect(saved(editor)).not.toBe(pasted);
       const htmlAlone = new DataTransfer();
       htmlAlone.setData('text/html', '<table><tr><td>North</td><td>South</td></tr></table>');
-      const cellsAgain = pair.types.includes('text/html') ? [pair, htmlAlone] : [htmlAlone];
+      const withCaption = new DataTransfer();
+      withCaption.setData(
+        'text/html',
+        '<table><caption>Wind</caption><tr><td>North</td><td>South</td></tr></table>',
+      );
+      const fromTheWeb = [htmlAlone, withCaption];
+      const cellsAgain = pair.types.includes('text/html') ? [pair, ...fromTheWeb] : fromTheWeb;
       for (const clipboard of cellsAgain) dispatchClipboardEvent(editor, 'paste', clipboard);
 
       expect(saved(editor)).toContain(expected);

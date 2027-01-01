@@ -9,7 +9,11 @@ import {
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { t } from '@lingui/core/macro';
-import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
+import {
+  findParentNodeClosestToPos,
+  type JSONContent,
+  type TiptapEditorHTMLElement,
+} from '@tiptap/core';
 import {
   Fragment,
   type Mark,
@@ -1258,8 +1262,15 @@ function isInParagraphOfItem({ selection: { $from } }: EditorState): boolean {
 
 function readClipboardHtml({ state }: EditorView, html: string): ReadHtml {
   try {
-    const mdast = htmlToMdast(html, { dropComments: true, notionCallouts: !isInTable(state) });
     const inTable = startsInTable(state);
+    const mdast = htmlToMdast(html, {
+      dropComments: true,
+      notionCallouts: !isInTable(state),
+      tableCaptions:
+        !inTable &&
+        !pastedCellsKey.getState(state) &&
+        !findParentNodeClosestToPos(state.selection.$from, (node) => node.type.name === 'listItem'),
+    });
     if (isInHiddenNote(state) || !(inTable || isInParagraphOfItem(state))) return { mdast };
     const whole = joinAcrossBlankLines(mdast);
     const [only, ...others] = whole.children;

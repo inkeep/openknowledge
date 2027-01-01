@@ -1220,6 +1220,70 @@ describe('text that reads as Markdown beside HTML', () => {
       'Meet on <u>Monday</u>.\n\n\\- Ana',
     ],
     [
+      'two tables with separate captions',
+      {
+        'text/plain': 'Spring crops\nCrop\nPeas\nAutumn\nCrop\nKale',
+        'text/html':
+          '<table><caption><strong>Spring</strong> <a href="https://example.org/">crops</a></caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>' +
+          '<table><caption>Autumn</caption><tr><th>Crop</th></tr><tr><td>Kale</td></tr></table>',
+      },
+      '**Spring** [crops](https://example.org/)\n\n| Crop |\n| ---- |\n| Peas |\n\nAutumn\n\n| Crop |\n| ---- |\n| Kale |',
+    ],
+    [
+      'a table whose caption has a title, a line and a picture',
+      {
+        'text/plain': 'Table 1\nCrops of 2026\nCrop\nPeas',
+        'text/html':
+          '<table><caption><h3>Table 1</h3>Crops of <p>2026</p><img src="https://example.org/map.png" alt="Map"></caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '### Table 1\n\nCrops of\n\n2026\n\n![Map](https://example.org/map.png)\n\n| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
+      'a table whose caption is only a picture',
+      {
+        'text/plain': 'Crop\nPeas',
+        'text/html':
+          '<table><caption><img src="https://example.org/map.png" alt="Map"></caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '![Map](https://example.org/map.png)\n\n| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
+      'a table whose caption is only a picture without a description',
+      {
+        'text/plain': 'Crop\nPeas',
+        'text/html':
+          '<table><caption><img src="https://example.org/map.png"></caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '![](https://example.org/map.png)\n\n| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
+      'a table whose caption has the hidden attribute',
+      {
+        'text/plain': 'Crop\nPeas',
+        'text/html':
+          '<table><caption hidden>Draft</caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
+      'a table whose caption is not displayed',
+      {
+        'text/plain': 'Crop\nPeas',
+        'text/html':
+          '<table><caption style="display: none">Draft</caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
+      'a table whose caption is blank',
+      {
+        'text/plain': 'Crop\nPeas',
+        'text/html':
+          '<table><caption>&nbsp;</caption><tr><th>Crop</th></tr><tr><td>Peas</td></tr></table>',
+      },
+      '| Crop |\n| ---- |\n| Peas |',
+    ],
+    [
       'a page with a table and links',
       {
         'text/plain': 'See the guide.\n\nName\tStatus\n\n# garden\tDraft',
@@ -2147,6 +2211,20 @@ function typedInto(editor: Editor, text: string): string {
 
 const tableMarkdown = '| A | B |\n| - | - |\n| C | D |';
 const tableInItem = tableMarkdown.replace(/^/gm, '  ');
+
+test.each([
+  ['- One\n- Two@', `- One\n- Two\n\n${tableMarkdown}`],
+  ['| H | I |\n| - | - |\n| @ | x |', '| H | I |\n| - | - |\n| A | B |\n| C | D |'],
+])('a caption does not displace the rows pasted into "%s"', (page, expected) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+  paste(editor, {
+    'text/plain': 'Results\nA\tB\nC\tD',
+    'text/html':
+      '<table><caption>Results</caption><tr><th>A</th><th>B</th></tr><tr><td>C</td><td>D</td></tr></table>',
+  });
+  expect(mdManager.serialize(editor.getJSON()).trim()).toBe(expected);
+});
 
 test.each([
   ['- @One\n- Two', `${tableMarkdown}\n\n- !One\n- Two`],

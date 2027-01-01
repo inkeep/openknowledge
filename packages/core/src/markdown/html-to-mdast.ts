@@ -44,6 +44,7 @@ import { rehypeStripGsheetsWrapper } from './rehype-plugins/strip-gsheets-wrappe
 import { rehypeStripMsoStyles } from './rehype-plugins/strip-mso-styles.ts';
 import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts';
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
+import { styleKeyword } from './rehype-plugins/style-value.ts';
 import { rehypeUnlinkAnchors } from './rehype-plugins/unlink-anchors.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { isUserMentionId } from './user-mention-id.ts';
@@ -56,6 +57,7 @@ interface HtmlToMdastOptions {
   bounded?: boolean;
   dropComments?: boolean;
   notionCallouts?: boolean;
+  tableCaptions?: boolean;
 }
 
 export const HTML_MAX_BYTES = 5 * 1024 * 1024;
@@ -311,12 +313,22 @@ function rehypeNestListsInItems() {
 const CELL_TAGS: ReadonlySet<string> = new Set(['td', 'th']);
 const TABLE_BLOCK_TAGS: ReadonlySet<string> = new Set(['table', 'tbody', 'tfoot', 'thead', 'tr']);
 
-function rehypeTablesInCellsAsLines() {
+function rehypePrepareTables({ tableCaptions }: HtmlToMdastOptions = {}) {
   const walk = (parent: HastRoot | HastElement, inCell: boolean): void => {
     parent.children = (parent.children as ElementContent[]).flatMap((child): ElementContent[] => {
       if (child.type !== 'element') return [child];
       const isCell = CELL_TAGS.has(child.tagName);
       walk(child, inCell || isCell);
+      if (tableCaptions && !inCell && child.tagName === 'table') {
+        const caption = child.children.find(
+          (node): node is HastElement => node.type === 'element' && node.tagName === 'caption',
+        );
+        if (caption && !caption.properties.hidden && styleKeyword(caption, 'display') !== 'none') {
+          child.children.splice(child.children.indexOf(caption), 1);
+          caption.properties.tableCaption = true;
+          return [caption, child];
+        }
+      }
       if (!inCell) return [child];
       if (TABLE_BLOCK_TAGS.has(child.tagName)) child.tagName = 'div';
       return isCell ? [...child.children, { type: 'text', value: ' ' }] : [child];
@@ -367,8 +379,19 @@ const paragraphHandler: RehypeRemarkHandler = (state, node) => {
   return paragraph;
 };
 
+const captionHandler: RehypeRemarkHandler = (state, node) => {
+  if (node.properties.tableCaption !== true) return;
+  const blocks = state.toFlow(state.all(node));
+  let hasPicture = false;
+  visit({ type: 'root', children: blocks }, 'image', () => {
+    hasPicture = true;
+  });
+  return hasPicture || mdastToString(blocks).trim() ? blocks : undefined;
+};
+
 const elementHandlers: RehypeRemarkHandlers = {
   base: baseHandler,
+  caption: captionHandler,
   p: paragraphHandler,
   math: formulaFromHtml,
   u: underlineWrapperHandler('u'),
@@ -434,7 +457,7 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   processor.use(rehypeEndCodeLinesOnce);
   processor.use(rehypeNameCodeBlocks);
   processor.use(rehypeDropPicturesWithoutAddress);
-  processor.use(rehypeTablesInCellsAsLines);
+  processor.use(rehypePrepareTables, { tableCaptions: options?.tableCaptions });
   processor.use(rehypeHeadFirstRow);
   processor.use(rehypeRaiseFigures);
   processor.use(rehypeMarkStyledSpans);
