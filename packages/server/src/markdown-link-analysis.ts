@@ -27,6 +27,7 @@ import {
   resolveJsxSrcRefTarget,
 } from './jsx-src-ref-tags.ts';
 import {
+  type MarkdownLinkMatch,
   markdownLinkScanner,
   matchMarkdownLinks,
   type ReferenceUses,
@@ -318,6 +319,19 @@ export function resolveMarkdownHref(href: string, sourceDocumentPath: string): s
   return resolveInternalHrefPath(href, sourceDocumentPath)?.documentPath ?? null;
 }
 
+const PICTURE_BY_REFERENCE = /!\[((?:[^\\[\]]|\\.)*)\](?:\[[^\]]*\])?/g;
+
+function wordsOf({ label }: MarkdownLinkMatch): string {
+  let words = '';
+  let from = 0;
+  for (const { image, label: description, start, end } of matchMarkdownLinks(label)) {
+    if (!image) continue;
+    words += label.slice(from, start) + description;
+    from = end;
+  }
+  return (words + label.slice(from)).replace(PICTURE_BY_REFERENCE, '$1');
+}
+
 function extractMarkdownHrefsFromLine(
   line: string,
   referenceUses: ReferenceUses | undefined,
@@ -328,7 +342,7 @@ function extractMarkdownHrefsFromLine(
   let flatText = '';
   const occurrences: Array<{ href: string; start: number; end: number }> = [];
   let idx = leadingMarkdownPrefixLength(line);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses });
+  const markdownLinkAt = markdownLinkScanner(line, { nestedBracketLabels: true, referenceUses });
 
   const inlineCodeAt = inlineCodeReader(line);
   while (idx < line.length) {
@@ -361,12 +375,17 @@ function extractMarkdownHrefsFromLine(
       continue;
     }
 
-    if (line[idx] === '[' && line[idx - 1] !== '!') {
-      const mdLink = markdownLinkAt(idx);
+    if (line[idx] === '[') {
+      const mdLink = markdownLinkAt(line[idx - 1] === '!' ? idx - 1 : idx);
+      if (mdLink?.image) {
+        flatText += line.slice(idx, mdLink.end);
+        idx = mdLink.end;
+        continue;
+      }
       if (mdLink) {
         const start = flatText.length;
-        flatText += mdLink.label;
-        occurrences.push({ href: mdLink.href, start, end: start + mdLink.label.length });
+        flatText += wordsOf(mdLink);
+        occurrences.push({ href: mdLink.href, start, end: flatText.length });
         idx = mdLink.end;
         continue;
       }
@@ -391,7 +410,7 @@ function extractExternalMarkdownLinksFromLine(
   let flatText = '';
   const occurrences: Array<{ url: string; label: string | null; start: number; end: number }> = [];
   let idx = leadingMarkdownPrefixLength(line);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses });
+  const markdownLinkAt = markdownLinkScanner(line, { nestedBracketLabels: true, referenceUses });
 
   const inlineCodeAt = inlineCodeReader(line);
   while (idx < line.length) {
@@ -424,18 +443,24 @@ function extractExternalMarkdownLinksFromLine(
       continue;
     }
 
-    if (line[idx] === '[' && line[idx - 1] !== '!') {
-      const mdLink = markdownLinkAt(idx);
+    if (line[idx] === '[') {
+      const mdLink = markdownLinkAt(line[idx - 1] === '!' ? idx - 1 : idx);
+      if (mdLink?.image) {
+        flatText += line.slice(idx, mdLink.end);
+        idx = mdLink.end;
+        continue;
+      }
       if (mdLink) {
         const classified = classifyMarkdownHref(mdLink.href, sourceDocumentPath);
-        flatText += mdLink.label;
+        const label = wordsOf(mdLink);
+        const start = flatText.length;
+        flatText += label;
         if (classified?.kind === 'external') {
-          const start = flatText.length - mdLink.label.length;
           occurrences.push({
             url: classified.url,
-            label: mdLink.label || null,
+            label: label || null,
             start,
-            end: start + mdLink.label.length,
+            end: flatText.length,
           });
         }
         idx = mdLink.end;

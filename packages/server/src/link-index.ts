@@ -14,7 +14,7 @@ import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import { extractWikiLinkMarkup } from './markdown-link-analysis.ts';
 import { extractRenameReferences, type RenameReference } from './rename-reference-sites.ts';
 
-export const LINK_INDEX_VERSION = 22;
+export const LINK_INDEX_VERSION = 23;
 const LINK_TARGET_MAX_BYTES = 4096;
 
 const utf8 = new TextEncoder();

@@ -9,6 +9,7 @@ import { extractRawLinks } from './link-resolution.ts';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import {
   extractMarkdownHrefOccurrencesFromMarkdown,
+  extractMarkdownLinkOccurrences,
   extractWikiLinksFromMarkdown,
 } from './markdown-link-analysis.ts';
 import { extractRenameReferences } from './rename-reference-sites.ts';
@@ -89,6 +90,23 @@ test('unmatched label openers and unclosed titles keep the server link extractor
         .toBeLessThanOrEqual((large.length / small.length) ** 1.5);
     }
   }
+});
+
+test('pictures with a bracket in their addresses keep both lists of a page linear', async () => {
+  const measureWork = await startWorkProfiler(
+    Session,
+    (url) =>
+      url === `${serverSource}markdown-link-analysis.ts` ||
+      url === `${coreSource}markdown/inline-link.ts`,
+  );
+  const [small, large] = [128, 512].map((count) => `${'![](a[b)'.repeat(count)}[x](./x.md)\n`);
+  const read = (markdown: string) => extractMarkdownLinkOccurrences(markdown, '', 0, 'none');
+  const smallRead = await measureWork(() => read(small));
+  const largeRead = await measureWork(() => read(large));
+  expect(largeRead.result.hrefs.map(({ href }) => href)).toEqual(['./x.md']);
+  expect(largeRead.ran).toContain('extractExternalMarkdownLinksFromLine');
+  expect(largeRead.work).toBeGreaterThan(smallRead.work);
+  expect(largeRead.work / smallRead.work).toBeLessThanOrEqual((large.length / small.length) ** 1.5);
 });
 
 test('unmatched backtick runs of every width keep the server link scanners linear', async () => {

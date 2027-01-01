@@ -158,6 +158,31 @@ test.each([
     'https://example.org/manual',
     'Manual',
   ],
+  [
+    '[![Build](https://example.org/build.svg "CI")](https://ci.example.org/build)',
+    'https://ci.example.org/build',
+    'Build',
+  ],
+  [
+    '[![](https://example.org/build.svg)](https://ci.example.org/build)',
+    'https://ci.example.org/build',
+    null,
+  ],
+  [
+    '[Status: ![Build](https://example.org/build.svg)](https://ci.example.org/build)',
+    'https://ci.example.org/build',
+    'Status: Build',
+  ],
+  [
+    '[![Build][img] now](https://ci.example.org/build)\n\n[img]: https://example.org/build.svg',
+    'https://ci.example.org/build',
+    'Build now',
+  ],
+  [
+    '![Map](map.png) and [the route](https://example.org/route)',
+    'https://example.org/route',
+    'the route',
+  ],
 ])('preserves the external destination and label in %s', (source, url, label) => {
   expect(extractRawLinks(source)).toEqual([{ form: 'external', url, label, snippet: null }]);
 });
@@ -270,6 +295,14 @@ test.each([
 ])('finds a reference link in a list item indented by %s', (_, page) => {
   expect(extractMarkdownHrefOccurrencesFromMarkdown(`${page}\n\n[p]: ./Plan.md`)).toMatchObject([
     { href: './Plan.md', snippet: '[the plan][p]', line: 1 },
+  ]);
+});
+
+test('a picture that is a link counts for the page it leads to', () => {
+  const page = 'See [![Map](docs/map.png)](routes/coast.md) first.';
+
+  expect(extractMarkdownHrefOccurrencesFromMarkdown(page)).toEqual([
+    { href: 'routes/coast.md', snippet: 'See Map first.', line: 0, column: 4 },
   ]);
 });
 

@@ -978,6 +978,22 @@ test('external body links keep the web destination of a referenced link around a
   ]);
 });
 
+test('a picture that is a link counts for the page or site it leads to', async () => {
+  await createPage(storedDocumentPath('coast.md'), 'Cliffs.\n');
+  await createPage(
+    storedDocumentPath('trip.md'),
+    '[![Map](map.png)](coast.md) [![Build](https://example.org/build.svg)](https://ci.example.org/build)\n',
+  );
+  await settle();
+
+  const reads = createStoredLinkGraph(storedLinkReads(db, brainId));
+  expect((await reads.backlinks('coast.md')).items.map((entry) => entry.path)).toEqual(['trip.md']);
+  expect((await reads.forwardLinks('trip.md')).items).toMatchObject([
+    { target: 'coast.md' },
+    { kind: 'external', url: 'https://ci.example.org/build', title: 'Build' },
+  ]);
+});
+
 test('external body links include a used reference whose definition escapes its scheme', async () => {
   await createPage(
     storedDocumentPath('guide.md'),
