@@ -14,6 +14,11 @@ import {
 } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices, waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
+import {
+  dispatchClipboardEvent,
+  markdown,
+  mountClipboardEditor,
+} from '@/editor/clipboard/clipboard-editor.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
@@ -23,6 +28,7 @@ import type { Brain } from '@/lib/brain-paths';
 import { localBrainPrincipal } from '@/lib/brain-principal';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { deleteStoredDatabase } from '@/lib/browser-storage/indexed-db';
+import '@/lib/acp/code-highlighter-impl';
 import { hashFromAssetPath } from '@/lib/doc-hash';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { offlineListingDatabaseName } from '@/lib/offline-listing-store';
@@ -792,7 +798,7 @@ test('an equation with its closing $$ glued to the last line still renders, and 
   );
 
   await renderedEquation(container);
-  expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe('bold');
+  expect(container.querySelector('strong')?.textContent).toBe('bold');
   expect(container.textContent).not.toContain('$$');
 });
 
@@ -905,11 +911,26 @@ describe('AgentMarkdown', () => {
     const { container } = renderWithI18n(
       <AgentMarkdown text={'```ts\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```'} />,
     );
-    await waitFor(() =>
-      expect(container.querySelector('pre')?.innerText).toBe(
-        'const a = 1;\nconst b = 2;\nconst c = 3;',
-      ),
-    );
+    const code = 'const a = 1;\nconst b = 2;\nconst c = 3;';
+    await waitFor(() => expect(container.querySelector('pre')?.textContent).toBe(code));
+    const selection = getSelection();
+    selection?.selectAllChildren(container.querySelector('pre') as HTMLElement);
+    expect(selection?.toString()).toBe(code);
+  });
+
+  test('a reply pasted into a page keeps its bold words and the lines of its code', async () => {
+    const code = 'npm install\n\nnpm test';
+    const reply = `The **price** is fine.\n\n\`\`\`\n${code}\n\`\`\``;
+    const { container } = renderWithI18n(<AgentMarkdown text={reply} />);
+    await waitFor(() => expect(container.querySelector('pre')?.textContent).toBe(code));
+    const copied = new DataTransfer();
+    copied.setData('text/html', container.innerHTML);
+    copied.setData('text/plain', container.innerText);
+    const editor = await mountClipboardEditor('');
+
+    dispatchClipboardEvent(editor, 'paste', copied);
+
+    expect(markdown.serialize(editor.getJSON()).trim()).toBe(reply);
   });
 
   test('an unterminated construct mid-stream shows text without delimiter noise', () => {

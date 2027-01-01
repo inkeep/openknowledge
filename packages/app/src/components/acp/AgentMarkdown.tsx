@@ -219,7 +219,7 @@ export function AgentMarkdown({
           BlockComponent={ListedFilenameBlock}
           className={cn(
             math !== null && 'overflow-clip [overflow-clip-margin:0.5rem]',
-            '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_pre_code>span]:block [&_ol]:list-outside [&_ul]:list-outside [&_ol]:ps-6 [&_ul]:ps-6 [&_li+li]:mt-2 [&_li>p]:block! [&_li>:where(:not(:first-child))]:mt-2 [&_li_[data-streamdown=code-block]]:my-2! [&_code]:text-1sm [&_pre]:text-1sm [&_[data-streamdown=code-block-body]]:p-3 [&_[data-streamdown=code-block-body]]:max-h-80 [&_[data-streamdown=code-block-body]]:overflow-auto [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1',
+            '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_pre_code>span]:block [&_strong]:font-semibold [&_ol]:list-outside [&_ul]:list-outside [&_ol]:ps-6 [&_ul]:ps-6 [&_li+li]:mt-2 [&_li>p]:block! [&_li>:where(:not(:first-child))]:mt-2 [&_li_[data-streamdown=code-block]]:my-2! [&_code]:text-1sm [&_pre]:text-1sm [&_[data-streamdown=code-block-body]]:p-3 [&_[data-streamdown=code-block-body]]:max-h-80 [&_[data-streamdown=code-block-body]]:overflow-auto [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1',
             className,
           )}
           remarkPlugins={[
@@ -232,7 +232,7 @@ export function AgentMarkdown({
             remarkReferenceLinks,
           ]}
           rehypePlugins={REPLY_REHYPE_PLUGINS}
-          components={{ a: AgentAnchor } as Components}
+          components={{ a: AgentAnchor, strong: 'strong' } as Components}
           lineNumbers={false}
           controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
           plugins={math === null ? { code: codeHighlighter } : { code: codeHighlighter, math }}

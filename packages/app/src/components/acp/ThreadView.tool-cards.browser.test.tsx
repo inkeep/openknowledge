@@ -3,6 +3,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import '@/lib/acp/chat-math-impl';
+import '@/lib/acp/code-highlighter-impl';
 import {
   advanceTime,
   transitionsSettled,
@@ -149,16 +150,10 @@ test('an opened card shows a page as markdown without its HTML or images, shell 
   expect(shell.querySelector('pre')?.textContent).toBe(shellOutput);
   expect(shell.querySelector('h2, li')).toBeNull();
 
-  const json = card('Look up').getByTestId('agent-thread-tool-json');
-  await expect
-    .poll(() =>
-      Array.from(json.element().querySelector('code')?.children ?? [], (line) => line.textContent),
-    )
-    .toEqual(['{', '  "ok": true,', '  "n": [', '    1', '  ]', '}']);
-
-  await expect
-    .element(card('Print status').getByTestId('agent-thread-tool-json'))
-    .toMatchTextContent('{ "ok": true}');
+  const json = (title: string) =>
+    card(title).getByTestId('agent-thread-tool-json').element().querySelector('code')?.textContent;
+  await expect.poll(() => json('Look up')).toBe('{\n  "ok": true,\n  "n": [\n    1\n  ]\n}');
+  await expect.poll(() => json('Print status')).toBe('{\n  "ok": true\n}');
 
   await expect
     .element(card('Fetch issue').getByRole('heading', { name: 'Findings' }))

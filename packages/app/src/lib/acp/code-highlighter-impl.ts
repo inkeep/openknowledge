@@ -50,5 +50,11 @@ function getHighlighter(): Promise<HighlighterCore> {
 export async function tokenize(code: string, language: string): Promise<TokensResult> {
   const highlighter = await getHighlighter();
   const resolved = highlighter.getLoadedLanguages().includes(language) ? language : 'text';
-  return highlighter.codeToTokens(code, { lang: resolved, theme: OK_SYNTAX_THEME_NAME });
+  const result = highlighter.codeToTokens(code, { lang: resolved, theme: OK_SYNTAX_THEME_NAME });
+  const lastLine = result.tokens.length - 1;
+  const lineEnd = { content: '\n', offset: 0 };
+  return {
+    ...result,
+    tokens: result.tokens.map((line, index) => (index < lastLine ? [...line, lineEnd] : line)),
+  };
 }
