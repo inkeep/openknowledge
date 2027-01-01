@@ -2389,7 +2389,7 @@ test.each([
     'as Safari hands over a line of another site',
     {
       'text/html':
-        '<p style="caret-color: rgb(0, 0, 0); font-family: &quot;Times&quot;;">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);">',
+        '<p style="caret-color: rgb(0, 0, 0); font-family: &quot;Times&quot;;">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);"><br class="Apple-interchange-newline">',
       'text/plain': 'red roses\n\n',
     },
     'We saw red roses! today.',

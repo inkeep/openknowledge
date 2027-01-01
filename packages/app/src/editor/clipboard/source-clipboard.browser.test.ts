@@ -697,7 +697,7 @@ test.each([
   ],
   [
     'a line as Safari hands it over from another site',
-    '<p style="caret-color: rgb(0, 0, 0);">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);">',
+    '<p style="caret-color: rgb(0, 0, 0);">red roses</p><br class="Apple-interchange-newline" style="caret-color: rgb(0, 0, 0);"><br class="Apple-interchange-newline">',
     'red roses\n\n',
     'We saw red roses| today.',
   ],

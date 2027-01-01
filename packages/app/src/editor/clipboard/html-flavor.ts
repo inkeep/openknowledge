@@ -46,7 +46,7 @@ export function markdownViewCopyForPage(plain: string, html: string): string {
   return holdsOtherWords || body.trim() === '' ? plain : body;
 }
 
-const LINE_END_RE = /<br\b[^<>]*\bApple-interchange-newline\b[^<>]*>$/i;
+const LINE_END_RE = /(?:<br\b[^<>]*\bApple-interchange-newline\b[^<>]*>)+$/i;
 const NO_LINE_OF_TEXT_RE =
   /<(?:(?:h[1-6]|ul|ol|li|pre|table|blockquote|br|hr)\b|math\b[^<>]*\bdisplay\s*=\s*["']?block\b)/i;
 
