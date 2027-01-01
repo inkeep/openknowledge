@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function database(): NodeBrainDb {
-  const db = openNodeSqliteDb(':memory:', { now: () => 1_800_000_000_000 });
+  const db = openNodeSqliteDb(':memory:');
   handles.push(db);
   return db;
 }
