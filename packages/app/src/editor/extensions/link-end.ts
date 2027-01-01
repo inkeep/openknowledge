@@ -13,6 +13,8 @@ import {
 import { RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/anchored-range';
+import { labelSpellsHref } from '../clipboard/lone-url';
+import { SPELLING_MARKS } from '../clipboard/pasted-cells';
 import { restOfAddress, WHITESPACE, WRITTEN_WITHOUT_SPACES } from '../gfm-autolink-plugin';
 import { detectGfmLinkToken } from '../gfm-link-detector';
 import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
@@ -20,6 +22,7 @@ import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
 interface OpenEnd {
   readonly side: 'nodeBefore' | 'nodeAfter';
   readonly goesOnWith: 'words' | 'letters';
+  readonly replacesAddress: boolean;
 }
 
 interface LinkRun extends Readonly<Range> {
@@ -193,6 +196,10 @@ function bareStyle(href: string): LinkStyle {
   return CUT_OFF_A_BARE_ADDRESS.test(href) ? 'inline' : BARE_ADDRESS;
 }
 
+export function styleOfLink(words: string, href: string): LinkStyle {
+  return addressOf(words) === href ? bareStyle(href) : 'inline';
+}
+
 function addressOf(words: string): string | undefined {
   const address = detectGfmLinkToken(words);
   return address?.text === words ? address.href : undefined;
@@ -306,6 +313,24 @@ function followAddresses(
   }
 }
 
+export function wholeAddressIn(doc: PmNode, range: Range): Range | undefined {
+  if (range.from === range.to) return;
+  const run = linkOfWords(doc, range);
+  const { from, to } = run ?? range;
+  if (from !== range.from || to > range.to) return;
+  const words = doc.textBetween(from, to, ' ', ' ');
+  const isAddress = addressOf(words) || labelSpellsHref(words, run?.link.attrs.href ?? '');
+  return isAddress ? { from, to } : undefined;
+}
+
+function leadWhereItReads(tr: Transaction, written: Range): void {
+  const isWritten = ({ from, to }: Range) => from < written.to && written.from < to;
+  const run = linksTouching(tr.doc, written).find(isWritten);
+  if (!run || addressOf(run.words) === run.link.attrs.href) return;
+  const { linkStyle } = run.link.attrs;
+  linkAsItsAddress(tr, run, run.link.type.create({ linkStyle }));
+}
+
 function linkBeside({ selection }: Pick<Transaction, 'selection'>, side: OpenEnd['side']) {
   return selection.empty ? markIn(selection.$from[side]?.marks, 'link') : undefined;
 }
@@ -316,6 +341,7 @@ interface Writing {
 }
 
 function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writing>): void {
+  const { selection } = state;
   const open = openEndKey.getState(state);
   const openLink = open ? linkBeside(state, open.side) : undefined;
   const isComposing = tr.getMeta('composition') !== undefined;
@@ -339,6 +365,9 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
     const isReplacing = step.from < step.to;
     const isWord = isComposing || LETTERS.test(typed);
     const goesOn = isTyped && (isWord || open?.goesOnWith === 'words');
+    const isOverSelection = isTyped && selection.from <= step.from && step.to <= selection.to;
+    const replaced = wholeAddressIn(doc, isOverSelection ? selection : step);
+    const replacesAddress = replaced !== undefined || open?.replacesAddress === true;
     const changed = isReplacing ? linkOfWords(doc, step) : undefined;
     const opened = isReplacing ? changed?.link : markIn(state.storedMarks, 'link');
     const link = opened ?? (goesOn ? openLink : undefined);
@@ -362,6 +391,8 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
       (isComposing && writing.composesOver && gone !== '') ||
       (open?.side === 'nodeBefore' && typed + gone !== '');
     followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, isPutRight, addresses);
+    const bringsItsLink = isLinked && tr.getMeta('paste');
+    if (replacesAddress && text && !bringsItsLink) leadWhereItReads(tr, { from, to });
     const isHere = to === tr.selection.from && (written?.size === 0 || !isReplacing);
     if (!isTyped && !isHere) continue;
     const isGoingOn = isPutRight || WRITTEN_WITHOUT_SPACES.test(typedOn);
@@ -372,9 +403,15 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
     });
     const goesOnWith = open?.goesOnWith ?? (text ? 'words' : 'letters');
     const staysOpen = isCutBack || (isPutRight && isComposing);
-    if (side) tr.setMeta(openEndKey, { side, goesOnWith });
-    else tr.setMeta(openEndKey, staysOpen ? { side: 'nodeBefore', goesOnWith } : null);
+    const end = { goesOnWith, replacesAddress };
+    if (side) tr.setMeta(openEndKey, { side, ...end });
+    else tr.setMeta(openEndKey, staysOpen ? { side: 'nodeBefore', ...end } : null);
   }
+}
+
+export function linkNewWords(tr: Transaction, { from, to }: Range, words: string, link: Mark) {
+  const format = tr.doc.nodeAt(from)?.marks.filter(({ type }) => !SPELLING_MARKS.has(type.name));
+  tr.replaceWith(from, to, tr.doc.type.schema.text(words, link.addToSet(format ?? [])));
 }
 
 export function leaveLinkAsWritten(tr: Transaction): Transaction {

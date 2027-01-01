@@ -1171,6 +1171,112 @@ describe('pasting an address', () => {
   });
 });
 
+describe('writing over the whole address of a link', () => {
+  const OLD = 'https://old.example';
+  const NEW = 'https://new.example';
+  const TITLED = `[${OLD}](${OLD}/ "Old site")`;
+
+  function openWithLinkSelected(source: string, words = OLD): Editor {
+    const { editor } = openPage(`See ${source} now`);
+    const from = textPosition(editor, words);
+    editor.commands.setTextSelection({ from, to: from + words.length });
+    return editor;
+  }
+
+  function paste(editor: Editor, text: string): void {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', text);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+  }
+
+  test.each<[string, (editor: Editor) => unknown]>([
+    ['typed', () => type(NEW)],
+    [
+      'composed',
+      async (editor) => {
+        const caret = { selectionStart: NEW.length, selectionEnd: NEW.length };
+        await cdp().send('Input.imeSetComposition', { text: NEW, ...caret });
+        expect(editor.view.composing).toBe(true);
+        await handOver(NEW);
+      },
+    ],
+    ['pasted', (editor) => paste(editor, NEW)],
+  ])('an address %s over another one leads to the new place', async (_how, write) => {
+    const editor = openWithLinkSelected(TITLED);
+
+    await write(editor);
+
+    expect(shown(editor)).toEqual(['See ', address(NEW), ' now']);
+    expect(editor.getHTML()).not.toContain('Old site');
+  });
+
+  test.each<[string, Shown]>([
+    ['example.com', link('example.com', 'https://example.com')],
+    ['me@new.example', email('me@new.example')],
+  ])(
+    '%s pasted over an address takes its place, and one Undo brings it back',
+    async (pasted, shows) => {
+      const editor = openWithLinkSelected(TITLED);
+      const before = saved(editor);
+
+      paste(editor, pasted);
+      expect(shown(editor)).toEqual(['See ', shows, ' now']);
+
+      await undo();
+      expect(saved(editor)).toBe(before);
+    },
+  );
+
+  test('an address pasted over a domain that is its own link takes its place', () => {
+    const editor = openWithLinkSelected('[old.example](https://old.example)', 'old.example');
+    paste(editor, NEW);
+    expect(shown(editor)).toEqual(['See ', address(NEW), ' now']);
+  });
+
+  test('an address pasted over a bold one stays bold', () => {
+    const editor = openWithLinkSelected(`**${TITLED}**`);
+    paste(editor, NEW);
+    expect(formatted(editor)).toEqual([
+      ['See ', []],
+      [NEW, ['strong', 'link']],
+      [' now', []],
+    ]);
+  });
+
+  test('a pasted link keeps where it leads', () => {
+    const editor = openWithLinkSelected(TITLED);
+    paste(editor, '[https://news.example](https://archive.example)');
+    expect(shown(editor)).toEqual([
+      'See ',
+      link('https://news.example', 'https://archive.example'),
+      ' now',
+    ]);
+  });
+
+  test('the link right behind it keeps where it leads', async () => {
+    const editor = openWithLinkSelected(`${TITLED}[https://label.example](https://target.example)`);
+    await type(NEW);
+    expect(shown(editor)).toEqual([
+      'See ',
+      address(NEW),
+      link('https://label.example', 'https://target.example'),
+      ' now',
+    ]);
+  });
+
+  test('new words typed over an address keep where it leads', async () => {
+    const editor = openWithLinkSelected(TITLED);
+    await type('the site');
+    expect(saved(editor)).toBe(`See [the site](${OLD}/ "Old site") now\n`);
+  });
+
+  test('taking bold off a link that reads as another address keeps where it leads', () => {
+    const editor = openWithLinkSelected(`**[${OLD}](${NEW})**`);
+    editor.commands.toggleMark('strong');
+    expect(saved(editor)).toBe(`See [${OLD}](${NEW}) now\n`);
+  });
+});
+
 describe('words typed behind a pasted link stay out of it', () => {
   const GUIDE = 'https://example.com/guide';
   const guide = link('guide', GUIDE);

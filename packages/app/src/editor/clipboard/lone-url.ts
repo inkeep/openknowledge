@@ -106,7 +106,7 @@ function labelCoversToken(label: string, token: string): boolean {
   return token.startsWith(label) && label.length >= linked.length;
 }
 
-function labelSpellsHref(label: string, href: string): boolean {
+export function labelSpellsHref(label: string, href: string): boolean {
   if (!label || !URL.canParse(href)) return false;
   const target = new URL(href);
   if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;

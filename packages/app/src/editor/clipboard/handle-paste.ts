@@ -33,8 +33,10 @@ import {
 import type { EditorView } from '@tiptap/pm/view';
 import { getEditorPath } from '../extensions/doc-context';
 import { isInHiddenNote } from '../extensions/hidden-note.ts';
+import { linkNewWords, styleOfLink, wholeAddressIn } from '../extensions/link-end';
 import { TabSelection } from '../extensions/tab-selection';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
+import type { GfmLinkToken } from '../gfm-link-detector.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { inOneStep, withoutNextBlock } from '../selection/marked-lines.ts';
@@ -226,7 +228,7 @@ function handleDropOrPaste(
 
   if (plain && mayLink && !goesToPastedCells) {
     if (!view.state.selection.empty) {
-      if (href && linkifySelection(view, href, source)) {
+      if (href && linkifySelection(view, { text: plain.trim(), href }, source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
         return true;
@@ -595,15 +597,23 @@ export function canLinkSelection({ doc, schema, selection }: EditorState): boole
   return !code || !doc.rangeHasMark(from, to, code);
 }
 
-function linkifySelection(view: EditorView, href: string, source: ClipboardSource): boolean {
+function linkifySelection(
+  view: EditorView,
+  { text, href }: GfmLinkToken,
+  source: ClipboardSource,
+): boolean {
   try {
     const { state } = view;
     if (!canLinkSelection(state)) return false;
-    const { from, to } = state.selection;
-    const tr = state.tr.addMark(from, to, state.schema.marks.link.create({ href }));
-    view.dispatch(
-      tr.setSelection(TextSelection.create(tr.doc, to)).setMeta(PREVENT_AUTOLINK_META, true),
-    );
+    const { doc, schema, selection, tr } = state;
+    const { from, to } = selection;
+    const { link } = schema.marks;
+    const address = wholeAddressIn(doc, selection);
+    if (address)
+      linkNewWords(tr, address, text, link.create({ href, linkStyle: styleOfLink(text, href) }));
+    else tr.addMark(from, to, link.create({ href }));
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
+    view.dispatch(tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true));
     return true;
   } catch (err) {
     logConversionFail({

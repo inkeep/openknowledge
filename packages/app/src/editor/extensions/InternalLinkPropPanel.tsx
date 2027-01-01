@@ -53,7 +53,6 @@ import { hashFromDocPath } from '../../lib/doc-hash';
 import { normalizeDocPathInput } from '../../lib/doc-paths';
 import { pageLabelOf } from '../../lib/listed-entry';
 import { cn } from '../../lib/utils';
-import { SPELLING_MARKS } from '../clipboard/pasted-cells';
 import { editorOpensFileUrlLinks, opensFileUrlLink } from '../file-url-link-click';
 import { isHtmlTagAddress } from '../html-attribute-link';
 import {
@@ -78,7 +77,7 @@ import {
   wikiHrefAnchor,
 } from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
-import { leaveLinkAsWritten } from './link-end';
+import { leaveLinkAsWritten, linkNewWords } from './link-end';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
 import { useHeadings } from './use-headings';
@@ -402,10 +401,7 @@ export function InternalLinkPropPanel({
       }
     }
     if (text === oldText) tr.addMark(from, to, linkMark);
-    else {
-      const format = doc.nodeAt(from)?.marks.filter(({ type }) => !SPELLING_MARKS.has(type.name));
-      tr.replaceWith(from, to, editor.schema.text(text, linkMark.addToSet(format ?? [])));
-    }
+    else linkNewWords(tr, { from, to }, text, linkMark);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
     editor.view.dispatch(tr.setMeta(ARRIVED_WHOLE_META, true));
   }

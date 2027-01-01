@@ -12,6 +12,7 @@ import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
 import { scheduleInlineMermaid } from '@/editor/components/inline-mermaid-admission';
 import { loadPanzoom } from '@/editor/components/Mermaid';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
+import { textPosition } from '@/editor/editor-rig.test-helper';
 import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
 import { startHeadingLanding } from '@/editor/heading-landing';
 import { InteractionLayerView } from '@/editor/interaction-layer';
@@ -1201,6 +1202,28 @@ test('Replace keeps the new words in their hidden note, link or comment, and lea
       commented.push(node.text ?? '');
   });
   expect(commented).toEqual(['the draft', 'Print it today']);
+});
+
+test('Replace all leads a link that was nothing but the address to the new one, and leaves a longer one where it led', async () => {
+  const { editor, bar, query, replacement, markdown } = await openPage(
+    [
+      '[https://old.example](https://old.example/ "Old site")',
+      '[https://old.example/docs](https://target.example "Docs")',
+    ].join('\n\n'),
+  );
+  const longer = 'https://old.example/docs';
+  const from = textPosition(editor, longer);
+  editor.commands.setTextSelection({ from, to: from + longer.length });
+  await userEvent.keyboard(REPLACE);
+  await expect.element(query).toHaveValue(longer);
+  await query.fill('https://old.example');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await replacement.fill('https://new.example');
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  expect(markdown().split('\n\n')).toEqual([
+    'https://new.example',
+    '[https://new.example/docs](https://target.example "Docs")\n',
+  ]);
 });
 
 test.each([
