@@ -674,6 +674,8 @@ const SIGNS_IN_BACKTICKS = new RegExp(String.raw`(\[\[|${SIGNS})`);
 const SIGNS_OF_CODE = new RegExp(String.raw`(\`[^\`\n]+\`|\[\[[^[\]\r\n]+\]\]|${SIGNS})`);
 const LINKS_FORMULAS_AND_NOTES = /(\[\[[^[\]\r\n]+\]\]|(?<!\\)\$(?=\S)[^$\r\n]*[^$\s]\$(?!\d)|%%)/;
 const SIGN_BEHIND_AMOUNT = /^\$(?:[,;:.!?)\]/、。，；：！？）」』】]|[–-]\d)/;
+const PAIR_OR_LINK = /\$(?=\S)[^$\r\n]*[^$\s]\$(?!\d)|==[\s\S]*==|\[\[/;
+const NOTE_EMBED_OR_FORMULA_BLOCK = /%%|<!--|!\[\[|\$\$/;
 const VALUES_COMPARED = /[\p{L}\d_)\]}"'`]==(?:[^\s,;:.!?)\]”’»]|\.\d)/u;
 
 const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)|[-+*/=.,:;|&<>([{@]$/;
@@ -775,9 +777,8 @@ function putNoteBelowLine(view: EditorView, text: string): boolean {
   return true;
 }
 
-function plainTextSlice(state: EditorState, text: string, asReopened: boolean): Slice {
-  const { schema } = state;
-  const formats = formatsAtCursor(state);
+function literalParagraphs(schema: Schema, text: string, parts: readonly string[], limit: number) {
+  const { paragraph } = schema.nodes;
   const escaped = [schema.marks.escapeMark.create()];
   const inBackticks = (code: string) =>
     code
@@ -785,13 +786,10 @@ function plainTextSlice(state: EditorState, text: string, asReopened: boolean): 
       .flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : [])] : []));
   const manager = getEditorContentMarkdownManager();
   const read = (written: string) => manager.parseWithFallback(written).content ?? [];
-  const isCodeAround = isInInlineCode(state);
-  const paragraphs = partsBetweenBlankLines(text);
-  const parts = paragraphs.length > 1 ? paragraphs : [text];
-  const whole = !isCodeAround && /%%|<!--/.test(text) ? read(withoutIndent(text)) : [];
+  const whole = limit > 0 && /%%|<!--/.test(text) ? read(withoutIndent(text)) : [];
   const keepsNotes = whole.some((node) => holds(node, NOTES));
   const notes = keepsNotes ? signsOfNotes(parts.join('\n\n')) : undefined;
-  let left = isCodeAround ? 0 : MAX_PASTE_ESCAPES;
+  let left = limit;
   let end = 0;
   const runsOf = (part: string) => {
     let start = end;
@@ -834,11 +832,34 @@ function plainTextSlice(state: EditorState, text: string, asReopened: boolean): 
       return value.startsWith('`') ? inBackticks(value) : [schema.text(value, escaped)];
     });
   };
+  const blocks = parts.map((part) => paragraph.create(null, runsOf(part)));
+  return { blocks, whole, isWithinLimit: left > 0 };
+}
+
+function literalWords(schema: Schema, text: string): readonly ProseMirrorNode[] {
+  if (!text) return [];
+  const isLeftToThePage = !PAIR_OR_LINK.test(text) || NOTE_EMBED_OR_FORMULA_BLOCK.test(text);
+  if (isLeftToThePage) return [schema.text(text)];
+  return literalParagraphs(schema, text, [text], MAX_PASTE_ESCAPES).blocks[0].children;
+}
+
+const withMarks = (nodes: readonly ProseMirrorNode[], marks: readonly Mark[]) =>
+  nodes.map((node) => node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), marks)));
+
+function plainTextSlice(state: EditorState, text: string, asReopened: boolean): Slice {
+  const { schema } = state;
   const { paragraph } = schema.nodes;
-  let blocks = parts.map((part) => paragraph.create(null, runsOf(part)));
+  const formats = formatsAtCursor(state);
+  const paragraphs = partsBetweenBlankLines(text);
+  const parts = paragraphs.length > 1 ? paragraphs : [text];
+  const limit = isInInlineCode(state) ? 0 : MAX_PASTE_ESCAPES;
+  const { whole, isWithinLimit, ...literal } = literalParagraphs(schema, text, parts, limit);
+  let { blocks } = literal;
+  const manager = getEditorContentMarkdownManager();
+  const read = (written: string) => manager.parseWithFallback(written).content ?? [];
   const opensNote = isNoteOverLines(whole[0]);
   const isNested = state.selection.$from.depth > 1 && whole.some(isNoteOverLines);
-  const isRead = asReopened && left > 0 && !isNested && !isInHiddenNote(state);
+  const isRead = asReopened && isWithinLimit && !isNested && !isInHiddenNote(state);
   if (isRead && /\[\[|%%|<!--|==|\$/.test(text)) {
     const isBesideWords = leavesText(state) && !opensNote;
     const [first, ...others] = blocks;
@@ -867,10 +888,10 @@ function plainTextSlice(state: EditorState, text: string, asReopened: boolean): 
         blocks[blocks.length - 1] = last.copy(last.content.addToEnd(schema.text(blanks)));
     }
   }
-  const format = (node: ProseMirrorNode) =>
-    node.mark(node.marks.reduce((set, mark) => mark.addToSet(set), formats));
   blocks = blocks.map((block) =>
-    block.type === paragraph ? block.copy(Fragment.fromArray(block.children.map(format))) : block,
+    block.type === paragraph
+      ? block.copy(Fragment.fromArray(withMarks(block.children, formats)))
+      : block,
   );
   if (isNoteOverLines(whole.at(-1)) || blocks.at(-1)?.type !== paragraph)
     blocks.push(paragraph.create());
@@ -879,15 +900,24 @@ function plainTextSlice(state: EditorState, text: string, asReopened: boolean): 
   return new Slice(Fragment.fromArray(blocks), isOpen ? 1 : 0, 1);
 }
 
+function endHighlight(state: EditorState, tr: Transaction): void {
+  const { highlight } = state.schema.marks;
+  if (!highlight.isInSet(formatsAtCursor(state))) tr.removeStoredMark(highlight);
+}
+
 function insertPlainText(view: EditorView, text: string, asReopened = true): void {
   if (!text) return;
   const markedLines = isCursorInCodeBlock(view) ? null : letGoOfNextBlock(view.state);
   if (markedLines) view.dispatch(markedLines);
-  const { schema, selection, tr } = view.state;
+  const { state } = view;
+  const { schema, selection, tr } = state;
+  const isInWordsOfCell = isParagraphOrHeading(selection.$from.parent);
   if (takesSeveralParagraphs(selection.$from)) {
-    const { highlight } = schema.marks;
-    tr.replaceSelection(plainTextSlice(view.state, text, asReopened));
-    if (!highlight.isInSet(formatsAtCursor(view.state))) tr.removeStoredMark(highlight);
+    tr.replaceSelection(plainTextSlice(state, text, asReopened));
+    endHighlight(state, tr);
+  } else if (isInWordsOfCell && !isInInlineCode(state) && !isInHiddenNote(state)) {
+    const words = withMarks(literalWords(schema, text), formatsAtCursor(state));
+    tr.replaceSelection(new Slice(Fragment.from(words), 0, 0));
   } else {
     tr.replaceSelectionWith(schema.text(text));
   }
@@ -946,7 +976,7 @@ function cellOf(value: string, type: NodeType): ProseMirrorNode {
   const { paragraph, hardBreak } = schema.nodes;
   const lines = value
     .split('\n')
-    .flatMap((line) => [hardBreak.create(), ...(line ? [schema.text(line)] : [])]);
+    .flatMap((line) => [hardBreak.create(), ...literalWords(schema, line)]);
   return type.create(null, paragraph.create(null, lines.slice(1)));
 }
 
@@ -1942,6 +1972,7 @@ function applyJsonSlice(
       tableInList ??
       (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
       replaceSelectionWithBlocks(view.state, node);
+    endHighlight(view.state, tr);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
     if (inlineParagraph ? isOneLineOfText(inlineParagraph) : inlineOrCells) view.dispatch(tr);
     else dispatchAsOwnUndoStep(view, tr);

@@ -664,14 +664,17 @@ describe('double brackets in pasted words', () => {
     expect(savedMarkdown(editor)).toBe(`${saved}\n`);
   });
 
-  test('typing after a pasted highlight stays outside it', () => {
-    const editor = editorWith('');
+  test.each(['Read ==today==', 'Read **this** ==today=='])(
+    'typing after a pasted highlight stays outside it: %s',
+    (words) => {
+      const editor = editorWith('');
 
-    paste(editor, { 'text/plain': 'Read ==today==' });
-    editor.view.dispatch(editor.state.tr.insertText(' and more'));
+      paste(editor, { 'text/plain': words });
+      editor.view.dispatch(editor.state.tr.insertText(' and more'));
 
-    expect(savedMarkdown(editor)).toBe('Read ==today== and more\n');
-  });
+      expect(savedMarkdown(editor)).toBe(`${words} and more\n`);
+    },
+  );
 
   test.each(['%%not yet%%', 'First.\n\nThen %%not yet%%'])(
     'words typed after a note that was pasted right in front of another one stay outside both: %s',
@@ -3340,6 +3343,52 @@ describe('plain text with a blank line in it', () => {
   });
 });
 
+describe('signs in text pasted into a table cell', () => {
+  const page = '| Task | Note |\n| --- | --- |\n| Dig | See @now |';
+
+  test.each([
+    'Tickets cost 10$, 20$. ',
+    'if (a==b && c==d) return x; ',
+    'cp "$SRC" "$DST" | tee log ',
+  ])('stay as they were pasted when the page reopens: %s', (text) => {
+    const editor = editorWith('');
+    placeCaret(editor, page);
+
+    paste(editor, { 'text/plain': text });
+
+    for (const { state } of [editor, editorWith(savedMarkdown(editor))]) {
+      const words = state.doc.textBetween(0, state.doc.content.size, '; ', '\n');
+      expect(words).toBe(`Task; Note; Dig; See ${text}now`);
+    }
+  });
+
+  test.each([
+    ['[[_Index]] and [[Plan|Bo]]', '[[_Index]] and [[Plan\\|Bo]]'],
+    ['$a|b$ for 10$, 20$', '$a\\|b$ for 10\\$, 20\\$'],
+    ['Ask [[Bo]]\n\n10$, 20$', 'Ask [[Bo]]<br /><br />10\\$, 20\\$'],
+    ['![[map.png]] $x^2$', '![[map.png]] $x^2$'],
+    ['%%See [[Plan]]%%', '%%See [[Plan]]%%'],
+    ['<!-- See 10$, 20$ -->', '<!-- See 10$, 20$ -->'],
+    ['%%\nnot yet\n%%', '%%<br />not yet<br />%%'],
+  ])('are saved as they were pasted in links, formulas, embeds and notes: %s', (text, saved) => {
+    const editor = editorWith('');
+    placeCaret(editor, page.replace('See @now', '@'));
+
+    paste(editor, { 'text/plain': text });
+
+    expect(savedMarkdown(editor)).toContain(`| Dig | ${saved} |`);
+  });
+
+  test('stay what a private note says when they are pasted into it', () => {
+    const editor = editorWith('');
+    placeCaret(editor, page.replace('See @now', '%%Ask @Bo%%'));
+
+    paste(editor, { 'text/plain': 'about 10$, 20$ or ' });
+
+    expect(savedMarkdown(editor)).toContain('| Dig | %%Ask about 10$, 20$ or Bo%% |');
+  });
+});
+
 describe('rows with tabs between their values', () => {
   const grid = 'Route\tMinutes\tCost\nLine 1\t43\t$7\nLine 2\t44\t$8\n';
   const asTable =
@@ -3467,16 +3516,23 @@ describe('rows with tabs between their values', () => {
 
   test('keep every sign of a value', () => {
     const editor = editorWith('');
-    paste(editor, { 'text/plain': 'Size\tNote\n5*3*2\t"two\nlines"\na|b\t<none>' });
-    expect(
-      editor.state.doc.firstChild?.children.map((row) =>
-        row.children.map((cell) => cell.textBetween(0, cell.content.size, ' / ', ' / ')),
-      ),
-    ).toEqual([
+    const rows = [
       ['Size', 'Note'],
       ['5*3*2', 'two / lines'],
       ['a|b', '<none>'],
-    ]);
+      ['10$, 20$', 'a==b && c==d / 10$'],
+      ['$$E = mc^2$$', 'cp "$SRC" "$DST"'],
+    ];
+    const quoted = rows.map((row) =>
+      row.map((value) => (value.includes(' / ') ? `"${value.replace(' / ', '\n')}"` : value)),
+    );
+    paste(editor, { 'text/plain': quoted.map((row) => row.join('\t')).join('\n') });
+    for (const { state } of [editor, editorWith(savedMarkdown(editor))]) {
+      const shown = state.doc.firstChild?.children.map((row) =>
+        row.children.map((cell) => cell.textBetween(0, cell.content.size, ' / ', ' / ')),
+      );
+      expect(shown).toEqual(rows);
+    }
   });
 
   test.each([
