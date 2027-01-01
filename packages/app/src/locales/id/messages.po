@@ -12600,6 +12600,9 @@ msgstr "Orang yang kehilangan akses tidak diundang atau ditambahkan kembali seca
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "Orang yang kehilangan akses tidak diundang atau ditambahkan kembali secara otomatis. Anda dapat menambahkan orang ke {0} setelah transfer."
 
+msgid "People who will keep direct access"
+msgstr "Orang yang tetap memiliki akses langsung"
+
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "Orang yang memiliki akun Google Workspace di domain yang disetujui dapat bergabung ke ruang kerja ini sebagai anggota, tanpa undangan. Anggota di domain yang disetujui juga dapat mengundang orang lain dari domain yang sama."
 

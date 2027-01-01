@@ -71,7 +71,7 @@ export const REASONS = {
       brainRefusal: BRAIN_ROLE_LACKS_IT,
       workspace: 'ask an owner.',
       workspaceMember: 'your role cannot do this to them.',
-      brainMember: 'your role does not allow it.',
+      brainMember: 'your role cannot do this or raise itself.',
     },
     refusal: lasting,
   },

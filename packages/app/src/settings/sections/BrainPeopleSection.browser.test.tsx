@@ -782,24 +782,29 @@ describe('Brain People and access', () => {
     ).toBeTruthy();
   });
 
-  test('a named Viewer of a Team brain who makes themselves Editor is not told they will only read it', async () => {
+  test('a named Viewer sees inherited Editor access without a role picker and can still leave', async () => {
     const h = mountPeople(docs({ audience: 'team', people: [{ ...ALEX, role: 'owner' }] }));
     await roleButton('Alex');
-    const members = directBrainMembers('editor', [
-      { ...SETTINGS_API_ACCOUNT, userId: SETTINGS_API_ACCOUNT.id, role: 'viewer' },
-      { ...ALEX, role: 'owner' },
-    ]);
+    const members = directBrainMembers(
+      'editor',
+      [
+        { ...SETTINGS_API_ACCOUNT, userId: SETTINGS_API_ACCOUNT.id, role: 'viewer' },
+        { ...ALEX, role: 'owner' },
+      ],
+      SETTINGS_API_ACCOUNT.id,
+    );
     h.fake.replaceEveryAnswer('brains.members.list', {
       items: members,
       nextCursor: null,
     });
     await act(() => h.queries.invalidateQueries());
 
-    const menu = await openRoleMenu(h, SETTINGS_API_ACCOUNT.name);
-    await h.user.click(within(menu).getByRole('menuitemradio', { name: 'Editor' }));
-
-    const dialog = await screen.findByRole('alertdialog', { name: 'Change your role to Editor?' });
-    expect(dialog.textContent).not.toContain('only be able to read');
+    const own = within(await screen.findByRole('row', { name: /Sam/ }));
+    expect(await own.findByText('Editor')).toBeVisible();
+    expect(own.queryByRole('button', { name: roleName(SETTINGS_API_ACCOUNT.name) })).toBeNull();
+    expect(await openLeave(h)).toHaveAccessibleDescription(
+      'You keep Editor access as a member of Acme.',
+    );
   });
 
   test('a role menu with no role this version knows to change to shows the role without a menu', async () => {
@@ -1176,8 +1181,8 @@ describe('Brain People and access', () => {
     const h = mountPeople(
       docs({
         people: [
-          { ...ALEX, role: 'editor' },
           { ...BEA, role: 'viewer' },
+          { ...ALEX, role: 'editor' },
           { ...CY, role: null },
           { ...DEE, role: null },
         ],
@@ -1191,6 +1196,16 @@ describe('Brain People and access', () => {
       "They aren't added to this brain. Pick a role to keep someone.",
     );
     expect(describedBy(dialog)).not.toContain('cy@acme.test');
+    const retained = within(dialog).getByRole('region', {
+      name: 'People who will keep direct access',
+    });
+    expect(within(retained).getByText('Alex')).toBeVisible();
+    expect(within(retained).getByText('Bea')).toBeVisible();
+    expect(
+      within(retained)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([expect.stringMatching(/Alex.*Editor/), expect.stringMatching(/Bea.*Viewer/)]);
     expect(dialog.textContent).toContain(
       'Files shared directly, or opened to everyone in Acme, stay shared.',
     );
@@ -1213,6 +1228,32 @@ describe('Brain People and access', () => {
     await vi.waitFor(() => expect(peopleRows().some((row) => row.includes('Cy'))).toBe(false));
     expect(peopleRows().some((row) => row.includes('Alex'))).toBe(true);
     await vi.waitFor(async () => expect((await roleButton('Bea')).textContent).toContain('Viewer'));
+  });
+
+  test('Make private distinguishes a Guest and a member with the same name when nobody loses access', async () => {
+    const h = mountPeople(
+      docs({
+        people: [
+          { ...ALEX, role: 'viewer' },
+          { ...BEA, name: ALEX.name, role: 'editor', workspaceIds: [], guestOf: [WORKSPACE_ID] },
+        ],
+      }),
+    );
+    const dialog = await openMakePrivate(h);
+    expect(within(dialog).getByText('No one will lose access')).toBeVisible();
+    const retained = within(dialog).getByRole('region', {
+      name: 'People who will keep direct access',
+    });
+    expect(within(retained).getByText(ALEX.email)).toBeVisible();
+    expect(within(retained).getByText(BEA.email)).toBeVisible();
+    const section = page.getByRole('region', { name: 'People who will keep direct access' });
+    await expect.element(section).toHaveFocus();
+    await h.user.keyboard('{Tab}');
+    await expect
+      .element(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }))
+      .toHaveFocus();
+    await h.user.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect.element(section).toHaveFocus();
   });
 
   test('keeping people says who still loses access and what an Owner may do, and sends each chosen role with the audience change in one request', async () => {
@@ -1473,44 +1514,51 @@ describe('Brain People and access', () => {
     expect((await generalAccess()).textContent).toContain('Everyone in Acme');
   });
 
-  test('on a short window a long list keeps the title and buttons in view, with one scrolling area', async () => {
-    const { innerWidth, innerHeight } = window;
-    onTestFinished(() => page.viewport(innerWidth, innerHeight));
-    await page.viewport(1024, 480);
-    const many = Array.from({ length: 12 }, (_, index) => ({
-      userId: `user_many_${String(index).padStart(2, '0')}`.padEnd(34, '0'),
-      name: `Person ${String(index + 1).padStart(2, '0')}`,
-      email: `person${index + 1}@acme.test`,
-      workspaceIds: [WORKSPACE_ID],
-      role: null,
-    }));
-    const h = mountPeople(docs({ people: many }));
-    const dialog = await openMakePrivate(h);
-    const table = await within(dialog).findByRole('table');
-    const popup = dialog.getBoundingClientRect();
-    expect(popup.bottom).toBeLessThanOrEqual(window.innerHeight);
-    for (const control of [
-      within(dialog).getByRole('heading', { name: 'Make Docs private?' }),
-      within(dialog).getByRole('button', { name: 'Cancel' }),
-      within(dialog).getByRole('button', { name: 'Make private' }),
-    ]) {
-      const box = control.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(popup.top);
-      expect(box.bottom).toBeLessThanOrEqual(popup.bottom);
-    }
-    const note = within(dialog).getByText(/stay shared\.$/);
-    expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      within(dialog).getByRole('button', { name: 'Cancel' }).getBoundingClientRect().top,
-    );
-    const list = scrollingAncestor(table);
-    expect(scrolls(list)).toBe(true);
-    const [, firstPerson] = within(table).getAllByRole('row');
-    expect(list.clientHeight).toBeGreaterThanOrEqual(firstPerson?.offsetHeight ?? 0);
-    const scrollers = [...dialog.querySelectorAll('*')].filter(
-      (element) => getComputedStyle(element).overflowY === 'auto' && scrolls(element),
-    );
-    expect(scrollers).toEqual([list]);
-  });
+  test.each([0, 8])(
+    'on a short window a long list keeps the title and buttons in view, with one scrolling area (%i direct members)',
+    async (directCount) => {
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(() => page.viewport(innerWidth, innerHeight));
+      await page.viewport(1024, 480);
+      const many = Array.from({ length: 12 + directCount }, (_, index) => ({
+        userId: `user_many_${String(index).padStart(2, '0')}`.padEnd(34, '0'),
+        name: `Person ${String(index + 1).padStart(2, '0')}`,
+        email: `person${index + 1}@acme.test`,
+        workspaceIds: [WORKSPACE_ID],
+        role: index < directCount ? ('editor' as const) : null,
+      }));
+      const h = mountPeople(docs({ people: many }));
+      const dialog = await openMakePrivate(h);
+      const table = await within(dialog).findByRole('table');
+      const popup = dialog.getBoundingClientRect();
+      expect(popup.bottom).toBeLessThanOrEqual(window.innerHeight);
+      for (const control of [
+        within(dialog).getByRole('heading', { name: 'Make Docs private?' }),
+        within(dialog).getByRole('button', { name: 'Cancel' }),
+        within(dialog).getByRole('button', { name: 'Make private' }),
+      ]) {
+        const box = control.getBoundingClientRect();
+        expect(box.top).toBeGreaterThanOrEqual(popup.top);
+        expect(box.bottom).toBeLessThanOrEqual(popup.bottom);
+      }
+      const note = within(dialog).getByText(/stay shared\.$/);
+      expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        within(dialog).getByRole('button', { name: 'Cancel' }).getBoundingClientRect().top,
+      );
+      const list = scrollingAncestor(table);
+      expect(scrolls(list)).toBe(true);
+      const [, firstPerson] = within(table).getAllByRole('row');
+      expect(list.clientHeight).toBeGreaterThanOrEqual(firstPerson?.offsetHeight ?? 0);
+      const scrollers = [...dialog.querySelectorAll('*')].filter(
+        (element) => getComputedStyle(element).overflowY === 'auto' && scrolls(element),
+      );
+      expect(scrollers).toEqual([list]);
+      await expect
+        .element(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }))
+        .toHaveFocus();
+      expect(list.scrollTop).toBe(0);
+    },
+  );
 
   test('on a desktop window Make private shows each long name and email in full beside its whole role picker', async () => {
     const { innerWidth, innerHeight } = window;

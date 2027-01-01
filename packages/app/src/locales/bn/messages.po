@@ -12600,6 +12600,9 @@ msgstr "যারা অ্যাক্সেস হারান তাদের
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "যারা অ্যাক্সেস হারান তাদের স্বয়ংক্রিয়ভাবে আমন্ত্রণ জানানো বা আবার যোগ করা হয় না। ট্রান্সফারের পরে আপনি {0}-এ লোক যোগ করতে পারবেন।"
 
+msgid "People who will keep direct access"
+msgstr "যাদের সরাসরি অ্যাক্সেস থাকবে"
+
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "অনুমোদিত ডোমেনে Google Workspace অ্যাকাউন্ট থাকা লোকেরা আমন্ত্রণ ছাড়াই সদস্য হিসেবে এই ওয়ার্কস্পেসে যোগ দিতে পারেন। অনুমোদিত ডোমেনের সদস্যরা একই ডোমেনের অন্যদেরও আমন্ত্রণ জানাতে পারেন।"
 

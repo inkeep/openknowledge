@@ -12600,6 +12600,9 @@ msgstr "رسائی کھونے والے لوگوں کو خود بخود مدعو 
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "رسائی کھونے والے لوگوں کو خود بخود مدعو یا دوبارہ شامل نہیں کیا جاتا۔ منتقلی کے بعد آپ {0} میں لوگوں کو شامل کر سکتے ہیں۔"
 
+msgid "People who will keep direct access"
+msgstr "وہ لوگ جن کی براہ راست رسائی برقرار رہے گی"
+
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "منظور شدہ ڈومین پر Google Workspace اکاؤنٹ رکھنے والے لوگ دعوت کے بغیر اراکین کے طور پر اس ورک اسپیس میں شامل ہو سکتے ہیں۔ منظور شدہ ڈومین کے اراکین اسی ڈومین کے دوسرے لوگوں کو بھی مدعو کر سکتے ہیں۔"
 
