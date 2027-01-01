@@ -1,9 +1,9 @@
 import { incrementJsxArrowNodeSelectFailed } from '@inkeep/openknowledge-core/metrics/parse-health';
-import type { Editor } from '@tiptap/core';
+import type { Editor, KeyboardShortcutCommand } from '@tiptap/core';
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
-import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
+import { AllSelection, NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, cellAround, nextCell } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { DOCUMENT_SCROLL_HOST_SELECTOR } from '../document-scrollports.ts';
@@ -12,6 +12,7 @@ import {
   isSelfClosingComponent,
   positionOutsideSelfClosingComponent,
 } from '../extensions/self-closing-component-selection.ts';
+import { textDirectionAt } from '../rename-focus-held-input.ts';
 import { emptyBodyCaret, gapCursorAt, isShownSelection } from '../selection/place-caret.ts';
 
 type ArrowDirection = 'up' | 'down' | 'left' | 'right';
@@ -344,11 +345,10 @@ export function shownTextCaretFrom(
   return null;
 }
 
-function isBlockShownFrom(view: EditorView, start: number): boolean {
-  const { doc } = view.state;
+function isBlockShownBetween(view: EditorView, from: number, to: number): boolean {
   let isShown = false;
-  doc.nodesBetween(start, doc.content.size, (_node, pos) => {
-    if (pos < start) return true;
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (pos < from || pos + node.nodeSize > to) return true;
     const dom = view.nodeDOM(pos);
     isShown ||= dom instanceof Element && dom.checkVisibility();
     return false;
@@ -356,10 +356,16 @@ function isBlockShownFrom(view: EditorView, start: number): boolean {
   return isShown;
 }
 
+function caretStartingPage(view: EditorView): Selection | null {
+  const caret = shownTextCaretFrom(view, view.state.doc.resolve(0), 1);
+  return caret && !isBlockShownBetween(view, 0, caret.$head.before()) ? caret : null;
+}
+
 function caretEndingPage(view: EditorView): Selection | null {
   const { doc } = view.state;
-  const caret = shownTextCaretFrom(view, doc.resolve(doc.content.size), -1);
-  return caret && !isBlockShownFrom(view, caret.$head.after()) ? caret : null;
+  const end = doc.content.size;
+  const caret = shownTextCaretFrom(view, doc.resolve(end), -1);
+  return caret && !isBlockShownBetween(view, caret.$head.after(), end) ? caret : null;
 }
 
 function scrollToLastBlock(view: EditorView): void {
@@ -373,6 +379,18 @@ function scrollToLastBlock(view: EditorView): void {
   if (end < top || end > bottom - coveredHeight) block.scrollIntoView({ block: 'end' });
 }
 
+function goToPageStart({ view }: Editor): boolean {
+  const { doc, selection, tr } = view.state;
+  const $start = doc.resolve(0);
+  const isAboveFirstBlock = selection.empty && selection.head === 0;
+  const place = isAboveFirstBlock
+    ? selection
+    : (caretStartingPage(view) ?? gapCursorAt($start) ?? shownTextCaretFrom(view, $start, 1));
+  if (!place) return false;
+  view.dispatch(tr.setSelection(place).scrollIntoView());
+  return true;
+}
+
 function goToPageEnd({ view }: Editor): boolean {
   const { doc, selection, tr } = view.state;
   const $end = doc.resolve(doc.content.size);
@@ -383,6 +401,40 @@ function goToPageEnd({ view }: Editor): boolean {
   if (!place) return false;
   scrollToLastBlock(view);
   view.dispatch(tr.setSelection(place).scrollIntoView());
+  return true;
+}
+
+function letGoOfPage(editor: Editor, event: KeyboardEvent): boolean {
+  const { view } = editor;
+  const { doc, selection, tr } = view.state;
+  const { key, shiftKey, altKey, ctrlKey } = event;
+  const isApple = isMacOS() || isiOS();
+  const isArrow = key === 'ArrowLeft' || key === 'ArrowRight';
+  const movesCaret = isApple ? isArrow : !altKey && (isArrow || key === 'Home' || key === 'End');
+  if (!(selection instanceof AllSelection) || shiftKey || !movesCaret) return false;
+  const first = shownTextCaretFrom(view, doc.resolve(0), 1);
+  const isReversed = first !== null && textDirectionAt(view, first.head) === 'rtl';
+  const isForward = isArrow && (key === 'ArrowRight') !== isReversed;
+  const isWordBack = isArrow && !isForward && ctrlKey && !isApple;
+  if (isArrow && !isForward && !isWordBack) return goToPageStart(editor);
+  const last = shownTextCaretFrom(view, doc.resolve(doc.content.size), -1);
+  if (isForward || !last) return goToPageEnd(editor);
+  view.dispatch(tr.setSelection(last).scrollIntoView());
+  return false;
+}
+
+function extendToPageStart({ view }: Editor): boolean {
+  const { doc, selection, tr } = view.state;
+  const { $anchor } = selection;
+  const startsCell = $anchor.parentOffset === 0 && cellAround($anchor) !== null;
+  if (selection instanceof AllSelection || startsCell) return false;
+  if (selection.from > 0) {
+    const caret = caretStartingPage(view);
+    const isBelowTable = caret && cellAround(caret.$head) && !cellAround($anchor);
+    const head = caret && !isBelowTable ? caret.head : 0;
+    tr.setSelection(TextSelection.create(doc, selection.anchor, head));
+  }
+  view.dispatch(tr.scrollIntoView());
   return true;
 }
 
@@ -399,12 +451,46 @@ function extendToPageEnd({ view }: Editor): boolean {
   return true;
 }
 
+export const StartAndEndKeys = Extension.create({
+  name: 'startAndEndKeys',
+  priority: 50,
+
+  addProseMirrorPlugins() {
+    const handleKeyDown = (_view: EditorView, event: KeyboardEvent) =>
+      letGoOfPage(this.editor, event);
+    return [new Plugin({ props: { handleKeyDown } })];
+  },
+
+  addKeyboardShortcuts(): Record<string, KeyboardShortcutCommand> {
+    const goToStart = () => goToPageStart(this.editor);
+    const goToEnd = () => goToPageEnd(this.editor);
+    const extendToStart = () => extendToPageStart(this.editor);
+    const extendToEnd = () => extendToPageEnd(this.editor);
+    return isMacOS() || isiOS()
+      ? {
+          'Mod-ArrowUp': goToStart,
+          'Mod-ArrowDown': goToEnd,
+          'Shift-Mod-ArrowUp': extendToStart,
+          'Shift-Mod-ArrowDown': extendToEnd,
+          'Shift-Home': extendToStart,
+          'Shift-End': extendToEnd,
+        }
+      : {
+          'Mod-Home': goToStart,
+          'Mod-End': goToEnd,
+          'Shift-Mod-Home': extendToStart,
+          'Shift-Mod-End': extendToEnd,
+        };
+  },
+});
+
 export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>({
   name: 'keyboardNav',
   priority: 50,
 
   addExtensions() {
     return [
+      StartAndEndKeys,
       Extension.create({
         name: 'componentArrowsBeforeGapCursor',
         addKeyboardShortcuts() {
@@ -438,13 +524,7 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
   },
 
   addKeyboardShortcuts() {
-    const goToEnd = ({ editor }: { editor: Editor }) => goToPageEnd(editor);
-    const extendToEnd = ({ editor }: { editor: Editor }) => extendToPageEnd(editor);
     return {
-      ...(isMacOS() || isiOS()
-        ? { 'Mod-ArrowDown': goToEnd, 'Shift-Mod-ArrowDown': extendToEnd, 'Shift-End': extendToEnd }
-        : { 'Mod-End': goToEnd, 'Shift-Mod-End': extendToEnd }),
-
       Backspace: ({ editor }) => takeOutEmptyCallout(editor),
       'Mod-Backspace': ({ editor }) => takeOutEmptyCallout(editor),
 

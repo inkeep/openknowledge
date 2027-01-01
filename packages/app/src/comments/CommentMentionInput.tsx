@@ -24,6 +24,7 @@ import { FrimousseEmojiPicker } from '@/components/emoji-picker';
 import { focusComposerInputOnCardPointer } from '@/components/focus-composer-on-card-pointer';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
+import { StartAndEndKeys } from '@/editor/block-ux/keyboard-nav';
 import { copiedMarkdownWithoutNotes } from '@/editor/clipboard/comment-scrub';
 import { copiedWebLine, isBeforeFirstWord, withoutLineEnd } from '@/editor/clipboard/html-flavor';
 import { copiedCommand } from '@/editor/clipboard/own-clipboard-text';
@@ -285,6 +286,7 @@ export function CommentMentionInput({
       ...commentMarkdownExtensions,
       LinkEnd,
       RedoKeys,
+      StartAndEndKeys,
       Placeholder.configure({ placeholder }),
       CommentFileMark,
       CommentPersonMark,

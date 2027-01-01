@@ -1299,6 +1299,184 @@ test.each([
   expect(editor.getJSON()).toEqual(before);
 });
 
+const toDos = (...items: string[]) => ({
+  type: 'list',
+  content: items.map((item) => ({
+    type: 'listItem',
+    attrs: { checked: false },
+    content: [paragraph(item)],
+  })),
+});
+const codeLines = (text: string) => ({ type: 'codeBlock', content: [{ type: 'text', text }] });
+
+describe('the key to the start of a page', () => {
+  const TO_START = isMacOS() ? '{Meta>}{ArrowUp}{/Meta}' : '{Control>}{Home}{/Control}';
+  const EXTEND_TO_START = isMacOS()
+    ? '{Shift>}{Home}{/Shift}'
+    : '{Control>}{Shift>}{Home}{/Shift}{/Control}';
+  const picture = component('img', { src: PIXEL, alt: 'pixel' });
+
+  test.each<[string, object, string[]]>([
+    ['paragraph', paragraph('alpha'), ['!alpha']],
+    ['to-do list', toDos('alpha', 'beta'), ['!alphabeta']],
+    ['quote with a to-do', quote(toDos('alpha')), ['!alpha']],
+    ['callout', callout(paragraph('alpha')), ['!alpha']],
+    ['picture', picture, ['!', '']],
+    ['closed accordion', closedAccordion, ['!', 'hidden']],
+  ])('puts the next letter there when the first block is a %s', async (_, first, start) => {
+    const editor = await openBlocks(first, paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'end');
+
+    await userEvent.keyboard(`${TO_START}!`);
+
+    expect(textsOf(editor)).toEqual([...start, 'omega']);
+  });
+
+  test.each<[string, object]>([
+    ['to-do list', toDos('alpha', 'beta')],
+    ['callout', callout(paragraph('alpha'))],
+    ['picture', picture],
+    ['closed accordion', closedAccordion],
+    ['table', table('alpha', 'beta')],
+  ])('with Shift, marks everything up to there when the first block is a %s', async (_, first) => {
+    const editor = await openBlocks(first, paragraph('middle'), paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'start');
+
+    await userEvent.keyboard(`${EXTEND_TO_START}{Delete}`);
+
+    expect(textsOf(editor)).toEqual(['omega']);
+  });
+
+  test('with Shift, leaves what stands below the cursor alone in a table', async () => {
+    const editor = await openBlocks(picture, table('alpha', 'middle'), paragraph('omega'));
+    await putCaretIn(editor, 'middle', 'start');
+
+    await userEvent.keyboard(`${EXTEND_TO_START}{Delete}`);
+
+    expect(editor.state.doc.textContent).toBe('middleomega');
+  });
+
+  test('has the keys of a Mac there: Cmd+Up goes to the start, Shift+Home selects to it', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => platform.mockRestore());
+    const editor = await openBlocks(toDos('alpha'), paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'end');
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}!');
+    expect(textsOf(editor)).toEqual(['!alpha', 'omega']);
+
+    await putCaretIn(editor, 'omega', 'end');
+    await userEvent.keyboard('{Shift>}{Home}{/Shift}{Delete}');
+    expect(textsOf(editor)).toEqual(['']);
+  });
+
+  test('leaves a cursor that stands above a first picture where it is', async () => {
+    const editor = await openBlocks(picture, paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'start');
+    await userEvent.keyboard(TO_START);
+    const { selection } = editor.state;
+    expect(selection.head).toBe(0);
+
+    await userEvent.keyboard(TO_START);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+  });
+});
+
+describe('after Select all', () => {
+  const SELECT_ALL = '{ControlOrMeta>}a{/ControlOrMeta}';
+
+  test.each([
+    { key: '{ArrowRight}', first: toDos('alpha'), last: paragraph('omega'), at: 'end' },
+    { key: '{ArrowLeft}', first: toDos('alpha'), last: paragraph('omega'), at: 'start' },
+    {
+      key: '{ArrowRight}',
+      first: callout(paragraph('alpha')),
+      last: paragraph('omega'),
+      at: 'end',
+    },
+    { key: '{ArrowRight}', first: paragraph('alpha'), last: codeLines('omega'), at: 'end' },
+    { key: '{ArrowLeft}', first: paragraph('alpha'), last: codeLines('omega'), at: 'start' },
+  ])('$key lets go, and the next letter stands at the $at', async ({ key, first, last, at }) => {
+    const editor = await openBlocks(first, last);
+
+    await userEvent.keyboard(`${SELECT_ALL}${key}!`);
+
+    expect(textsOf(editor)).toEqual(at === 'end' ? ['alpha', 'omega!'] : ['!alpha', 'omega']);
+  });
+
+  test('with Shift, an arrow changes what is marked and lets nothing go', async () => {
+    const editor = await openBlocks(paragraph('alpha'), paragraph('omega'));
+
+    await userEvent.keyboard(`${SELECT_ALL}{Shift>}{ArrowLeft}{/Shift}`);
+
+    const { from, to } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from, to)).toBe('alphaomeg');
+  });
+
+  test.runIf(!isMacOS())('Ctrl+Shift+Home marks nothing any more', async () => {
+    const editor = await openBlocks(paragraph('alpha'), paragraph('omega'));
+
+    await userEvent.keyboard(`${SELECT_ALL}{Control>}{Shift>}{Home}{/Shift}{/Control}!`);
+
+    expect(textsOf(editor)).toEqual(['!alpha', 'omega']);
+  });
+
+  test.runIf(!isMacOS())('Ctrl+Right selects no divider at the end', async () => {
+    const editor = await openBlocks(paragraph('alpha'), divider);
+
+    await userEvent.keyboard(`${SELECT_ALL}{Control>}{ArrowRight}{/Control}`);
+    expect(editor.state.selection.empty).toBe(true);
+
+    await userEvent.keyboard('!');
+    expect(textsOf(editor)).toEqual(['alpha', '', '!']);
+  });
+
+  test.runIf(!isMacOS())('Ctrl+Left stays out of a closed accordion at the end', async () => {
+    const editor = await openBlocks(paragraph('alpha'), closedAccordion);
+
+    await userEvent.keyboard(`${SELECT_ALL}{Control>}{ArrowLeft}{/Control}!`);
+
+    expect(textsOf(editor)).toEqual(['!alpha', 'hidden']);
+  });
+
+  test.runIf(!isMacOS()).each([
+    { key: '{End}', texts: ['alpha', 'omega!'] },
+    { key: '{Home}', texts: ['alpha', '!omega'] },
+    { key: '{Control>}{ArrowRight}{/Control}', texts: ['alpha', 'omega!'] },
+    { key: '{Control>}{Home}{/Control}', texts: ['!alpha', 'omega'] },
+  ])('$key moves on from the last line', async ({ key, texts }) => {
+    const editor = await openBlocks(toDos('alpha'), paragraph('omega'));
+
+    await userEvent.keyboard(`${SELECT_ALL}${key}!`);
+
+    expect(textsOf(editor)).toEqual(texts);
+  });
+
+  test('on a Mac, Cmd+Left starts from the first line', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => platform.mockRestore());
+    const editor = await openBlocks(toDos('alpha'), paragraph('omega'));
+    editor.commands.selectAll();
+
+    await userEvent.keyboard('{Meta>}{ArrowLeft}{/Meta}!');
+
+    expect(textsOf(editor)).toEqual(['!alpha', 'omega']);
+  });
+
+  test.each([
+    ['in a right-to-left interface', readRightToLeft, toDos(hebrew)],
+    ['in a left-to-right interface', () => {}, paragraph(hebrew)],
+  ])('the arrows follow the direction of the text %s', async (_, prepare, first) => {
+    prepare();
+    const editor = await openBlocks(first, paragraph(hebrewBelow));
+
+    await userEvent.keyboard(`${SELECT_ALL}{ArrowRight}!`);
+    expect(textsOf(editor)).toEqual([`!${hebrew}`, hebrewBelow]);
+
+    await userEvent.keyboard(`${SELECT_ALL}{ArrowLeft}!`);
+    expect(textsOf(editor)).toEqual([`!${hebrew}`, `${hebrewBelow}!`]);
+  });
+});
+
 describe('the key to the end of a page longer than two screens', () => {
   const LINES = Array.from({ length: 60 }, (_, index) => paragraph(`Line ${index + 1}.`));
   const TO_END = isMacOS() ? '{Meta>}{ArrowDown}{/Meta}' : '{Control>}{End}{/Control}';

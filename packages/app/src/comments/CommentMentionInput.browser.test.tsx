@@ -426,6 +426,22 @@ test('with Caps Lock on and nothing to redo, Redo keeps what was typed', async (
   expect(field.textContent).toBe('Trim the hedge');
 });
 
+test.each([
+  ['{ArrowRight}', '- [ ] Buy pears\n- [ ] Call Ann!'],
+  ['{ArrowLeft}', '- [ ] !Buy pears\n- [ ] Call Ann'],
+])('after Select all, %s goes back into a comment made of to-dos', async (key, body) => {
+  const onBody = vi.fn();
+  renderWithI18n(
+    <UnsharedComment initialBody={'- [ ] Buy pears\n- [ ] Call Ann'} onBody={onBody} />,
+  );
+  const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+
+  await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${key}!`);
+
+  expect(onBody).toHaveBeenLastCalledWith(body);
+});
+
 const LOAD_FAILED = "Couldn't load every mention. Type @ again to retry.";
 const PRIVATE_HINT = /People can only be mentioned in comments visible to Everyone\./;
 

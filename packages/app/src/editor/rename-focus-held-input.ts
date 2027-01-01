@@ -164,7 +164,7 @@ function verticalTarget(view: ProseMirrorView, head: number, dir: -1 | 1): numbe
     : adjacent.head;
 }
 
-function textDirectionAt(view: ProseMirrorView, pos: number): 'ltr' | 'rtl' {
+export function textDirectionAt(view: ProseMirrorView, pos: number): 'ltr' | 'rtl' {
   const $pos = view.state.doc.resolve(pos);
   if ($pos.parent.inlineContent) {
     const here = view.coordsAtPos(pos);
