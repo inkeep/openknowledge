@@ -75,7 +75,7 @@ describe('what is pasted into a hidden note stays hidden', () => {
     [
       'a link',
       { 'text/html': 'see <a href="https://a.test/x">this</a> ', 'text/plain': 'see this ' },
-      'see [this](https://a.test/x)',
+      'see [this](https://a.test/x) ',
     ],
     ['a single web address', { 'text/plain': 'https://a.test/x' }, '<https://a.test/x>'],
     ['plain text that reads as Markdown', { 'text/plain': '**new** words' }, '**new** words'],

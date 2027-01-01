@@ -1694,8 +1694,8 @@ function withSpacesAround(
   if (!text) return words;
   const { sourceLiteral } = schema.marks;
   const startsLine = selection.$from.parentOffset === 0;
-  const before = startsLine || /^\s/.test(text) ? undefined : /^[ \t]+/.exec(copied)?.[0];
-  const after = /\s$/.test(text) ? undefined : /[ \t]+$/.exec(copied)?.[0];
+  const before = startsLine || /^\s/.test(text) ? undefined : /^[ \t\u00a0]+/.exec(copied)?.[0];
+  const after = /\s$/.test(text) ? undefined : /[ \t\u00a0]+$/.exec(copied)?.[0];
   const inPlainText = (spaces?: string) => (spaces ? [schema.text(spaces)] : []);
   const spelledPlainly = words.children.map((child, at) => {
     const isAtEdge = at === words.childCount - 1 || (at === 0 && !startsLine);
@@ -1966,7 +1966,9 @@ function applyJsonSlice(
     const doc = view.state.schema.nodeFromJSON(json);
     const node = rebase ? doc.copy(rebase(doc.content)) : doc;
     if (isInHiddenNote(view.state)) {
-      const intoNote = pasteIntoNote(view.state, node.content);
+      const only = onlyChildOf(node);
+      const words = only?.type.name === 'paragraph' && withSpacesAround(view.state, only, copied);
+      const intoNote = pasteIntoNote(view.state, words ? Fragment.from(words) : node.content);
       if (intoNote) view.dispatch(intoNote);
       return intoNote !== null;
     }

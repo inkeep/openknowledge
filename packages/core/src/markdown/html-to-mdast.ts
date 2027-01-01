@@ -12,6 +12,7 @@ import type {
   Strong,
 } from 'mdast';
 import { defaultHandlers, type Handle, type Join } from 'mdast-util-to-markdown';
+import { toString as mdastToString } from 'mdast-util-to-string';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
@@ -324,6 +325,20 @@ function rehypeTablesInCellsAsLines() {
   return (tree: HastRoot) => walk(tree, false);
 }
 
+function dropOuterHardSpaces(tree: MdastRoot): void {
+  const [first, last] = [tree.children[0], tree.children.at(-1)];
+  if (first && /^\u00a0\S/.test(mdastToString(first))) dropHardSpaceAt(0, tree);
+  if (last && /\S\u00a0$/.test(mdastToString(last))) dropHardSpaceAt(-1, tree);
+}
+
+function dropHardSpaceAt(edge: 0 | -1, parent: MdastParents): void {
+  const child = parent.children.at(edge);
+  if (child?.type === 'text') {
+    child.value = child.value.replace(edge === 0 ? /^\u00a0/ : /\u00a0$/, '');
+    if (child.value === '') parent.children.splice(edge, 1);
+  } else if (child && 'children' in child) dropHardSpaceAt(edge, child);
+}
+
 const PAGES_OWN_SITE = 'https://own-site.invalid';
 
 const baseHandler: RehypeRemarkHandler = (state, node) => {
@@ -440,6 +455,7 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;
   normalizeListSpread(mdast);
   moveEdgesOutOfMarks(mdast);
+  if (!options?.bounded) dropOuterHardSpaces(mdast);
   settleFormulas(mdast);
   expandUnderlineWrappers(mdast);
   applyCanonicalSourceFormDefaults(mdast);

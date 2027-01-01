@@ -321,6 +321,13 @@ function pasteIntoDraft(draft: string, clipboardData: DataTransfer): string {
   return field.value;
 }
 
+test('words pasted between those of a draft keep the spaces around them', () => {
+  const html = '<b>&nbsp;two coats&nbsp;</b>';
+  const copied = clipboardWith({ 'text/plain': ' two coats ', 'text/html': html });
+
+  expect(pasteIntoDraft('Take‸‸today', copied)).toBe('Take **two coats** today');
+});
+
 test('a triple-clicked line leaves the next words of a draft apart', () => {
   expect(pasteIntoDraft('‸We saw\n‸Next', clipboardWith(RED_ROSES))).toBe('red **roses**\n\nNext');
 });
@@ -458,6 +465,24 @@ test.each([
     expect(ytext.toString()).toBe(markdown);
   },
 );
+
+test.each([
+  ['words', ' at nine ', '<span>&nbsp;at&nbsp;nine&nbsp;</span>', 'Meet at\u00a0nine\n sharp'],
+  ['bold words', ' at nine ', '<b>&nbsp;at nine&nbsp;</b>', 'Meet **at nine**\n sharp'],
+  [
+    'bold words without their spaces in the HTML',
+    ' at nine ',
+    '<b>at nine</b>',
+    'Meet **at nine**\n sharp',
+  ],
+  ['words of a heading', ' at nine', '<h2>&nbsp;at nine</h2>', 'Meet at nine\n sharp'],
+])('%s from a web page keep the space in front of them', (_what, plain, html, markdown) => {
+  const { view, ytext } = openMarkdown('Meet sharp', { anchor: 4 });
+
+  send(view, 'paste', clipboardWith({ 'text/plain': plain, 'text/html': html }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
 
 test.each([
   ['an empty line', '', '## Title\n'],

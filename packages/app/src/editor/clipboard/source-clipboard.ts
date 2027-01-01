@@ -304,7 +304,7 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   }
 
   if (html) {
-    const handled = tryBranchDHtml(view, html, source, line, pictures);
+    const handled = tryBranchDHtml(view, html, plain, source, line, pictures);
     if (handled) {
       event.preventDefault();
       logSourceDetected({
@@ -415,6 +415,7 @@ function refusedForLocalRenderUrl(event: Event, transfer: DataTransfer): boolean
 function tryBranchDHtml(
   view: PasteTarget,
   html: string,
+  plain: string,
   source: ClipboardSource,
   line: string | null,
   pictures: DataTransfer | null,
@@ -465,11 +466,20 @@ function tryBranchDHtml(
   }
   const pasted = cell ? markdown : fittedToLine(view, markdown);
   if (!pasted.trim()) return false;
-  insertMarkdown(view, apartFromFormulas(view, pasted, startsWithFormula(mdast)));
+  const spaced = withOuterSpacesOf(view.state, plain, pasted);
+  insertMarkdown(view, apartFromFormulas(view, spaced, startsWithFormula(mdast)));
   return true;
 }
 
 type Mdast = ReturnType<typeof htmlToMdast>;
+
+function withOuterSpacesOf({ doc, selection }: EditorState, copied: string, pasted: string) {
+  const { from } = selection.main;
+  const onLine = doc.sliceString(doc.lineAt(from).from, from).replace(LINE_START_RE, '');
+  const before = /\S/.test(onLine) && !/^\s/.test(pasted) ? /^[ \t\u00a0]/.exec(copied)?.[0] : '';
+  const after = /\s$/.test(pasted) ? '' : /[ \t\u00a0]$/.exec(copied)?.[0];
+  return `${before ?? ''}${pasted}${after ?? ''}`;
+}
 
 function withRoomForNextWords(state: EditorState, markdown: string, { children }: Mdast): string {
   const last = children.at(-1)?.type;

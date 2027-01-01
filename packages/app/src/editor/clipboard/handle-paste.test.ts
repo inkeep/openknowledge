@@ -1002,12 +1002,22 @@ describe('the spaces at the ends of copied words', () => {
       'Take **the red** one today\n',
     ],
     [
-      'words from a web page, whose space has a name of its own,',
+      'words from a web page, whose outer space the browser writes as a hard one,',
       {
         'text/plain': ' the red one',
         'text/html': '<meta charset="utf-8"><span><span>&nbsp;</span>the red one</span>',
       },
+      'Take the red onetoday\n',
+    ],
+    [
+      'words from Word, which names its hard space in the plain text, too,',
+      { 'text/plain': '\u00a0the red one', 'text/html': '<p>&nbsp;the red one</p>' },
       'Take\u00a0the red onetoday\n',
+    ],
+    [
+      'words that a web page indents with several hard spaces',
+      { 'text/plain': '   the red one', 'text/html': '<p>&nbsp;&nbsp; the red one</p>' },
+      'Take\u00a0\u00a0 the red onetoday\n',
     ],
   ])('%s stand between other words with them', (_what, clipboard, saved) => {
     const editor = editorWith('Taketoday\n');
