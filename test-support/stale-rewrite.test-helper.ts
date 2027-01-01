@@ -176,6 +176,18 @@ export const rewrites = [
     save: 'Total $19.49\n',
   },
   {
+    name: 'a mixed name already on the guest list',
+    read: 'Host Al\nGuests Alia and Alai\n',
+    current: 'Host Ali\nGuests Alia and Alai\n',
+    save: 'Host Ala\nGuests Alia and Alai\n',
+  },
+  {
+    name: 'a mixed time already used for another event',
+    read: 'Check-in 09:10\nTour 10:40\n',
+    current: 'Check-in 10:10\nTour 10:40\n',
+    save: 'Check-in 09:40\nTour 10:40\n',
+  },
+  {
     name: 'a mixed time',
     read: 'Leave at 10:30\n',
     current: 'Leave at 11:30\n',
@@ -303,6 +315,13 @@ export const rewrites = [
     current: '## Mon\n- Lime (ripe)\n- Apple\n## Tue\n- Pear\n',
     save: '## Mon\n- Lime\n- Apple\n## Tue\n- Lime (ripe)\n- Pear, two\n',
     merged: ['## Mon\n- Lime (ripe)\n- Apple\n## Tue\n- Pear, two\n'],
+  },
+  {
+    name: 'two new lines with the price that both writers took out elsewhere',
+    read: 'Old $5\nMonday\nTuesday\n',
+    current: 'Old\nMonday\nRoom $5\nTuesday\n',
+    save: 'Old\nMonday\nTuesday\nBoard $5\n',
+    merged: ['Old\nMonday\nRoom $5\nTuesday\nBoard $5\n'],
   },
   {
     name: 'two entries that differ in their sign',

@@ -1,5 +1,7 @@
 import { alignmentBudget, alignTokens } from '@inkeep/openknowledge-core/bridge';
 import {
+  hasUnwrittenWord,
+  inventsNumber,
   leavesLettersWithoutPlace,
   mergeInPieces,
   wordsWithBlankBefore as words,
@@ -7,24 +9,6 @@ import {
 import * as Y from 'yjs';
 
 const hasWord = (token: string) => /[\p{L}\p{N}]/u.test(token);
-
-const GROUPED_BY_COMMAS = String.raw`(?<![\p{Nd},])\p{Nd}{1,3}(?:,\p{Nd}{3})+(?!,?\p{Nd})(?:\.\p{Nd}+)?`;
-const DATE = String.raw`\p{Nd}+([-/])\p{Nd}+\1\p{Nd}+`;
-const DIGITS_POINTS_AND_COLONS = String.raw`\p{Nd}+(?:[.:]\p{Nd}+)*`;
-const NUMBER = new RegExp([GROUPED_BY_COMMAS, DATE, DIGITS_POINTS_AND_COLONS].join('|'), 'gu');
-const NUMBER_IN_CELL = new RegExp([DATE, DIGITS_POINTS_AND_COLONS].join('|'), 'gu');
-const QUOTED_CELL = /("(?:[^"]|"")*")/;
-const WORDS_WITHOUT_BLANKS =
-  /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
-
-function inventsNumber(current: string, text: string, merged: string, isCsv: boolean) {
-  const numbers = (source: string) =>
-    (isCsv ? source.split(QUOTED_CELL) : [source])
-      .flatMap((part) => part.match(isCsv && !part.startsWith('"') ? NUMBER_IN_CELL : NUMBER) ?? [])
-      .map((number) => number.replaceAll(',', '').replace(/^([\p{Nd}:]+)\.0+$/u, '$1'));
-  const written = new Set([...numbers(current), ...numbers(text)]);
-  return numbers(merged).some((number) => !written.has(number));
-}
 
 interface Change {
   readonly at: number;
@@ -65,12 +49,6 @@ function insertionsByPlace(before: readonly string[], changes: readonly Change[]
       insert(starts[at] + baseStart, letters.slice(sideStart, sideEnd), false);
   }
   return insertions;
-}
-
-function hasUnwrittenWord(merged: string, sides: readonly string[]) {
-  const wordsOf = (text: string) => text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-  const written = new Set(sides.flatMap(wordsOf));
-  return wordsOf(merged).some((word) => !written.has(word) && !WORDS_WITHOUT_BLANKS.test(word));
 }
 
 function garblesPlace(
@@ -189,7 +167,7 @@ function judgeChanges(base: string, current: string, text: string, merged: strin
   const isExact = joined === merged;
   if (isCertain && joined !== undefined && !isExact && !hasSameLines(joined, merged))
     return 'damaged';
-  const makesNewWord = () => hasUnwrittenWord(merged, [current, text]);
+  const makesNewWord = () => hasUnwrittenWord({ base, current, text, merged });
   if (
     garblesPlace(before, theirs, own, meets, makesNewWord) ||
     repeatsAddition(before, theirs, own)
@@ -211,7 +189,7 @@ export function judgeRewrite(
     Y.applyUpdate(copy, Y.encodeStateAsUpdate(page));
     const pieces = mergeInPieces(copy, update, readState);
     const merged = copy.getText('source').toString();
-    if (inventsNumber(current, text, merged, /\.csv$/i.test(name))) return 'damaged';
+    if (inventsNumber({ base, current, text, merged }, name)) return 'damaged';
     const joined = judgeChanges(base, current, text, merged);
     return joined === 'unclear' && leavesLettersWithoutPlace(pieces) ? 'damaged' : joined;
   } finally {

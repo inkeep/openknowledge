@@ -50,6 +50,7 @@ import {
 import { cloudflareMessageKind, UnconfirmedSaveError } from '../operation-error-kind.ts';
 import { holdsPendingFragmentContent } from '../pending-fragment-content.ts';
 import type { SettleReceivedEdits } from '../received-edits.ts';
+import { inventsNumber } from '../rewrite-values.ts';
 import { getLogger } from '../runtime-logger.ts';
 import type { ContentPathAdmission } from '../server-content-policy.ts';
 import { getConvergedFragmentWitness } from '../server-observers.ts';
@@ -509,6 +510,7 @@ function keepingTextNotShown(
     merged.push(part);
   }
   const result = merged.join('');
+  if (inventsNumber({ base: known, current: held, text, merged: result }, path)) return undefined;
   if (repeatsSentence(result, held, text)) return undefined;
   const losesProperties =
     !isTextOnlyDoc(path) && hasReadableProperties(held) && !hasReadableProperties(result);

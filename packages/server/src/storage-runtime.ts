@@ -109,6 +109,7 @@ export {
 } from './public-api/keyed-changes.ts';
 export { RecentlyRemovedDocs, type RemovalEntry } from './recently-removed-docs.ts';
 export { askingSession, restoreSession } from './restore-session.ts';
+export { hasUnwrittenWord, inventsNumber } from './rewrite-values.ts';
 export {
   DuplicateNameExhaustedError,
   nextAvailableDuplicateAssetPath,
