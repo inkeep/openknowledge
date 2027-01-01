@@ -11,6 +11,7 @@ import { X } from 'lucide-react';
 import { fileEntryPathIconToSvgString } from '@/components/file-entry-icon';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { hasBrowserLineEnd, withoutLineEnd } from '../clipboard/html-flavor';
+import { lastCopiedLine, watchClipboardCopies } from '../clipboard/own-clipboard-text';
 import {
   allowOutsideComposition,
   createTriggerMatcher,
@@ -249,6 +250,7 @@ const OWN_CHIP = /<span\b[^>]*\sdata-composer-(?:mention|command)=/;
 const ComposerTextPaste = Extension.create({
   name: 'composerTextPaste',
   addProseMirrorPlugins() {
+    watchClipboardCopies();
     return [
       new Plugin({
         props: {
@@ -259,7 +261,8 @@ const ComposerTextPaste = Extension.create({
           handlePaste: (view, { clipboardData }) => {
             const plain = clipboardData?.getData('text/plain') ?? '';
             const html = clipboardData?.getData('text/html') ?? '';
-            const text = hasBrowserLineEnd(html) ? withoutLineEnd(plain) : plain;
+            const pasted = hasBrowserLineEnd(html) ? withoutLineEnd(plain) : plain;
+            const text = lastCopiedLine(plain) ?? pasted;
             return text !== '' && !OWN_CHIP.test(html) && view.pasteText(text);
           },
         },

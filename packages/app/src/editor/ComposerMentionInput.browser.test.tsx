@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Content, JSONContent } from '@tiptap/core';
 import { Editor } from '@tiptap/core';
+import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { createRef } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { fileEntryPathIconToSvgString } from '@/components/file-entry-icon';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
@@ -11,6 +13,11 @@ import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { ComposerMentionInput, type ComposerMentionInputHandle } from './ComposerMentionInput';
+import {
+  dispatchClipboardEvent,
+  mountClipboardEditor,
+} from './clipboard/clipboard-editor.test-helper';
+import { isLastCopiedMarkdown } from './clipboard/own-clipboard-text';
 import {
   composerMentionExtensions,
   composerMentionSuggestionKey,
@@ -511,7 +518,7 @@ async function openAskBox(): Promise<HTMLElement> {
   return box;
 }
 
-function clipboardEvent(type: 'copy' | 'paste', flavors: Record<string, string> = {}) {
+function clipboardEvent(type: 'copy' | 'cut' | 'paste', flavors: Record<string, string> = {}) {
   const clipboardData = new DataTransfer();
   for (const [flavor, value] of Object.entries(flavors)) clipboardData.setData(flavor, value);
   return new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true });
@@ -576,6 +583,127 @@ test('a line triple-clicked on a website joins the sentence it is pasted into', 
 
   const { instruction } = serializeComposerContent(getComposerEditor(box));
   expect(instruction).toBe('We saw red roses today.');
+});
+
+test('a word copied in another tab stays in the sentence too, with no page open beside the box', async () => {
+  const box = await openAskBox();
+  const otherTab = new BroadcastChannel('ok-visual-editor-copy');
+  onTestFinished(() => otherTab.close());
+  otherTab.postMessage({ kind: 'copied', markdown: '**roster**\n', copiedAt: Date.now() });
+  await expect.poll(() => isLastCopiedMarkdown('**roster**\n')).toBe(true);
+  await userEvent.keyboard('Find ');
+
+  box.dispatchEvent(clipboardEvent('paste', { 'text/plain': '**roster**\n' }));
+  await userEvent.keyboard('.csv');
+
+  const { instruction } = serializeComposerContent(getComposerEditor(box));
+  expect(instruction).toBe('Find **roster**.csv');
+});
+
+const wordsOnPage =
+  (words: string) =>
+  ({ doc }: Editor['state']): Selection => {
+    const from = doc.textContent.indexOf(words);
+    const places: number[] = [];
+    doc.descendants((node, pos) => {
+      if (node.isText) for (let i = 0; i < node.nodeSize; i++) places.push(pos + i);
+    });
+    return TextSelection.create(doc, places[from], places[from + words.length - 1] + 1);
+  };
+
+const lineWithItsEnd = ({ doc }: Editor['state']): Selection =>
+  TextSelection.create(doc, 1, doc.child(0).nodeSize + 1);
+
+const firstBlock = ({ doc }: Editor['state']): Selection => NodeSelection.create(doc, 0);
+
+const lastColumn = ({ doc }: Editor['state']): Selection => {
+  const cells: number[] = [];
+  doc.descendants(({ type }, pos) => {
+    if (type.spec.tableRole === 'cell' || type.spec.tableRole === 'header_cell') cells.push(pos);
+  });
+  return CellSelection.create(doc, cells[1], cells[3]);
+};
+
+test.each<[string, string, (state: Editor['state']) => Selection, string]>([
+  ['a bold word', 'Use the file **roster** now.\n', wordsOnPage('roster'), 'Find **roster**.csv'],
+  [
+    'a plain word and its blanks',
+    'Meet Lee at West Gate.\n',
+    wordsOnPage(' Lee '),
+    'Find  Lee .csv',
+  ],
+  [
+    'a bold word and the blank before it',
+    'Bring **two** large bags.\n',
+    wordsOnPage(' two'),
+    'Find  **two**.csv',
+  ],
+  [
+    'a bold word and the two blanks before it',
+    'Bring&#x20;&#x20;**two** bags.\n',
+    wordsOnPage('  two'),
+    'Find   **two**.csv',
+  ],
+  [
+    'a line with a link and its end',
+    'See [the plan](./plan.md).\n\nLast\n',
+    lineWithItsEnd,
+    'Find See [the plan](./plan.md)..csv',
+  ],
+  ['a to-do', '- [x] Buy **pears**\n', wordsOnPage('Buy pears'), 'Find - [x] Buy **pears**.csv'],
+  ['a picture', '![Bay](./bay.png)\n\nLast\n', firstBlock, 'Find ![Bay](./bay.png).csv'],
+  [
+    'a block of code, on lines of its own,',
+    '```js\nfoo()\n```\n',
+    firstBlock,
+    'Find ```js\nfoo()\n```\n.csv',
+  ],
+  [
+    'a column with an empty cell at its end',
+    '| a | b |\n| - | - |\n| c |   |\n',
+    lastColumn,
+    'Find b\n.csv',
+  ],
+])(
+  '%s copied from a page stays as it is in the sentence it is pasted into',
+  async (_what, source, mark, asked) => {
+    const editor = await mountClipboardEditor(source);
+    editor.view.dispatch(editor.state.tr.setSelection(mark(editor.state)));
+    const copied = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', copied);
+    const box = await openAskBox();
+    await userEvent.keyboard('Find ');
+
+    box.dispatchEvent(
+      clipboardEvent('paste', {
+        'text/plain': copied.getData('text/plain'),
+        'text/html': copied.getData('text/html'),
+      }),
+    );
+    await userEvent.keyboard('.csv');
+
+    expect(serializeComposerContent(getComposerEditor(box)).instruction).toBe(asked);
+  },
+);
+
+test('a line moved within the box stays a line of its own', async () => {
+  const box = await openAskBox();
+  const editor = getComposerEditor(box);
+  await userEvent.keyboard('First{Shift>}{Enter}{/Shift}Second{Shift>}{Enter}{/Shift}Third');
+  editor.commands.setTextSelection({ from: 1, to: 1 + 'First\n'.length });
+  const cut = clipboardEvent('cut');
+  box.dispatchEvent(cut);
+  editor.commands.setTextSelection(1 + 'Second\n'.length);
+
+  box.dispatchEvent(
+    clipboardEvent('paste', {
+      'text/plain': cut.clipboardData?.getData('text/plain') ?? '',
+      'text/html': cut.clipboardData?.getData('text/html') ?? '',
+    }),
+  );
+
+  const { instruction } = serializeComposerContent(editor);
+  expect(instruction).toBe('Second\nFirst\nThird');
 });
 
 test.each<[string, string, Content]>([

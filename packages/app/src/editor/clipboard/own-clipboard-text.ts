@@ -7,6 +7,7 @@ import { getPageListCache } from '../page-list-cache';
 import { ySyncPositions } from '../ysync-positions';
 import { OK_COPY_NAME_MIME, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { headingNamesKept } from './copied-headings.ts';
+import { withoutLineEnd } from './html-flavor.ts';
 import { classifyError, logConversionFail } from './instrument.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
 
@@ -227,6 +228,12 @@ export function watchClipboardCopies(): void {
 
 export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
+}
+
+export function lastCopiedLine(text: string): string | undefined {
+  const line = withoutLineEnd(text);
+  if (!isLastCopiedMarkdown(text) || /[\r\n]/.test(line)) return undefined;
+  return line.replace(/&#(?:x20|x9|32|9);/giy, ' ');
 }
 
 export function lastCopiedCommand(text: string): string | undefined {
