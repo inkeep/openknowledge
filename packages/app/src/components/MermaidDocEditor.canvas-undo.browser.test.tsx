@@ -5,6 +5,7 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { markReadOnlyDocumentProvider } from '@/editor/read-only-document';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { MERMAID_DIAGRAM_EDIT_ORIGIN, MermaidDocEditor } from './MermaidDocEditor';
 
@@ -120,6 +121,27 @@ test('undo on a Russian keyboard works on the focused diagram, which keeps the k
   pressUndoOn(document.body);
   await expect.poll(() => diagram.ytext.toString()).toBe(SOURCE);
   expect(reachedPage).toEqual(['я']);
+});
+
+test('undo beside the diagram works in Firefox after typing on a page that is gone', async () => {
+  const agent = vi
+    .spyOn(navigator, 'userAgent', 'get')
+    .mockReturnValue('Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0');
+  onTestFinished(() => agent.mockRestore());
+  onTestFinished(installTextHistoryGuard());
+  const left = document.createElement('div');
+  left.contentEditable = 'true';
+  document.body.append(left);
+  left.focus();
+  await userEvent.keyboard('Notes');
+  left.remove();
+  const diagram = await diagramDocument({ readOnly: false });
+  diagram.ownEdit('Alpha', 'Amber');
+  expect(document.activeElement).toBe(document.body);
+
+  await userEvent.keyboard('{Control>}z{/Control}');
+
+  expect(diagram.ytext.toString()).toBe(SOURCE);
 });
 
 test('undo that a page beside the diagram has taken leaves the diagram alone', async () => {

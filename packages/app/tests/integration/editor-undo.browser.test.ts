@@ -861,7 +861,11 @@ function showProperties({
       ),
       createElement(
         'section',
-        { 'data-editor-pane-id': 'pane', 'data-testid': 'editor-scroll-container' },
+        {
+          'data-editor-pane-id': 'pane',
+          'data-editor-pane-focused': true,
+          'data-testid': 'editor-scroll-container',
+        },
         createElement(PropertyPanel, { provider: page.provider }),
       ),
     ),

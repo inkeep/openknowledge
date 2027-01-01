@@ -16,6 +16,7 @@ import { performEditHistory } from '@/lib/file-op-shortcut';
 import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { __resetCacheForTests } from './editor-cache';
 import { __resetMountPromiseCache } from './mount-promise';
 import {
@@ -25,6 +26,8 @@ import {
 } from './pattern-d-provider.test-helper';
 import type { HeldWriteHandlers } from './provider-pool';
 import { TiptapEditor } from './TiptapEditor';
+
+withAppStylesheet();
 
 const UNDO = '{ControlOrMeta>}z{/ControlOrMeta}';
 const REDO = '{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}';
@@ -142,6 +145,107 @@ async function openPages<const Name extends string>(
 const TWO_PROPERTIES = '---\nstatus: draft\nowner: Ana\n---\nMeeting notes\n';
 const WITHOUT_STATUS = '---\nowner: Ana\n---\nMeeting notes\n';
 const ONE_PROPERTY = '---\nstatus: draft\n---\nMeeting notes\n';
+
+function browseWith(userAgent: string) {
+  const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+  onTestFinished(() => agent.mockRestore());
+  onTestFinished(installTextHistoryGuard());
+}
+
+const TYPING = ['insertText', 'deleteContentBackward', 'insertReplacementText'];
+const DRAGGING = ['insertFromDrop', 'deleteByDrag'];
+
+test.each([
+  {
+    browser: 'Safari',
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6 Safari/605.1.15',
+    reachesThePage: DRAGGING,
+  },
+  {
+    browser: 'Chrome',
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36',
+    reachesThePage: [...TYPING, ...DRAGGING],
+  },
+])(
+  'in $browser, of what the browser sends to a page while a button has the keyboard, $reachesThePage arrive',
+  async ({ userAgent, reachesThePage }) => {
+    browseWith(userAgent);
+    const { only } = await openPages({ only: 'Notes\n' });
+    const control = only.control('Change cover');
+    const [field, otherText] = [document.createElement('input'), document.createElement('div')];
+    otherText.contentEditable = 'true';
+    control.element().after(field, otherText);
+    onTestFinished(() => {
+      field.remove();
+      otherText.remove();
+    });
+    const arriveAt = (text: Element) =>
+      [...TYPING, ...DRAGGING].filter((inputType) =>
+        text.dispatchEvent(
+          new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType }),
+        ),
+      );
+    const all = [...TYPING, ...DRAGGING];
+
+    await only.text.click();
+    expect(arriveAt(only.text.element())).toEqual(all);
+    otherText.focus();
+    expect(arriveAt(only.text.element())).toEqual(all);
+
+    await control.click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(control).toHaveFocus();
+    expect(arriveAt(only.text.element())).toEqual(reachesThePage);
+    expect(arriveAt(field)).toEqual(all);
+
+    act(() => (control.element() as HTMLElement).blur());
+    await expect.element(control).not.toHaveFocus();
+    expect(arriveAt(only.text.element())).toEqual(all);
+  },
+);
+
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0';
+
+test.each([
+  { browser: 'Chromium', userAgent: navigator.userAgent, shows: 'the page itself' },
+  { browser: 'Chromium', userAgent: navigator.userAgent, shows: 'the other view of the page' },
+  { browser: 'Firefox', userAgent: FIREFOX, shows: 'the page itself' },
+  { browser: 'Firefox', userAgent: FIREFOX, shows: 'the other view of the page' },
+])(
+  'in $browser, Undo with nothing focused leaves a hidden or covered page whole and takes back its typing with $shows shown',
+  async ({ userAgent, shows }) => {
+    const isOtherView = shows === 'the other view of the page';
+    browseWith(userAgent);
+    const { only } = await openPages({ only: 'Notes\n' });
+    const text = only.text.element() as HTMLElement;
+    await only.text.click();
+    await userEvent.keyboard('{End} today');
+    const words = () => only.fragment.toString();
+    await expect.poll(words).toContain('Notes today');
+    text.blur();
+    document.getSelection()?.removeAllRanges();
+
+    const view = text.parentElement as HTMLElement;
+    const pane = view.parentElement as HTMLElement;
+    text.hidden = true;
+    await userEvent.keyboard(UNDO);
+    expect(words()).toContain('Notes today');
+
+    text.hidden = false;
+    pane.inert = true;
+    await userEvent.keyboard(UNDO);
+    expect(words()).toContain('Notes today');
+
+    pane.inert = false;
+    view.inert = isOtherView;
+    view.classList.toggle('ok-mode-hidden', isOtherView);
+    await userEvent.keyboard(UNDO);
+    await expect.poll(words).not.toContain('Notes today');
+    expect(words()).toContain('Notes');
+  },
+);
 
 test('with two pages side by side, Undo from a control goes to the page around it and to no other', async () => {
   const { left, right } = await openPages({ left: TWO_PROPERTIES, right: TWO_PROPERTIES });

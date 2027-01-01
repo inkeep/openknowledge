@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
   AlertDialog,
@@ -146,20 +146,111 @@ test('Undo and Redo in a field whose own list is open stay with the typing in th
   await expect.element(behind).toHaveValue('Notes');
 });
 
-test('the browser gets no Undo or Redo key from a dialog without a text field of its own', async () => {
+function historyKeys() {
   onTestFinished(installTextHistoryGuard());
-  const left: boolean[] = [];
-  const listener = ({ key, defaultPrevented }: KeyboardEvent) => {
-    if (/^[yz]$/i.test(key)) left.push(!defaultPrevented);
+  const keys: KeyboardEvent[] = [];
+  const listener = (event: KeyboardEvent) => {
+    if (/^[yz]$/i.test(event.key)) keys.push(event);
   };
   window.addEventListener('keydown', listener);
   onTestFinished(() => window.removeEventListener('keydown', listener));
-  const press = async () => {
-    left.length = 0;
+  return async () => {
+    keys.length = 0;
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
     await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
-    return left;
+    return keys.map(({ defaultPrevented }) => !defaultPrevented);
   };
+}
+
+test('in Firefox, Undo and Redo outside of a text go to the text in sight that had the keyboard last, and never to the browser', async () => {
+  const agent = vi
+    .spyOn(navigator, 'userAgent', 'get')
+    .mockReturnValue('Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0');
+  onTestFinished(() => agent.mockRestore());
+  const press = historyKeys();
+  const view = renderWithI18n(
+    <>
+      <button type="button">Beside</button>
+      <input type="checkbox" aria-label="Always" />
+    </>,
+  );
+  const steps: string[] = [];
+  const addText = (name: string) => {
+    const text = view.container.appendChild(document.createElement('div'));
+    text.contentEditable = 'true';
+    text.innerHTML = `${name} <span contenteditable="false"><button type="button">Copy</button><i contenteditable="plaintext-only">title</i></span>`;
+    text.addEventListener('beforeinput', ({ inputType, target }) => {
+      if (inputType.startsWith('history') && target === text) steps.push(`${name} ${inputType}`);
+    });
+    return {
+      text,
+      copy: text.querySelector('button') as HTMLElement,
+      title: text.querySelector('i') as HTMLElement,
+    };
+  };
+  const left = addText('left');
+  const right = addText('right');
+  const pressedAfter = async (keyboardOn: readonly HTMLElement[]) => {
+    for (const element of keyboardOn) element.focus();
+    steps.length = 0;
+    expect(await press()).toEqual([false, false]);
+    return [...steps];
+  };
+  const both = (name: string) => [`${name} historyUndo`, `${name} historyRedo`];
+  const beside = page.getByRole('button', { name: 'Beside' }).element() as HTMLElement;
+  const checkbox = page.getByRole('checkbox', { name: 'Always' }).element() as HTMLElement;
+
+  expect(await pressedAfter([beside])).toEqual([]);
+  expect(await pressedAfter([left.text, beside])).toEqual(both('left'));
+  expect(await pressedAfter([right.text, checkbox])).toEqual(both('right'));
+  expect(await pressedAfter([left.copy])).toEqual(both('left'));
+  expect(await pressedAfter([right.title, beside])).toEqual(both('right'));
+  beside.blur();
+  expect(await pressedAfter([])).toEqual(both('right'));
+
+  const [leftPane, rightPane] = [left.text, right.text].map((text) => {
+    const pane = document.createElement('section');
+    pane.dataset.editorPaneId = text.innerText;
+    text.replaceWith(pane);
+    pane.append(text);
+    return pane;
+  });
+  rightPane?.toggleAttribute('data-editor-pane-focused', true);
+  expect(await pressedAfter([left.text, beside])).toEqual(both('right'));
+  rightPane?.toggleAttribute('data-editor-pane-focused', false);
+  leftPane?.toggleAttribute('data-editor-pane-focused', true);
+  expect(await pressedAfter([right.text, beside])).toEqual(both('left'));
+  rightPane?.toggleAttribute('data-editor-pane-focused', true);
+
+  const takeTheKey = (event: Event) => event.preventDefault();
+  document.addEventListener('keydown', takeTheKey);
+  expect(await pressedAfter([])).toEqual([]);
+  document.removeEventListener('keydown', takeTheKey);
+
+  right.text.hidden = true;
+  expect(await pressedAfter([])).toEqual(both('left'));
+  left.text.remove();
+  expect(await pressedAfter([])).toEqual([]);
+
+  right.text.hidden = false;
+  right.text.focus();
+  expect(await press()).toEqual([true, true]);
+
+  view.rerender(
+    <Dialog open>
+      <DialogContent>
+        <DialogTitle>Rename</DialogTitle>
+        <input aria-label="Name" />
+        <button type="button">Keep</button>
+      </DialogContent>
+    </Dialog>,
+  );
+  await page.getByRole('button', { name: 'Keep' }).click();
+  expect(await pressedAfter([])).toEqual([]);
+});
+
+test('the browser gets no Undo or Redo key from a dialog without a text field of its own', async () => {
+  const press = historyKeys();
   const dialog = (open: boolean, field?: ReactElement) => (
     <>
       <button type="button">Beside</button>
