@@ -3,11 +3,15 @@ import {
   knownUploadChannel,
   storedUploadChannel,
   type UploadDigest,
+  uploadObjectKeyParts,
 } from '@inkeep/openknowledge-core/uploads';
 import { z } from 'zod';
 import type { BrainTransaction } from '../../db/contract.ts';
 import { releaseUnusedFile } from '../../doclog/erase-assets.ts';
-import { RELEASED_STORED_OBJECT_GRACE_MS } from '../../doclog/object-deletes.ts';
+import {
+  queueObjectDeleteUnlessQueued,
+  RELEASED_STORED_OBJECT_GRACE_MS,
+} from '../../doclog/object-deletes.ts';
 import {
   recordNamespaceContentChange,
   recordNamespaceCreate,
@@ -20,6 +24,7 @@ import type { UploadRowInput } from '../namespace-replica.ts';
 import { assembledResultText, type UploadAssembledResult } from './assembled-marker.ts';
 import { decideUploadEvent, type UploadEventKind, uploadEffects } from './transitions.ts';
 import type {
+  StagedUploadPart,
   UploadAssembledObject,
   UploadEventResult,
   UploadHeldObject,
@@ -703,12 +708,25 @@ export function sqlSettleObjectRelease(
   const heldBy = 'upload_id = $1 AND brain_id = $2 AND r2_upload_id IS $3 AND stored_key IS $4';
   const keys = [uploadId, brainId, held.r2UploadId, held.storedKey];
   switch (settlement.kind) {
-    case 'released':
-      conn.query(
-        `UPDATE uploads SET abort_after = NULL, r2_upload_id = NULL, stored_key = NULL WHERE ${heldBy}`,
+    case 'released': {
+      const cleared = conn.query<{ declared_size: number }>(
+        `UPDATE uploads SET abort_after = NULL, r2_upload_id = NULL, stored_key = NULL WHERE ${heldBy}
+         RETURNING declared_size`,
         keys,
-      );
+      ).rows[0];
+      if (
+        cleared !== undefined &&
+        held.storedKey !== null &&
+        settlement.stagedSingleDeletedAt !== undefined
+      )
+        sqlReleaseStagedPart(
+          conn,
+          brainId,
+          { storedKey: held.storedKey, byteLength: Number(cleared.declared_size) },
+          settlement.stagedSingleDeletedAt,
+        );
       return;
+    }
     case 'key-handed-off': {
       const handed = conn.query<{ upload_id: string }>(
         `UPDATE uploads SET abort_after = NULL, r2_upload_id = NULL, stored_key = NULL WHERE ${heldBy}
@@ -1102,6 +1120,31 @@ export function sqlStoredKeyReferenced(
     [brainId, storedKey],
   ).rows[0];
   return Number(row?.referenced ?? 0) === 1;
+}
+
+export function sqlReleaseStagedPart(
+  conn: BrainTransaction,
+  brainId: string,
+  staged: StagedUploadPart,
+  now: number,
+): void {
+  const { storedKey, byteLength } = staged;
+  if (sqlStoredKeyReferenced(conn, brainId, storedKey)) return;
+  const owner = uploadObjectKeyParts(storedKey);
+  if (owner === undefined) return;
+  const held = conn.query(
+    `SELECT 1 FROM uploads WHERE upload_id = $3 AND brain_id = $1 AND stored_key = $2
+       AND (state IN ('uploading', 'unfinished') OR abort_after IS NOT NULL) LIMIT 1`,
+    [brainId, storedKey, owner.uploadId],
+  );
+  if (held.rows.length > 0) return;
+  queueObjectDeleteUnlessQueued(
+    conn,
+    brainId,
+    storedKey,
+    byteLength,
+    now + RELEASED_STORED_OBJECT_GRACE_MS,
+  );
 }
 
 export function sqlSettleReturnedObject(

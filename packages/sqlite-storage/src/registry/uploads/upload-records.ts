@@ -239,7 +239,7 @@ export interface UploadAssembledObject extends UploadHeldObject {
 export type UploadObjectSettlement =
   | { readonly kind: 'retry'; readonly at: number }
   | { readonly kind: 'multipart-forgotten' }
-  | { readonly kind: 'released' }
+  | { readonly kind: 'released'; readonly stagedSingleDeletedAt?: number }
   | { readonly kind: 'key-handed-off' };
 
 export interface UploadPageImportWrite {
@@ -327,7 +327,13 @@ export type UploadPartTokenResult =
   | { readonly kind: 'issued'; readonly upload: UploadRecord }
   | Exclude<UploadEventResult, { kind: 'moved' } | { kind: 'unchanged' }>;
 
+export interface StagedUploadPart {
+  readonly storedKey: string;
+  readonly byteLength: number;
+}
+
 export interface UploadPartReceipt {
+  readonly staged?: StagedUploadPart;
   readonly uploadId: string;
   readonly partNumber: number;
   readonly token: string;
@@ -520,6 +526,7 @@ export interface UploadRecords {
   dueUploadExpiries(now: number, limit: number): Promise<readonly string[]>;
   dueUploadExpiriesStartedBy(query: UploadsStartedByQuery, now: number): Promise<readonly string[]>;
   dueUploadAborts(now: number, limit: number): Promise<readonly UploadRecord[]>;
+  releaseStagedPart(staged: StagedUploadPart, now: number): Promise<void>;
   settleObjectRelease(
     uploadId: string,
     held: UploadHeldObject,

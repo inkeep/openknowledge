@@ -267,6 +267,7 @@ import {
   type FolderSyncUploadPublicationResult,
   type FolderSyncUploadTarget,
   type HeldUploadEntry,
+  type StagedUploadPart,
   storageQuotaExceeded,
   type UploadAssembledObject,
   type UploadBase,
@@ -337,6 +338,7 @@ import {
   sqlRecordPageImport,
   sqlReleaseAssembledObjectNotKept,
   sqlReleasePart,
+  sqlReleaseStagedPart,
   sqlReleaseUploadObject,
   sqlRestorePart,
   sqlRetireUploadKey,
@@ -4352,6 +4354,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
               { storedKey, byteLength: receipt.size },
               receipt.now + RELEASED_STORED_OBJECT_GRACE_MS,
             );
+          else if (receipt.staged !== undefined)
+            sqlReleaseStagedPart(conn, this.brainId, receipt.staged, receipt.now);
           return result;
         };
         const upload = sqlReadUpload(conn, this.brainId, receipt.uploadId);
@@ -4841,6 +4845,12 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   async dueUploadAborts(now: number, limit: number): Promise<readonly UploadRecord[]> {
     return this.db.transaction((conn) => sqlDueAborts(conn, this.brainId, now, limit));
+  }
+
+  async releaseStagedPart(staged: StagedUploadPart, now: number): Promise<void> {
+    await alarmSchedulingTransaction(this.db, (conn) =>
+      sqlReleaseStagedPart(conn, this.brainId, staged, now),
+    );
   }
 
   async settleObjectRelease(
