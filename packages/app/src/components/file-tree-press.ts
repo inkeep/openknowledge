@@ -66,6 +66,10 @@ export function noteFileTreeKey(event: ReactKeyboardEvent, identityOf = byPath):
   if (key === ' ' && !event.repeat) hold(event, KEYBOARD, identityOf, ['keyup', 'blur']);
 }
 
+export function activeFileTreeRow(shadow: ShadowRoot): HTMLElement | null {
+  return shadow.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]');
+}
+
 export function keepSearchOpenForMenu(
   event: ReactMouseEvent,
   model: { isSearchOpen: () => boolean },

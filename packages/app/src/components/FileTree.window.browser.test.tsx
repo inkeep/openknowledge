@@ -602,20 +602,36 @@ const BESIDE_THE_RESULTS = [
     press: async (button: 'left' | 'right') => {
       const scroller = await treeScroller();
       const { top } = scroller.getBoundingClientRect();
-      const result = treeRow('Plan-00.md').element().getBoundingClientRect();
+      const [only] = page.getByRole('treeitem').elements();
+      const result = only.getBoundingClientRect();
       const position = { x: 40, y: result.bottom + result.height / 2 - top };
       await userEvent.click(scroller, { button, position });
     },
   },
 ];
 
-async function searchFiles(query: string) {
-  await openTreeWindow(numbered('Plan', 6));
-  await expect.element(treeRow('Plan-05.md')).toBeVisible();
+interface FilesBeforeSearch {
+  count?: number;
+  openPage?: string;
+  row?: string;
+}
+
+async function searchFiles(
+  query: string,
+  { count = 6, openPage = 'Plan-05.md', row = openPage }: FilesBeforeSearch = {},
+) {
+  await openTreeWindow(numbered('Plan', count));
+  await open(`#/${openPage}`, openPage);
+  await expect.element(treeRow(openPage)).toBeVisible();
+  if (row !== openPage) {
+    treeRow(openPage).element().focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await eventually(focusedInTree).toBe(row);
+  }
   await page.getByRole('button', { name: 'Search files', exact: true }).click();
   await eventually(focusedInTree).toBe('Search files');
   await userEvent.keyboard(query);
-  await expect.element(treeRow('Plan-05.md')).not.toBeInTheDocument();
+  await expect.element(treeRow(openPage)).not.toBeInTheDocument();
 }
 
 test.each(BESIDE_THE_RESULTS)(
@@ -627,6 +643,28 @@ test.each(BESIDE_THE_RESULTS)(
 
     await expect.element(page.getByRole('menuitem', { name: 'New file' })).toBeVisible();
     expect(page.getByRole('menuitem', { name: 'Rename' }).elements()).toEqual([]);
+  },
+);
+
+test.each([
+  ...BESIDE_THE_RESULTS.map((place) => ({ ...place, row: 'Plan-60.md' })),
+  { ...BESIDE_THE_RESULTS[1], query: 'Plan-79', row: 'Plan-61.md' },
+])(
+  'Escape in the menu of Files, opened $place for "$query", leaves the keyboard on $row as before the search, where Cut takes it and typing searches again',
+  async ({ query, press, row }) => {
+    await searchFiles(query, { count: 80, openPage: 'Plan-60.md', row });
+    await press('right');
+    const menu = page.getByRole('menu', { name: 'Files', exact: true });
+    await expect.element(menu).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+
+    await expect.element(menu).not.toBeInTheDocument();
+    await eventually(focusedInTree).toBe(row);
+    await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+    await expect.element(page.getByText(`Cut: ${row}`, { exact: true })).toBeInTheDocument();
+    await userEvent.keyboard('p');
+    await eventually(focusedInTree).toBe('Search files');
   },
 );
 

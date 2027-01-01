@@ -172,6 +172,7 @@ import {
   withPendingUploadRows,
 } from '@/components/file-tree-pending-uploads';
 import {
+  activeFileTreeRow,
   cancelClickOnAnotherRow,
   keepSearchOpenForMenu,
   noteFileTreeKey,
@@ -1264,6 +1265,7 @@ export interface FileTreeHandle {
   expandAll(): void;
   collapseAll(): void;
   openSearch(): void;
+  endSearch(): void;
   revealOpenPage(): void;
   getFolderState(): { folderCount: number; expandedCount: number };
   isCreationTargetCleared(): boolean;
@@ -4918,6 +4920,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         rowBeforeSearchRef.current = model.getFocusedPath();
         model.openSearch();
       },
+      endSearch() {
+        const field = deepActiveElement();
+        if (model.isSearchOpen() && field?.hasAttribute('data-file-tree-search-input'))
+          leaveSearch(model, field, [rowBeforeSearchRef.current, activeTreePathRef.current]);
+      },
       revealOpenPage() {
         const focused = model.getFocusedPath();
         requestAnimationFrame(() =>
@@ -5591,17 +5598,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         return;
       if (nativeEvent.key === 'Enter' && model.getFocusedPath() === mirrored)
         mirroredSelectionPathRef.current = null;
-      if (nativeEvent.key === 'Escape') {
-        const row = [rowBeforeSearchRef.current, activeTreePath].find(
-          (path) => path !== null && model.getItem(path) !== null,
-        );
-        if (!row) return;
-        nativeEvent.preventDefault();
-        nativeEvent.stopPropagation();
-        target.blur();
-        model.focusPath(row);
-        requestAnimationFrame(() => requestAnimationFrame(() => revealActiveRow(model, row)));
-      }
+      if (nativeEvent.key !== 'Escape') return;
+      if (!leaveSearch(model, target, [rowBeforeSearchRef.current, activeTreePath])) return;
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
       return;
     }
     rowBeforeSearchRef.current = model.getFocusedPath();
@@ -6238,11 +6238,20 @@ function clickIsInTreeContentArea(event: MouseEvent): boolean {
   return false;
 }
 
-const FILE_TREE_SKELETON_ROW_WIDTHS = ['w-3/4', 'w-2/3', 'w-4/5', 'w-1/2', 'w-3/5', 'w-2/3'];
-
-function activeFileTreeRow(shadow: ShadowRoot) {
-  return shadow.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]');
+function leaveSearch(
+  model: PierreFileTreeModel,
+  field: HTMLElement,
+  rows: readonly (string | null)[],
+): boolean {
+  const row = rows.find((path) => path !== null && model.getItem(path) !== null);
+  if (!row) return false;
+  field.blur();
+  model.focusPath(row);
+  requestAnimationFrame(() => requestAnimationFrame(() => revealActiveRow(model, row)));
+  return true;
 }
+
+const FILE_TREE_SKELETON_ROW_WIDTHS = ['w-3/4', 'w-2/3', 'w-4/5', 'w-1/2', 'w-3/5', 'w-2/3'];
 
 function FileTreeSkeleton() {
   const { t } = useLingui();

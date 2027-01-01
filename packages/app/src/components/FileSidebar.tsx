@@ -46,6 +46,7 @@ import {
   useFileSidebar,
 } from '@/components/FileSidebarProvider';
 import { FileTree, type FileTreeHandle } from '@/components/FileTree';
+import { activeFileTreeRow } from '@/components/file-tree-press';
 import { hasConfigPathSegment } from '@/components/file-tree-utils';
 import {
   filesSettingNotice,
@@ -401,8 +402,10 @@ function FileSidebarInner() {
   const suppressTreeMenuFocusRestoreRef = useRef(false);
   const suppressCreateMenuFocusRestoreRef = useRef(false);
   const menuOpeningTouch = useRef<number | null>(null);
+  const treeBeforeMenu = useRef<ShadowRoot | null>(null);
   const handleCreateMenuFinalFocus = () => {
-    if (!suppressCreateMenuFocusRestoreRef.current) return true;
+    if (!suppressCreateMenuFocusRestoreRef.current)
+      return (treeBeforeMenu.current && activeFileTreeRow(treeBeforeMenu.current)) || true;
     suppressCreateMenuFocusRestoreRef.current = false;
     return false;
   };
@@ -590,6 +593,10 @@ function FileSidebarInner() {
       ) : null}
       <ContextMenu
         onOpenChange={(open, { event }) => {
+          if (open) {
+            treeBeforeMenu.current = document.activeElement?.shadowRoot ?? null;
+            tree?.endSearch();
+          }
           menuOpeningTouch.current =
             open && event.type === 'touchstart' && 'changedTouches' in event
               ? (event.changedTouches.item(0)?.identifier ?? null)

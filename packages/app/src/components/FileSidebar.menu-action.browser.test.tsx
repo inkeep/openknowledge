@@ -45,6 +45,7 @@ vi.mock('@/components/FileTree', () => ({
     useEffect(() => {
       ref?.({
         collapseAll: () => {},
+        endSearch: () => {},
         expandAll: treeCalls.expandAll,
         getFolderState: () => ({ folderCount: 0, expandedCount: 0 }),
         isCreationTargetCleared: () => false,
