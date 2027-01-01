@@ -22,12 +22,16 @@ function textblockDepth($pos: ResolvedPos): number {
   return depth;
 }
 
-function goToLineEdge(view: EditorView, part: Element, event: KeyboardEvent): void {
-  const { doc, selection, tr } = view.state;
+function selectionToLineEdge(
+  view: EditorView,
+  part: Element,
+  event: KeyboardEvent,
+): TextSelection | null {
+  const { doc, selection } = view.state;
   const $part = doc.resolve(view.posAtDOM(part, 0));
   const depth = textblockDepth($part);
   const block = depth > 0 ? view.nodeDOM($part.before(depth)) : null;
-  if (!(block instanceof HTMLElement)) return;
+  if (!(block instanceof HTMLElement)) return null;
   const isRightToLeft = getComputedStyle(block).direction === 'rtl';
   const goesToStart = event.metaKey
     ? (event.key === 'ArrowLeft') !== isRightToLeft
@@ -51,9 +55,7 @@ function goToLineEdge(view: EditorView, part: Element, event: KeyboardEvent): vo
   const isInBlock = found && found.pos >= $part.start(depth) && found.pos <= $part.end(depth);
   const rowEdge = isInBlock ? besideInline(found.pos) : besidePart;
   const edge = goesToStart ? Math.min(rowEdge, besidePart) : Math.max(rowEdge, besidePart);
-  const anchor = event.shiftKey ? selection.anchor : edge;
-  view.dispatch(tr.setSelection(TextSelection.create(doc, anchor, edge)).scrollIntoView());
-  selectAnew(view);
+  return TextSelection.create(doc, event.shiftKey ? selection.anchor : edge, edge);
 }
 
 export const LineEdgeKeys = Extension.create({
@@ -61,14 +63,24 @@ export const LineEdgeKeys = Extension.create({
 
   addProseMirrorPlugins() {
     let pressed: KeyboardEvent | null = null;
-    const settle = (view: EditorView) => {
+    const pressedSelection = (view: EditorView) => {
       const part = pressed && uneditablePartAtCaret(view);
-      if (pressed && part) goToLineEdge(view, part, pressed);
+      return pressed && part && selectionToLineEdge(view, part, pressed);
+    };
+    const settle = (view: EditorView) => {
+      const selection = pressedSelection(view);
       pressed = null;
+      if (!selection) return;
+      view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+      selectAnew(view);
     };
     return [
       new Plugin({
         props: {
+          adjustSelectionFromDOM: (view, selection) => {
+            const isInChangedText = selection.$head.doc !== view.state.doc;
+            return (!isInChangedText && pressedSelection(view)) || selection;
+          },
           handleDOMEvents: {
             keydown: (view, event) => {
               settle(view);
@@ -78,6 +90,10 @@ export const LineEdgeKeys = Extension.create({
             },
             keyup: (view) => {
               settle(view);
+              return false;
+            },
+            mousedown: () => {
+              pressed = null;
               return false;
             },
           },

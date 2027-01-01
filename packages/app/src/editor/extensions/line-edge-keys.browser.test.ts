@@ -25,7 +25,7 @@ function pressAsFirefoxDoes({ view }: Editor, keys: string, part: Element) {
   else selection.collapse(part, 0);
 }
 
-test.each([
+const KEYS_BESIDE_A_TAG = [
   { keys: 'Home', line: 'one #topic|', becomes: 'qone #topic' },
   { keys: 'Home', line: '#topic|', becomes: 'q#topic' },
   { keys: 'Home', line: '|#topic one', becomes: 'q#topic one' },
@@ -34,17 +34,59 @@ test.each([
   { keys: 'End', line: '|#topic one', becomes: '#topic oneq' },
   { keys: 'End', line: 'one #topic|', becomes: 'one #topicq' },
   { keys: 'Shift+End', line: '|#topic one', becomes: 'q' },
-])(
+];
+
+const ABOVE = 'above';
+const BELOW = 'below';
+const amongLines = (line: string) => `${ABOVE}\n\n${line}\n\n${BELOW}\n`;
+
+async function pageAfterKeysAndLetter(
+  { keys, line }: { keys: string; line: string },
+  changePage: (part: Element) => void = () => {},
+): Promise<string> {
+  const editor = await mountClipboardEditor(amongLines(line.replace('|', '')));
+  editor.view.focus();
+  editor.commands.setTextSelection(
+    line.startsWith('|') ? ABOVE.length + 3 : editor.state.doc.content.size - BELOW.length - 3,
+  );
+
+  const part = await shownPart(editor);
+  pressAsFirefoxDoes(editor, keys, part);
+  changePage(part);
+  await userEvent.keyboard('q');
+
+  return markdown.serialize(editor.getJSON());
+}
+
+test.each(KEYS_BESIDE_A_TAG)(
   '$keys in "$line" goes to the edge of the line when the browser stops inside the tag',
-  async ({ keys, line, becomes }) => {
-    const editor = await mountClipboardEditor(line.replace('|', ''));
+  async ({ becomes, ...press }) => {
+    expect(await pageAfterKeysAndLetter(press)).toBe(amongLines(becomes));
+  },
+);
+
+test.each(KEYS_BESIDE_A_TAG)(
+  '$keys in "$line" goes there also when the page changes before the browser reports the cursor',
+  async ({ becomes, ...press }) => {
+    const after = await pageAfterKeysAndLetter(press, (part) => {
+      part.closest('p')?.setAttribute('data-changed', '');
+    });
+    expect(after).toBe(amongLines(becomes));
+  },
+);
+
+test.each(['Home', 'Shift+Home'])(
+  'words that change in the line of a tag right after %s are kept',
+  async (keys) => {
+    const editor = await mountClipboardEditor('one #topic');
+    const tag = await shownPart(editor);
     editor.view.focus();
-    editor.commands.setTextSelection(line.startsWith('|') ? 1 : editor.state.doc.content.size - 1);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
 
-    pressAsFirefoxDoes(editor, keys, await shownPart(editor));
-    await userEvent.keyboard('q');
+    pressAsFirefoxDoes(editor, keys, tag);
+    tag.closest('p')?.firstChild?.replaceWith('once ');
 
-    expect(markdown.serialize(editor.getJSON())).toBe(`${becomes}\n`);
+    await expect.poll(() => markdown.serialize(editor.getJSON())).toBe('once #topic\n');
   },
 );
 
@@ -135,6 +177,36 @@ test('a letter that follows Home at once finds the cursor outside the tag', asyn
 
   expect(tag.contains(document.getSelection()?.focusNode ?? null)).toBe(false);
 });
+
+test.each([
+  {
+    next: 'the mouse',
+    begin: ({ left, bottom }: { left: number; bottom: number }) =>
+      new MouseEvent('mousedown', { clientX: left + 20, clientY: bottom - 1, bubbles: true }),
+  },
+  {
+    next: 'Shift+ArrowLeft',
+    begin: () => new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }),
+  },
+])(
+  'a selection into the tag made with $next stays when an End before it moved nothing',
+  async ({ begin }) => {
+    const editor = await mountClipboardEditor('one #topic');
+    const { view } = editor;
+    const tag = await shownPart(editor);
+    const end = editor.state.doc.content.size - 1;
+    view.focus();
+    editor.commands.setTextSelection(end);
+    view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+
+    view.dom.dispatchEvent(begin(view.coordsAtPos(end)));
+    document.getSelection()?.extend(tag, 0);
+    tag.closest('p')?.setAttribute('data-changed', '');
+
+    await expect.poll(() => editor.state.selection.head).toBe(end - 1);
+    expect(editor.state.selection.anchor).toBe(end);
+  },
+);
 
 test('a key that moves nothing leaves a cursor alone that lands in the tag later', async () => {
   const editor = await mountClipboardEditor('one #topic two');
