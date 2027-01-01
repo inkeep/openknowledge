@@ -959,9 +959,19 @@ const markUpTo = (text: string, first = 'Old') => {
   const [from, to] = [first, text].map((words) => textPosition(editor, words));
   editor.commands.setTextSelection({ from, to });
 };
-const pasteWords = async (text: string) => {
+const pasteWords = async (text: string, formatted: Record<string, string> = {}) => {
   const clipboard = new DataTransfer();
-  clipboard.setData('text/plain', text);
+  for (const [type, data] of Object.entries({ 'text/plain': text, ...formatted }))
+    clipboard.setData(type, data);
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+};
+const pasteCopyOf = async (first: string, last: string) => {
+  const marked = editor.state.selection;
+  const [from, to] = [first, last].map((words) => textPosition(editor, words));
+  const clipboard = new DataTransfer();
+  editor.commands.setTextSelection({ from, to: to + last.length });
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  editor.commands.setTextSelection(marked);
   dispatchClipboardEvent(editor, 'paste', clipboard);
 };
 const compose = async (text: string) => {
@@ -1011,7 +1021,13 @@ test.each(
   ].flatMap((page) => [
     { ...page, how: 'typed', put: (text: string) => userEvent.keyboard(text) },
     { ...page, how: 'typed after Enter', put: clearThenType },
-    { ...page, how: 'pasted', put: pasteWords },
+    { ...page, how: 'pasted', put: (text: string) => pasteWords(text) },
+    {
+      ...page,
+      how: 'pasted in bold',
+      put: (text: string) => pasteWords(text, { 'text/html': `<b>${text}</b>` }),
+      becomes: page.becomes.replace('New', '**New**'),
+    },
     { ...page, how: 'composed', put: compose },
   ]),
 )(
@@ -1031,8 +1047,129 @@ test.each(
 );
 
 test.each([
+  {
+    what: 'two paragraphs from a web page',
+    paste: () => pasteWords('New\n\nMore', { 'text/html': '<p>New</p><p>More</p>' }),
+    task: '- [ ] New\n\n  More\n',
+  },
+  {
+    what: 'two lines of code from VS Code',
+    paste: () => pasteWords('red()\nblue()', { 'vscode-editor-data': '{"mode":"js"}' }),
+    task: '- [ ] &#x20;\n  ```js\n  red()\n  blue()\n  ```\n',
+  },
+  {
+    what: 'words copied in another window',
+    paste: () => pasteWords('New', { 'text/html': '<p data-pm-slice="1 1 []"><b>New</b></p>' }),
+    task: '- [ ] **New**\n',
+  },
+  {
+    what: 'words copied in the editor',
+    paste: () => pasteCopyOf('Taken', 'words'),
+    task: '- [ ] **Taken** words\n',
+  },
+  {
+    what: 'two lines copied in the editor',
+    paste: () => pasteCopyOf('Upper', 'lower'),
+    task: '- [ ] Upper\\\n  lower\n',
+  },
+])(
+  '$what, pasted over a whole marked task: the next task stays done, and it goes in one Undo',
+  async ({ paste, task }) => {
+    const rest = '- [x] Inside\n\n**Taken** words\n\nUpper\\\nlower\n';
+    await open(`- [ ] Old\n${rest}`);
+    joinQuickChangesIntoOneUndoStep(editor);
+    markUpTo('Inside');
+
+    await paste();
+    expect(saved()).toBe(`${task}${rest}`);
+
+    await undo();
+    expect(saved()).toBe(`- [ ] Old\n${rest}`);
+  },
+);
+
+test('a numbered line pasted over a whole line keeps its number', async () => {
+  await open('Old\n\n## Inside\n');
+  markUpTo('Inside');
+  await pasteWords('1. Introduction');
+  expect(saved()).toBe('1\\. Introduction\n\n## Inside\n');
+});
+
+test('code pasted over the last line after a break, and the divider below, leaves the heading alone', async () => {
+  await open('Keep\\\nOld\n\n---\n\n## Inside\n');
+  markUpTo('Inside');
+  await pasteWords('New()', { 'text/html': '<pre><code>New()</code></pre>' });
+  expect(saved()).toBe('Keep<br />\n\n```\nNew()\n```\n\n## Inside\n');
+});
+
+const linesOfCell = () =>
+  editor.state.selection.$from.node(-1).children.map(({ textContent }) => textContent);
+const openCellWithThreeLines = async () => {
+  await open('| Task |\n| --- |\n| Old |\n');
+  caretAfter('Old');
+  await pasteWords('Gone\n\nInside', { 'text/html': '<p>Gone</p><p>Inside</p>' });
+  expect(linesOfCell()).toEqual(['Old', 'Gone', 'Inside']);
+};
+
+test('a callout pasted over whole lines of a table cell, where it can’t go, leaves the cell alone', async () => {
+  await openCellWithThreeLines();
+  const before = editor.state.doc;
+  markUpTo('Inside');
+  await pasteWords(CALLOUT);
+  expect(editor.state.doc.eq(before)).toBe(true);
+});
+
+test('one value of a spreadsheet pasted over whole lines of a table cell leaves the next line alone', async () => {
+  await openCellWithThreeLines();
+  markUpTo('Inside');
+  await pasteWords('42', { 'text/html': '<table><tr><td>42</td></tr></table>' });
+  expect(linesOfCell()).toEqual(['42', 'Inside']);
+});
+
+test.each(['Old\n\n## Inside\n', '&#x20;\n\n## Inside\n'])(
+  'a web address pasted over a whole line takes its place: %j',
+  async (markdown) => {
+    await open(markdown);
+    const address = 'https://example.com/a';
+    editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'Inside') });
+    await pasteWords(address);
+    expect(editor.state.doc.children.map(({ textContent }) => textContent)).toEqual([
+      address,
+      'Inside',
+    ]);
+  },
+);
+
+test('paragraphs pasted over whole items leave the cursor behind them, not in the next item', async () => {
+  await open('- Old\n- Gone\n\n  ## Inside\n');
+  markUpTo('Inside');
+  await pasteWords('New\n\nMore', { 'text/html': '<p>New</p><p>More</p>' });
+  await userEvent.keyboard('!');
+  expect(saved()).toContain('More!\n');
+});
+
+test('a table pasted from an empty last line of an item up to the heading below the list stands between them', async () => {
+  await open('- Keep\n  - Gone\n\n## Inside\n');
+  editor.view.focus();
+  caretAfter('Keep');
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  const { from } = editor.state.selection;
+  editor.commands.setTextSelection({ from, to: textPosition(editor, 'Inside') });
+  await pasteWords('A\n1', {
+    'text/html': '<table><tr><th>A</th></tr><tr><td>1</td></tr></table>',
+  });
+  const blocks = editor.state.doc.children.map(({ type, textContent }) => [type.name, textContent]);
+  expect(blocks).toEqual([
+    ['list', 'Keep'],
+    ['table', 'A1'],
+    ['paragraph', ''],
+    ['heading', 'Inside'],
+  ]);
+});
+
+test.each([
   { how: 'typed', put: (text: string) => userEvent.keyboard(text) },
-  { how: 'pasted', put: pasteWords },
+  { how: 'pasted', put: (text: string) => pasteWords(text) },
 ])('words $how over a whole line that is a link keep its address', async ({ put }) => {
   await open('[Old](./guide.md)\n\n## Inside\n');
   markUpTo('Inside');

@@ -1,6 +1,5 @@
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { chunkWrapperDecorationKey } from '../extensions/chunk-wrapper-decoration.ts';
 
 export function startsLine({ nodeBefore }: ResolvedPos): boolean {
   if (!nodeBefore) return true;
@@ -23,7 +22,23 @@ export function letGoOfNextBlock({ selection, tr }: EditorState): Transaction | 
   tr.delete($from.after(shared + 1), $to.before(shared + 1));
   for (let depth = shared + 1; depth < $from.depth; depth++)
     tr.delete($from.after(depth + 1), $from.end(depth));
-  return tr
-    .setSelection(TextSelection.create(tr.doc, $from.pos, $from.end()))
-    .setMeta(chunkWrapperDecorationKey, { releaseFresh: true });
+  return tr.setSelection(TextSelection.create(tr.doc, $from.pos, $from.end()));
+}
+
+export function withoutNextBlock(state: EditorState): EditorState {
+  const lines = letGoOfNextBlock(state);
+  if (!lines) return state;
+  return Object.create(state, {
+    doc: { value: lines.doc },
+    selection: { value: lines.selection },
+  });
+}
+
+export function inOneStep(page: EditorState, lines: EditorState, change: Transaction): Transaction {
+  const whole = lines === page ? null : letGoOfNextBlock(page);
+  if (!whole) return change;
+  for (const step of change.steps) whole.step(step);
+  return whole
+    .setSelection(change.selection.getBookmark().resolve(whole.doc))
+    .setStoredMarks(change.storedMarks);
 }

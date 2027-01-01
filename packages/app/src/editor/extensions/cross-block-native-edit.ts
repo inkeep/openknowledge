@@ -59,7 +59,8 @@ function placeCaretForTyping(view: EditorView): false {
   if (selection instanceof TextSelection) {
     deleteAcrossTabs(view);
     const markedLines = letGoOfNextBlock(view.state);
-    if (markedLines) view.dispatch(markedLines);
+    if (markedLines)
+      view.dispatch(markedLines.setMeta(chunkWrapperDecorationKey, { releaseFresh: true }));
     return false;
   }
   let below = selection.to;
@@ -82,8 +83,10 @@ function placeCaretForTyping(view: EditorView): false {
 
 function clearMarkedLines(view: EditorView): boolean {
   const markedLines = letGoOfNextBlock(view.state);
-  if (markedLines) view.dispatch(markedLines.deleteSelection().scrollIntoView());
-  return markedLines !== null;
+  if (!markedLines) return false;
+  markedLines.deleteSelection().setMeta(chunkWrapperDecorationKey, { releaseFresh: true });
+  view.dispatch(markedLines.scrollIntoView());
+  return true;
 }
 
 export const CrossBlockNativeEdit = Extension.create({

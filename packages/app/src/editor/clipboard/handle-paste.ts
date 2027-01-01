@@ -37,7 +37,7 @@ import { TabSelection } from '../extensions/tab-selection';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
-import { letGoOfNextBlock } from '../selection/marked-lines.ts';
+import { inOneStep, withoutNextBlock } from '../selection/marked-lines.ts';
 import { placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
@@ -180,6 +180,7 @@ function handleDropOrPaste(
   const href =
     website && (ownPage?.href ?? detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
   if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
+  const marked = withoutNextBlock(view.state);
 
   if (isPlainPasteForSurface(event, surface)) {
     if (words) {
@@ -286,7 +287,7 @@ function handleDropOrPaste(
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
   const written = isFromMarkdownView ? withoutOuterIndent(copied) : plain;
   const markdown =
-    isNumberedLineOfNoList(plain, html) && goesOnWithWords(view.state)
+    isNumberedLineOfNoList(plain, html) && goesOnWithWords(marked)
       ? plain.trim().replace(/\d+/, '$&\\')
       : lineInText && !LIST_MARKER_RE.test(plain)
         ? withoutLineEnd(plain)
@@ -401,9 +402,11 @@ function handleDropOrPaste(
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
     if (surface === 'drop' && copiedSlice && isPutApart(view.state, copiedSlice))
       return pasteSlice(view, event as ClipboardEvent, copiedSlice);
+    if (!slice?.size) return false;
     return (
-      slice !== undefined &&
-      (joinCopiedCode(view, slice) || pasteWholeBlocks(view, event as ClipboardEvent, slice))
+      joinCopiedCode(view, slice) ||
+      pasteWholeBlocks(view, event as ClipboardEvent, slice) ||
+      (marked !== view.state && pasteSlice(view, event as ClipboardEvent, slice))
     );
   }
 
@@ -907,9 +910,7 @@ function endHighlight(state: EditorState, tr: Transaction): void {
 
 function insertPlainText(view: EditorView, text: string, asReopened = true): void {
   if (!text) return;
-  const markedLines = isCursorInCodeBlock(view) ? null : letGoOfNextBlock(view.state);
-  if (markedLines) view.dispatch(markedLines);
-  const { state } = view;
+  const state = isCursorInCodeBlock(view) ? view.state : withoutNextBlock(view.state);
   const { schema, selection, tr } = state;
   const isInWordsOfCell = isParagraphOrHeading(selection.$from.parent);
   if (takesSeveralParagraphs(selection.$from)) {
@@ -921,7 +922,8 @@ function insertPlainText(view: EditorView, text: string, asReopened = true): voi
   } else {
     tr.replaceSelectionWith(schema.text(text));
   }
-  view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+  const paste = inOneStep(view.state, state, tr);
+  view.dispatch(paste.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
 
 function pasteUnformatted(view: EditorView, plain: string, blocks?: readonly VisibleBlock[]): void {
@@ -1048,21 +1050,10 @@ function leavesText({ selection }: EditorState): boolean {
   );
 }
 
-function letGoOfNextLine(view: EditorView): void {
-  const { doc, selection, tr } = view.state;
-  const { $from, $to, empty } = selection;
-  if (!(selection instanceof TextSelection) || empty) return;
-  if ($from.parentOffset > 0 || $to.parentOffset > 0 || $to.parent.content.size === 0) return;
-  const lineEnd = Selection.findFrom(doc.resolve($to.before()), -1, true)?.from;
-  if (lineEnd !== undefined && lineEnd >= $from.pos)
-    view.dispatch(tr.setSelection(TextSelection.create(doc, $from.pos, lineEnd)));
-}
-
 function insertLineOfCode(view: EditorView, line: string): boolean {
-  if (!line) return false;
-  letGoOfNextLine(view);
-  if (!leavesText(view.state)) return false;
-  const { schema, tr, storedMarks, selection } = view.state;
+  const state = withoutNextBlock(view.state);
+  if (!line || !leavesText(state)) return false;
+  const { schema, tr, storedMarks, selection } = state;
   const { $from, $to } = selection;
   if (!hasTextOnLine($from, 'before') && !hasTextOnLine($to, 'after')) return false;
   const { code } = schema.marks;
@@ -1073,7 +1064,8 @@ function insertLineOfCode(view: EditorView, line: string): boolean {
   tr.replaceSelection(new Slice(Fragment.fromArray(words), 0, 0)).ensureMarks(
     storedMarks ?? $from.marks(),
   );
-  view.dispatch(tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+  const paste = inOneStep(view.state, state, tr).setMeta('paste', true);
+  view.dispatch(paste.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
   return true;
 }
 
@@ -1111,17 +1103,12 @@ export function codeAsWords(
 
 function joinCopiedCode(view: EditorView, slice: Slice): boolean {
   const code = codeOfOneBlock(slice);
-  if (!code) return false;
-  letGoOfNextLine(view);
-  if (!leavesText(view.state)) return false;
-  const { selection, tr } = view.state;
+  const state = withoutNextBlock(view.state);
+  if (!code || !leavesText(state)) return false;
+  const { selection, tr } = state;
   const words = codeAsWords(code, selection.$from, selection.$to);
-  view.dispatch(
-    tr
-      .replaceSelection(new Slice(words, 0, 0))
-      .setMeta(PREVENT_AUTOLINK_META, true)
-      .scrollIntoView(),
-  );
+  const paste = inOneStep(view.state, state, tr.replaceSelection(new Slice(words, 0, 0)));
+  view.dispatch(paste.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
   return true;
 }
 
@@ -1144,11 +1131,13 @@ function tryBranchA(
       { language: lang },
       text ? view.state.schema.text(text) : null,
     );
+    const state = withoutNextBlock(view.state);
     const tr =
-      replaceFromHeadingStart(view.state, new Slice(Fragment.from(codeNode), 0, 0)) ??
-      view.state.tr.replaceSelectionWith(codeNode);
-    placeCaretBehindPastedBlocks(tr, view.state.selection);
-    dispatchAsOwnUndoStep(view, tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+      replaceFromHeadingStart(state, new Slice(Fragment.from(codeNode), 0, 0)) ??
+      state.tr.replaceSelectionWith(codeNode);
+    placeCaretBehindPastedBlocks(tr, state.selection);
+    const paste = inOneStep(view.state, state, tr);
+    dispatchAsOwnUndoStep(view, paste.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
   } catch (err) {
     logConversionFail({
@@ -1736,7 +1725,8 @@ function pasteWholeBlocks(view: EditorView, event: ClipboardEvent, slice: Slice)
 }
 
 function pasteSlice(view: EditorView, event: ClipboardEvent, copied: Slice): boolean {
-  const { state } = view;
+  const { doc } = view.state;
+  const state = withoutNextBlock(view.state);
   const slice = state.selection.empty ? pieceFor(state.selection.$from, copied) : copied;
   const { content, openStart, openEnd } = slice;
   if (!pasteIntoTableCells(view, event, slice)) {
@@ -1746,12 +1736,13 @@ function pasteSlice(view: EditorView, event: ClipboardEvent, copied: Slice): boo
     const tr =
       (isWholeBlocks ? replaceFromHeadingStart(state, slice) : null) ??
       (only ? state.tr.replaceSelectionWith(only, false) : state.tr.replaceSelection(slice));
-    tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste');
-    if (isWholeBlocks) {
-      dispatchAsOwnUndoStep(view, placeCaretBehindPastedBlocks(tr, state.selection));
-    } else view.dispatch(tr);
+    if (isWholeBlocks) placeCaretBehindPastedBlocks(tr, state.selection);
+    const paste = inOneStep(view.state, state, tr).scrollIntoView();
+    paste.setMeta('paste', true).setMeta('uiEvent', 'paste');
+    if (isWholeBlocks) dispatchAsOwnUndoStep(view, paste);
+    else view.dispatch(paste);
   }
-  return view.state.doc !== state.doc;
+  return view.state.doc !== doc;
 }
 
 function isInOneTable({ selection: { $from, $to } }: EditorState): boolean {
@@ -1865,7 +1856,10 @@ function pasteTableValues(
     isOwnCopy || state.selection instanceof CellSelection || pastedCellsKey.getState(state);
   const loneCell = rows.length === 1 && !takesPlaceOfCells ? onlyChildOf(rows[0]) : null;
   const loneValue = loneCell && onlyChildOf(loneCell);
-  if (loneValue) return replaceSelectionWithContent(state, loneValue);
+  if (loneValue) {
+    const lines = withoutNextBlock(state);
+    return inOneStep(state, lines, replaceSelectionWithContent(lines, loneValue));
+  }
   return buildCellsTr(
     state,
     rows.map((row) => row.content),
@@ -1957,24 +1951,28 @@ function applyJsonSlice(
       if (intoNote) view.dispatch(intoNote);
       return intoNote !== null;
     }
-    const isApart = isPutApart(view.state, copiedSlice);
+    const state = withoutNextBlock(view.state);
+    const isApart = isPutApart(state, copiedSlice);
     const isBlock = isApart || listOfOneItem(copiedSlice) !== null;
-    const inlineParagraph = isBlock ? null : inlineParagraphPayload(view.state, node);
-    const inlineOrCells = inlineParagraph
-      ? replaceSelectionWithContent(
-          view.state,
-          withFormatsAtCursor(view.state, withSpacesAround(view.state, inlineParagraph, copied)),
-        )
+    const inlineParagraph = isBlock ? null : inlineParagraphPayload(state, node);
+    const words =
+      inlineParagraph &&
+      replaceSelectionWithContent(
+        state,
+        withFormatsAtCursor(state, withSpacesAround(state, inlineParagraph, copied)),
+      );
+    const cells = words
+      ? null
       : pasteTableValues(view.state, node, size?.copiedRows, branchLabel === 'internal');
-    const tableInList = inlineOrCells ? null : buildTableInListTr(view.state, node);
-    const tr =
-      inlineOrCells ??
-      tableInList ??
-      (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
-      replaceSelectionWithBlocks(view.state, node);
-    endHighlight(view.state, tr);
+    const onMarkedLines = () =>
+      words ??
+      buildTableInListTr(state, node) ??
+      (isApart ? null : buildSiblingSpliceTr(state, node)) ??
+      replaceSelectionWithBlocks(state, node);
+    const tr = cells ?? inOneStep(view.state, state, onMarkedLines());
+    endHighlight(state, tr);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
-    if (inlineParagraph ? isOneLineOfText(inlineParagraph) : inlineOrCells) view.dispatch(tr);
+    if (inlineParagraph ? isOneLineOfText(inlineParagraph) : cells) view.dispatch(tr);
     else dispatchAsOwnUndoStep(view, tr);
     return true;
   } catch (err) {
