@@ -28,7 +28,7 @@ import {
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
 import { followRecentMoves, rememberNavigation } from '@/components/command-palette-recents';
-import { leavePage } from '@/components/editor-destination-focus';
+import { leavePage, updateWritingPlaces } from '@/components/editor-destination-focus';
 import {
   type PendingTreeRemoval,
   removalCovers,
@@ -1002,6 +1002,9 @@ export function DocumentProvider({
       readOnlyDocument === undefined
         ? createBrainProviderPool(session)
         : new ProviderPool(1, { session, readOnlyDocument });
+    const stopWatchingRenames = currentPool.onEvict((path, cause) => {
+      if (cause === 'renamed') leavePage(path);
+    });
     const unsubscribeEviction = subscribePoolEviction(currentPool);
     brainPoolRef.current = currentPool;
     setBrainSession({
@@ -1016,6 +1019,7 @@ export function DocumentProvider({
       session.websocket.off('close', onFileClose);
       session.dispose();
       currentPool.dispose();
+      stopWatchingRenames();
       unsubscribeEviction();
       if (brainPoolRef.current === currentPool) brainPoolRef.current = null;
       setBrainSession((current) => (current?.session === session ? null : current));
@@ -1316,6 +1320,7 @@ export function DocumentProvider({
     }
     setVisibleTabIdsByPane(new Map(visibleTabIdsByPaneRef.current));
     const nextKeyed = keyWorkspace(normalized, keysRef.current, listedTabKey, keyedRef.current);
+    updateWritingPlaces(keyedRef.current, nextKeyed);
     keyedRef.current = nextKeyed;
     keysRef.current = nextKeyed.items.byAddress;
     const sidebar = activation === 'visit' ? 'deliberate' : activation;

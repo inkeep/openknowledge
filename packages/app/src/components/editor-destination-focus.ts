@@ -1,10 +1,14 @@
+import type { Text as SourceLines } from '@codemirror/state';
 import type { EditorView as SourceView } from '@codemirror/view';
 import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import type { Node as PageNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { type RefObject, useLayoutEffect } from 'react';
 import {
   compareRelativePositions,
+  createAbsolutePositionFromRelativePosition,
+  createRelativePositionFromTypeIndex,
   type Doc,
   decodeStateVector,
   encodeStateVector,
@@ -19,7 +23,9 @@ import {
   type FullPageCmHost,
   focusPageForReading,
 } from '@/editor/document-scrollports';
-import { getEditorPath } from '@/editor/extensions/doc-context';
+import { focusedPane } from '@/editor/editor-panes';
+import { type KeyedWorkspace, tabItemKey } from '@/editor/editor-tabs';
+import { documentLineageId, getEditorPath } from '@/editor/extensions/doc-context';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
@@ -30,7 +36,7 @@ import {
   heldKeyInput,
   replayIntoProseMirror,
 } from '@/editor/rename-focus-held-input';
-import { isLanding } from '@/editor/scroll-restore-coordination';
+import { isLanding, scrollDocuments } from '@/editor/scroll-restore-coordination';
 import {
   peekPendingSourceNavigation,
   peekPendingWysiwygNavigation,
@@ -162,6 +168,7 @@ export function pageEditorHasFocus(documentPath: string | null): boolean {
 const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
 const READING_KEYS = [' ', ...SCROLL_KEYS];
 const KEYS_THAT_MOVE_ON = ['Tab', 'Escape', 'ArrowLeft', 'ArrowRight', ...SCROLL_KEYS];
+const KEYS_HELD_DOWN = ['Shift', 'CapsLock', 'Control', 'Meta', 'Alt', 'AltGraph'];
 
 const LETTERS_KEPT = 5;
 
@@ -174,11 +181,72 @@ function drawCaretAtOnce(view: SourceView): void {
   getSelection()?.collapse(node, offset);
 }
 
+function sourceLine(doc: SourceLines, head: number) {
+  const { from, text, number } = doc.lineAt(head);
+  const letters = lettersAround(text.slice(0, head - from), text.slice(head - from));
+  return { doc, line: text, number, letters };
+}
+
+type SourceLine = ReturnType<typeof sourceLine>;
+
+function sameLine(before: SourceLine, now: SourceLine, moved = false): boolean {
+  if (now.letters !== before.letters) return false;
+  if (!moved && now.line === before.line) return true;
+  return !before.doc.toJSON().some((line, i) => i + 1 !== before.number && line === now.line);
+}
+
+function visualLetters(doc: PageNode, head: number): string {
+  const { parent, parentOffset } = doc.resolve(head);
+  const text = (from: number, to: number) => parent.textBetween(from, to, '', '\ufffc');
+  return lettersAround(text(0, parentOffset), text(parentOffset, parent.content.size));
+}
+
+function visualLine(doc: PageNode, head: number): string {
+  const { parent } = doc.resolve(head);
+  const inFull = (leaf: PageNode) => JSON.stringify(leaf.toJSON());
+  return visualLetters(doc, head) + parent.textBetween(0, parent.content.size, '', inFull);
+}
+
+function isShownAt(view: EditorView, head: number): boolean {
+  const { node } = view.domAtPos(head);
+  const line = node instanceof Element ? node : node.parentElement;
+  return line?.checkVisibility({ visibilityProperty: true }) === true;
+}
+
+interface WritingPlace {
+  readonly path: string | null;
+  readonly key: string;
+  readonly place: SelectionPlace;
+  readonly text: string | SourceLine;
+}
+
+const writingPlaces = new Map<string, WritingPlace>();
+let returning: WritingPlace | undefined;
+
+function documentOf(view: WritingView | undefined) {
+  const host = view?.text.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR);
+  return host ? scrollDocuments.get(host) : undefined;
+}
+
+export function updateWritingPlaces(previous: KeyedWorkspace, next: KeyedWorkspace): void {
+  for (const [key, left] of writingPlaces) {
+    const path = next.items.byKey.get(key);
+    if (path === undefined) writingPlaces.delete(key);
+    else if (path !== left.path) writingPlaces.set(key, { ...left, path: null });
+  }
+  const after = focusedPane(next.workspace).activeTabId;
+  if (after === focusedPane(previous.workspace).activeTabId) return;
+  returning = after ? writingPlaces.get(after) : undefined;
+  if (after) writingPlaces.delete(after);
+}
+
 const viewUsedLast = new Map<string, PageEditorKind>();
 const leftWithCaretInSight = new Set<string>();
 const textsUsed = new WeakSet<EventTarget>();
 
 registerBrainScopeReset(() => {
+  writingPlaces.clear();
+  returning = undefined;
   viewUsedLast.clear();
   leftWithCaretInSight.clear();
 });
@@ -186,17 +254,46 @@ registerBrainScopeReset(() => {
 export function forgetViewUsedLast(documentPath: string): void {
   viewUsedLast.delete(documentPath);
   leftWithCaretInSight.delete(documentPath);
+  forgetWritingPlace(documentPath, documentOf(shownView(documentPath)));
 }
 
 export function wasLeftWithCaretInSight(documentPath: string): boolean {
   return leftWithCaretInSight.has(documentPath);
 }
 
-export function leavePage(documentPath: string | null): void {
-  if (!documentPath || !leftWithCaretInSight.has(documentPath)) return;
-  const mode = viewUsedLast.get(documentPath) === 'visual' ? 'wysiwyg' : 'source';
-  if (!shownView(documentPath, mode)) return;
-  if (!caretPlaceIsInSight(documentPath, mode)) leftWithCaretInSight.delete(documentPath);
+export function leavePage(path: string | null): void {
+  if (!path) return;
+  const view = shownView(path);
+  if (!view) return;
+  const page = documentOf(view);
+  if (!caretPlaceIsInSight(path, view.mode)) {
+    leftWithCaretInSight.delete(path);
+    forgetWritingPlace(path, page);
+    return;
+  }
+  const kind = viewUsedLast.get(path);
+  if (!kind || !canTypeOnIn(path, view)) return;
+  const writing =
+    document.activeElement === view.text
+      ? view.holdPlace('paragraph')()
+      : leftWithCaretInSight.has(path) && placesLeft.get(view.text)?.();
+  if (!writing) return;
+  const id = page && documentLineageId(page);
+  const caret = pageEditor(path, kind)?.caret();
+  if (!id || !caret?.place) return;
+  const key = tabItemKey(path, id);
+  writingPlaces.set(key, { path, key, place: caret.place, text: view.textAt(caret.head) });
+}
+
+function restoreWritingPlace(path: string, view: WritingView, left: WritingPlace): boolean {
+  const page = documentOf(view);
+  if (!page || !view.canTypeOn()) return false;
+  const id = documentLineageId(page);
+  if (!id || tabItemKey(path, id) !== left.key) return false;
+  const at = createAbsolutePositionFromRelativePosition(left.place.head, page);
+  if (!at) return false;
+  const here = createRelativePositionFromTypeIndex(at.type, at.index, at.assoc);
+  return compareRelativePositions(here, left.place.head) && view.restore(left);
 }
 
 async function typePendingLetters(view: WritingView, letters: readonly HeldInput[]): Promise<void> {
@@ -210,12 +307,15 @@ async function typePendingLetters(view: WritingView, letters: readonly HeldInput
 export function goToOpenedPage(
   documentPath: string,
   paneId: string,
-  { toWrite = true }: { readonly toWrite?: boolean } = {},
+  from: 'tab' | { readonly toWrite: boolean } = 'tab',
 ): () => void {
   const region = document.querySelector<HTMLElement>('[data-editor-region]');
   region?.focus({ preventScroll: true });
   let frame = 0;
-  let resume = toWrite && leftWithCaretInSight.has(documentPath);
+  const renamed = from === 'tab' && returning?.path !== documentPath ? returning : undefined;
+  returning = undefined;
+  let resume =
+    !!renamed || ((from === 'tab' || from.toWrite) && leftWithCaretInSight.has(documentPath));
   let letters: HeldInput[] | undefined = [];
   const readInstead = () => {
     resume = false;
@@ -224,11 +324,12 @@ export function goToOpenedPage(
     if (event instanceof KeyboardEvent && event.key !== 'Tab') {
       const { key, altKey, target, defaultPrevented } = event;
       if (KEYS_THAT_MOVE_ON.includes(key) || isNativeImeCompositionKey(event)) return readInstead();
-      if (!resume || !letters || key === 'Shift' || key === 'CapsLock') return;
+      if (!resume || !letters || KEYS_HELD_DOWN.includes(key)) return;
       const input = heldKeyInput(event, false);
-      if (target !== region || defaultPrevented || altKey || input?.kind !== 'text')
+      if (target !== region || defaultPrevented || altKey || input?.kind !== 'text') {
         letters = undefined;
-      else {
+        if (renamed) readInstead();
+      } else {
         if (key !== ' ') event.preventDefault();
         letters.push(input);
       }
@@ -251,17 +352,25 @@ export function goToOpenedPage(
   const stopWaiting = onDestinationFocusAbandoned(stop);
   const focusOnceShown = () => {
     if (document.activeElement !== region) return stop();
-    const view = shownView(documentPath, 'source') ?? shownView(documentPath, 'wysiwyg');
+    const view = shownView(documentPath);
     const mount = view?.text.closest<HTMLElement>('[data-editor-activity-mount]');
     if (!view || mount?.dataset.editorActivityMount !== paneId) {
       frame = requestAnimationFrame(focusOnceShown);
       return;
     }
     stop();
-    const isAsLeft = leftWithCaretInSight.has(documentPath) && placesLeft.get(view.text)?.();
-    if (resume && isAsLeft && canTypeOnIn(documentPath, view)) {
+    const asLeft = leftWithCaretInSight.has(documentPath) && placesLeft.get(view.text)?.();
+    const ready =
+      resume &&
+      (renamed
+        ? restoreWritingPlace(documentPath, view, renamed)
+        : asLeft && canTypeOnIn(documentPath, view));
+    if (ready) {
       view.typeOn();
-      if (letters?.length) void typePendingLetters(view, letters);
+      if (letters?.length) {
+        viewUsedLast.set(documentPath, view.mode === 'source' ? 'sourceEditor' : 'visual');
+        void typePendingLetters(view, letters);
+      }
     } else focusPageForReading(view.text.closest<HTMLElement>(READING_PLACES));
   };
   frame = requestAnimationFrame(focusOnceShown);
@@ -271,6 +380,8 @@ export function goToOpenedPage(
 interface WritingView {
   readonly mode: EditorModeValue;
   readonly text: HTMLElement;
+  readonly textAt: (head: number) => WritingPlace['text'];
+  readonly restore: (left: WritingPlace) => boolean;
   readonly holdPlace: (scope: 'paragraph' | 'page') => () => boolean;
   readonly canTypeOn: () => boolean;
   readonly typeOn: () => void;
@@ -289,24 +400,25 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
     return {
       mode,
       text: view.contentDOM,
+      textAt: (head) => sourceLine(view.state.doc, head),
+      restore: ({ place, text }) => {
+        const position = commands?.positionsAt(view, place);
+        if (!position || typeof text === 'string') return false;
+        const now = sourceLine(view.state.doc, position.head);
+        if (now.line !== text.line || !sameLine(text, now, now.number !== text.number))
+          return false;
+        view.dispatch({ selection: { anchor: position.head } });
+        return true;
+      },
       replay: (letter) => commands?.replayHeldInput(view, [letter]),
       holdPlace: (scope) => {
         if (!commands?.hasEditHistory(view)) return () => false;
         const { doc, selection } = view.state;
         if (scope === 'page')
           return () => view.state.doc.eq(doc) && view.state.selection.eq(selection);
-        const caret = () => {
-          const { head } = view.state.selection.main;
-          const { from, text } = view.state.doc.lineAt(head);
-          const letters = lettersAround(text.slice(0, head - from), text.slice(head - from));
-          return { letters, line: text };
-        };
+        const caret = () => sourceLine(view.state.doc, view.state.selection.main.head);
         const before = caret();
-        return () => {
-          const { letters, line } = caret();
-          const isAnotherLine = line !== before.line && doc.toJSON().includes(line);
-          return letters === before.letters && !isAnotherLine;
-        };
+        return () => sameLine(before, caret());
       },
       canTypeOn: () => {
         const { readOnly, selection } = view.state;
@@ -331,26 +443,28 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
   return {
     mode,
     text: view.dom,
+    textAt: (head) => visualLine(view.state.doc, head),
+    restore: ({ place, text }) => {
+      const { state } = view;
+      const head = positionsAt(state, place)?.head;
+      if (head === undefined || visualLine(state.doc, head) !== text) return false;
+      if (!isShownAt(view, head)) return false;
+      const caret = TextSelection.create(state.doc, head);
+      view.focus();
+      view.dispatch(state.tr.setSelection(caret).scrollIntoView());
+      return true;
+    },
     replay: (letter) => replayIntoProseMirror(view, [letter]),
     holdPlace: (scope) => {
       if (!editor.can().undo() && !editor.can().redo()) return () => false;
       const { doc, selection } = view.state;
       if (scope === 'page')
         return () => hasSameText(view.state.doc, doc) && view.state.selection.eq(selection);
-      const caret = () => {
-        const { parent, parentOffset } = view.state.selection.$head;
-        const text = (from: number, to: number) => parent.textBetween(from, to, '', '\ufffc');
-        const letters = lettersAround(
-          text(0, parentOffset),
-          text(parentOffset, parent.content.size),
-        );
-        return { letters, place: selectionPlace(view.state)?.head ?? null };
-      };
-      const before = caret();
-      return () => {
-        const { letters, place } = caret();
-        return letters === before.letters && compareRelativePositions(place, before.place);
-      };
+      const letters = visualLetters(doc, selection.head);
+      const place = selectionPlace(view.state)?.head ?? null;
+      return () =>
+        letters === visualLetters(view.state.doc, view.state.selection.head) &&
+        compareRelativePositions(place, selectionPlace(view.state)?.head ?? null);
     },
     canTypeOn: () =>
       view.editable &&
@@ -361,8 +475,9 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
   };
 }
 
-function shownView(documentPath: string, mode: EditorModeValue): WritingView | undefined {
-  const view = writingView(documentPath, mode);
+function shownView(path: string, mode?: EditorModeValue): WritingView | undefined {
+  if (!mode) return shownView(path, 'source') ?? shownView(path, 'wysiwyg');
+  const view = writingView(path, mode);
   return view && canTakeFocus(view.text) ? view : undefined;
 }
 
@@ -396,7 +511,13 @@ function countOwnEdits(shared: Doc): { readonly count: number } {
   return edits;
 }
 
+function forgetWritingPlace(documentPath: string, shared: Doc | undefined): void {
+  const id = shared && documentLineageId(shared);
+  if (id) writingPlaces.delete(tabItemKey(documentPath, id));
+}
+
 export function leaveView(documentPath: string, mode: EditorModeValue, shared: Doc): void {
+  forgetWritingPlace(documentPath, shared);
   const field = document.activeElement;
   const isInPage = field?.parentElement?.closest(DOCUMENT_SCROLL_HOST_SELECTOR);
   if (isInPage && field instanceof HTMLElement) field.blur();
@@ -562,9 +683,12 @@ export function useViewUsedLast(pane: RefObject<HTMLElement | null>, documentPat
     window.addEventListener('focusout', noteOtherField, options);
     const noteReading = (event: Event) => {
       const focused = document.activeElement;
+      if (!isUse(event)) return;
+      const isWriting = viewOf(focused) !== null;
+      if (!isWriting || event.type !== 'wheel')
+        forgetWritingPlace(documentPath, scrollDocuments.get(page));
       const isOnPage = focused === page || event.type !== 'keydown';
-      if (isOnPage && viewOf(focused) === null && isUse(event))
-        leftWithCaretInSight.delete(documentPath);
+      if (isOnPage && !isWriting) leftWithCaretInSight.delete(documentPath);
     };
     for (const sign of ['wheel', 'pointerdown', 'keydown'])
       page.addEventListener(sign, noteReading, { ...options, passive: true });

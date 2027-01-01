@@ -28,14 +28,25 @@ const markdown = new MarkdownManager({
 });
 const schema = getSchema(sharedExtensions);
 
+export function writeBlocks(document: Y.Doc, text: string): void {
+  updateYFragment(
+    document,
+    document.getXmlFragment('default'),
+    schema.nodeFromJSON(markdown.parseWithFallback(parsedBodyOf(text))),
+    { mapping: new Map(), isOMark: new Map() },
+  );
+}
+
 export interface ServedDocuments {
   readonly documents: Map<string, Y.Doc>;
+  readonly heldAnswers: Map<string, Promise<void>>;
   receivesTyping: boolean;
   stampsLineage: boolean;
 }
 
 export const servedDocuments = (): ServedDocuments => ({
   documents: new Map(),
+  heldAnswers: new Map(),
   receivesTyping: true,
   stampsLineage: false,
 });
@@ -47,9 +58,8 @@ export function brainDocumentSocket(
   served = servedDocuments(),
   documentOpened: (documentPath: string, document: Y.Doc) => Promise<void> | void = () => {},
 ): typeof WebSocket {
-  const { documents } = served;
+  const { documents, heldAnswers } = served;
   const sockets: FakeCollabSocket[] = [];
-  const heldAnswers = new Map<string, Promise<void>>();
   onTestFinished(() => {
     for (const socket of sockets) socket.close();
     for (const document of documents.values()) document.destroy();
@@ -86,12 +96,7 @@ export function brainDocumentSocket(
         if (document === undefined) {
           document = new Y.Doc();
           const body = typeof text === 'string' ? text : text(documentPath);
-          updateYFragment(
-            document,
-            document.getXmlFragment('default'),
-            schema.nodeFromJSON(markdown.parseWithFallback(parsedBodyOf(body))),
-            { mapping: new Map(), isOMark: new Map() },
-          );
+          writeBlocks(document, body);
           document.getText('source').insert(0, body);
           if (id !== undefined) document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, id);
           if (served.stampsLineage)
