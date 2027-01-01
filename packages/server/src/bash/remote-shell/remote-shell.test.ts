@@ -1560,6 +1560,49 @@ describe('the follow-up after an exec on a runner moved a page', () => {
     expect(scans).toBe(0);
   });
 
+  test('a caller whose access is refused after the move saves nothing and frees the runner at once', async () => {
+    const store = memoryStore({ 'xa/note.md': '# Note\n' }, ['', 'xa']);
+    const events: string[] = [];
+    const shell = createRemoteShell({
+      async send(request, main) {
+        const reply = structuredClone(
+          await runRemoteShellRequest(structuredClone(request), { main, reads: readsOver(store) }),
+        );
+        return {
+          ...reply,
+          held: {
+            moves: async () => {
+              events.push('asked');
+              throw new Error('nobody may ask for this move');
+            },
+            release: () => events.push('released'),
+          },
+        };
+      },
+    });
+    const save = vi.fn(async () => {
+      throw new Error('nothing may be saved');
+    });
+
+    const run = runExecCall(
+      { ...testExecDeps(store, save), shell, adviseOnRunner: true },
+      {
+        command: 'mkdir -p xb && mv xa/note.md xb/note.md',
+        attribution,
+        actionAccess: execAccess({
+          require: async () => ({ assertCurrent() {} }),
+          confirm: async () => {
+            throw new BrainActionDeniedError('credential');
+          },
+        }),
+      },
+    );
+
+    await expect(run).rejects.toThrow(BrainActionDeniedError);
+    expect(events).toEqual(['released']);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   test('a runner that never answers it is given up at the exec deadline: the move is left unsearched, the runner released and nothing scanned on main', async () => {
     const store = memoryStore(
       { 'xa/note.md': '# Note\n', 'other.md': 'See [note](xa/note.md).\n' },

@@ -20,12 +20,14 @@ export interface BrainActionAuthority {
 export interface BrainPermissionAccess {
   readonly permission?: never;
   require(permission: BrainActionPermission): Promise<BrainActionAuthority>;
+  readonly confirm?: () => Promise<void>;
 }
 
 export interface BrainActionAccess {
   readonly permission: BrainActionPermission;
   require(): Promise<BrainActionAuthority>;
   requireView(): Promise<BrainActionAuthority>;
+  readonly confirm?: () => Promise<void>;
 }
 
 export interface DocumentActionAuthority extends BrainActionAuthority {

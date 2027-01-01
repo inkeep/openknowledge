@@ -25,6 +25,7 @@ export function declaredLease(
         permission,
         require: () => access.require(permission),
         requireView: () => access.require('can_view'),
+        ...(access.confirm && { confirm: access.confirm }),
       });
 }
 

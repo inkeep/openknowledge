@@ -8,13 +8,14 @@ export async function resolveFederated(
     readonly exactIdMissing?: true;
     readonly purpose?: 'delete';
     readonly fresh?: boolean;
+    readonly allowRemembered?: boolean;
   },
 ) {
   const invalid = selector === undefined ? undefined : brains.selectorError?.(selector);
   if (invalid) return { ok: false as const, error: invalid };
   const exact =
     selector !== undefined && !options?.exactIdMissing
-      ? await brains.findById?.(selector)
+      ? await brains.findById?.(selector, { allowRemembered: options?.allowRemembered })
       : undefined;
   if (exact !== undefined && exact !== 'list') return exact;
   const early = await brains.resolve?.(selector, options?.purpose);

@@ -296,9 +296,13 @@ export function createRemoteShell(
         );
       throw new RemoteShellBusyError(reply.reason);
     }
+    const { held } = reply;
+    await access?.confirm?.().catch((error: unknown) => {
+      held?.release();
+      throw error;
+    });
     if (connection !== undefined && reply.run.refusal === undefined)
       rememberReads(connection, reply.run, since, input.base);
-    const { held } = reply;
     const followUp: RemoteFollowUp | undefined = held && {
       release: () => held.release(),
       async moves(moves) {

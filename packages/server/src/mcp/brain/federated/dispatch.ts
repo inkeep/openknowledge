@@ -1,9 +1,11 @@
+import { type ErrorName, isPublicApiAnswerObject } from '@inkeep/openknowledge-core/public-api';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { brainToolDefinitions } from '../definitions.ts';
 import type { HandWrittenRunner } from '../generated/extras/types.ts';
 import { chosenExtra, type FederatedApiTool, generatedTool } from '../generated/tools/assemble.ts';
 import { chosenApiOperation } from '../generated/tools/operations.ts';
 import { qualifiedName } from '../shared/brain.ts';
+import { toolErrorSchema } from '../shared/schemas.ts';
 import type { SkillsHintRequest } from '../shared/skills-hint.ts';
 import { toolResult } from '../shared/tool-result.ts';
 import { fillRelayedBrainAnswer } from './answers.ts';
@@ -180,6 +182,7 @@ export async function dispatchFederatedTool(
   call: Omit<ForwardedToolCall, 'readOnly' | 'skillsHint'> & { readonly readOnly?: boolean },
   skillsHintFor?: (project: FederatedBrain) => Promise<SkillsHintRequest>,
   rememberedVersions?: RememberedVersions,
+  allowRemembered = true,
 ): Promise<CallToolResult> {
   const tool = generatedTool(call.tool);
   const run = tool && boundExtraRunner(tool, call.arguments);
@@ -188,7 +191,10 @@ export async function dispatchFederatedTool(
   const readOnly = call.readOnly ?? isReadOnlyTool(call.tool, call.arguments);
   let resolved: Awaited<ReturnType<typeof resolveFederated>>;
   try {
-    resolved = await resolveFederated(projects, selector, { fresh: !readOnly });
+    resolved = await resolveFederated(projects, selector, {
+      fresh: !readOnly,
+      allowRemembered: allowRemembered && (readOnly || call.tool === 'exec'),
+    });
   } catch (error) {
     return nothingRan(call.tool, brainsUnavailable(error));
   }
@@ -234,8 +240,18 @@ export async function dispatchFederatedTool(
           }),
     )
     .catch((error: unknown) => projectCallFailed(call.tool, error, readOnly, call.signal));
+  if (project.remembered && refusedAsUnknown(result))
+    return dispatchFederatedTool(projects, call, skillsHintFor, rememberedVersions, false);
   if (agent) rememberedVersions?.remember(agent, result);
   return withNotices(fillRelayedBrainAnswer(call.tool, result, call.arguments), projects, project);
+}
+
+function refusedAsUnknown(result: CallToolResult): boolean {
+  const answer = result.structuredContent;
+  return (
+    isPublicApiAnswerObject(answer) &&
+    toolErrorSchema.safeParse(answer.error).data?.code === ('unknown-brain' satisfies ErrorName)
+  );
 }
 
 function withNotices(

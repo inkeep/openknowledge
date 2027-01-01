@@ -30,6 +30,7 @@ export interface FederatedBrain extends BrainName {
   readonly description?: string;
   readonly folder?: string;
   readonly url?: string;
+  readonly remembered?: true;
 }
 
 export interface FederatedClient {
@@ -129,7 +130,10 @@ export interface FederatedBrains {
   complete?(): boolean;
   call(project: FederatedBrain, call: ForwardedToolCall): Promise<CallToolResult>;
   selectorError?(selector: string): ToolError | undefined;
-  findById?(id: string): Promise<BrainLookupResult>;
+  findById?(
+    id: string,
+    options?: { readonly allowRemembered?: boolean },
+  ): Promise<BrainLookupResult>;
   qualified?(selector: string, options?: { readonly fresh?: boolean }): Promise<BrainLookupResult>;
   defaultProject?(): Promise<BrainResolution<FederatedBrain>>;
   resolveDefault?(): Promise<BrainResolution<FederatedBrain> | undefined>;
