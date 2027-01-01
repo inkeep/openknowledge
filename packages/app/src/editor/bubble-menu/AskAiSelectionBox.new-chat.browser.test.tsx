@@ -9,6 +9,7 @@ import { openBrainWindow } from '@/components/brain-window.test-helper';
 import { getVisibleEditorForDoc } from '@/editor/active-editor';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 
 const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
@@ -109,6 +110,7 @@ async function askAboutThePassage(threads: readonly ThreadInfo[], question: stri
 }
 
 test('asking by the shortcut takes the first input and Escape restores the selected text', async () => {
+  playAnimationsAtTheirOwnSpeed();
   await openNote([]);
   await selectPassage(PASSAGE);
   await expect.poll(() => getVisibleEditorForDoc('note.md')?.view.hasFocus()).toBe(true);

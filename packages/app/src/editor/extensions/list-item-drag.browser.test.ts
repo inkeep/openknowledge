@@ -24,6 +24,7 @@ import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
 import {
   moveHeldPointer,
+  movePointerOnto,
   pressPointerOn,
 } from '../../../tests/foundation/native-pointer.test-helper';
 import { EDITOR_BUBBLE_MENU_KEY } from '../bubble-menu/bubble-menu-key';
@@ -151,9 +152,13 @@ describe('dragging into another page', () => {
     first.on('transaction', ({ transaction }) => {
       firstMenu = transaction.getMeta(EDITOR_BUBBLE_MENU_KEY) ?? firstMenu;
     });
-    await page.elementLocator(blockWith(first, 'boards')).hover();
     const grip = page.getByRole('button', { name: gripName }).first();
-    await expect.element(grip).toBeVisible();
+    await expect
+      .poll(async () => {
+        await movePointerOnto(blockWith(first, 'boards'));
+        return grip.query();
+      })
+      .toBeVisible();
     const handle = grip.element();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     handle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { beginExplicitRenameFocus, cancelRenameFocusIntent } from '@/editor/rename-focus-intent';
+import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import { openWebWindow } from './web-window.test-helper';
 
 const CHATS = '/src/components/SessionsHost.tsx';
@@ -10,6 +11,7 @@ const holdsSelection = (field: Element) =>
   field.contains(document.getSelection()?.anchorNode ?? null);
 
 test('typing right after asking about Markdown leaves the marked text, also before the chats have loaded and when a rename ends afterwards', async () => {
+  playAnimationsAtTheirOwnSpeed();
   onTestFinished(async () => {
     cancelRenameFocusIntent();
     await commands.stopServingPathBytes();

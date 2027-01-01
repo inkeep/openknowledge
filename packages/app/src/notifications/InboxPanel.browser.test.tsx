@@ -572,6 +572,8 @@ describe('Load more', () => {
   }
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(MIDDAY);
     client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
     api = installNotificationsApi();
     api.items = notes(PAGE + 1);
@@ -582,6 +584,7 @@ describe('Load more', () => {
     await client.cancelQueries();
     client.clear();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   test('the popover keeps focus while loading, ignores duplicate activation and focuses the first new entry on the final page', async () => {

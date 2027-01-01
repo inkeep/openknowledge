@@ -616,6 +616,18 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
     expect(answers).toEqual([true]);
   });
 
+  test('is told that it did after a while when the agent greets with words the app does not know', async () => {
+    useFakeStartupClock();
+    const { launch, answers } = sentFromBox();
+    const terminal = openTerminal({ launch });
+    await terminal.running();
+    await vi.advanceTimersByTimeAsync(RUNNING_SIGNATURE_WAIT_MS);
+    terminal.print(SHELL, 'Welcome\r\n');
+    expect(answers).toEqual([]);
+    await vi.advanceTimersByTimeAsync(RUNNING_SIGNATURE_WAIT_MS);
+    expect(answers).toEqual([true]);
+  });
+
   test('keeps it when the terminal refuses, and Try again then starts the agent without it', async () => {
     const { launch, answers } = sentFromBox();
     const host = refusingOnce(terminalHost());

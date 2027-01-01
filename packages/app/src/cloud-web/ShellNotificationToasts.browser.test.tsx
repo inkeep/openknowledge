@@ -134,7 +134,8 @@ test('idle counts and arrivals resume on input even after the clock moves backwa
   await advanceMinutes(20);
   const paused = requests();
   act(() => emitDocumentsChanged(['notifications']));
-  await advanceMinutes(24 * 60);
+  vi.setSystemTime(Date.now() + 23 * 60 * 60_000);
+  await advanceMinutes(60);
   expect(requests()).toEqual(paused);
   vi.setSystemTime(start);
   await userEvent.keyboard('{Shift}');

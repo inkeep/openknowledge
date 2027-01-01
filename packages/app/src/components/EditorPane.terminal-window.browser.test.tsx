@@ -21,7 +21,9 @@ import {
   paneUnit,
   textBeforeTheCaret,
 } from './pane-window.test-helper';
+import { RUNNING_SIGNATURE_WAIT_MS } from './terminal-startup-delivery';
 
+const CLAUDE_CODE_TITLE = '\x1b]0;Claude Code\x07';
 const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
 const STORED_LAYOUT = `ok@local/${BRAIN_ID}:dock-arrangement-v1`;
 
@@ -461,8 +463,8 @@ test('a prompt sent from Ask AI to a terminal stays in the box as Sending until 
   checked.resolve();
   await expect.poll(() => requests.start).toHaveLength(1);
   await expect.element(ask).toHaveTextContent('Draft a launch checklist');
-  print('live-terminal-1', 'Claude Code');
-  await expect.element(ask).toHaveTextContent('');
+  print('live-terminal-1', CLAUDE_CODE_TITLE);
+  await expect.element(ask, { timeout: RUNNING_SIGNATURE_WAIT_MS / 2 }).toHaveTextContent('');
   await expect.element(page.getByTestId('composer-submission-status')).toHaveTextContent('');
   expect(requests.create).toHaveLength(1);
   expect(JSON.stringify(requests.create[0]?.launchCommand)).toContain('Draft a launch checklist');

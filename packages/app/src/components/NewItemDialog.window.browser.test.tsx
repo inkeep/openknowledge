@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import {
   focusedEditorPage,
   held,
@@ -64,6 +65,7 @@ test('Create in a folder gives the new page the keyboard', async () => {
 test.each(['todo.txt', 'data.csv'])(
   'keys sent while creating %s enter its text editor',
   async (name) => {
+    playAnimationsAtTheirOwnSpeed();
     const create = held();
     await openFilesWindow({ changes: { create: create.answer } });
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');

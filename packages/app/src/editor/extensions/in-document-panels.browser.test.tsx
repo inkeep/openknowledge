@@ -5,6 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentEditsContext } from '../document-access';
@@ -113,6 +114,7 @@ test('Inline Math Properties left open is open again when its document returns, 
 const MATH = { type: 'mathInline', attrs: { formula: 'x^2' } };
 
 test('typing immediately after clicking a formula edits it until Enter returns to the text', async () => {
+  playAnimationsAtTheirOwnSpeed();
   const { saved } = openPropertyPage('note.md', 'Left $x^2$ right $w$.\n');
   for (const value of ['x^2', 'w']) {
     const letter = await screen.findByText(value[0], { selector: '.katex-html span' });

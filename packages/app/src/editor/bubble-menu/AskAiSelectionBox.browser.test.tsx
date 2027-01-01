@@ -63,6 +63,7 @@ import {
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { setBrainRuntime } from '@/lib/runtime-profile';
+import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { paintsOnTop } from '../../../tests/foundation/paints-on-top.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { AskAiBubbleButton } from './AskAiBubbleButton';
@@ -467,6 +468,7 @@ describe('the Ask AI box under a selection', () => {
   );
 
   test('the caret of a kept question stays where a key moved it as soon as the box had the keyboard', async () => {
+    playAnimationsAtTheirOwnSpeed();
     const editor = editorWithSelection();
     renderAskAi(editor);
     const kept = await openBox();

@@ -1,7 +1,7 @@
 import { Editor, EditorContent } from '@tiptap/react';
 import { expect, onTestFinished, test } from 'vitest';
 import { cdp, page } from 'vitest/browser';
-import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { browserPoint, tapAt, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { playAnimationsAtTheirOwnSpeed } from '../../../tests/foundation/animation-speed';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
@@ -42,6 +42,15 @@ async function handleBesideCell(name: string) {
   return handle;
 }
 
+function tapHandleOnTheSideAwayFromItsMenu(handle: Element, name: string) {
+  const { left, top, width, height } = handle.getBoundingClientRect();
+  return tapAt(
+    name === 'Row options'
+      ? browserPoint(left + 1, top + height / 2)
+      : browserPoint(left + width / 2, top + 1),
+  );
+}
+
 test.each([
   ['Row options', 'Delete row', 'Pear', 'Count'],
   ['Column options', 'Delete column', 'Count', 'Pear'],
@@ -55,7 +64,7 @@ test.each([
     await tapElementCenter(handle.element());
     await expect.element(item).toBeVisible();
     await settleAnimations();
-    await tapElementCenter(handle.element());
+    await tapHandleOnTheSideAwayFromItsMenu(handle.element(), name);
     await expect.element(item).not.toBeInTheDocument();
     await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
     await tapElementCenter(handle.element());

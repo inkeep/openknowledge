@@ -7,6 +7,7 @@ import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
 import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
+import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
 import {
   addFromOutside,
@@ -582,6 +583,7 @@ test('Escape in the rename of a tab gives the keyboard back to the tab', async (
 });
 
 test('a new Makefile takes typing before the file list refreshes', async () => {
+  playAnimationsAtTheirOwnSpeed();
   const previous = getConfig().reactStrictMode;
   configure({ reactStrictMode: true });
   onTestFinished(() => configure({ reactStrictMode: previous }));

@@ -161,7 +161,7 @@ const browserOptions = {
     hookTimeout: okVitestBase.test.hookTimeout,
     fsModuleCache: okVitestBase.test.fsModuleCache,
     env: okVitestBase.test.env,
-    expect: okVitestBase.test.expect,
+    expect: { ...okVitestBase.test.expect, poll: { interval: 10 } },
     tags: okVitestBase.test.tags,
     include: [BROWSER_TEST_FILES],
     exclude: BROWSER_TEST_EXCLUDES,
