@@ -16,6 +16,7 @@ import {
   lookupLocalBrain,
   NewerBrainLocatorError,
   readBrainConversion,
+  saveWaitingPages,
   UnreadableCloudMoveError,
 } from '@inkeep/openknowledge-local-brain';
 import { readUserGitName } from '@inkeep/openknowledge-server';
@@ -187,6 +188,7 @@ const ANSWERING: Answering = {
       { lookupOwner: (at) => lookupFolderOwner(at, discovery) },
     ),
   'undo-folder': ({ folder, made }) => undoBrainFolder(folder, made),
+  'save-waiting-pages': ({ discovery, brainId }) => saveWaitingPages({ ...discovery, brainId }),
 };
 
 export function answerBrainQuestion(question: BrainQuestion): unknown {

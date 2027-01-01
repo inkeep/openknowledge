@@ -1,6 +1,9 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
-import type { BrainOpenAnswer } from '@inkeep/openknowledge-core/shell-bridge';
+import type {
+  BrainOpenAnswer,
+  DeleteUnavailableBrainAnswer,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { TiptapEditorHTMLElement } from '@tiptap/core';
@@ -696,6 +699,79 @@ test('Delete brain on a recovered brain offers Open without leaving Home or aski
   expect(window.bridge.requests.deleteOpenBrain).toEqual([]);
 });
 
+test('deleting a brain whose folder is gone says where its pages were saved, though the receipt comes before the answer', async () => {
+  const saved = '/Users/ada/.openknowledge/edit-backups/deleted-brains/Atlas 2027-01-01';
+  const answer = Promise.withResolvers<DeleteUnavailableBrainAnswer>();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    answers: {
+      checkBrainDeletion: previewMissing,
+      deleteUnavailableBrain: () => answer.promise,
+    },
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      missingAtlasList(endpoint);
+    },
+  });
+  await desktop.shownAt('/this-device/');
+  await page.getByRole('button', { name: 'More actions for Atlas' }).click();
+  await page.getByRole('menuitem', { name: 'Delete brain' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
+  await dialog.getByRole('textbox').fill('Atlas');
+  await dialog.getByRole('button', { name: 'Delete brain' }).click();
+  await expect.element(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  expect(desktop.bridge.requests.deleteUnavailableBrain).toHaveLength(1);
+
+  desktop.bridge.sendDeleted({ kind: 'brain-deleted', brainId: BRAIN_ID, requestId: 'atlas' });
+  answer.resolve({
+    kind: 'deleted',
+    savedPages: { folder: saved, count: 1 },
+    uncheckedPages: true,
+  });
+
+  await expect
+    .element(
+      page.getByText(
+        `The latest changes to 1 page weren't in the folder, so that page was saved to ${saved}. OpenKnowledge couldn't check all pages, so the folder may be missing some changes.`,
+      ),
+    )
+    .toBeVisible();
+});
+
+test('the notice about brains whose temporary folder is gone says where their pages were saved, and a later one leaves it there', async () => {
+  const saved = '/Users/ada/.openknowledge/edit-backups/deleted-brains';
+  const thisComputer = Promise.withResolvers<LocalEndpointStandIn>();
+  const desktop = await openDesktopWindow({
+    windowKind: 'main',
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      thisComputer.resolve(endpoint);
+    },
+  });
+  await desktop.shownAt('/this-device/');
+
+  const endpoint = await thisComputer.promise;
+  endpoint.sendNotice({
+    type: 'temporary-brains-removed',
+    count: 2,
+    savedPages: { folder: saved, count: 3 },
+  });
+
+  await expect
+    .element(page.getByText('Removed 2 brains whose temporary folders no longer exist.'))
+    .toBeVisible();
+  const whereTheyAre = page.getByText(
+    `The latest changes to 3 pages weren't in the folder, so those pages were saved to ${saved}.`,
+  );
+  await expect.element(whereTheyAre).toBeVisible();
+
+  endpoint.sendNotice({ type: 'temporary-brains-removed', count: 1 });
+  await expect
+    .element(page.getByText('Removed 1 brain whose temporary folder no longer exists.'))
+    .toBeVisible();
+  await expect.element(whereTheyAre).toBeVisible();
+});
+
 const OTHER_ID = '1810321c-f60a-4a58-8637-fa2b6e52e105';
 const NAMED_ID = '0b7d4c52-8f1e-4d0a-9c63-5a2e7f9b1c84';
 
@@ -943,7 +1019,9 @@ test.each([
     const dialog = page.getByRole('alertdialog', { name: 'Delete Atlas?' });
     await expect
       .element(dialog)
-      .toHaveAccessibleDescription(/any changes not yet written.*Existing backups are kept/);
+      .toHaveAccessibleDescription(
+        /Changes not yet written to its files are saved first if they can be read\. Existing backups are kept/,
+      );
     expect(desktop.bridge.requests.checkBrainDeletion).toEqual([
       { brainId: BRAIN_ID, hintCause: cause },
     ]);

@@ -4,6 +4,7 @@ import type {
   PUBLIC_API_ERROR_CODES,
   PUBLIC_API_TRANSPORT_ERROR_CODES,
 } from '../public-api/error-codes.ts';
+import { WaitingPagesOutcomeSchema } from '../schemas/local-brain-deletion.ts';
 
 export const LOCAL_ENDPOINT_HOST = '127.0.0.1';
 
@@ -92,6 +93,7 @@ export const LocalEndpointNoticeSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal(LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved),
     count: z.number().int().positive(),
+    ...WaitingPagesOutcomeSchema.shape,
   }),
 ]);
 

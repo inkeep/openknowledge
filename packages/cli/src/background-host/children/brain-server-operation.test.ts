@@ -494,6 +494,7 @@ function interruptedDeletes() {
   const { supervisor, checks } = harness();
   const events: unknown[] = [];
   const deletion = createLocalBrainDeletion({
+    saveWaitingPages: checks.saveWaitingPages,
     stateRoot: stateRoot(),
     holdOff: supervisor.holdOff,
     inUse: supervisor.inUse,
@@ -653,6 +654,7 @@ describe('the start-brain-server operation', () => {
     let restoreAfterRead = false;
     const receipts: unknown[] = [];
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -709,6 +711,7 @@ describe('the start-brain-server operation', () => {
     const moved = `${brain.contentRoot}-moved`;
     const receipts: unknown[] = [];
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -750,6 +753,7 @@ describe('the start-brain-server operation', () => {
     const receipts: unknown[] = [];
     let reads = 0;
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -792,6 +796,7 @@ describe('the start-brain-server operation', () => {
     const receipts: unknown[] = [];
     let heldChecks = 0;
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -857,6 +862,7 @@ describe('the start-brain-server operation', () => {
       },
     } as const;
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -884,40 +890,53 @@ describe('the start-brain-server operation', () => {
     expect(checkBound, 'the check asked for the bound this case runs fast').toHaveBeenCalled();
   }, 60_000);
 
-  test('a brain that isn’t running is not deleted while the look for a Git operation in its folder gets no answer', async () => {
-    const brain = await folderBrain('notes');
-    const { supervisor, checks } = harness();
-    const deletion = createLocalBrainDeletion({
-      stateRoot: stateRoot(),
-      holdOff: supervisor.holdOff,
-      inUse: supervisor.inUse,
-      stopAndHold: supervisor.stopAndHold,
-      lookup: checks.lookup,
-      place: checks.place,
-      checkFolder: checks.folder,
-      gitOperationInProgress: async () => undefined,
-      inspect: checks.inspect,
-      deleted: () => {},
-      holdChecksDuring: checks.holdChecksDuring,
-      forgetSettings: async () => ({ kind: 'unchanged' }),
-      listChanged: () => {},
-      logger: { info: () => {}, warn: () => {} },
-    });
-
-    expect(
-      await deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
-        kind: 'keep',
-      }),
-    ).toEqual({
-      kind: 'refused',
+  test.each([
+    {
+      step: 'the look for a Git operation in its folder',
+      silent: { gitOperationInProgress: async () => undefined },
+      refusal: { reason: 'folder-not-confirmed', finding: 'unanswered' },
+    },
+    {
+      step: 'saving what its folder is missing',
+      silent: { saveWaitingPages: async () => ({ kind: 'unanswered' }) as const },
       refusal: {
-        reason: 'folder-not-confirmed',
-        finding: 'unanswered',
-        message: expect.any(String),
+        reason: 'edits-not-saved',
+        message: expect.stringContaining('could not be saved'),
       },
-    });
-    expect(existsSync(brain.directory)).toBe(true);
-  }, 60_000);
+    },
+  ])(
+    'a brain that isn’t running is not deleted while $step gets no answer',
+    async ({ silent, refusal }) => {
+      const brain = await folderBrain('notes');
+      const { supervisor, checks } = harness();
+      const deletion = createLocalBrainDeletion({
+        saveWaitingPages: checks.saveWaitingPages,
+        stateRoot: stateRoot(),
+        holdOff: supervisor.holdOff,
+        inUse: supervisor.inUse,
+        stopAndHold: supervisor.stopAndHold,
+        lookup: checks.lookup,
+        place: checks.place,
+        checkFolder: checks.folder,
+        gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
+        inspect: checks.inspect,
+        deleted: () => {},
+        holdChecksDuring: checks.holdChecksDuring,
+        forgetSettings: async () => ({ kind: 'unchanged' }),
+        listChanged: () => {},
+        logger: { info: () => {}, warn: () => {} },
+        ...silent,
+      });
+
+      expect(
+        await deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
+          kind: 'keep',
+        }),
+      ).toMatchObject({ kind: 'refused', refusal });
+      expect(existsSync(brain.directory)).toBe(true);
+    },
+    60_000,
+  );
 
   test('a start by id answers stopping while a delete is still locating the brain', async () => {
     const brain = await folderBrain('notes');
@@ -931,6 +950,7 @@ describe('the start-brain-server operation', () => {
     const locating = Promise.withResolvers<string>();
     const resume = Promise.withResolvers<void>();
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -992,6 +1012,7 @@ describe('the start-brain-server operation', () => {
     closers.push(() => pool.close());
     const { supervisor, checks } = harness();
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,
@@ -1044,6 +1065,7 @@ describe('the start-brain-server operation', () => {
     const { supervisor } = harness();
     const lookUpHelperUp = Promise.withResolvers<void>();
     const deletion = createLocalBrainDeletion({
+      saveWaitingPages: checks.saveWaitingPages,
       stateRoot: stateRoot(),
       holdOff: supervisor.holdOff,
       inUse: supervisor.inUse,

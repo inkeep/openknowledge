@@ -14,6 +14,7 @@ import { localItem } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import type { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
+import { toast } from '@/lib/toast';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
@@ -480,6 +481,32 @@ async function submitDeletion() {
   await dialog.getByRole('button', { name: 'Delete brain' }).click();
   return dialog;
 }
+
+test('a delete that first saved pages the folder was missing says where they are, and the notice stays', async () => {
+  const saved = '/Users/ada/.openknowledge/edit-backups/deleted-brains/Journal 2027-01-01';
+  const show = vi.spyOn(toast, 'show');
+  onTestFinished(() => show.mockRestore());
+  const { desktop } = await openGeneral(async () => ({
+    kind: 'deleted',
+    folder: { path: '/brains/Field notes', outcome: 'moved_to_trash' },
+    savedPages: { folder: saved, count: 2 },
+  }));
+  await submitDeletion();
+  await desktop.shownAt('/this-device/');
+  await expect
+    .element(page.getByText('Journal deleted. Your folder was moved to the Trash.'))
+    .toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        `The latest changes to 2 pages weren't in the folder, so those pages were saved to ${saved}.`,
+      ),
+    )
+    .toBeVisible();
+  expect(show).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ lifetime: { kind: 'until-closed' } }),
+  );
+});
 
 test.each(['on navigation', 'after unmount'])(
   'Back cancels deletion when the save finishes %s',

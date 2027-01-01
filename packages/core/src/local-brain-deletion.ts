@@ -1,7 +1,9 @@
 export {
+  addWaitingPages,
   BRAIN_DELETE_FOLDER_FINDINGS,
   BRAIN_DELETE_FOLDER_OUTCOMES,
   BRAIN_DELETE_STOP_CAUSES,
+  type BrainDeleted,
   type BrainDeletedEvent,
   BrainDeletedEventSchema,
   type BrainDeleteFolderOutcome,
@@ -24,6 +26,7 @@ export {
   type UnavailableBrainDeleteRefusalReason,
   UnavailableBrainDeleteRefusalReasonSchema,
   type UnopenableCause,
+  type WaitingPagesOutcome,
 } from './schemas/local-brain-deletion.ts';
 export {
   TRASH_ITEM_REFUSAL_REASONS,

@@ -1,4 +1,7 @@
-import type { UnavailableBrainDeleteCause } from '@inkeep/openknowledge-core/local-brain-deletion';
+import type {
+  UnavailableBrainDeleteCause,
+  WaitingPagesOutcome,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
   CheckBrainDeletionAnswer,
@@ -37,6 +40,7 @@ import { DeletionDialog } from '@/settings/kit/deletion-dialog';
 import { requestArrivalFocus } from '../brain-switch';
 import { localBrainPath, THIS_COMPUTER_HOME_PATH } from '../this-computer-paths';
 import { switchToLocalBrain } from './local-brain-navigation';
+import { waitingPagesNotice } from './waiting-pages-notice';
 import { localBrainsBridge } from './window-bridge';
 
 type Eligible = Extract<CheckBrainDeletionAnswer, { kind: 'eligible' }>;
@@ -196,16 +200,17 @@ function Review({ request }: { request: Request }) {
       void router.navigate({ to: '/this-device/', replace: true });
     }
   };
-  const finish = (target: Eligible) => {
+  const finish = (target: Eligible, pages: WaitingPagesOutcome = {}) => {
     if (removed.current) return;
     removed.current = true;
     if (!received.current) localBrainRemoved(client, brainId);
     toast.show({
       scope: 'window',
-      tone: 'success',
+      tone: pages.uncheckedPages ? 'warning' : 'success',
       title: renderLocalizedMessage(msg({ message: '{name} deleted' }), {
         name: renderEntityName(target.name),
       }),
+      ...waitingPagesNotice(pages),
     });
     leave();
   };
@@ -222,7 +227,8 @@ function Review({ request }: { request: Request }) {
     mutationFn: (target: Eligible) =>
       localBrainsBridge().deleteUnavailableBrain({ brainId, expectedCause: target.cause }),
     onSettled: (answer, _, target) => {
-      if (answer?.kind === 'deleted' || received.current) finish(target);
+      if (answer?.kind === 'deleted') finish(target, answer);
+      else if (received.current) finish(target);
     },
   });
   const answer = deletion.data;
@@ -265,7 +271,7 @@ function Review({ request }: { request: Request }) {
   const receipt = useEffectEvent((id: DeviceBrainId) => {
     if (id !== brainId) return;
     received.current = true;
-    if (review) leaveDeleted(review);
+    if (review && !deletion.isPending) leaveDeleted(review);
   });
   const reviewShown = useEffectEvent((shown: CheckBrainDeletionAnswer | null) => {
     if (shown && received.current) leaveDeleted(shown);
@@ -418,9 +424,9 @@ function Review({ request }: { request: Request }) {
                 </Trans>
               )}{' '}
               <Trans>
-                Deleting permanently removes its local history, comments, trash, and any changes not
-                yet written to its files. Existing backups are kept. Any files already in this
-                folder stay on this computer.
+                Deleting permanently removes its local history, comments and trash. Changes not yet
+                written to its files are saved first if they can be read. Existing backups are kept.
+                Any files already in this folder stay on this computer.
               </Trans>
             </>
           )

@@ -16,7 +16,12 @@ import {
   PAGE_PAGINATION,
 } from '../public-api/schemas.ts';
 import { timestampSchema } from '../public-api/timestamps.ts';
-import { BRAIN_DELETE_FOLDER_OUTCOMES } from '../schemas/local-brain-deletion.ts';
+import { replyWarnings, type Warning, warningsField } from '../public-api/warnings.ts';
+import {
+  BRAIN_DELETE_FOLDER_OUTCOMES,
+  type BrainDeleted,
+  type WaitingPagesOutcome,
+} from '../schemas/local-brain-deletion.ts';
 import { localEndpoint } from './admission.ts';
 
 export const LOCAL_BRAINS_PATH = '/v1/local/brains';
@@ -226,10 +231,31 @@ export const LocalBrainDeletedSchema = z
     folder: LocalDeletedBrainFolderSchema.nullable().meta({
       description: 'The brain’s folder, or `null` when this computer knows of none.',
     }),
+    warnings: warningsField,
   })
   .meta({ id: 'LocalBrainDeleted', description: 'The deleted brain.' });
 
 export type LocalBrainDeleted = z.infer<typeof LocalBrainDeletedSchema>;
+
+function waitingPagesWarnings({ savedPages, uncheckedPages }: WaitingPagesOutcome): Warning[] {
+  const warnings: Warning[] = [];
+  if (savedPages !== undefined)
+    warnings.push({
+      code: 'waiting_pages_saved',
+      detail: `${savedPages.count === 1 ? '1 page' : `${savedPages.count} pages`} had changes that the brain’s folder was missing. Before the brain was deleted, ${savedPages.count === 1 ? 'it was' : 'they were'} saved to ${savedPages.folder}.`,
+    });
+  if (uncheckedPages)
+    warnings.push({
+      code: 'waiting_pages_unchecked',
+      detail:
+        'Some pages of the brain could not be read before it was deleted, so its folder may be missing changes to them.',
+    });
+  return warnings;
+}
+
+export function localBrainDeleted(brainId: string, deleted: BrainDeleted): LocalBrainDeleted {
+  return { brainId, folder: deleted.folder, ...replyWarnings(waitingPagesWarnings(deleted)) };
+}
 
 export const LOCAL_BRAIN_DELETE_CONFLICT_CODES = [
   'CONCURRENT_OPERATION',
@@ -237,6 +263,7 @@ export const LOCAL_BRAIN_DELETE_CONFLICT_CODES = [
   'CLOUD_MOVE_STATUS_UNKNOWN',
   'FOLDER_NOT_CONFIRMED',
   'BRAIN_NOT_STOPPED',
+  'EDITS_NOT_SAVED',
   'TRASH_REFUSED',
   'TRASH_UNAVAILABLE',
 ] as const;

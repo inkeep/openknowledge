@@ -581,6 +581,13 @@ export const CONTROL_PLANE_CAUSES = {
     summary: 'An operation is keeping the brain open or its folder busy.',
     legacyReason: null,
   }),
+  EDITS_NOT_SAVED: defineCause('EDITS_NOT_SAVED', {
+    status: 409,
+    retryable: false,
+    summary:
+      'Changes that the brain’s folder may be missing could not be saved first, for example because the disk is full. Nothing was deleted.',
+    legacyReason: null,
+  }),
   CLOUD_MOVE_INCOMPLETE: defineCause('CLOUD_MOVE_INCOMPLETE', {
     status: 409,
     retryable: false,

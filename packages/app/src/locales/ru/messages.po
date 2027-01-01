@@ -672,6 +672,9 @@ msgstr "{count, plural, one {выполняет # команду} few {выпо�
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {выполняет # поиск} few {выполняет # поиска} many {выполняет # поисков} other {выполняет # поиска}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {Последних изменений на # странице не было в папке, поэтому эта страница сохранена здесь: {path}.} few {Последних изменений на # страницах не было в папке, поэтому эти страницы сохранены здесь: {path}.} many {Последних изменений на # страницах не было в папке, поэтому эти страницы сохранены здесь: {path}.} other {Последних изменений на # страницах не было в папке, поэтому эти страницы сохранены здесь: {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {Не добавлена ссылка на # файл} few {Не добавлены ссылки на # файла} many {Не добавлены ссылки на # файлов} other {Не добавлены ссылки на # файла}}"
 
@@ -6373,8 +6376,8 @@ msgstr "Удаление вложений"
 msgid "Deleting documents"
 msgstr "Удаление документов"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "При удалении будут безвозвратно удалены локальная история этого мозга, комментарии, содержимое корзины и все изменения, ещё не записанные в файлы. Существующие резервные копии сохранятся. Файлы, которые уже есть в этой папке, останутся на этом компьютере."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "При удалении будут безвозвратно удалены локальная история этого мозга, комментарии и содержимое корзины. Изменения, ещё не записанные в файлы, сначала будут сохранены, если их удастся прочитать. Существующие резервные копии сохранятся. Файлы, которые уже есть в этой папке, останутся на этом компьютере."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "При удалении этого мозга эта папка также будет перемещена в системную папку «{trash}»."
@@ -11949,6 +11952,9 @@ msgstr "OpenKnowledge не удалось изменить этот файл д�
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge не удалось проверить все папки на наличие изменений в конфигурации агентов."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge не удалось проверить все страницы, поэтому в папке может не хватать некоторых изменений."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge не удалось проверить синхронизацию папки для этого мозга, поэтому сейчас его нельзя удалить. Перезапустите OpenKnowledge и повторите попытку."

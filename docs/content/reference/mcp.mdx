@@ -115,7 +115,7 @@ If macOS asks the user for access to the folder, `create_from_folder` and `bind_
 
 | Target | Effect of `delete` |
 | --- | --- |
-| Local brain | Permanently detaches the brain and attempts to remove its database and settings. Backups and diagnostic logs remain. Omit `expectedWorkspaceId`. |
+| Local brain | Saves pages whose latest changes aren't in the folder, then permanently detaches the brain and attempts to remove its database and settings. Backups and diagnostic logs remain. Omit `expectedWorkspaceId`. |
 | Cloud brain through the local gateway or CLI | Stops folder sync on this computer for this account before requesting deletion. |
 | Cloud brain through hosted MCP | Deletes the cloud brain without managing local folders. Omit `moveFolderToTrash` entirely. |
 
@@ -123,7 +123,9 @@ The local gateway and CLI keep the folder by default. On supported systems, `op.
 
 - If sync stopped and cloud deletion is unconfirmed, **don't repeat the request**. Review the brain and its workspace first. `error.data.folderSync: "off"` only confirms that sync stopped.
 - For `folder.outcome: "unconfirmed"` or `folder_not_moved`, check `folder.path` and the system Trash. Cloud deletion can succeed even if the move fails.
+- For `waiting_pages_saved`, tell the user which folder `detail` names: it holds the pages whose latest changes the brain's folder was missing. `waiting_pages_unchecked` means some pages couldn't be read, so the folder may be missing changes.
 - For a local `brain-not-deleted` error, check `error.data.folderMovedToTrash`.
+- `edits-not-saved` means nothing was deleted: changes the folder may be missing couldn't be saved first, for example because the disk is full. Tell the user what the message says, and delete again once that's solved.
 
 ## Cloud client access
 

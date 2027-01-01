@@ -670,6 +670,9 @@ msgstr "{count, plural, other {正在运行 # 个命令}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, other {正在进行 # 次搜索}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, other {有 # 个页面的最新更改不在文件夹中，因此这些页面已保存到 {path}。}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, other {# 个文件的链接未添加}}"
 
@@ -6371,8 +6374,8 @@ msgstr "删除附件"
 msgid "Deleting documents"
 msgstr "删除文档"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "删除操作会永久移除此大脑的本地历史记录、评论、回收站中的内容，以及尚未写入文件的所有更改。现有备份将保留。此文件夹中已有的文件会保留在这台电脑上。"
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "删除操作会永久移除此大脑的本地历史记录、评论和回收站中的内容。尚未写入文件的更改只要可以读取，就会先保存下来。现有备份将保留。此文件夹中已有的文件会保留在这台电脑上。"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "删除此大脑也会将此文件夹移到{trash}。"
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge 无法更改 {name} 的这个文件。"
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge 未能检查所有文件夹中的智能体配置是否有变更。"
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge 无法检查所有页面，因此文件夹中可能缺少一些更改。"
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge 无法检查这个大脑的文件夹同步，因此现在无法删除它。请重新启动 OpenKnowledge 后再试。"

@@ -31,6 +31,10 @@ export function brainBackupsDirectory(stateRoot: string, brainId: string): strin
   return join(stateRoot, LOCAL_BRAIN_BACKUPS_FOLDER, brainId);
 }
 
+export function deletedBrainCopiesDirectory(stateRoot: string): string {
+  return join(stateRoot, 'edit-backups', 'deleted-brains');
+}
+
 export function deletedBrainRecordPath(stateRoot: string, brainId: string): string {
   return join(localBrainsFolder(stateRoot), '.deleted', brainId);
 }

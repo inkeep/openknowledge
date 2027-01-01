@@ -7424,6 +7424,8 @@
               "site_callout_color_dropped",
               "attachments_left_in_folder",
               "folder_not_moved",
+              "waiting_pages_saved",
+              "waiting_pages_unchecked",
               "component_prop_invalid"
             ],
             "examples": [
@@ -7495,6 +7497,8 @@
               "site_callout_color_dropped",
               "attachments_left_in_folder",
               "folder_not_moved",
+              "waiting_pages_saved",
+              "waiting_pages_unchecked",
               "component_prop_invalid"
             ]
           },

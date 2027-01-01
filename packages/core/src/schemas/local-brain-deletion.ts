@@ -38,6 +38,32 @@ export const DeletedBrainFolderSchema = z
   });
 export type DeletedBrainFolder = z.output<typeof DeletedBrainFolderSchema>;
 
+export const WaitingPagesOutcomeSchema = z.strictObject({
+  savedPages: z.strictObject({ folder, count: z.number().int().positive() }).optional().meta({
+    description:
+      'Pages with changes that the brain’s folder was missing. They were saved in `folder` before the brain was deleted.',
+  }),
+  uncheckedPages: z.literal(true).optional().meta({
+    description:
+      'Some of the brain’s pages could not be read, so its folder may be missing changes that were not saved either.',
+  }),
+});
+export type WaitingPagesOutcome = z.output<typeof WaitingPagesOutcomeSchema>;
+
+export function addWaitingPages(
+  earlier: WaitingPagesOutcome,
+  later: WaitingPagesOutcome,
+): WaitingPagesOutcome {
+  const savedPages =
+    earlier.savedPages && later.savedPages
+      ? { ...later.savedPages, count: earlier.savedPages.count + later.savedPages.count }
+      : (earlier.savedPages ?? later.savedPages);
+  return {
+    ...(savedPages === undefined ? {} : { savedPages }),
+    ...(earlier.uncheckedPages || later.uncheckedPages ? { uncheckedPages: true } : {}),
+  };
+}
+
 export const BRAIN_DELETE_FOLDER_FINDINGS = [
   'changed',
   'cannot-tell',
@@ -55,6 +81,13 @@ export const BrainDeleteRefusalSchema = z.discriminatedUnion('reason', [
         'The local store could not be removed. Check `folder` for a completed Trash move before retrying with the same brain ID.',
     }),
     folder: DeletedBrainFolderSchema,
+    message,
+  }),
+  z.strictObject({
+    reason: z.literal('edits-not-saved').meta({
+      description:
+        'Changes that the brain’s folder may be missing could not be saved first, so nothing was moved or deleted. `message` says why.',
+    }),
     message,
   }),
   z.strictObject({
@@ -129,7 +162,9 @@ export const BrainDeletedSchema = z.strictObject({
     description: 'The brain is deleted: no list holds it and no open finds it.',
   }),
   folder: DeletedBrainFolderSchema,
+  ...WaitingPagesOutcomeSchema.shape,
 });
+export type BrainDeleted = z.output<typeof BrainDeletedSchema>;
 const brainDeleteRefused = z.strictObject({
   kind: z.literal('refused'),
   refusal: BrainDeleteRefusalSchema,
@@ -190,7 +225,10 @@ export const UnavailableBrainDeleteRefusalReasonSchema = z.enum([
 export type UnavailableBrainDeleteRefusalReason = z.output<
   typeof UnavailableBrainDeleteRefusalReasonSchema
 >;
-export const UnavailableBrainDeletedSchema = z.strictObject({ kind: z.literal('deleted') });
+export const UnavailableBrainDeletedSchema = z.strictObject({
+  kind: z.literal('deleted'),
+  ...WaitingPagesOutcomeSchema.shape,
+});
 
 export const BrainDeletedEventSchema = z.strictObject({
   kind: z.literal('brain-deleted'),

@@ -185,6 +185,7 @@ const brainsRefusals = exits({
   'trash-unavailable': EXIT.refused,
   'brain-not-stopped': EXIT.retry,
   'brain-not-deleted': EXIT.retry,
+  'edits-not-saved': EXIT.refused,
   'alias-taken': EXIT.refused,
 });
 

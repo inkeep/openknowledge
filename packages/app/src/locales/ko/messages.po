@@ -670,6 +670,9 @@ msgstr "{count, plural, other {명령 #개 실행 중}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, other {검색 #회 실행 중}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, other {페이지 #개의 최신 변경 사항이 폴더에 없어서 해당 페이지를 {path}에 저장했습니다.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, other {파일 #개의 링크가 추가되지 않았습니다}}"
 
@@ -6371,8 +6374,8 @@ msgstr "첨부 파일 삭제"
 msgid "Deleting documents"
 msgstr "문서 삭제"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "삭제하면 이 브레인의 로컬 기록, 댓글, 휴지통에 있는 항목과 아직 파일에 저장되지 않은 모든 변경 사항이 영구적으로 삭제됩니다. 기존 백업은 유지됩니다. 이 폴더에 이미 있는 파일은 이 컴퓨터에 그대로 남습니다."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "삭제하면 이 브레인의 로컬 기록, 댓글, 휴지통에 있는 항목이 영구적으로 삭제됩니다. 아직 파일에 기록되지 않은 변경 사항은 읽을 수 있으면 먼저 저장됩니다. 기존 백업은 유지됩니다. 이 폴더에 이미 있는 파일은 이 컴퓨터에 그대로 남습니다."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "이 브레인을 삭제하면 이 폴더도 {trash}으로 이동합니다."
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge가 {name}의 이 파일을 변경하지 못했습니다."
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge에서 일부 폴더의 에이전트 설정 변경 여부를 확인하지 못했습니다."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge에서 일부 페이지를 확인하지 못해 폴더에 빠진 변경 사항이 있을 수 있습니다."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없어 지금은 삭제할 수 없습니다. OpenKnowledge를 다시 시작한 후 다시 시도하세요."

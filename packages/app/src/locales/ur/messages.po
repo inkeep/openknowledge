@@ -670,6 +670,9 @@ msgstr "{count, plural, one {# کمانڈ چلا رہا ہے} other {# کمان�
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {# تلاش کر رہا ہے} other {# تلاشیں کر رہا ہے}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {# صفحے کی تازہ ترین تبدیلیاں فولڈر میں نہیں تھیں، اس لیے وہ صفحہ {path} میں محفوظ کر دیا گیا۔} other {# صفحات کی تازہ ترین تبدیلیاں فولڈر میں نہیں تھیں، اس لیے وہ صفحات {path} میں محفوظ کر دیے گئے۔}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {# فائل کا لنک شامل نہیں ہوا} other {# فائلوں کے لنک شامل نہیں ہوئے}}"
 
@@ -6371,8 +6374,8 @@ msgstr "منسلکات حذف کرنا"
 msgid "Deleting documents"
 msgstr "دستاویزات حذف کرنا"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "حذف کرنے سے اس دماغ کی مقامی سرگزشت، تبصرے، کوڑے دان کا مواد اور وہ تمام تبدیلیاں مستقل طور پر حذف ہو جائیں گی جو ابھی تک اس کی فائلوں میں محفوظ نہیں ہوئی ہیں۔ موجودہ بیک اپ برقرار رہیں گے۔ اس فولڈر میں پہلے سے موجود فائلیں اسی کمپیوٹر پر رہیں گی۔"
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "حذف کرنے سے اس دماغ کی مقامی سرگزشت، تبصرے اور کوڑے دان کا مواد مستقل طور پر حذف ہو جائے گا۔ جو تبدیلیاں ابھی تک اس کی فائلوں میں نہیں لکھی گئیں، وہ پہلے محفوظ کی جائیں گی بشرطیکہ پڑھی جا سکیں۔ موجودہ بیک اپ برقرار رہیں گے۔ اس فولڈر میں پہلے سے موجود فائلیں اسی کمپیوٹر پر رہیں گی۔"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "اس دماغ کو حذف کرنے سے یہ فولڈر بھی {trash} میں منتقل ہو جائے گا۔"
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge {name} کے لیے اس فائل کو تبدیل نہیں 
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge ایجنٹ کی کنفیگریشن میں تبدیلیوں کے لیے تمام فولڈرز کی جانچ نہیں کر سکا۔"
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge تمام صفحات کی جانچ نہیں کر سکا، اس لیے ہو سکتا ہے کہ فولڈر میں کچھ تبدیلیاں موجود نہ ہوں۔"
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge اس دماغ کی فولڈر مطابقت پذیری کی جانچ نہیں کر سکا، اس لیے اسے ابھی حذف نہیں کیا جا سکتا۔ OpenKnowledge دوبارہ شروع کریں اور پھر دوبارہ کوشش کریں۔"

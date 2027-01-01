@@ -71,6 +71,8 @@ export const WARNING_CODES = [
   'site_callout_color_dropped',
   'attachments_left_in_folder',
   'folder_not_moved',
+  'waiting_pages_saved',
+  'waiting_pages_unchecked',
   'component_prop_invalid',
 ] as const;
 
@@ -81,6 +83,10 @@ export const WARNING_CODE_MEANINGS = {
     'The folder moved to the Trash, but some attachments stayed in their original folder on this computer',
   folder_not_moved:
     'The Cloud brain was deleted, but the move to the system Trash could not be confirmed',
+  waiting_pages_saved:
+    'The brain was deleted. Pages with changes that its folder was missing were first saved to the folder named in `detail`',
+  waiting_pages_unchecked:
+    'The brain was deleted, but some of its pages could not be read. Its folder may be missing changes to them',
   skill_name_vendor_word: 'The skill name contains a vendor term',
   skill_body_too_long: 'The body of `SKILL.md` exceeds the recommended length',
   skill_baseline_not_recorded:

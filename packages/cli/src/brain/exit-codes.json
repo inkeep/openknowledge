@@ -213,6 +213,7 @@
     "trash-unavailable": 65,
     "brain-not-stopped": 75,
     "brain-not-deleted": 75,
+    "edits-not-saved": 65,
     "brain-busy": 75,
     "cloud-brain-required": 64,
     "connection-unauthorized": 69,

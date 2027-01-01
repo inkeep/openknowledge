@@ -670,6 +670,9 @@ msgstr "{count, plural, one {# कमांड चला रहा है} other
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {# खोज कर रहा है} other {# खोजें कर रहा है}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {# पेज के नवीनतम बदलाव फ़ोल्डर में नहीं थे, इसलिए वह पेज {path} में सहेजा गया।} other {# पेजों के नवीनतम बदलाव फ़ोल्डर में नहीं थे, इसलिए वे पेज {path} में सहेजे गए।}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {# फ़ाइल का लिंक नहीं जोड़ा गया} other {# फ़ाइलों के लिंक नहीं जोड़े गए}}"
 
@@ -6371,8 +6374,8 @@ msgstr "अनुलग्नक हटाना"
 msgid "Deleting documents"
 msgstr "दस्तावेज़ हटाना"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "हटाने पर इस ब्रेन का स्थानीय इतिहास, टिप्पणियाँ, ट्रैश की सामग्री और इसकी फ़ाइलों में अब तक न सहेजे गए सभी बदलाव हमेशा के लिए हट जाएँगे। मौजूदा बैकअप रखे जाएँगे। इस फ़ोल्डर में पहले से मौजूद फ़ाइलें इसी कंप्यूटर पर रहेंगी।"
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "हटाने पर इस ब्रेन का स्थानीय इतिहास, टिप्पणियाँ और ट्रैश की सामग्री हमेशा के लिए हट जाएँगी। इसकी फ़ाइलों में अब तक न लिखे गए बदलाव, अगर पढ़े जा सकें, तो पहले सहेजे जाएँगे। मौजूदा बैकअप रखे जाएँगे। इस फ़ोल्डर में पहले से मौजूद फ़ाइलें इसी कंप्यूटर पर रहेंगी।"
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "इस ब्रेन को हटाने से यह फ़ोल्डर भी {trash} में चला जाएगा।"
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को ब�
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "एजेंट कॉन्फ़िगरेशन में बदलावों का पता लगाने के लिए OpenKnowledge सभी फ़ोल्डर नहीं जाँच सका।"
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge सभी पेज नहीं जाँच सका, इसलिए फ़ोल्डर में कुछ बदलाव छूटे हो सकते हैं।"
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"

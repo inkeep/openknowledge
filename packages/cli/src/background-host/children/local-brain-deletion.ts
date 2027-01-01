@@ -7,6 +7,7 @@ import type {
   DeletedBrainFolder,
   TrashItemRefusalReason,
   UnavailableBrainDeleteRefusalReason,
+  WaitingPagesOutcome,
 } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
@@ -27,7 +28,7 @@ import {
   recordedBrainConversion,
   removeLocalBrain,
 } from '@inkeep/openknowledge-local-brain';
-import type { RemovedSettingsSections } from '@inkeep/openknowledge-server';
+import { type RemovedSettingsSections, tracedRm } from '@inkeep/openknowledge-server';
 import {
   BRAIN_CHECK_BOUND_MS,
   BRAIN_INTEGRITY_CHECK_BOUND_MS,
@@ -44,9 +45,10 @@ import type {
   SupervisorOptions,
 } from './supervisor.ts';
 
-interface FolderCheckLog {
+interface DeletionLog {
   directoryIdentity?: BrainDirectoryComparison;
   folder?: string;
+  savedPages?: number;
 }
 
 export type LocalBrainDeletionEvent = Readonly<Record<string, string | number | null>>;
@@ -57,6 +59,7 @@ interface RemovalOptions {
   readonly deleted: (event: BrainDeletedEvent) => void;
   readonly holdChecksDuring: BrainChecks['holdChecksDuring'];
   readonly forgetSettings: (brainId: DeviceBrainId) => Promise<RemovedSettingsSections>;
+  readonly saveWaitingPages: BrainChecks['saveWaitingPages'];
   readonly listChanged: () => void;
   readonly logger: {
     info(fields: LocalBrainDeletionEvent, message: string): void;
@@ -116,9 +119,25 @@ export interface LocalBrainDeletion {
   ): Promise<DeleteUnavailableLocalBrainReply>;
 }
 
-type FolderStep =
-  | { readonly kind: 'done'; readonly folder: DeletedBrainFolder | 'kept' }
-  | { readonly kind: 'refused'; readonly refusal: BrainDeleteRefusal };
+type WaitingPagesStep =
+  | { readonly kind: 'done'; readonly pages: WaitingPagesOutcome }
+  | { readonly kind: 'not-saved'; readonly message: string };
+
+interface Refused {
+  readonly kind: 'refused';
+  readonly refusal: BrainDeleteRefusal;
+}
+
+type FolderPlan =
+  | { readonly kind: 'kept'; readonly path: string | null }
+  | { readonly kind: 'gone'; readonly path: string }
+  | {
+      readonly kind: 'to-trash';
+      readonly path: string;
+      readonly move: () => Promise<BrainFolderTrashAnswer>;
+    };
+
+type FolderStep = { readonly kind: 'done'; readonly folder: DeletedBrainFolder | 'kept' } | Refused;
 
 export const TRASH_UNAVAILABLE: BrainDeleteRefusal = {
   reason: 'trash-unavailable',
@@ -138,6 +157,11 @@ async function keptFolder(path: string | null): Promise<DeletedBrainFolder> {
 }
 
 const refusedWith = (refusal: BrainDeleteRefusal): BrainDeletion => ({ kind: 'refused', refusal });
+
+const notSaved = (detail: string): WaitingPagesStep => ({
+  kind: 'not-saved',
+  message: `The brain was not deleted because changes that its folder may be missing could not be saved first (${detail}).`,
+});
 
 const FOLDER_UNANSWERED = {
   reason: 'folder-not-confirmed',
@@ -182,10 +206,10 @@ function createRemoval(options: RemovalOptions) {
     brainId: DeviceBrainId,
     event: LocalBrainDeletionEvent,
     busy: T,
-    work: (reservation: BrainHoldOff, log: FolderCheckLog) => Promise<T>,
+    work: (reservation: BrainHoldOff, log: DeletionLog) => Promise<T>,
   ): Promise<T> => {
     const reservation = options.holdOff(brainId);
-    const log: FolderCheckLog = {};
+    const log: DeletionLog = {};
     let answer: T | undefined;
     try {
       answer = reservation ? await work(reservation, log) : busy;
@@ -305,6 +329,43 @@ function createRemoval(options: RemovalOptions) {
     return removal;
   };
 
+  const keepWaitingPages = async (
+    brainId: DeviceBrainId,
+    log: DeletionLog,
+  ): Promise<WaitingPagesStep> => {
+    const asked = await options.saveWaitingPages(brainId, () =>
+      AbortSignal.timeout(BRAIN_INTEGRITY_CHECK_BOUND_MS),
+    );
+    if (asked.kind !== 'answered') return notSaved('that did not finish');
+    if (asked.value.kind === 'not-saved') return notSaved(asked.value.detail);
+    const { saved, unread } = asked.value;
+    if (unread !== null)
+      logger.warn(
+        { event: 'local-brain.delete.pages-unread', brainId, detail: unread },
+        'some pages of a brain being deleted could not be read, so nobody knows whether its folder has them',
+      );
+    log.savedPages = saved?.pages ?? 0;
+    return {
+      kind: 'done',
+      pages: {
+        ...(saved === null ? {} : { savedPages: { folder: saved.folder, count: saved.pages } }),
+        ...(unread === null ? {} : { uncheckedPages: true }),
+      },
+    };
+  };
+
+  const takeBackCopies = async (brainId: DeviceBrainId, { savedPages }: WaitingPagesOutcome) => {
+    if (savedPages === undefined) return;
+    try {
+      await tracedRm(savedPages.folder, { recursive: true, force: true });
+    } catch (error) {
+      logger.warn(
+        { event: 'local-brain.delete.copies-left', brainId, detail: String(error) },
+        'the copies made for a delete that was then refused could not be removed',
+      );
+    }
+  };
+
   const finishInterruptedDeletes: LocalBrainDeletion['finishInterruptedDeletes'] = async (
     realPath,
   ) => {
@@ -375,6 +436,8 @@ function createRemoval(options: RemovalOptions) {
     withLifecycle,
     finishInterruptedDeletes,
     checkConversion,
+    keepWaitingPages,
+    takeBackCopies,
     commitRemoval,
     commitRemovalIfConfirmed,
   };
@@ -433,6 +496,8 @@ function createUnavailableDeletion(
     withReservation,
     withLifecycle,
     checkConversion,
+    keepWaitingPages,
+    takeBackCopies,
     commitRemovalIfConfirmed,
   }: ReturnType<typeof createRemoval>,
   checkBrainDeletion: LocalBrainDeletion['checkBrainDeletion'],
@@ -470,7 +535,7 @@ function createUnavailableDeletion(
       brainId,
       { event: 'local-brain.delete-unavailable', expectedCause },
       busy,
-      async () => {
+      async (_reservation, log) => {
         if (inUse(brainId)) return refuse('in-use');
         return withLifecycle<DeleteUnavailableLocalBrainReply>(brainId, busy, async (take) => {
           const before = await check(checkBrainDeletion);
@@ -480,6 +545,22 @@ function createUnavailableDeletion(
           try {
             const underHold = await check(checkBrainDeletion);
             if (underHold.kind === 'refused') return refuse(underHold.reason);
+            const waiting: WaitingPagesStep =
+              expectedCause === 'setup-incomplete'
+                ? { kind: 'done', pages: {} }
+                : await keepWaitingPages(brainId, log);
+            if (waiting.kind === 'not-saved') {
+              logger.warn(
+                {
+                  event: 'local-brain.delete-unavailable.failed',
+                  brainId,
+                  detail: waiting.message,
+                },
+                'an unavailable brain on this computer was not deleted because its waiting pages could not be saved',
+              );
+              return refuse('not-deleted');
+            }
+            const { pages } = waiting;
             const removal = await commitRemovalIfConfirmed(brainId, requestId, async (held) => {
               if (!confirmedAfterDrain) return null;
               const confirmed = await check(createDeletionCheck({ inspect: held.inspect, inUse }));
@@ -487,10 +568,12 @@ function createUnavailableDeletion(
             });
             switch (removal.kind) {
               case 'unconfirmed':
+                await takeBackCopies(brainId, pages);
                 return refuse(removal.reason);
               case 'absent':
                 return refuse('not-on-this-computer');
               case 'failed':
+                await takeBackCopies(brainId, pages);
                 logger.warn(
                   {
                     event: 'local-brain.delete-unavailable.failed',
@@ -505,7 +588,7 @@ function createUnavailableDeletion(
                 );
                 return refuse('not-deleted');
               case 'removed':
-                return { kind: 'deleted' };
+                return { kind: 'deleted', ...pages };
             }
           } finally {
             hold.release();
@@ -565,7 +648,7 @@ export function createLocalBrainDeletion({
   const folderNotConfirmed = (
     finding: Extract<BrainDeleteRefusal, { reason: 'folder-not-confirmed' }>['finding'],
     message: string,
-  ): FolderStep => ({
+  ): Refused => ({
     kind: 'refused',
     refusal: { reason: 'folder-not-confirmed', finding, message },
   });
@@ -576,15 +659,15 @@ export function createLocalBrainDeletion({
   const missingFolder = (
     folder: FolderCheckAnswer,
     admit: (folder: string) => boolean,
-    log: FolderCheckLog,
-  ): FolderStep => {
+    log: DeletionLog,
+  ): FolderPlan | Refused => {
     if (folder.kind === 'no-folder')
       return folderNotConfirmed('no-folder', 'This computer’s record names no folder.');
     log.folder = folder.contentRoot;
     switch (folder.kind) {
       case 'missing':
         return admit(folder.contentRoot)
-          ? { kind: 'done', folder: { path: folder.contentRoot, outcome: 'already_gone' } }
+          ? { kind: 'gone', path: folder.contentRoot }
           : folderNotConfirmed(
               'cannot-tell',
               `${folder.contentRoot} is missing but not in a temporary folder that is there now.`,
@@ -601,11 +684,11 @@ export function createLocalBrainDeletion({
     }
   };
 
-  const prepareFolder = async (
+  const planFolder = async (
     brainId: DeviceBrainId,
     mode: FolderMode,
-    log: FolderCheckLog,
-  ): Promise<FolderStep> => {
+    log: DeletionLog,
+  ): Promise<FolderPlan | Refused> => {
     const checked = await checkFolder(brainId, bound);
     if (checked.kind !== 'answered') return { kind: 'refused', refusal: FOLDER_UNANSWERED };
     const folder = checked.value;
@@ -620,11 +703,12 @@ export function createLocalBrainDeletion({
       if (gitOperation === undefined) return { kind: 'refused', refusal: FOLDER_UNANSWERED };
       if (gitOperation) return { kind: 'refused', refusal: GIT_OPERATION };
     }
-    if (mode.kind === 'keep') return { kind: 'done', folder: 'kept' };
+    if (mode.kind === 'keep')
+      return { kind: 'kept', path: folder.kind === 'no-folder' ? null : folder.contentRoot };
     if (mode.kind === 'missing-only') return missingFolder(folder, mode.admit, log);
     switch (folder.kind) {
       case 'missing':
-        return { kind: 'done', folder: { path: folder.contentRoot, outcome: 'already_gone' } };
+        return { kind: 'gone', path: folder.contentRoot };
       case 'no-folder':
         return folderNotConfirmed('no-folder', 'This computer’s record names no folder to move.');
       case 'changed':
@@ -642,12 +726,22 @@ export function createLocalBrainDeletion({
             'cannot-tell',
             `The folder at ${folder.contentRoot} could not be confirmed as this brain’s folder.`,
           );
-        break;
+        return {
+          kind: 'to-trash',
+          path: folder.contentRoot,
+          move: () => mode.move(folder.contentRoot, folder.identity),
+        };
     }
-    const moved = await mode.move(folder.contentRoot, folder.identity);
+  };
+
+  const settleFolder = async (plan: FolderPlan): Promise<FolderStep> => {
+    if (plan.kind === 'kept') return { kind: 'done', folder: 'kept' };
+    if (plan.kind === 'gone')
+      return { kind: 'done', folder: { path: plan.path, outcome: 'already_gone' } };
+    const moved = await plan.move();
     switch (moved.kind) {
       case 'moved':
-        return { kind: 'done', folder: { path: folder.contentRoot, outcome: 'moved_to_trash' } };
+        return { kind: 'done', folder: { path: plan.path, outcome: 'moved_to_trash' } };
       case 'unavailable':
         return { kind: 'refused', refusal: TRASH_UNAVAILABLE };
       case 'refused':
@@ -658,8 +752,8 @@ export function createLocalBrainDeletion({
             trash: moved.trash,
             detail: moved.detail,
             message: moved.detail
-              ? `Could not confirm moving ${folder.contentRoot} to the Trash (${moved.trash}): ${moved.detail}`
-              : `${folder.contentRoot} was not moved to the Trash (${moved.trash}).`,
+              ? `Could not confirm moving ${plan.path} to the Trash (${moved.trash}): ${moved.detail}`
+              : `${plan.path} was not moved to the Trash (${moved.trash}).`,
           },
         };
     }
@@ -667,13 +761,23 @@ export function createLocalBrainDeletion({
 
   const removeWithFolder = async (
     brainId: DeviceBrainId,
-    moved: DeletedBrainFolder | 'kept',
+    plan: FolderPlan,
+    log: DeletionLog,
     requestId?: string,
   ): Promise<BrainDeletion> => {
+    const waiting = await removal.keepWaitingPages(brainId, log);
+    if (waiting.kind === 'not-saved')
+      return refusedWith({ reason: 'edits-not-saved', message: waiting.message });
+    const settled = await settleFolder(plan);
+    if (settled.kind === 'refused') {
+      await removal.takeBackCopies(brainId, waiting.pages);
+      return refusedWith(settled.refusal);
+    }
     const result = await removal.commitRemoval(brainId, requestId);
     if (result.kind === 'absent') return refusedWith(NOT_ON_THIS_COMPUTER);
-    const folder = moved === 'kept' ? await keptFolder(result.folder) : moved;
-    if (result.kind === 'removed') return { kind: 'deleted', folder };
+    const folder = settled.folder === 'kept' ? await keptFolder(result.folder) : settled.folder;
+    if (result.kind === 'removed') return { kind: 'deleted', folder, ...waiting.pages };
+    await removal.takeBackCopies(brainId, waiting.pages);
     const detail = result.error instanceof Error ? result.error.message : String(result.error);
     const movedNotice =
       folder?.outcome === 'moved_to_trash' ? ` ${folder.path} was moved to the Trash.` : '';
@@ -705,7 +809,7 @@ export function createLocalBrainDeletion({
             const conversion = removal.checkConversion(brainId);
             if (conversion) return refusedWith(conversion);
             if (mode.kind === 'missing-only') {
-              const before = await prepareFolder(brainId, mode, log);
+              const before = await planFolder(brainId, mode, log);
               if (before.kind === 'refused') return refusedWith(before.refusal);
             }
             const hold = await stopAndHold(brainId, server, take);
@@ -717,9 +821,9 @@ export function createLocalBrainDeletion({
                 message: hold.message,
               });
             try {
-              const folder = await prepareFolder(brainId, mode, log);
-              if (folder.kind === 'refused') return refusedWith(folder.refusal);
-              return await removeWithFolder(brainId, folder.folder, requestId);
+              const plan = await planFolder(brainId, mode, log);
+              if (plan.kind === 'refused') return refusedWith(plan.refusal);
+              return await removeWithFolder(brainId, plan, log, requestId);
             } finally {
               hold.release();
             }

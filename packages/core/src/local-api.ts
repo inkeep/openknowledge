@@ -17,6 +17,7 @@ export {
   type LocalBrainUnavailableReason,
   type LocalListedBrain,
   LocalListedBrainSchema,
+  localBrainDeleted,
 } from './local-api/brains.ts';
 export {
   createLocalApiClient,

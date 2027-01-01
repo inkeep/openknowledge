@@ -1,4 +1,9 @@
-import type { BrainDeletion } from '@inkeep/openknowledge-core/local-brain-deletion';
+import { dirname } from 'node:path';
+import {
+  addWaitingPages,
+  type BrainDeletion,
+  type WaitingPagesOutcome,
+} from '@inkeep/openknowledge-core/local-brain-deletion';
 import { type DeviceBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import type { LocalBrainDeletionEvent } from './local-brain-deletion.ts';
@@ -9,7 +14,7 @@ export interface TemporaryBrainPruneOptions {
     brainId: DeviceBrainId,
     admit: (folder: string) => boolean,
   ) => Promise<BrainDeletion>;
-  readonly removed: (count: number) => void;
+  readonly removed: (count: number, pages: WaitingPagesOutcome) => void;
   readonly logger: {
     info(fields: LocalBrainDeletionEvent, message: string): void;
     warn(fields: LocalBrainDeletionEvent, message: string): void;
@@ -18,6 +23,18 @@ export interface TemporaryBrainPruneOptions {
 
 export interface TemporaryBrainPrune {
   consider(entries: readonly CheckedBrain[]): Promise<void>;
+}
+
+function inTheFolderOfAllBrains({
+  savedPages,
+  uncheckedPages,
+}: WaitingPagesOutcome): WaitingPagesOutcome {
+  return {
+    ...(savedPages === undefined
+      ? {}
+      : { savedPages: { ...savedPages, folder: dirname(savedPages.folder) } }),
+    ...(uncheckedPages === undefined ? {} : { uncheckedPages }),
+  };
 }
 
 export function createTemporaryBrainPrune(
@@ -40,10 +57,13 @@ export function createTemporaryBrainPrune(
     if (brainIds.length === 0) return;
     for (const brainId of brainIds) tried.add(brainId);
     let removed = 0;
+    let pages: WaitingPagesOutcome = {};
     for (const brainId of brainIds) {
       try {
         const answer = await options.deleteIfFolderMissing(brainId, options.isTemporary);
-        if (answer.kind === 'deleted') removed += 1;
+        if (answer.kind !== 'deleted') continue;
+        removed += 1;
+        pages = addWaitingPages(pages, inTheFolderOfAllBrains(answer));
       } catch (error) {
         options.logger.warn(
           {
@@ -59,7 +79,7 @@ export function createTemporaryBrainPrune(
       { event: 'local-brain.prune.pass', considered: brainIds.length, removed },
       `removed ${removed} of ${brainIds.length} brains whose temporary folders are gone`,
     );
-    if (removed > 0) options.removed(removed);
+    if (removed > 0) options.removed(removed, pages);
   };
 
   return {

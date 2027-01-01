@@ -217,11 +217,15 @@ function storeOf(brainId: string): string {
   return localBrainDirectory(hostHome.paths.stateRoot, brainId);
 }
 
+function isIdleSqliteFile(path: string, size: number): boolean {
+  return path.endsWith('.sqlite-shm') || (path.endsWith('.sqlite-wal') && size === 0);
+}
+
 function snapshot(root: string): Record<string, string> {
   const files: Record<string, string> = {};
   const walk = (path: string) => {
     const entry = lstatSync(path, { throwIfNoEntry: false });
-    if (entry === undefined) return;
+    if (entry === undefined || isIdleSqliteFile(path, entry.size)) return;
     if (entry.isDirectory()) {
       for (const name of readdirSync(path)) walk(join(path, name));
       return;

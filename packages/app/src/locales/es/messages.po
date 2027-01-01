@@ -670,6 +670,9 @@ msgstr "{count, plural, one {ejecutando # comando} many {ejecutando # comandos} 
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {realizando # búsqueda} many {realizando # búsquedas} other {realizando # búsquedas}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {Los últimos cambios de # página no estaban en la carpeta, así que esa página se guardó en {path}.} many {Los últimos cambios de # páginas no estaban en la carpeta, así que esas páginas se guardaron en {path}.} other {Los últimos cambios de # páginas no estaban en la carpeta, así que esas páginas se guardaron en {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {No se añadió el enlace a # archivo} many {No se añadieron los enlaces a # archivos} other {No se añadieron los enlaces a # archivos}}"
 
@@ -6371,8 +6374,8 @@ msgstr "Eliminación de adjuntos"
 msgid "Deleting documents"
 msgstr "Eliminación de documentos"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "Se eliminarán permanentemente el historial local, los comentarios, el contenido de la papelera y los cambios que aún no se hayan guardado en los archivos de este cerebro. Se conservarán las copias de seguridad existentes. Los archivos que ya están en esta carpeta permanecerán en este equipo."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Se eliminarán permanentemente el historial local, los comentarios y el contenido de la papelera de este cerebro. Los cambios que aún no se hayan escrito en sus archivos se guardarán antes si se pueden leer. Se conservarán las copias de seguridad existentes. Los archivos que ya están en esta carpeta permanecerán en este equipo."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Al eliminar este cerebro, esta carpeta también se mueve a la {trash}."
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge no pudo cambiar este archivo para {name}."
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge no pudo revisar todas las carpetas para detectar cambios en la configuración de los agentes."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge no pudo comprobar todas las páginas, así que es posible que falten algunos cambios en la carpeta."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge no pudo comprobar la sincronización de carpeta de este cerebro, así que ahora no se puede eliminar. Reinicia OpenKnowledge e inténtalo de nuevo."

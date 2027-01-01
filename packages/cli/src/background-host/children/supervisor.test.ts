@@ -2898,6 +2898,7 @@ describe('brain child supervisor', () => {
       });
       closers.push(() => pool.close());
       return createLocalBrainDeletion({
+        saveWaitingPages: pool.checks.saveWaitingPages,
         stateRoot: join(home, '.openknowledge'),
         inUse: host.inUse,
         holdOff: host.holdOff,

@@ -1280,6 +1280,8 @@
               "site_callout_color_dropped",
               "attachments_left_in_folder",
               "folder_not_moved",
+              "waiting_pages_saved",
+              "waiting_pages_unchecked",
               "component_prop_invalid"
             ],
             "examples": [
@@ -1351,6 +1353,8 @@
               "site_callout_color_dropped",
               "attachments_left_in_folder",
               "folder_not_moved",
+              "waiting_pages_saved",
+              "waiting_pages_unchecked",
               "component_prop_invalid"
             ]
           },
@@ -2121,6 +2125,14 @@
               }
             ],
             "description": "The brain’s folder, or `null` when this computer knows of none."
+          },
+          "warnings": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "description": "Warnings in the order they occurred. Omitted if there are none."
           }
         },
         "required": ["brainId", "folder"],
@@ -10915,6 +10927,7 @@
                                 "BRAIN_NOT_STOPPED",
                                 "CLOUD_MOVE_INCOMPLETE",
                                 "CLOUD_MOVE_STATUS_UNKNOWN",
+                                "EDITS_NOT_SAVED",
                                 "FOLDER_NOT_CONFIRMED",
                                 "TRASH_REFUSED",
                                 "TRASH_UNAVAILABLE"
@@ -10923,6 +10936,7 @@
                                 "BRAIN_NOT_STOPPED": "An operation is keeping the brain open or its folder busy. Retry the same request after the delay in `Retry-After`.",
                                 "CLOUD_MOVE_INCOMPLETE": "The move to Cloud did not finish. Reconnect the original folder and reopen OpenKnowledge to recover the move. Retrying the same request does not help.",
                                 "CLOUD_MOVE_STATUS_UNKNOWN": "OpenKnowledge could not verify whether this brain moved to Cloud. Check the move before deleting the brain. Retrying the same request does not help.",
+                                "EDITS_NOT_SAVED": "Changes that the brain’s folder may be missing could not be saved first, for example because the disk is full. Nothing was deleted. Retrying the same request does not help.",
                                 "FOLDER_NOT_CONFIRMED": "OpenKnowledge could not verify the brain’s folder. Check the folder before deleting the brain. Retrying the same request does not help.",
                                 "TRASH_REFUSED": "The Trash move failed or could not be confirmed. The local store remains. If the move timed out, check the folder and the Trash. Retrying the same request does not help.",
                                 "TRASH_UNAVAILABLE": "This computer has no usable Trash. Delete without moving the folder, then remove it yourself. Retrying the same request does not help."
@@ -10951,6 +10965,7 @@
                                   "CLOUD_MOVE_INCOMPLETE",
                                   "CLOUD_MOVE_STATUS_UNKNOWN",
                                   "CONCURRENT_OPERATION",
+                                  "EDITS_NOT_SAVED",
                                   "FOLDER_NOT_CONFIRMED",
                                   "TRASH_REFUSED",
                                   "TRASH_UNAVAILABLE"

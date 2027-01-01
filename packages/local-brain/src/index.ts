@@ -224,4 +224,9 @@ export {
 } from './runtime.ts';
 export { folderStateRoot } from './state-root.ts';
 export { type LocalBrainsFolderMove, moveLocalBrainsFolder } from './store-folder.ts';
+export {
+  type SaveWaitingPagesOptions,
+  saveWaitingPages,
+  type WaitingPagesSave,
+} from './waiting-page-copies.ts';
 export { refreshBrainSummary } from './write-brain-summary.ts';

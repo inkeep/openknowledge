@@ -21,7 +21,6 @@ import {
   LOCAL_ME_SETTINGS_PATH,
   LOCAL_ME_SETTINGS_THEMES_PATH,
   type LocalBrainDeleteConflictCode,
-  type LocalBrainDeleted,
   LocalBrainDeleteQuerySchema,
   type LocalBrains,
   LocalBrainsQuerySchema,
@@ -31,6 +30,7 @@ import {
   type LocalEndpointState,
   type LocalListedBrain,
   type LocalListOrder,
+  localBrainDeleted,
   localListPage,
   readLocalListCursor,
   StartAtLoginChangeSchema,
@@ -646,6 +646,7 @@ const DELETE_CONFLICT_CODES = {
   busy: 'CONCURRENT_OPERATION',
   'cloud-move-incomplete': 'CLOUD_MOVE_INCOMPLETE',
   'cloud-move-status-unknown': 'CLOUD_MOVE_STATUS_UNKNOWN',
+  'edits-not-saved': 'EDITS_NOT_SAVED',
   'folder-not-confirmed': 'FOLDER_NOT_CONFIRMED',
   'not-stopped': 'BRAIN_NOT_STOPPED',
   'trash-refused': 'TRASH_REFUSED',
@@ -700,10 +701,7 @@ async function answerBrainDelete(
     answerEnvelope(response, deleteRefusalEnvelope(deletion.refusal));
     return;
   }
-  answerJson(response, {
-    brainId: route.request.brainId,
-    folder: deletion.folder,
-  } satisfies LocalBrainDeleted);
+  answerJson(response, localBrainDeleted(route.request.brainId, deletion));
 }
 
 async function answerAccountRead(

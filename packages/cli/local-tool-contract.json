@@ -2164,6 +2164,9 @@
                   "document-share-only": {
                     "const": 65
                   },
+                  "edits-not-saved": {
+                    "const": 65
+                  },
                   "folder-missing": {
                     "const": 65
                   },
@@ -15110,6 +15113,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -15182,6 +15187,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -20543,6 +20550,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -20615,6 +20624,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -27164,6 +27175,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -27236,6 +27249,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -28298,6 +28313,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -28370,6 +28387,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -28946,6 +28965,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -29018,6 +29039,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -29299,6 +29322,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -29371,6 +29396,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -29650,6 +29677,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -29722,6 +29751,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -30001,6 +30032,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -30073,6 +30106,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -30552,6 +30587,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ],
                         "type": "string",
@@ -30624,6 +30661,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ]
                       },
@@ -30943,6 +30982,8 @@
                     "site_callout_color_dropped",
                     "attachments_left_in_folder",
                     "folder_not_moved",
+                    "waiting_pages_saved",
+                    "waiting_pages_unchecked",
                     "component_prop_invalid"
                   ],
                   "type": "string",
@@ -31015,6 +31056,8 @@
                     "site_callout_color_dropped",
                     "attachments_left_in_folder",
                     "folder_not_moved",
+                    "waiting_pages_saved",
+                    "waiting_pages_unchecked",
                     "component_prop_invalid"
                   ]
                 },
@@ -46341,6 +46384,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -46413,6 +46458,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -47291,6 +47338,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -47363,6 +47412,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -47717,6 +47768,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -47789,6 +47842,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -48603,6 +48658,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -48675,6 +48732,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -49029,6 +49088,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -49101,6 +49162,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -54289,6 +54352,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -54361,6 +54426,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -55502,6 +55569,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -55574,6 +55643,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -55695,6 +55766,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -55767,6 +55840,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -55963,6 +56038,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -56035,6 +56112,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -56241,6 +56320,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -56313,6 +56394,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -57391,6 +57474,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -57463,6 +57548,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -57584,6 +57671,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -57656,6 +57745,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -57852,6 +57943,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ],
                         "type": "string",
@@ -57924,6 +58017,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ]
                       },
@@ -58130,6 +58225,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ],
                         "type": "string",
@@ -58202,6 +58299,8 @@
                           "site_callout_color_dropped",
                           "attachments_left_in_folder",
                           "folder_not_moved",
+                          "waiting_pages_saved",
+                          "waiting_pages_unchecked",
                           "component_prop_invalid"
                         ]
                       },
@@ -60017,6 +60116,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -60089,6 +60190,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -60578,6 +60681,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -60650,6 +60755,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -61134,6 +61241,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -61206,6 +61315,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -62674,6 +62785,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -62746,6 +62859,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -63235,6 +63350,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -63307,6 +63424,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -63791,6 +63910,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ],
                     "type": "string",
@@ -63863,6 +63984,8 @@
                       "site_callout_color_dropped",
                       "attachments_left_in_folder",
                       "folder_not_moved",
+                      "waiting_pages_saved",
+                      "waiting_pages_unchecked",
                       "component_prop_invalid"
                     ]
                   },
@@ -68948,6 +69071,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -69020,6 +69145,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -69401,6 +69528,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -69473,6 +69602,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -69869,6 +70000,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -69941,6 +70074,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -70330,6 +70465,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -70402,6 +70539,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -70829,6 +70968,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -70901,6 +71042,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -71803,6 +71946,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -71875,6 +72020,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -72021,6 +72168,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -72093,6 +72242,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -72242,6 +72393,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -72314,6 +72467,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -72463,6 +72618,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -72535,6 +72692,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -72653,6 +72812,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -72725,6 +72886,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -73392,6 +73555,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -73464,6 +73629,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -73776,6 +73943,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -73848,6 +74017,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -74116,6 +74287,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ],
                           "type": "string",
@@ -74188,6 +74361,8 @@
                             "site_callout_color_dropped",
                             "attachments_left_in_folder",
                             "folder_not_moved",
+                            "waiting_pages_saved",
+                            "waiting_pages_unchecked",
                             "component_prop_invalid"
                           ]
                         },
@@ -76069,6 +76244,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -76141,6 +76318,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -76822,6 +77001,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -76894,6 +77075,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -77180,6 +77363,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -77252,6 +77437,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -77724,6 +77911,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -77796,6 +77985,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -78358,6 +78549,8 @@
                     "site_callout_color_dropped",
                     "attachments_left_in_folder",
                     "folder_not_moved",
+                    "waiting_pages_saved",
+                    "waiting_pages_unchecked",
                     "component_prop_invalid"
                   ],
                   "type": "string",
@@ -78430,6 +78623,8 @@
                     "site_callout_color_dropped",
                     "attachments_left_in_folder",
                     "folder_not_moved",
+                    "waiting_pages_saved",
+                    "waiting_pages_unchecked",
                     "component_prop_invalid"
                   ]
                 },
@@ -79432,6 +79627,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -79504,6 +79701,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -80134,6 +80333,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ],
                       "type": "string",
@@ -80206,6 +80407,8 @@
                         "site_callout_color_dropped",
                         "attachments_left_in_folder",
                         "folder_not_moved",
+                        "waiting_pages_saved",
+                        "waiting_pages_unchecked",
                         "component_prop_invalid"
                       ]
                     },
@@ -93745,63 +93948,63 @@
     },
     "cli brains": {
       "input": "9198b4e94b6cbb4d",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains bind_folder": {
       "input": "d69971f0fc249cb7",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains create": {
       "input": "bee8aaa035318874",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains create_from_folder": {
       "input": "0b8a5ce93226b2fb",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains create_local": {
       "input": "c25879a97fd16c79",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains delete": {
       "input": "88a4ce5801dac277",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains get": {
       "input": "8dadf5561d85e085",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains get_my_access": {
       "input": "69ef10543c67f8b2",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains leave": {
       "input": "02d8f7f1d1ecc921",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains list": {
       "input": "1aa770824f77f94a",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains preview_transfer": {
       "input": "58aef1445315ad1b",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains sync_folder": {
       "input": "775a951bcc5fff64",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains transfer": {
       "input": "e9e85fb84d00dcd4",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains update": {
       "input": "15456b94f832835c",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli brains update_my_access": {
       "input": "9e3ecbebc046429b",
-      "output": "d5c9dcc16b475975"
+      "output": "6f985a50815b608e"
     },
     "cli bug_report": {
       "input": "951b7c808e4e8f6a",
@@ -93809,47 +94012,47 @@
     },
     "cli comments": {
       "input": "dc20fbd2f58c2b8b",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments create": {
       "input": "f5e4697321295e7e",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments create_message": {
       "input": "677002c70a39d321",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments delete": {
       "input": "e14748572e8c9efd",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments delete_message": {
       "input": "170ce622f6d9f946",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments get": {
       "input": "73cca260de21d535",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments list": {
       "input": "4b031d3d38c47965",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments list_mention_candidates": {
       "input": "2fb51127e4ab966d",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments update": {
       "input": "8f410a81f33439e7",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli comments update_message": {
       "input": "a70e0a7e5703fd1b",
-      "output": "58162e718ee22ac3"
+      "output": "7b8b1139d2f7c88e"
     },
     "cli exec": {
       "input": "7b535f11133b0aa9",
-      "output": "4e784828565ac287"
+      "output": "79a06bb7c27c670b"
     },
     "cli invitations": {
       "input": "4a0d3160750ac79b",
@@ -93953,39 +94156,39 @@
     },
     "cli properties": {
       "input": "bc967233a90e46a4",
-      "output": "ff2bbd0a543356dc"
+      "output": "b29df7c367a75cf1"
     },
     "cli publish": {
       "input": "ca990748fbbaa517",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish get": {
       "input": "9a6c88c1746e4ebd",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish get_page": {
       "input": "b9c5db4f5f6d6469",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish get_snapshot": {
       "input": "e219c39087a0dade",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish list_pages": {
       "input": "fcd26465e0f28548",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish lookup_document": {
       "input": "4a4ebaa6cbe8d51e",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish publish_page": {
       "input": "e3ba0cef2abfd5f0",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli publish unpublish_page": {
       "input": "9ffd9b8b05bba793",
-      "output": "8c6b350a47678b53"
+      "output": "2f0ec96b6e49d567"
     },
     "cli read_asset": {
       "input": "661307d9f9d5fbbf",
@@ -93997,91 +94200,91 @@
     },
     "cli settings": {
       "input": "e08354520a7009a8",
-      "output": "895e6c2e5306a6c3"
+      "output": "a19a5cff3c650329"
     },
     "cli settings get": {
       "input": "9a6c88c1746e4ebd",
-      "output": "895e6c2e5306a6c3"
+      "output": "a19a5cff3c650329"
     },
     "cli settings get_device": {
       "input": "c08804dd43523fd3",
-      "output": "895e6c2e5306a6c3"
+      "output": "a19a5cff3c650329"
     },
     "cli settings update": {
       "input": "cc6547088631f88e",
-      "output": "895e6c2e5306a6c3"
+      "output": "a19a5cff3c650329"
     },
     "cli settings update_device": {
       "input": "58268de27e0842c6",
-      "output": "895e6c2e5306a6c3"
+      "output": "a19a5cff3c650329"
     },
     "cli share": {
       "input": "54371b379f3ee42e",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share add": {
       "input": "8e13bb01f21c8128",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share get": {
       "input": "243a405f982e036f",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share list": {
       "input": "bc6428fd918e1065",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share lookup_document": {
       "input": "4a4ebaa6cbe8d51e",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share remove": {
       "input": "9a65c0d31ac223d8",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli share update": {
       "input": "b1992328a2572add",
-      "output": "d53260fc42dcad70"
+      "output": "1261f712bf2fb3d9"
     },
     "cli shared_with_me": {
       "input": "b048e5f4444d3574",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me find_replace_content": {
       "input": "25f177d6f0997b9a",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me get": {
       "input": "bc18aa2d6f023f4f",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me get_content": {
       "input": "16dd03d8e077f3df",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me list_headings": {
       "input": "ebbb784909b55700",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me list_my_shared": {
       "input": "635fbc1bef135703",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me lookup": {
       "input": "45679de304c8f2fa",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me lookup_content": {
       "input": "73556cd0caf65c17",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me undo": {
       "input": "95c2c115ab99e841",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli shared_with_me write_content": {
       "input": "9e8b082f03f6abab",
-      "output": "28fabaccdf764372"
+      "output": "2158d423da4e903d"
     },
     "cli skill_registry": {
       "input": "68f523dabb505787",
@@ -94105,91 +94308,91 @@
     },
     "cli skills": {
       "input": "426263d1534f2b2e",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills get_upstream": {
       "input": "f80f72aa57411db0",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills import": {
       "input": "e3b2d9bdc7265d00",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills list": {
       "input": "9d5f311af85ad7ca",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills reimport": {
       "input": "3c691cadd726d368",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills replace": {
       "input": "a53ff2b8840a65f1",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills revert": {
       "input": "48235f48fecec5c1",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli skills update": {
       "input": "607c8455936f593c",
-      "output": "1987f2157040045f"
+      "output": "dec6c5e468eabfcb"
     },
     "cli trash": {
       "input": "d6695ff1853510a4",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli trash delete": {
       "input": "76b3c30cb5b041c3",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli trash empty": {
       "input": "54f4118324f4e5e1",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli trash get": {
       "input": "ec287cdebcbfe3f7",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli trash list": {
       "input": "9d5f311af85ad7ca",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli trash restore": {
       "input": "f07adfbf3436f65d",
-      "output": "3a3cc7e87c8a393b"
+      "output": "8b57dc56390486be"
     },
     "cli versions": {
       "input": "8f599875404f36a4",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions get_asset": {
       "input": "4b5842be2374c955",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions get_document": {
       "input": "561c116646305784",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions list_asset": {
       "input": "f0f483b1f1508617",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions list_document": {
       "input": "74c7e1d458a7fa7c",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions lookup_document": {
       "input": "4a4ebaa6cbe8d51e",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions restore_asset": {
       "input": "3c5b9fb37993a5e3",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli versions restore_document": {
       "input": "27f64e542b4e8eb8",
-      "output": "ecda9855fec3cca0"
+      "output": "2f2ce6c3a3c7c04c"
     },
     "cli workspaces": {
       "input": "ae5e5cad82b45a1f",

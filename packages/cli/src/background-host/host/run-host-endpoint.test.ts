@@ -83,6 +83,10 @@ import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
+import {
+  TYPED,
+  typeWhileTheFolderWaits,
+} from '../../../../local-brain/src/waiting-pages.test-helper.ts';
 import { holdFirstOpenCheck } from '../../../../node-sqlite-host/src/first-open-window.test-helper.ts';
 import { preSquashLedger } from '../../../../sqlite-storage/src/db/pre-squash-ledger.ts';
 import { brainCliSubprocesses } from '../../brain/subprocess.test-helper.ts';
@@ -641,6 +645,18 @@ test('a brain deleted through the app tells every open event stream, and a read 
   expect(existsSync(wiki.folder)).toBe(true);
 }, 60_000);
 
+async function keepNoteWaiting(folder: string): Promise<void> {
+  await typeWhileTheFolderWaits(
+    { folder, stateRoot: hostHome.paths.stateRoot },
+    { waiting: ['note.md'] },
+  );
+}
+
+function savedForDeletedBrains(): string[] {
+  const copies = join(hostHome.paths.stateRoot, 'edit-backups', 'deleted-brains');
+  return existsSync(copies) ? readdirSync(copies).map((name) => join(copies, name)) : [];
+}
+
 async function brainCall(value: LocalEndpointValue, method: 'GET' | 'DELETE', path: string) {
   const session = await openPageSession(value);
   sessions.push(session);
@@ -689,6 +705,7 @@ test.each([
   'a delete asking for the Trash with a Trash $trash is refused and leaves the brain listed with its folder',
   async ({ folderTrash, refusal }) => {
     const wiki = await folderBrain('wiki');
+    await keepNoteWaiting(wiki.folder);
     const value = await readEndpoint(
       await connect(await startAppHost({ brainFolderTrash: folderTrash })),
     );
@@ -708,9 +725,87 @@ test.each([
 
     expect(await thisComputersBrains(value)).toEqual([listedFolder(wiki, { kind: 'available' })]);
     expect(readFileSync(join(wiki.folder, 'note.md'), 'utf8')).toBe('# wiki\n');
+    expect(savedForDeletedBrains()).toEqual([]);
   },
   60_000,
 );
+
+test('a delete first saves the pages whose changes the folder never got, and deletes nothing while they cannot be saved', async () => {
+  const wiki = await folderBrain('wiki');
+  await keepNoteWaiting(wiki.folder);
+  const trashed: string[] = [];
+  const value = await readEndpoint(
+    await connect(
+      await startAppHost({
+        brainFolderTrash: async (folder) => {
+          trashed.push(folder);
+          return { kind: 'moved' };
+        },
+      }),
+    ),
+  );
+  const path = `${LOCAL_BRAINS_PATH}/${wiki.brainId}`;
+  const blocked = join(hostHome.paths.stateRoot, 'edit-backups');
+  writeFileSync(blocked, 'A file where the backups belong.');
+
+  expect(await brainCall(value, 'DELETE', path)).toMatchObject({
+    status: 409,
+    json: { code: 'EDITS_NOT_SAVED', message: expect.stringContaining('could not be saved') },
+  });
+  expect(await brainCall(value, 'DELETE', `${path}?moveFolderToTrash=true`)).toMatchObject({
+    status: 409,
+  });
+  expect(trashed).toEqual([]);
+  expect(await thisComputersBrains(value)).toEqual([listedFolder(wiki, { kind: 'available' })]);
+
+  rmSync(blocked);
+  const deleted = await brainCall(value, 'DELETE', path);
+
+  const saved = savedForDeletedBrains();
+  expect(saved).toEqual([expect.stringMatching(/[\\/]wiki \d{4}-\d{2}-\d{2}$/)]);
+  expect(readFileSync(join(saved[0], 'note.md'), 'utf8')).toBe(`# wiki\n${TYPED}`);
+  expect(deleted).toEqual({
+    status: 200,
+    json: {
+      brainId: wiki.brainId,
+      folder: { path: wiki.folder, outcome: 'kept' },
+      warnings: [{ code: 'waiting_pages_saved', detail: expect.stringContaining(saved[0]) }],
+    },
+  });
+  expect(readFileSync(join(wiki.folder, 'note.md'), 'utf8')).toBe('# wiki\n');
+}, 60_000);
+
+test('deleting a brain whose folder is gone saves the pages the folder never got, a try that fails leaves no copies, and nothing is deleted while they cannot be saved', async () => {
+  const { brainId, folder } = await folderBrain('wiki', 'named', 'Field notes');
+  await keepNoteWaiting(folder);
+  const app = await connect(await startAppHost());
+  const remove = () =>
+    app.request(DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST, {
+      brainId,
+      expectedCause: 'folder-missing',
+      requestId: 'delete-field-notes',
+    });
+  const folderLock = FolderLock.acquire({ folder, stateDir: hostHome.paths.stateRoot });
+  try {
+    renameSync(folder, `${folder}-away`);
+    expect(await remove()).toEqual({ kind: 'refused', reason: 'not-deleted' });
+    expect(savedForDeletedBrains()).toEqual([]);
+  } finally {
+    folderLock.release();
+  }
+  const backups = join(hostHome.paths.stateRoot, 'edit-backups');
+  rmSync(backups, { recursive: true, force: true });
+  writeFileSync(backups, 'A file where the backups belong.');
+  expect(await remove()).toEqual({ kind: 'refused', reason: 'not-deleted' });
+  rmSync(backups);
+
+  const deleted = await remove();
+
+  const saved = savedForDeletedBrains();
+  expect(saved).toEqual([expect.stringMatching(/[\\/]Field notes \d{4}-\d{2}-\d{2}$/)]);
+  expect(deleted).toEqual({ kind: 'deleted', savedPages: { folder: saved[0], count: 1 } });
+  expect(readFileSync(join(saved[0], 'note.md'), 'utf8')).toBe(`# wiki\n${TYPED}`);
+}, 60_000);
 
 test('a local delete advises retry only while the Cloud move is running', async () => {
   const { brainId, folder } = await folderBrain('notes');
@@ -2563,6 +2658,34 @@ test('an agent deletes a brain on this computer through a host the CLI started, 
   );
 }, 60_000);
 
+test('a brain an agent has just deleted is gone from the agent’s next list', async () => {
+  const wiki = await folderBrain('wiki');
+  await folderBrain('notes');
+  const client = await connectBrainAgent(
+    await startAppHost({ kind: 'cli', menuDiscoveryReuseMs: 0 }),
+  );
+  const listed = async () => {
+    const { structuredContent } = await client.callTool({
+      name: 'brains',
+      arguments: { op: { kind: 'list' } },
+    });
+    return (structuredContent as { brains: { name: string }[] }).brains.map(({ name }) => name);
+  };
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  expect((await listed()).sort()).toEqual(['notes', 'wiki']);
+
+  const deleted = await client.callTool({
+    name: 'brains',
+    arguments: { brain: 'this-device/wiki', op: { kind: 'delete' } },
+  });
+
+  expect(deleted.structuredContent).toMatchObject({ brainId: wiki.brainId });
+  expect(await listed()).toEqual(['notes']);
+}, 60_000);
+
 test('the app gateway lists and serves device settings before brain resolution', async () => {
   const started = await startAppHost();
   const endpoint = await readEndpoint(await connect(started));
@@ -3410,7 +3533,7 @@ test.each(['header', 'index', 'newer'] as const)(
         expectedCause: cause,
         requestId: 'review',
       }),
-    ).toEqual({ kind: 'deleted' });
+    ).toEqual({ kind: 'deleted', ...(problem === 'header' ? { uncheckedPages: true } : {}) });
     expect(asks).toEqual([]);
     expect(existsSync(file)).toBe(false);
     expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe('# wiki\n');

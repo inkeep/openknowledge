@@ -191,6 +191,7 @@ type StartupContext =
 
 export interface LocalBrains {
   list(purpose?: 'delete'): Promise<FederatedBrain[]>;
+  listChanged(): void;
   notices(): string[];
   mayHide(name?: string): boolean;
   mayHideNearer(cwd: string, synced: string): Promise<boolean>;
@@ -472,6 +473,9 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     });
     discovering = listing;
     return listing;
+  };
+  const listChanged = () => {
+    discoveredAt = Number.NEGATIVE_INFINITY;
   };
   const byId = (id: string) => available().find((entry) => entry.projectId === id);
 
@@ -1006,7 +1010,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           return failure(call.tool, brain, retryError);
         }
       } finally {
-        if (call.tool === 'brains' && !call.readOnly) discoveredAt = Number.NEGATIVE_INFINITY;
+        if (call.tool === 'brains' && !call.readOnly) listChanged();
         activeLease.pending--;
         if (
           !activeLease.retained &&
@@ -1017,6 +1021,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           release(id, brain.projectId);
       }
     },
+    listChanged,
     release,
     releaseBrain,
     async close() {

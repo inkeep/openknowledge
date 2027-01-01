@@ -1,4 +1,4 @@
-import type { BrainDeleteFolderOutcome } from '@inkeep/openknowledge-core/local-brain-deletion';
+import type { BrainDeleted } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
   DeleteOpenBrainAnswer,
@@ -30,6 +30,7 @@ import { requestArrivalFocus } from '../brain-switch';
 import { localBrainPath, THIS_COMPUTER_HOME_PATH } from '../this-computer-paths';
 import { localBrainRemoved, requestUnavailableDelete } from './UnavailableBrainDeleteHost';
 import { LocalBrainDeletionHold, type ReleaseReopen } from './use-local-brain-open';
+import { waitingPagesNotice } from './waiting-pages-notice';
 import { localBrainsBridge, windowBridge } from './window-bridge';
 
 interface Target {
@@ -116,11 +117,12 @@ function LocalBrainDeletion({
     );
   }
 
-  function finish(outcome: BrainDeleteFolderOutcome | null) {
+  function finish(deleted: BrainDeleted | null) {
     if (finished.current) return;
     finished.current = true;
     if (!received.current) localBrainRemoved(queryClient, brainId);
     close();
+    const outcome = deleted?.folder?.outcome;
     const message =
       outcome === 'moved_to_trash'
         ? msg({ message: '{name} deleted. Your folder was moved to the {trash}.' })
@@ -134,7 +136,8 @@ function LocalBrainDeletion({
             : msg({ message: '{name} deleted' });
     toast.show({
       title: renderLocalizedMessage(message, { name: renderEntityName(name), trash }),
-      tone: outcome === 'unconfirmed' ? 'warning' : 'success',
+      tone: outcome === 'unconfirmed' || deleted?.uncheckedPages ? 'warning' : 'success',
+      ...(deleted && waitingPagesNotice(deleted)),
     });
     if (urlNamesAnotherBrain(localBrainPath(brainId))) return;
     requestArrivalFocus(THIS_COMPUTER_HOME_PATH);
@@ -254,7 +257,7 @@ function LocalBrainDeletion({
           setChoice('moved');
         return;
       }
-      finish(answer.folder?.outcome ?? null);
+      finish(answer);
     },
   });
 

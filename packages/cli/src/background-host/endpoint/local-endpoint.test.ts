@@ -802,8 +802,11 @@ describe('the event stream', () => {
   });
 
   test('a notice sent while no stream is open waits, adds up, and goes to the first stream that opens and no other', async () => {
-    endpoint.sendNotice({ type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved, count: 2 });
-    endpoint.sendNotice({ type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved, count: 3 });
+    const type = LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved;
+    const folder = '/fixture/deleted-brains';
+    endpoint.sendNotice({ type, count: 2, savedPages: { folder, count: 4 } });
+    endpoint.sendNotice({ type, count: 1, uncheckedPages: true });
+    endpoint.sendNotice({ type, count: 2, savedPages: { folder, count: 1 } });
 
     const first = await eventStream();
     const second = await eventStream();
@@ -813,7 +816,15 @@ describe('the event stream', () => {
     await vi.waitFor(
       () =>
         expect(first.received).toEqual([
-          { text: true, message: { type: 'temporary-brains-removed', count: 5 } },
+          {
+            text: true,
+            message: {
+              type: 'temporary-brains-removed',
+              count: 5,
+              savedPages: { folder, count: 5 },
+              uncheckedPages: true,
+            },
+          },
           ...sent('account'),
         ]),
       NOTICE_SEEN,

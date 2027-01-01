@@ -10,6 +10,7 @@ import type {
   LocalBrainRecord,
   RecordedLocalBrain,
   UnavailableLocalBrain,
+  WaitingPagesSave,
 } from '@inkeep/openknowledge-local-brain';
 import type { StartingPlace } from '../mcp/brain/starting-place.ts';
 import type {
@@ -154,6 +155,7 @@ export interface BrainChecks {
     made: FolderMade,
     signal: AbortSignal,
   ): Promise<BrainCheckOutcome<{ readonly undone: boolean }>>;
+  saveWaitingPages(brainId: string, wait: AnswerWait): Promise<BrainCheckOutcome<WaitingPagesSave>>;
   realPath(path: string, wait?: AnswerWait): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
   gitOperationInProgress(folder: string, signal: AbortSignal): Promise<boolean | undefined>;
@@ -804,6 +806,8 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     prepareFolder: ({ folder, source }, signal) =>
       ask({ kind: 'prepare-folder', folder, source, discovery }, { signal }),
     undoFolder: (folder, made, signal) => ask({ kind: 'undo-folder', folder, made }, { signal }),
+    saveWaitingPages: (brainId, wait) =>
+      ask({ kind: 'save-waiting-pages', discovery, brainId }, waiting(wait)),
     realPath: (path, wait) =>
       ask(
         { kind: 'real-path', path },

@@ -10,6 +10,7 @@ import type {
   LocalBrainLookup,
   LocalBrainNameCandidate,
   LocalBrainRecord,
+  WaitingPagesSave,
 } from '@inkeep/openknowledge-local-brain';
 import { z } from 'zod';
 import type { StartingPlace } from '../mcp/brain/starting-place.ts';
@@ -83,6 +84,11 @@ export const BrainQuestionSchema = z.discriminatedUnion('kind', [
     discovery: DiscoverySchema,
   }),
   z.object({ kind: z.literal('undo-folder'), folder: z.string(), made: MadeSchema }),
+  z.object({
+    kind: z.literal('save-waiting-pages'),
+    discovery: DiscoverySchema,
+    brainId: z.string(),
+  }),
 ]);
 
 export type BrainQuestion = z.infer<typeof BrainQuestionSchema>;
@@ -151,6 +157,7 @@ export interface BrainAnswers {
   readonly 'starting-place': StartingPlace;
   readonly 'prepare-folder': FolderPreparation;
   readonly 'undo-folder': { readonly undone: boolean };
+  readonly 'save-waiting-pages': WaitingPagesSave;
 }
 
 export type BrainAnswer<Kind extends BrainQuestionKind> = BrainAnswers[Kind];
@@ -265,6 +272,14 @@ export const BRAIN_ANSWER_SCHEMAS: {
     z.object({ kind: z.literal('ready'), projectRoot: z.string(), made: MadeSchema }),
   ]),
   'undo-folder': z.object({ undone: z.boolean() }),
+  'save-waiting-pages': z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('checked'),
+      saved: z.object({ folder: z.string(), pages: z.number() }).nullable(),
+      unread: z.string().nullable(),
+    }),
+    z.object({ kind: z.literal('not-saved'), detail: z.string() }),
+  ]),
 };
 
 export const AskedSchema = z.object({ id: z.number().int(), question: BrainQuestionSchema });

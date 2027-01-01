@@ -1,4 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -20,6 +27,11 @@ import {
 import { discoverLocalBrains } from '@inkeep/openknowledge-local-brain';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
+import {
+  damageStoredPage,
+  TYPED,
+  typeWhileTheFolderWaits,
+} from '../../../../local-brain/src/waiting-pages.test-helper.ts';
 import {
   openPageSession,
   openPageSocket,
@@ -124,11 +136,17 @@ async function listed(value: LocalEndpointValue): Promise<readonly LocalListedBr
 const notices = (received: readonly unknown[]) =>
   received.filter((message) => LocalEndpointNoticeSchema.safeParse(message).success);
 
-test('a brain whose temporary folder is gone is removed and reported once, while a brain elsewhere whose folder is gone stays listed as missing', async () => {
+test('a brain whose temporary folder is gone is removed and reported once, with the pages that folder never got saved as far as they can be read, while a brain elsewhere whose folder is gone stays listed as missing', async () => {
   const scratch = await createLocalFolderBrain('scratch', {
     stateRoot: stateRoot(),
     folder: join(temporaryParent(), 'scratch'),
+    files: { 'damaged.md': '# damaged\n', 'note.md': '# scratch\n' },
   });
+  await typeWhileTheFolderWaits(
+    { folder: scratch.contentRoot, stateRoot: stateRoot() },
+    { waiting: ['damaged.md', 'note.md'] },
+  );
+  await damageStoredPage({ brainId: scratch.projectId, stateRoot: stateRoot() }, 'damaged.md');
   const kept = await createLocalFolderBrain('kept', { stateRoot: stateRoot() });
   rmSync(scratch.contentRoot, { recursive: true });
   rmSync(kept.contentRoot, { recursive: true });
@@ -136,9 +154,14 @@ test('a brain whose temporary folder is gone is removed and reported once, while
   const value = await startAppHost();
   const first = await eventStream(value);
 
-  await expect
-    .poll(() => notices(first), SEEN_WITHIN)
-    .toEqual([{ type: 'temporary-brains-removed', count: 1 }]);
+  const copies = join(stateRoot(), 'edit-backups', 'deleted-brains');
+  const removed = {
+    type: 'temporary-brains-removed',
+    count: 1,
+    savedPages: { folder: copies, count: 1 },
+    uncheckedPages: true,
+  };
+  await expect.poll(() => notices(first), SEEN_WITHIN).toEqual([removed]);
   expect(await listed(value)).toEqual([
     expect.objectContaining({
       id: kept.projectId,
@@ -148,11 +171,13 @@ test('a brain whose temporary folder is gone is removed and reported once, while
   expect(
     discoverLocalBrains({ stateRoot: stateRoot() }).map((entry) => entry.projectId),
   ).not.toContain(scratch.projectId);
+  const [saved] = readdirSync(copies);
+  expect(readFileSync(join(copies, saved, 'note.md'), 'utf8')).toBe(`# scratch\n${TYPED}`);
 
   const second = await eventStream(value);
   await listed(value);
   expect(notices(second)).toEqual([]);
-  expect(notices(first)).toEqual([{ type: 'temporary-brains-removed', count: 1 }]);
+  expect(notices(first)).toEqual([removed]);
 }, 60_000);
 
 test('a connected app receives a deletion when a temporary folder disappears after startup', async () => {

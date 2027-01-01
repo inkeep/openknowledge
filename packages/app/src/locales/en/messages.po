@@ -670,6 +670,9 @@ msgstr "{count, plural, one {running # command} other {running # commands}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {running # search} other {running # searches}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 
@@ -6371,8 +6374,8 @@ msgstr "Deleting attachments"
 msgid "Deleting documents"
 msgstr "Deleting documents"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Deleting this brain also moves this folder to the {trash}."
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge couldn't change this file for {name}."
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge couldn’t check all folders for agent config changes."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."

@@ -133,6 +133,7 @@ test.each([
   ['busy', 'concurrent-operation', true],
   ['cloud-move-incomplete', 'cloud-move-incomplete', false],
   ['cloud-move-status-unknown', 'cloud-move-status-unknown', false],
+  ['edits-not-saved', 'edits-not-saved', false],
   ['not-stopped', 'brain-not-stopped', true],
   ['trash-unavailable', 'trash-unavailable', false],
   ['not-on-this-computer', 'not-on-this-computer', false],
@@ -466,6 +467,29 @@ test('the hosted MCP does not send a delete after cancellation during name looku
   );
   expect(result.structuredContent).toMatchObject({ error: { code: 'api-canceled' } });
   expect(calls).toEqual([]);
+});
+
+test('a local delete names the folder its waiting pages were saved to, and says when some could not be read', async () => {
+  const saved = `${NOTES_FOLDER}-saved`;
+  const { projects } = gateway({
+    deletion: () => ({
+      kind: 'deleted',
+      folder: { path: NOTES_FOLDER, outcome: 'kept' },
+      savedPages: { folder: saved, count: 2 },
+      uncheckedPages: true,
+    }),
+  });
+  const remove = await connect(projects);
+  expect(await remove('this-device/notes')).toMatchObject({
+    isError: false,
+    answer: {
+      folder: { path: NOTES_FOLDER, outcome: 'kept' },
+      warnings: [
+        { code: 'waiting_pages_saved', detail: expect.stringContaining(saved) },
+        { code: 'waiting_pages_unchecked' },
+      ],
+    },
+  });
 });
 
 test.each([true, false])('a local failure reports whether the folder moved (%s)', async (moved) => {

@@ -997,7 +997,11 @@ export async function runBackgroundHost(
     gitOperationInProgress,
     holdChecksDuring: (work) => brainChecks.holdChecksDuring(work),
     forgetSettings: (brainId) => forgetLocalBrainSettings(deviceSettingsStore, brainId),
-    listChanged: () => localListMayHaveChanged(),
+    saveWaitingPages: brainChecks.saveWaitingPages,
+    listChanged: () => {
+      local.listChanged();
+      localListMayHaveChanged();
+    },
     logger: {
       info: (fields, message) => logger.info(fields, message),
       warn: (fields, message) => logger.warn(fields, message),
@@ -1975,10 +1979,11 @@ export async function runBackgroundHost(
       isTemporary: (folder) => isInTemporaryFolder(folder, temporaryFolders),
       deleteIfFolderMissing: (brainId, admit) =>
         localBrainDeletion.deleteIfFolderMissing(brainId, admit),
-      removed: (count) =>
+      removed: (count, pages) =>
         localEndpoint.sendNotice({
           type: LOCAL_ENDPOINT_NOTICE_TYPES.temporaryBrainsRemoved,
           count,
+          ...pages,
         }),
       logger: {
         info: (fields, message) => logger.info(fields, message),

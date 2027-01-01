@@ -670,6 +670,9 @@ msgstr "{count, plural, one {uruchamia # polecenie} few {uruchamia # polecenia} 
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {wykonuje # wyszukiwanie} few {wykonuje # wyszukiwania} many {wykonuje # wyszukiwań} other {wykonuje # wyszukiwania}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, one {Najnowszych zmian na # stronie nie było w folderze, więc zapisano tę stronę w {path}.} few {Najnowszych zmian na # stronach nie było w folderze, więc zapisano te strony w {path}.} many {Najnowszych zmian na # stronach nie było w folderze, więc zapisano te strony w {path}.} other {Najnowszych zmian na # stronach nie było w folderze, więc zapisano te strony w {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, one {Nie dodano linku do # pliku} few {Nie dodano linków do # plików} many {Nie dodano linków do # plików} other {Nie dodano linków do # pliku}}"
 
@@ -6371,8 +6374,8 @@ msgstr "Usuwanie załączników"
 msgid "Deleting documents"
 msgstr "Usuwanie dokumentów"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "Usunięcie spowoduje trwałe skasowanie lokalnej historii, komentarzy, zawartości kosza oraz wszystkich zmian, których jeszcze nie zapisano w plikach tego mózgu. Istniejące kopie zapasowe zostaną zachowane. Pliki, które są już w tym folderze, pozostaną na tym komputerze."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Usunięcie spowoduje trwałe skasowanie lokalnej historii, komentarzy i zawartości kosza tego mózgu. Zmiany, których jeszcze nie zapisano w jego plikach, zostaną najpierw zachowane, jeśli da się je odczytać. Istniejące kopie zapasowe pozostaną. Pliki, które są już w tym folderze, pozostaną na tym komputerze."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Usunięcie tego mózgu przeniesie też ten folder do miejsca „{trash}”."
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge nie mogło zmienić tego pliku dla {name}."
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge nie mógł sprawdzić wszystkich folderów pod kątem zmian w konfiguracji agentów."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge nie mogło sprawdzić wszystkich stron, więc w folderze może brakować niektórych zmian."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge nie może sprawdzić synchronizacji folderu tego mózgu, więc nie można go teraz usunąć. Uruchom ponownie OpenKnowledge i spróbuj ponownie."

@@ -670,6 +670,9 @@ msgstr "{count, plural, zero {يشغّل # أمر} one {يشغّل أمرًا و
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, zero {يجري # عملية بحث} one {يجري عملية بحث واحدة} two {يجري عمليتي بحث} few {يجري # عمليات بحث} many {يجري # عملية بحث} other {يجري # عملية بحث}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, zero {لم تكن أحدث التغييرات في # صفحة موجودة في المجلد، لذلك حُفظت تلك الصفحات في {path}.} one {لم تكن أحدث التغييرات في صفحة واحدة موجودة في المجلد، لذلك حُفظت تلك الصفحة في {path}.} two {لم تكن أحدث التغييرات في صفحتين موجودة في المجلد، لذلك حُفظت هاتان الصفحتان في {path}.} few {لم تكن أحدث التغييرات في # صفحات موجودة في المجلد، لذلك حُفظت تلك الصفحات في {path}.} many {لم تكن أحدث التغييرات في # صفحة موجودة في المجلد، لذلك حُفظت تلك الصفحات في {path}.} other {لم تكن أحدث التغييرات في # صفحة موجودة في المجلد، لذلك حُفظت تلك الصفحات في {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, zero {لم تتم إضافة روابط إلى # ملف} one {لم تتم إضافة الرابط إلى ملف واحد} two {لم تتم إضافة الرابطين إلى ملفين} few {لم تتم إضافة الروابط إلى # ملفات} many {لم تتم إضافة الروابط إلى # ملفًا} other {لم تتم إضافة الروابط إلى # ملف}}"
 
@@ -6371,8 +6374,8 @@ msgstr "حذف المرفقات"
 msgid "Deleting documents"
 msgstr "حذف المستندات"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "سيؤدي الحذف إلى إزالة السجلّ المحلي لهذا الدماغ وتعليقاته ومحتويات سلة مهملاته وأي تغييرات لم تُكتب بعد في ملفاته نهائيًا. ستبقى النسخ الاحتياطية الحالية. وستبقى الملفات الموجودة بالفعل في هذا المجلد على هذا الكمبيوتر."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "سيؤدي الحذف إلى إزالة السجلّ المحلي لهذا الدماغ وتعليقاته ومحتويات سلة مهملاته نهائيًا. وستُحفظ أولًا التغييرات التي لم تُكتب بعد في ملفاته إذا أمكنت قراءتها. ستبقى النسخ الاحتياطية الحالية. وستبقى الملفات الموجودة بالفعل في هذا المجلد على هذا الكمبيوتر."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "يؤدي حذف هذا الدماغ أيضًا إلى نقل هذا المجلد إلى {trash}."
@@ -11947,6 +11950,9 @@ msgstr "تعذّر على OpenKnowledge تغيير هذا الملف لـ {name}
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "تعذّر على OpenKnowledge فحص جميع المجلدات بحثًا عن تغييرات في إعدادات الوكيل."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "تعذّر على OpenKnowledge التحقق من كل الصفحات، لذلك قد لا يحتوي المجلد على بعض التغييرات."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "تعذّر على OpenKnowledge التحقق من مزامنة المجلد لهذا الدماغ، لذا لا يمكن حذفه الآن. أعد تشغيل OpenKnowledge ثم أعد المحاولة."

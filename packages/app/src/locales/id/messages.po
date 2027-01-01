@@ -670,6 +670,9 @@ msgstr "{count, plural, other {sedang menjalankan # perintah}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, other {sedang menjalankan # pencarian}}"
 
+msgid "{count, plural, one {The latest changes to # page weren't in the folder, so that page was saved to {path}.} other {The latest changes to # pages weren't in the folder, so those pages were saved to {path}.}}"
+msgstr "{count, plural, other {Perubahan terbaru pada # halaman belum ada di folder, jadi halaman tersebut disimpan di {path}.}}"
+
 msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
 msgstr "{count, plural, other {Tautan ke # file tidak ditambahkan}}"
 
@@ -6371,8 +6374,8 @@ msgstr "Menghapus lampiran"
 msgid "Deleting documents"
 msgstr "Menghapus dokumen"
 
-msgid "Deleting permanently removes its local history, comments, trash, and any changes not yet written to its files. Existing backups are kept. Any files already in this folder stay on this computer."
-msgstr "Penghapusan ini akan menghapus secara permanen riwayat lokal, komentar, isi tempat sampah, dan semua perubahan yang belum disimpan ke file otak ini. Cadangan yang ada tetap disimpan. File yang sudah ada di folder ini tetap tersimpan di komputer ini."
+msgid "Deleting permanently removes its local history, comments and trash. Changes not yet written to its files are saved first if they can be read. Existing backups are kept. Any files already in this folder stay on this computer."
+msgstr "Penghapusan ini akan menghapus secara permanen riwayat lokal, komentar, dan isi tempat sampah otak ini. Perubahan yang belum ditulis ke filenya disimpan terlebih dahulu jika dapat dibaca. Cadangan yang ada tetap disimpan. File yang sudah ada di folder ini tetap tersimpan di komputer ini."
 
 msgid "Deleting this brain also moves this folder to the {trash}."
 msgstr "Menghapus otak ini juga memindahkan folder ini ke {trash}."
@@ -11947,6 +11950,9 @@ msgstr "OpenKnowledge tidak dapat mengubah file ini untuk {name}."
 
 msgid "OpenKnowledge couldn’t check all folders for agent config changes."
 msgstr "OpenKnowledge tidak dapat memeriksa semua folder untuk mendeteksi perubahan konfigurasi agen."
+
+msgid "OpenKnowledge couldn't check all pages, so the folder may be missing some changes."
+msgstr "OpenKnowledge tidak dapat memeriksa semua halaman, jadi mungkin ada perubahan yang belum ada di folder."
 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."

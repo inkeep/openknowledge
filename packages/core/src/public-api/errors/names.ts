@@ -162,6 +162,8 @@ export const ERROR_NAMES = {
   'document-type-unsupported': 'The brain stores this file type as an asset.',
   'download-failed': 'The file could not be downloaded.',
   'durable-storage-error': "The local brain's database failed to read or write.",
+  'edits-not-saved':
+    'Changes that the brain’s folder may be missing could not be saved first, so nothing was deleted.',
   'excluded-from-brain':
     "The brain's ignore rules leave the file out, so it can only be previewed.",
   'exec-budget-exceeded': 'The command ran past its time or work budget.',

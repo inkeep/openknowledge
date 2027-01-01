@@ -1,3 +1,4 @@
+import { localBrainDeleted } from '@inkeep/openknowledge-core/local-api';
 import type {
   BrainDeleteRefusal,
   BrainDeletion,
@@ -33,6 +34,7 @@ const LOCAL_REFUSAL_CODES = {
   busy: ['concurrent-operation', true],
   'cloud-move-incomplete': ['cloud-move-incomplete', false],
   'cloud-move-status-unknown': ['cloud-move-status-unknown', false],
+  'edits-not-saved': ['edits-not-saved', false],
   'folder-not-confirmed': ['folder-not-confirmed', false],
   'not-stopped': ['brain-not-stopped', true],
   'trash-refused': ['trash-refused', false],
@@ -45,7 +47,7 @@ function answer(value: BrainsDeleteAnswer): CallToolResult {
 }
 
 function localAnswer(brainId: string, deletion: BrainDeletion): CallToolResult {
-  if (deletion.kind === 'deleted') return answer({ brainId, folder: deletion.folder });
+  if (deletion.kind === 'deleted') return answer(localBrainDeleted(brainId, deletion));
   if (
     deletion.refusal.reason === 'folder-not-confirmed' &&
     deletion.refusal.finding === 'no-folder'

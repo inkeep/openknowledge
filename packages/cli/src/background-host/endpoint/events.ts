@@ -8,6 +8,7 @@ import {
   type LocalEndpointEventType,
   type LocalEndpointNotice,
 } from '@inkeep/openknowledge-core/local-api';
+import { addWaitingPages } from '@inkeep/openknowledge-core/local-brain-deletion';
 import { WebSocket, WebSocketServer } from 'ws';
 
 export interface LocalEndpointEvents {
@@ -31,7 +32,10 @@ export function createLocalEndpointEvents(options: {
   });
   let held: LocalEndpointNotice | undefined;
   const hold = (notice: LocalEndpointNotice) => {
-    held = held === undefined ? notice : { ...notice, count: held.count + notice.count };
+    held =
+      held === undefined
+        ? notice
+        : { ...notice, ...addWaitingPages(held, notice), count: held.count + notice.count };
   };
   const failed = new WeakSet<WebSocket>();
   const deliverHeld = () => {

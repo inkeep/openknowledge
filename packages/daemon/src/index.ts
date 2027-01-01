@@ -66,6 +66,7 @@ export {
   SafetyRefusedError,
   type SafetyStatus,
 } from './binding-safety/safety-model.ts';
+export { safeFolderName } from './bindings/folder-destination.ts';
 export {
   type CliResult,
   type DaemonCliArgs,
