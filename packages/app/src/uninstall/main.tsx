@@ -1,3 +1,4 @@
+import '@/lib/zod-jitless';
 import { I18nProvider } from '@lingui/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

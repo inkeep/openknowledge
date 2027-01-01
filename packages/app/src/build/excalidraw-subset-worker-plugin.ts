@@ -27,7 +27,7 @@ export function findExcalidrawSubsetWorkerProblem(
     const item = bundle[fileName];
     if (item?.type !== 'chunk') continue;
     if (item.moduleIds.some((id) => EXCALIDRAW_ENTRY_MODULE.test(id))) {
-      return `the Excalidraw subset worker ${worker.fileName} reaches ${item.fileName} through static imports, and that chunk holds Excalidraw's entry module, so the worker loads the main bundle and fails on document. Update the excalidraw-worker-runtime chunk group in vite.config.ts to the chunks Excalidraw's subset-worker.chunk.js imports.`;
+      return `the Excalidraw subset worker ${worker.fileName} reaches ${item.fileName} through static imports, and that chunk holds Excalidraw's entry module, so the worker loads the main bundle and fails on document. Keep its subset-worker.chunk.js an input of its own in vite.config.ts.`;
     }
     pending.push(...item.imports);
   }

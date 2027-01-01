@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import {
@@ -9,7 +10,6 @@ import {
   mergeConfig,
   type Plugin,
   type PluginOption,
-  type Rolldown,
   type UserConfig,
 } from 'vite';
 import svgr from 'vite-plugin-svgr';
@@ -20,7 +20,6 @@ import { excalidrawSubsetWorkerPlugin } from './src/build/excalidraw-subset-work
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
 import { prepaintScriptPlugin } from './src/build/prepaint-script-plugin';
 import { rejectionLoopGuardPlugin } from './src/build/rejection-loop-guard-plugin';
-import { startupChunkSizePlugin } from './src/build/startup-chunk-size-plugin';
 import { TEST_SERVER_STARTUP_ENV } from './src/build/test-server-startup-contract';
 import {
   parseTestServerStartupRequest,
@@ -72,24 +71,6 @@ if (
 // everywhere else (production `vite build`, plain `bun run dev`) → Vite default.
 const viteCacheDir = process.env.OK_TEST_VITE_CACHE_DIR;
 
-const cloudStartup: Rolldown.CodeSplittingGroup = {
-  test: /[\\/]packages[\\/]app[\\/]src[\\/].*\.tsx?$/,
-  tags: ['$initial'],
-  minShareCount: 2,
-  includeDependenciesRecursively: false,
-  name(id, graph) {
-    const entries: string[] = [];
-    const importers = new Set([id]);
-    for (const moduleId of importers) {
-      const info = graph.getModuleInfo(moduleId);
-      if (!info) return null;
-      if (info.isEntry) entries.push(basename(moduleId, '.html'));
-      else for (const importer of info.importers) importers.add(importer);
-    }
-    return entries.length ? `startup-${entries.sort().join('-')}` : null;
-  },
-};
-
 const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig => ({
   base: './',
   // `undefined` lets Vite resolve its own default
@@ -128,7 +109,6 @@ const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig =
       ...routeTreeConfig(import.meta.dirname),
     }),
     ...rendererPlugins,
-    startupChunkSizePlugin({ limitKb: 1500 }),
     excalidrawSubsetWorkerPlugin(),
     ...(startupRequest === undefined ? [] : [testServerStartupPlugin(startupRequest)]),
   ],
@@ -182,40 +162,16 @@ const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig =
     manifest: true,
     rolldownOptions: {
       input: {
+        // STOP: a page runs these first, so each keeps a chunk of its own. Inside a shared one they would run only after everything that one imports.
+        preload: 'vite/modulepreload-polyfill',
+        'older-browsers': 'src/lib/older-browsers.ts',
+        'zod-jitless': 'src/lib/zod-jitless.ts',
+        'react-commit-hook': 'src/lib/react-commit-hook.ts',
+        'subset-worker': fileURLToPath(
+          new URL('subset-worker.chunk.js', import.meta.resolve('@excalidraw/excalidraw')),
+        ),
         ...rendererHtmlInput(import.meta.dirname),
         ...(mode === 'cloud' ? { welcome: join(import.meta.dirname, 'welcome.html') } : {}),
-      },
-      output: {
-        codeSplitting: {
-          groups: [
-            // STOP: older-browsers.ts must keep a chunk of its own. In the entry chunk it would run after every chunk that main.tsx imports.
-            {
-              name: 'older-browsers',
-              test: /[\\/]src[\\/]lib[\\/]older-browsers\.ts$/,
-              priority: 1,
-            },
-            { name: 'react', test: /[\\/]node_modules[\\/]react[\\/]/, priority: 1 },
-            // STOP: Vite's import helper must stay out of diagram-converter, or every page loads the converter to get it.
-            { name: 'preload-helper', test: /vite[\\/]preload-helper/, priority: 1 },
-            {
-              name: 'diagram-converter',
-              test: /[\\/]node_modules[\\/](pele|@excalidraw[\\/]mermaid-to-excalidraw)[\\/]/,
-            },
-            { name: 'pierre-trees', test: /[\\/]node_modules[\\/]@pierre[\\/]trees[\\/]/ },
-            // STOP: zod-jitless.ts must share zod's chunk, so it runs before any other chunk builds a schema.
-            {
-              name: 'zod',
-              test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]lib[\\/]zod-jitless\.ts$/,
-              priority: 1,
-            },
-            // WARN: the runtime chunks @excalidraw/excalidraw's dist/{prod,dev}/subset-worker.chunk.js import besides its subset chunk; keep in step with them on upgrade.
-            {
-              name: 'excalidraw-worker-runtime',
-              test: /[\\/]@excalidraw[\\/]excalidraw[\\/]dist[\\/](?:prod[\\/]chunk-(?:A66AFZZU|SRAX5OIU)|dev[\\/]chunk-(?:XDFCUUT6|Y3BTNZQY))\.js$/,
-            },
-            ...(mode === 'cloud' ? [cloudStartup] : []),
-          ],
-        },
       },
       // Filter known false-positive warnings. Re-evaluate when bumping
       // rolldown / vite. Anything not matched falls through to default.

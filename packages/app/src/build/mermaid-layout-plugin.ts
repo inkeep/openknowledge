@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, normalizePath, type Plugin } from 'vite';
+import { build, normalizePath, type Plugin, type Rolldown } from 'vite';
 import { MERMAID_CONVERTER_PACKAGE } from '../../vite.mermaid-converter.ts';
 
 const converterAdapter = fileURLToPath(new URL('../lib/excalidraw-mermaid.ts', import.meta.url));
@@ -18,6 +18,7 @@ function isHostConverterImport(id: string, importer: string | undefined) {
 
 interface AssetFile {
   code: string;
+  map: Rolldown.OutputChunk['map'];
   fileName: string;
 }
 
@@ -31,6 +32,7 @@ async function bundleOnDemand(root: string, input: string): Promise<AssetFile> {
     build: {
       write: false,
       modulePreload: false,
+      sourcemap: 'hidden',
       rolldownOptions: {
         input,
         preserveEntrySignatures: 'strict',
@@ -41,10 +43,11 @@ async function bundleOnDemand(root: string, input: string): Promise<AssetFile> {
   if (Array.isArray(result) || !('output' in result))
     throw new Error('Expected a single on-demand diagram build');
   const [chunk, ...rest] = result.output;
-  if (rest.length || chunk.imports.length || chunk.dynamicImports.length)
+  const isMap = ({ fileName }: { fileName: string }) => fileName.endsWith('.map');
+  if (!rest.every(isMap) || chunk.imports.length || chunk.dynamicImports.length)
     throw new Error(`Incomplete on-demand diagram file for ${input}`);
   const hash = createHash('sha384').update(chunk.code).digest('hex');
-  return { code: chunk.code, fileName: `assets/mermaid-part-${hash}.js` };
+  return { code: chunk.code, map: chunk.map, fileName: `assets/mermaid-part-${hash}.js` };
 }
 
 const ON_DEMAND_MODULE =
@@ -114,14 +117,19 @@ export function mermaidLayoutPlugin(): Plugin {
   let base: string;
   let building = false;
   let descriptorId: string;
+  let converterEntry: string | undefined;
   let resource: ReturnType<typeof bundleRenderer> | undefined;
   let served: Awaited<ReturnType<typeof bundleRenderer>> | undefined;
   return {
     name: 'ok:mermaid-layout',
     enforce: 'pre',
-    resolveId(id, importer) {
-      if (this.environment.config.consumer === 'client' && isHostConverterImport(id, importer))
-        return converterAdapter;
+    async resolveId(id, importer, { kind }) {
+      if (this.environment.config.consumer !== 'client') return;
+      if (isHostConverterImport(id, importer)) return converterAdapter;
+      if (!building || id !== MERMAID_CONVERTER_PACKAGE) return;
+      const converter = await this.resolve(id, importer, { kind, skipSelf: true });
+      converterEntry = converter?.id;
+      return converter;
     },
     configEnvironment(name, config) {
       if ((config.consumer ?? (name === 'client' ? 'client' : 'server')) !== 'client') return;
@@ -148,6 +156,10 @@ export function mermaidLayoutPlugin(): Plugin {
       descriptorId = `${normalizePath(join(root, entryPath))}?layout-asset`;
     },
     async load(id) {
+      if (id === converterEntry) {
+        const { code, map } = await bundleOnDemand(root, id);
+        return { code, map };
+      }
       if (id !== descriptorId) return;
       resource ??= bundleRenderer(root);
       const pending = resource;
