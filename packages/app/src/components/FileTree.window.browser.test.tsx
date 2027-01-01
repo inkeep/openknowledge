@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { attachRelaunchStateSubscribers, resetRelaunchStoreForTest } from '@/lib/relaunch-store';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -8,6 +8,7 @@ import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-h
 import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
 import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
+import { nameInTheTabMenu, openFilesWindow, shownAddress } from './file-tree-changes.test-helper';
 import {
   anotherPersonAdds,
   anotherPersonTrashes,
@@ -1109,6 +1110,65 @@ test('a linked page past the first names of a folder that shows few of them gets
 
   await expect.element(treeRow('Note-30.md')).toBeInViewport();
   await eventually(selectedRowNames).toEqual(['Note-30.md']);
+});
+
+describe('from the tab of a file past the first names of a long folder', () => {
+  async function openLongFolder(from: string, address = from) {
+    const logs = Array.from({ length: 230 }, (_, index) => `Log ${index + 100}.txt`);
+    const opened = await openFilesWindow({
+      documents: ['Atlas.md', ...logs, 'Zebra.md'],
+      items: [assetItem('Zinc.txt'), assetItem('Zoom.md')],
+      documentText,
+      trashRetentionDays: 30,
+    });
+    window.location.hash = `#/${address}`;
+    await eventually(shownAddress).toBe(address);
+    await expect.element(treeRow('Atlas.md')).toBeVisible();
+    expect(treeRow(from).elements()).toEqual([]);
+    return opened;
+  }
+
+  test.each([
+    { what: 'a text file', from: 'Log 329.txt', to: 'Yield.txt' },
+    { what: 'a page that becomes a text file', from: 'Zebra.md', to: 'Zone.txt' },
+  ])('$what takes a new name, and Undo in Files gives the old one back', async ({ from, to }) => {
+    const { files, sentPaths } = await openLongFolder(from);
+    const id = files.idAt(from);
+
+    await nameInTheTabMenu(from, to);
+    await userEvent.keyboard('{Enter}');
+    await eventually(() => files.idAt(to)).toBe(id);
+    await eventually(shownAddress).toBe(to);
+
+    await focusRow('Atlas.md');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await eventually(() => files.idAt(from)).toBe(id);
+    expect(sentPaths('rename')).toEqual([to, from]);
+  });
+
+  test.each([
+    { named: 'a text file', from: 'Zinc.txt', address: 'Zinc.txt', to: 'Zinc.bin' },
+    { named: 'a page', from: 'Zoom.md', address: '__asset__/Zoom.md', to: 'Zoom.bin' },
+  ])('an attachment named like $named takes a new name', async ({ from, address, to }) => {
+    const { files } = await openLongFolder(from, address);
+    const id = files.idAt(from);
+
+    await nameInTheTabMenu(from, to);
+    await userEvent.keyboard('{Enter}');
+
+    await eventually(() => files.idAt(to)).toBe(id);
+  });
+
+  test('a page keeps its name when the new one would make it a stored file', async () => {
+    const { paths, sentPaths } = await openLongFolder('Zebra.md');
+
+    await nameInTheTabMenu('Zebra.md', 'Zebra.png');
+    await userEvent.keyboard('{Enter}');
+
+    await expect.element(page.getByText(/^Zebra\.md is a page/)).toBeVisible();
+    expect(paths()).toContain('Zebra.md');
+    expect(sentPaths('rename')).toEqual([]);
+  });
 });
 
 test('a long folder loads as a person scrolls to its end', async () => {

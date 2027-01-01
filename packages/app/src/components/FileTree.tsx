@@ -3239,17 +3239,21 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (isTextDocumentTreePath(from) && isTextDocumentName(to)) {
       return { kind: 'file' as const, fromPath: from, toPath: to };
     }
-    const sourceIsDocument = source !== undefined && isDocumentEntry(source);
-    if (isAssetTreePath(from) || (!sourceIsDocument && !isPagePath(to))) {
-      return { kind: 'asset' as const, fromPath: from, toPath: to };
-    }
+    const isAsset =
+      source === undefined
+        ? !isDocumentName(from) || pageList.assetPaths.has(from)
+        : isAssetTreePath(from) || (!isDocumentEntry(source) && !isPagePath(to));
+    if (isAsset) return { kind: 'asset' as const, fromPath: from, toPath: to };
     return { kind: 'file' as const, fromPath: from, toPath: to };
   };
 
   const pageToStoredFileRefusal = ({ from, to }: TreeMove): string | null => {
     const source = findEntryByTreePath(from, documentsRef.current);
-    if (source === undefined || !isDocumentEntry(source) || source.docExt === '') return null;
-    if (isDocumentName(to)) return null;
+    const isPage =
+      source === undefined
+        ? isPagePath(from) && !pageList.assetPaths.has(from)
+        : isDocumentEntry(source) && source.docExt !== '';
+    if (!isPage || isDocumentName(to)) return null;
     return t`${from} is a page, so it can’t be renamed to ${to}, which would make it a stored file. Nothing was renamed. Choose a name with a page extension, or with a code, config, text or diagram extension to turn it into a text document.`;
   };
 
