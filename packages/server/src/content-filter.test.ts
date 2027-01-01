@@ -1749,6 +1749,43 @@ describe('ContentFilter', () => {
   describe('always-skip floor survives bypassFilters (Show All Files OOM guard)', () => {
     const BYPASS = { bypassFilters: true } as const;
 
+    test('a project configuration folder keeps its own credential paths out of the index', async () => {
+      const contentDir = join(brainDir, '.config');
+      mkdirSync(join(contentDir, 'gcloud'), { recursive: true });
+      const options = { projectDir: contentDir, contentDir };
+      for (const filter of [
+        createContentFilter(options),
+        await createContentFilterAsync(options),
+      ]) {
+        expect(filter.isDirExcluded('gcloud', BYPASS)).toBe(true);
+        expect(filter.isExcluded('gcloud/profile.md', BYPASS)).toBe(true);
+        expect(filter.isPathIgnored('rclone/rclone.conf', BYPASS)).toBe(true);
+        expect(filter.isExcluded('other/file.json', BYPASS)).toBe(false);
+      }
+    });
+
+    test.each([
+      ['.config/rclone', 'rclone.conf', 'notes.md'],
+      ['.config/gh', 'hosts.yml', 'config.yml'],
+      ['AppData', 'Roaming/gcloud/adc.json', 'Roaming/other/file.json'],
+      ['AppData/Roaming', 'gcloud/adc.json', 'other/file.json'],
+      ['AppData/Roaming/rclone', 'rclone.conf', 'notes.md'],
+      ['AppData/Roaming/GitHub CLI', 'hosts.yml', 'config.yml'],
+      ['.codex', 'auth.json', 'notes.json'],
+    ])('a brain opened at %s keeps %s out of the index', async (root, secret, ordinary) => {
+      const contentDir = join(brainDir, root);
+      mkdirSync(contentDir, { recursive: true });
+      const options = { projectDir: contentDir, contentDir };
+      for (const filter of [
+        createContentFilter(options),
+        await createContentFilterAsync(options),
+      ]) {
+        expect(filter.isExcluded(secret, BYPASS)).toBe(true);
+        expect(filter.isPathIgnored(secret, BYPASS)).toBe(true);
+        expect(filter.isExcluded(ordinary, BYPASS)).toBe(false);
+      }
+    });
+
     function assertFloor(filter: ContentFilter) {
       expect(filter.isDirExcluded('.git', BYPASS)).toBe(true);
       expect(filter.isDirExcluded('node_modules', BYPASS)).toBe(true);

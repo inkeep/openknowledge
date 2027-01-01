@@ -6660,6 +6660,9 @@ msgstr "Скачать приложение"
 msgid "Download file"
 msgstr "Скачать файл"
 
+msgid "Download it from the cloud if you still need a copy here."
+msgstr "Скачайте его из облака, если вам всё ещё нужна копия здесь."
+
 msgid "Download Manually"
 msgstr "Скачать вручную"
 
@@ -8484,8 +8487,8 @@ msgstr "Если всё скоро не вернётся, напишите на 
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Если значок скрыт в macOS 26 или новее, проверьте раздел «Системные настройки» > «Строка меню»"
 
-msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Если в файле есть учётные данные, оставьте его здесь и удалите любую его копию в облаке. Если их нет и ни одному инструменту не требуется точное имя файла, переименуйте его, чтобы синхронизировать."
+msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "Если в файле есть учётные данные, сначала обновите OpenKnowledge на каждом компьютере, а затем удалите копию в облаке. Если их нет и ни одному инструменту не требуется точное имя файла, переименуйте его, чтобы синхронизировать."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Если это был мозг папки на этом устройстве, откройте эту папку снова и выполните показанные шаги, если они появятся."
@@ -10140,9 +10143,6 @@ msgstr "Перенести в мозг «{name}»"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "Чтобы синхронизировать файл, переместите его из папки {folder} или переименуйте эту папку."
-
-msgid "Move it out of that path in the cloud to sync it here."
-msgstr "Чтобы синхронизировать файл здесь, переместите его в облаке из этого расположения."
 
 msgid "Move it to another folder to sync it."
 msgstr "Чтобы синхронизировать файл, переместите его в другую папку."
@@ -17429,8 +17429,8 @@ msgstr "История этого чата сохранена не полнос�
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "Этот облачный документ находится вне этой папки. Его ссылки обновлены, потому что файл, на который они указывают, был переименован."
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
-msgstr "Этот облачный файл попал бы в .git, в расположение учётных данных или в папку, которую OpenKnowledge никогда не синхронизирует, поэтому он не записан на этот компьютер"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
+msgstr "Этот облачный файл попал бы в .git, в расположение учётных данных или в папку, которую OpenKnowledge никогда не синхронизирует, поэтому он не синхронизируется из облака на этот компьютер"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "Содержимое этой облачной страницы или история правок превышает допустимый размер. Попросите агента скопировать содержимое на одну или несколько новых страниц. Добавьте несинхронизированные правки, затем проверьте содержимое и ссылки."

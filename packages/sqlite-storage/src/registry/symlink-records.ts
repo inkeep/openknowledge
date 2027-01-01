@@ -101,10 +101,11 @@ export function isReservedLinkPath(path: string): boolean {
 export function symlinkRecordRefusal(
   path: string,
   target: string,
+  isReservedPlace: (path: string) => boolean = isReservedLinkPath,
 ): 'invalid-path' | 'reserved-path' | 'absolute-target' | 'outside-project' | undefined {
   if (!symlinkPathIsValid(path) || !isAdmissibleDocumentName(path)) return 'invalid-path';
   if (target.length === 0 || target.includes('\0') || target.includes('\\')) return 'invalid-path';
-  if (isReservedLinkPath(path)) return 'reserved-path';
+  if (isReservedPlace(path)) return 'reserved-path';
   if (isAbsoluteLinkTarget(target)) return 'absolute-target';
   const lexical = posix.normalize(posix.join(posix.dirname(path), target));
   if (lexical === '..' || lexical.startsWith('../')) return 'outside-project';

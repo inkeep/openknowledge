@@ -10,6 +10,7 @@ import type {
   CloudFolderUnsafeLocation,
   OkFolderState,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { isAzureOrGcloudFolder } from '@inkeep/openknowledge-core/secret-paths';
 import { resolveGitDirDetailed } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import { isProjectRoot } from './fs/find-brain-root.ts';
 import {
@@ -188,7 +189,6 @@ const PRODUCT_HOME_DIR_NAMES = PROTECTED_DESKTOP_PRODUCTS.flatMap(
 const SETTINGS_FOLDER_NAMES = [
   '.ssh',
   '.aws',
-  '.azure',
   '.gnupg',
   '.kube',
   '.docker',
@@ -209,6 +209,7 @@ const MACOS_LIBRARY = 'Library';
 const LIBRARY_FOLDERS_FOR_FILES = ['Mobile Documents', 'CloudStorage'];
 
 function isInsideSettingsFolder(dir: string, home: string, platform: NodeJS.Platform): boolean {
+  if (isAzureOrGcloudFolder(dir)) return true;
   const fold =
     platform === 'darwin' || platform === 'win32'
       ? (name: string) => name.toLowerCase()

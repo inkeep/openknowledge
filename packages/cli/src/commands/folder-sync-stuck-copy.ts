@@ -161,13 +161,13 @@ export function stuckReasonCopy(
     case 'inbound-floor':
       return {
         detail:
-          "This cloud file would go in .git, a credentials path or a folder that never syncs, so it isn't written to this computer.",
-        next: 'Move it out of that path in the cloud to sync it here.',
+          "This cloud file would go in .git, a credentials path or a folder that never syncs, so it isn't synced from the cloud to this computer.",
+        next: 'Download it from the cloud if you still need a copy here.',
       };
     case 'secret-floor':
       return {
         detail: 'This looks like a credentials file.',
-        next: 'If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
+        next: 'If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
       };
     case 'name-clash':
       return {

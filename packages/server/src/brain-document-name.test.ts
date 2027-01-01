@@ -18,6 +18,13 @@ describe('admittedCreatePath', () => {
     expect(admittedCreatePath('notes/beta')).toBe('notes/beta.md');
   });
 
+  test('a page may share its name with a credential file, with or without the extension spelled out', () => {
+    for (const name of ['runbooks/credentials', 'notes/kubeconfig', 'notes/.bash_history']) {
+      expect(admittedCreatePath(name)).toBe(`${name}.md`);
+      expect(admittedCreatePath(`${name}.md`)).toBe(`${name}.md`);
+    }
+  });
+
   test('an imported text-only path is its own path', () => {
     expect(admittedCreatePath('diagram.mmd')).toBe('diagram.mmd');
     expect(admittedCreatePath('board.excalidraw')).toBe('board.excalidraw');

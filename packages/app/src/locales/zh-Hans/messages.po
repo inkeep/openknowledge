@@ -6658,6 +6658,9 @@ msgstr "下载应用"
 msgid "Download file"
 msgstr "下载文件"
 
+msgid "Download it from the cloud if you still need a copy here."
+msgstr "如果这里仍需要一份副本，请从云端下载。"
+
 msgid "Download Manually"
 msgstr "手动下载"
 
@@ -8482,8 +8485,8 @@ msgstr "如果稍后仍未全部恢复，请联系 {supportEmail}。"
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "如果在 macOS 26 或更高版本中图标被隐藏，请检查“系统设置”>“菜单栏”"
 
-msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "如果其中包含凭据，请将它留在这里，并删除云端的任何副本。如果其中没有凭据，且没有工具需要它的确切名称，请重命名后再同步。"
+msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "如果其中包含凭据，请先在每台电脑上更新 OpenKnowledge，然后再删除云端的副本。如果其中没有凭据，且没有工具需要它的确切名称，请重命名后再同步。"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "如果它是此设备上某个文件夹的大脑，请重新打开该文件夹，并按照显示的步骤操作。"
@@ -10138,9 +10141,6 @@ msgstr "移到 {name}"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "将其移出 {folder} 或重命名该文件夹，即可同步。"
-
-msgid "Move it out of that path in the cloud to sync it here."
-msgstr "在云端将其移出该路径，即可在此同步。"
 
 msgid "Move it to another folder to sync it."
 msgstr "将其移到其他文件夹，即可同步。"
@@ -17427,8 +17427,8 @@ msgstr "这个对话的历史记录没有完整保存，因此你的消息可能
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "此云端文档位于此文件夹之外。由于其链接指向的文件被重命名，这些链接会随之更新。"
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
-msgstr "此云端文件会落入 .git、凭据路径或 OpenKnowledge 从不同步的文件夹，因此不会写入这台电脑"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
+msgstr "此云端文件会落入 .git、凭据路径或 OpenKnowledge 从不同步的文件夹，因此不会从云端同步到这台电脑"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "此云端页面的内容或编辑历史超出了大小限制。请让智能体将内容复制到一个或多个新页面，再补上尚未同步的更改，最后检查内容和链接。"

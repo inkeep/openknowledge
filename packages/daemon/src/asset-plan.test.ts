@@ -4860,6 +4860,68 @@ describe('empty files in the planner', () => {
   });
 });
 
+describe('a settled file whose path became protected', () => {
+  const kept = (path: string, free = false): AssetObservation => ({
+    relPath: rel(path),
+    fold: pathFold(path),
+    state: { kind: 'excluded', free },
+  });
+  const forget = plan([{ phase: 'bookkeeping', action: { kind: 'forget', assetId: A } }]);
+
+  test.each([
+    { path: 'keys/AuthTest.p8', folder: '/work/notes' },
+    { path: '.boto', folder: '/work/notes' },
+    { path: 'vpn/office.ovpn', folder: '/work/notes' },
+    { path: '.azure/cert.pem', folder: '/work/notes' },
+    { path: 'AuthTest.p8.sync-conflict-20261230-070000-laptop', folder: '/work/notes' },
+    { path: 'gcloud/credentials.db', folder: '/home/jane/.config' },
+  ])(
+    '$path in $folder is forgotten and the file is left alone, whatever the cloud holds and whether or not it is still here',
+    (at) => {
+      const inCloud = { ...rec(A, at.path, SHA_A), assetClass: 'other' };
+      for (const manifest of [[inCloud], [{ ...inCloud, sha256: SHA_B }], []]) {
+        for (const goneHere of [false, true]) {
+          expect(
+            planAssetTick(
+              tick({
+                manifest,
+                settlements: [settled(A, at.path, SHA_A, H1)],
+                disk: disk(kept(at.path, goneHere)),
+                folder: at.folder,
+              }),
+            ),
+          ).toEqual(forget);
+        }
+      }
+    },
+  );
+
+  test('a cloud rename to an ordinary path downloads in the pass that forgets the old path', () => {
+    const renamed = { ...rec(A, 'AuthTest.txt', SHA_A), assetClass: 'other' };
+    const result = planAssetTick(
+      tick({
+        manifest: [renamed],
+        settlements: [settled(A, 'AuthTest.p8', SHA_A, H1)],
+        disk: disk(kept('AuthTest.p8'), absent('AuthTest.txt', 0)),
+      }),
+    );
+    expect(result.steps.map(({ action }) => action.kind)).toEqual(['forget', 'materialize']);
+  });
+
+  test.each([
+    { name: 'an ignored image', path: 'img/a.png', assetClass: 'image' },
+    { name: 'an ignored Keynote deck', path: 'slides/deck.key', assetClass: 'zip' },
+  ])('$name keeps its record, also once the cloud copy is deleted', ({ path, assetClass }) => {
+    for (const manifest of [[{ ...rec(A, path, SHA_A), assetClass }], []]) {
+      expect(
+        planAssetTick(
+          tick({ manifest, settlements: [settled(A, path, SHA_A, H1)], disk: disk(kept(path)) }),
+        ),
+      ).toEqual(EMPTY_PLAN);
+    }
+  });
+});
+
 describe('PRD-9553 excluded asset paths', () => {
   const path = 'private.png';
   const record = rec(A, path, SHA_A);

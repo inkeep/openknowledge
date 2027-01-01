@@ -25,6 +25,7 @@ import {
   hasContent,
   isFullCaseVariant,
   isLeafFullCaseVariant,
+  isOnInboundFloorPath,
   isRefusedInbound,
   movedInCloud,
   type PathFold,
@@ -626,6 +627,8 @@ function classifyRows(tick: Omit<Tick, 'mayLeave'>): {
       continue;
     if (input.disk.get(settlement.relPathFold)?.state.kind === 'excluded') {
       excludedSettlements.add(settlement.assetId);
+      if (becameProtected(tick, settlement))
+        ledger.add('bookkeeping', { kind: 'forget', assetId: settlement.assetId });
       continue;
     }
     if (contested.has(settlement.relPathFold)) {
@@ -649,6 +652,17 @@ function classifyRows(tick: Omit<Tick, 'mayLeave'>): {
     });
   }
   return { rows, excludedSettlements };
+}
+
+const CLASS_OF_A_POSSIBLE_KEYNOTE_DECK = 'zip';
+
+function becameProtected(
+  { input, records }: Pick<Tick, 'input' | 'records'>,
+  settlement: AssetSettlement,
+): boolean {
+  const assetClass =
+    records.get(settlement.assetId)?.assetClass ?? CLASS_OF_A_POSSIBLE_KEYNOTE_DECK;
+  return isOnInboundFloorPath(settlement.relPath, assetClass, input.folder);
 }
 
 function holdUnobservableName(
