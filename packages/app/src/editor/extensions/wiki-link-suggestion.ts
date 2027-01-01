@@ -1,7 +1,11 @@
-import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import { wikiLinkStem } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { parseWikiLink, renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import {
+  type HeadingToLink,
+  headingsToLink,
+  linkByShownWords,
+} from '@inkeep/openknowledge-core/markdown';
 import { readWikiImageAlias } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   type BrainSearchCorpus,
@@ -23,8 +27,9 @@ import {
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { t } from '@lingui/core/macro';
 import type { Editor, JSONContent, Range } from '@tiptap/core';
-import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
@@ -33,6 +38,7 @@ import { type DocumentListing, fetchDocumentListShared } from '@/lib/documents-f
 import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { nameHolds, nameWordMatcher, searchNames } from '@/lib/name-search';
+import { shownLinkNamer } from '../anchor-target';
 import { followsWordLetter } from '../find-replace/literal-matcher';
 import { getPageListCache } from '../page-list-cache';
 import { placeCaretOnLineBelowPicture } from '../selection/place-caret';
@@ -45,7 +51,7 @@ import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggesti
 import { parseQuery, splitAlias, wikiLinkAtCaret } from '../wiki-link-suggestion/wiki-link-query';
 import { isUserIntentOrigin } from './autonomous-fragment-edit';
 import { getEditorPath } from './doc-context';
-import { headingAnchorTargets } from './heading-anchors';
+import { headingAnchorTargets, headingWords, shownHeading } from './heading-anchors';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
 import { rangeOfTyped } from './suggestion-ime';
 import { buildUnresolvedWikiLinkAttrs } from './wiki-link-helpers';
@@ -60,7 +66,7 @@ export type WikiLinkSuggestionItem =
   | { kind: 'page'; documentPath: string; title: string }
   | { kind: 'asset'; target: string; path: string; title: string }
   | { kind: FallbackRowKind; documentPath: string; title: string; actionLabel: string }
-  | { kind: 'anchor'; documentPath: string; level: number; text: string; slug: string };
+  | ({ kind: 'anchor'; documentPath: string } & HeadingToLink);
 
 export type FallbackRowKind = 'create' | 'link';
 
@@ -110,7 +116,7 @@ interface SuggestionSearchCorpus<T> {
 
 const PAGE_SEARCH_CORPUS_CACHE_SLOTS = 2;
 const cachedPageSearchCorpora = new Map<string, SuggestionSearchCorpus<PageItem>>();
-let cachedHeadingSearchCorpus: SuggestionSearchCorpus<HeadingEntry> | null = null;
+let cachedHeadingSearchCorpus: SuggestionSearchCorpus<HeadingToLink> | null = null;
 
 export function filterPages(
   pages: PageItem[],
@@ -195,10 +201,10 @@ function getCachedPageSearchCorpus(pages: readonly PageItem[]): SuggestionSearch
 }
 
 function getCachedHeadingSearchCorpus(
-  headings: readonly HeadingEntry[],
-): SuggestionSearchCorpus<HeadingEntry> {
+  headings: readonly HeadingToLink[],
+): SuggestionSearchCorpus<HeadingToLink> {
   const fingerprint = headings
-    .map((heading) => `${heading.slug}\u0000${heading.level}\u0000${heading.text}`)
+    .map(({ slug, level, text, alias }) => [slug, level, text, alias].join('\u0000'))
     .join('\u0001');
   if (cachedHeadingSearchCorpus?.fingerprint === fingerprint) return cachedHeadingSearchCorpus;
   cachedHeadingSearchCorpus = {
@@ -217,7 +223,7 @@ function getCachedHeadingSearchCorpus(
   return cachedHeadingSearchCorpus;
 }
 
-export function filterHeadings(headings: HeadingEntry[], anchorQuery: string): HeadingEntry[] {
+export function filterHeadings(headings: HeadingToLink[], anchorQuery: string): HeadingToLink[] {
   if (!anchorQuery) return headings.slice(0, MAX_SUGGESTIONS);
   const searchCorpus = getCachedHeadingSearchCorpus(headings);
   return searchBrainCorpus(searchCorpus.corpus, anchorQuery, {
@@ -297,15 +303,13 @@ export function buildSuggestionItems(
 
 export function buildAnchorItems(
   documentPath: string,
-  headings: HeadingEntry[],
+  headings: HeadingToLink[],
   anchorQuery: string,
 ): WikiLinkSuggestionItem[] {
-  return filterHeadings(headings, anchorQuery).map((h) => ({
+  return filterHeadings(headings, anchorQuery).map((heading) => ({
     kind: 'anchor',
     documentPath,
-    level: h.level,
-    text: h.text,
-    slug: h.slug,
+    ...heading,
   }));
 }
 
@@ -424,7 +428,7 @@ interface LoadedPages {
 }
 
 interface LoadedHeadings {
-  readonly headings: HeadingEntry[];
+  readonly headings: HeadingToLink[];
   readonly notice?: string;
 }
 
@@ -451,7 +455,7 @@ async function loadPages(editor: Editor): Promise<LoadedPages> {
 
 async function loadHeadings(pageTarget: string): Promise<LoadedHeadings> {
   try {
-    return { headings: await listWikiLinkTargetHeadings(pageTarget) };
+    return { headings: headingsToLink(await listWikiLinkTargetHeadings(pageTarget)) };
   } catch (err) {
     if (err instanceof BrainApiUnavailableError && err.reason === 'brain-setting-up') {
       return { headings: [], notice: brainSetupUnavailableCopy() };
@@ -464,12 +468,14 @@ async function loadHeadings(pageTarget: string): Promise<LoadedHeadings> {
   }
 }
 
-function ownHeadings(page: ProseMirrorNode): HeadingEntry[] {
-  return headingAnchorTargets(page).map(({ node, id }) => ({
-    level: node.attrs.level,
-    text: node.textBetween(0, node.content.size, null, (leaf) => commentLeafText(leaf)),
-    slug: id,
-  }));
+function ownHeadings(view: EditorView): HeadingToLink[] {
+  const nameOf = shownLinkNamer(view);
+  return headingAnchorTargets(view.state.doc).flatMap((target) => {
+    const { node, id: slug } = target;
+    const heading = { level: node.attrs.level, text: headingWords(node), slug };
+    const shown = shownHeading(node);
+    return shown === null ? [heading] : linkByShownWords(heading, shown, nameOf(target));
+  });
 }
 
 function ownHeadingAnchor({ text, slug }: Pick<HeadingEntry, 'text' | 'slug'>): string {
@@ -494,7 +500,9 @@ function linkAttrs(
       return { target: item.target, alias: alias ?? item.title, anchor: null };
     case 'anchor': {
       const target = item.documentPath.trim();
-      return { target, alias, anchor: target ? item.slug : ownHeadingAnchor(item) };
+      const words = item.alias && target ? `${target}#${item.alias}` : item.alias;
+      const anchor = target ? item.slug : ownHeadingAnchor(item);
+      return { target, alias: alias ?? words ?? null, anchor };
     }
     case 'create':
     case 'link':
@@ -660,7 +668,7 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
       async lookup(query) {
         const { mode, pageTarget, anchorQuery } = parseQuery(query);
         if (mode === 'anchor' && !pageTarget)
-          return { items: buildAnchorItems('', ownHeadings(editor.state.doc), anchorQuery) };
+          return { items: buildAnchorItems('', ownHeadings(editor.view), anchorQuery) };
         if (mode === 'anchor') {
           const loading = loadingHeadings.get(pageTarget) ?? loadHeadings(pageTarget);
           loadingHeadings.set(pageTarget, loading);

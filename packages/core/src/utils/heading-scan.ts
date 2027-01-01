@@ -167,6 +167,14 @@ function objectText(leaf: PmNode): string {
   }
 }
 
+const PUBLISHED_AS_WORDS: ReadonlySet<string> = new Set(['tag', 'wikiLink']);
+
+export function publishedHeadingText(heading: PmNode): string {
+  return heading.textBetween(0, heading.content.size, null, (leaf) =>
+    PUBLISHED_AS_WORDS.has(leaf.type.name) ? objectText(leaf) : embedText(leaf),
+  );
+}
+
 export function appHeadingName(heading: PmNode, slugCounts: Map<string, number>): string {
   const textWith = (leafText: (leaf: PmNode) => string) =>
     heading.textBetween(0, heading.content.size, null, leafText);
@@ -176,7 +184,7 @@ export function appHeadingName(heading: PmNode, slugCounts: Map<string, number>)
   );
 }
 
-function headingEntry(
+export function headingEntry(
   level: number,
   text: string,
   slugCounts: Map<string, number>,
@@ -352,16 +360,14 @@ function renderedTexts(headings: readonly HeadingEntry[], markdown: string): str
   return texts;
 }
 
-export function findMarkdownHeading<T extends HeadingEntry>(
-  headings: readonly T[],
-  anchor: string,
-  markdown: string,
-): T | undefined {
-  const local = toWikiLinkSlug(anchor);
-  const match = headings.find(({ slug }) => slug === anchor || slug === local);
-  if (match) return match;
-  const githubSlug = createGithubSlugger();
-  return headings[
-    renderedTexts(headings, markdown).findIndex((text) => githubSlug(text) === anchor)
-  ];
+export function headingFinder<T extends HeadingEntry>(headings: readonly T[], markdown: string) {
+  let githubNames: string[] | undefined;
+  return (anchor: string): T | undefined => {
+    const local = toWikiLinkSlug(anchor);
+    const match = headings.find(({ slug }) => slug === anchor || slug === local);
+    if (match) return match;
+    const githubSlug = createGithubSlugger();
+    githubNames ??= renderedTexts(headings, markdown).map((text) => githubSlug(text));
+    return headings[githubNames.indexOf(anchor)];
+  };
 }

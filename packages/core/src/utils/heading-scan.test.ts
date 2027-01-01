@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { findMarkdownHeading } from './heading-links.ts';
 import {
   extractHeadings,
-  findMarkdownHeading,
   pageBlocks,
   resolveHeadingMentions,
   scanHeadingLine,

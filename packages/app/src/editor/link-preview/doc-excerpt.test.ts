@@ -298,6 +298,8 @@ describe('extractDocExcerpt', () => {
     ['- ## Rollout', 'rollout'],
     ['   ## Rollout', 'rollout'],
     ['## Rollout ##', 'rollout'],
+    ['## Rollout %%ask Ana%%', 'rollout'],
+    ['## Rollout %%ask Ana%%', 'rollout-ask-ana'],
   ])('previews the section of the heading written as %j', (heading, anchor) => {
     const md = ['Opening.', heading, 'We ship on Monday.', 'Next\n====', 'Later.'].join('\n\n');
     expect(extractDocExcerpt(md, { anchor })).toBe('Rollout We ship on Monday.');

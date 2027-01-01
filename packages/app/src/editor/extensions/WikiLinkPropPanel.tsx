@@ -145,7 +145,12 @@ function EditWikiLinkDialog({
   function handleSave() {
     if (!hasDestination) return;
     const section = inferred === null ? heading || null : null;
-    onSave(inferred ?? trimmedTarget, editAlias.trim() || null, section);
+    const picked =
+      section !== null && headings !== 'failed'
+        ? headings?.find(({ slug }) => slug === section)
+        : undefined;
+    const shownWords = picked?.alias ? `${trimmedTarget}#${picked.alias}` : null;
+    onSave(inferred ?? trimmedTarget, editAlias.trim() || shownWords, section);
     onOpenChange(false);
   }
 

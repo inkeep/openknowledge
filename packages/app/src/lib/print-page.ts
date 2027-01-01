@@ -5,6 +5,8 @@ import {
 import { withoutCommentsInText } from '@inkeep/openknowledge-core/markdown/raw-html';
 import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
+import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
+import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
@@ -14,6 +16,8 @@ import { localPageAssetServer } from '@/lib/brain-scope';
 import { pdfPrintPictures } from '@/lib/pdf-print-picture';
 import { printJpeg } from '@/lib/print-image';
 import { headingTitle } from '@/lib/publish/page-summary';
+
+type HeadingNames = () => ReadonlyMap<string, string | null>;
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
@@ -55,6 +59,7 @@ const SCREEN_CLASSES = [
   'ProseMirror-selectednode',
 ];
 const COMMENTED = '[style*="--ok-comment"]';
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const SCREEN_ATTRS = [
   'data-selected',
   'data-range-selected',
@@ -178,7 +183,12 @@ function isSignedAsset(url: URL) {
   );
 }
 
-function printableCopy(content: HTMLElement, into: Document, title: string) {
+function printableCopy(
+  content: HTMLElement,
+  into: Document,
+  title: string,
+  headingNames: HeadingNames,
+) {
   const copy = into.implementation.createHTMLDocument().importNode(content, true);
   const viewers = content.querySelectorAll<HTMLElement>('.ok-pdf');
   const pdfs: { snapshot: HTMLElement; viewer: HTMLElement }[] = [];
@@ -200,6 +210,13 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   for (const attr of ['role', 'aria-label', 'aria-multiline', 'aria-readonly'])
     copy.removeAttribute(attr);
   for (const chrome of copy.querySelectorAll(CHROME)) chrome.remove();
+  const printedNames = new Map<string, string>();
+  for (const [id, shown] of headingNames()) {
+    const name = shown ?? `heading_${printedNames.size + 1}`;
+    printedNames.set(id, name);
+    for (const heading of copy.querySelectorAll(`:is(${HEADINGS})[id="${CSS.escape(id)}"]`))
+      heading.id = name;
+  }
   while (
     copy.lastElementChild?.matches('p') &&
     [...copy.lastElementChild.childNodes].every((node) => node.nodeName === 'BR')
@@ -254,6 +271,12 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
     copy.prepend(heading);
   }
   restorePortableLinks(copy);
+  for (const link of copy.querySelectorAll('a[href^="#"]')) {
+    const anchor = decodeHrefAnchor(link.getAttribute('href')?.slice(1) ?? '');
+    const isExact = copy.querySelector(`[id="${CSS.escape(anchor)}"]`) !== null;
+    const name = isExact ? undefined : printedNames.get(toWikiLinkSlug(anchor));
+    if (name) link.setAttribute('href', `#${name}`);
+  }
   for (const link of copy.querySelectorAll('a[href]')) {
     const url = URL.parse(link.getAttribute('href') ?? '', document.baseURI);
     if (url && (isAssetRequestPath(url.pathname) || isSignedAsset(url))) {
@@ -430,7 +453,12 @@ function loadPrintImages(
   return images;
 }
 
-async function preparePage(content: HTMLElement, page: Document, title: string) {
+async function preparePage(
+  content: HTMLElement,
+  page: Document,
+  title: string,
+  headingNames: HeadingNames,
+) {
   page.title = title;
   page.documentElement.lang = document.documentElement.lang;
   page.documentElement.dir = document.documentElement.dir;
@@ -443,7 +471,7 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   const style = page.createElement('style');
   style.textContent = PRINT_STYLE;
   page.head.append(style);
-  const { wrapper, missing, pdfs } = printableCopy(content, page, title);
+  const { wrapper, missing, pdfs } = printableCopy(content, page, title, headingNames);
   const loading = new AbortController();
   const images = loadPrintImages(content, wrapper, page, loading.signal);
   page.body.append(wrapper);
@@ -481,6 +509,7 @@ export async function printPageContent(
   content: HTMLElement,
   title: string,
   resolveTrigger: () => HTMLElement | null,
+  headingNames: HeadingNames = () => new Map(),
 ): Promise<(SavePagePdfResult & { missingImages: number }) | undefined> {
   const desktop = window.okDesktop;
   const restoreFocus = desktop ? undefined : focusRestorer(resolveTrigger);
@@ -508,7 +537,7 @@ export async function printPageContent(
     const view = frame.contentWindow;
     const page = frame.contentDocument;
     if (!view || !page) throw new Error('the print frame has no document');
-    const missingImages = await preparePage(content, page, title);
+    const missingImages = await preparePage(content, page, title, headingNames);
     if (!frame.isConnected) return;
     fitToPaper(page);
     if (desktop) return { ...(await desktop.shell.savePagePdf(title, frameId)), missingImages };

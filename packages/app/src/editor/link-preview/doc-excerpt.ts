@@ -1,12 +1,11 @@
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { getWikiLinkText, parseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
-import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
+import { findMarkdownHeading, withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
 import { isTag } from '@inkeep/openknowledge-core/markdown/raw-html';
 import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import {
-  findMarkdownHeading,
   type PageBlocks,
   type PageHeading,
   pageBlocks,

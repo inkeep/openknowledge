@@ -95,7 +95,12 @@ vi.mock('@/lib/brain-listing', () => ({ listBrainEntries }));
 
 vi.mock(import('@/lib/document-versions-client'), async (importOriginal) => ({
   ...(await importOriginal()),
-  listWikiLinkTargetHeadings: async () => [{ level: 2, text: 'Gear', slug: 'gear' }],
+  listWikiLinkTargetHeadings: async () => [
+    { level: 2, text: 'Gear', slug: 'gear' },
+    { level: 2, text: 'Cabin %%ask Ana%%', slug: 'cabin-ask-ana' },
+    { level: 2, text: 'Nodejs %%draft%%', slug: 'nodejs-draft' },
+    { level: 2, text: 'Node.js', slug: 'node-js' },
+  ],
 }));
 
 const originalFetch = globalThis.fetch;
@@ -1461,6 +1466,8 @@ describe('SourceEditor host contract', () => {
     { picks: 'Gear', query: 'plain#', saved: '[[plain#gear]]', key: 'Tab' },
     { picks: 'Gear', query: 'plain #', saved: '[[plain#gear]]' },
     { picks: 'Gear', query: 'plain#Gear|the gear', saved: '[[plain#gear|the gear]]' },
+    { picks: 'Cabin', query: 'plain#cab', saved: '[[plain#cabin]]' },
+    { picks: 'Nodejs', query: 'plain#nod', saved: '[[plain#nodejs-draft|plain#Nodejs]]' },
     { picks: 'plain', query: 'plain', saved: '[[plain.md]]', behind: 'Today' },
   ])(
     'picking $picks for "$query" with $key in front of "$behind" writes a link that names it, and typing goes on behind it',

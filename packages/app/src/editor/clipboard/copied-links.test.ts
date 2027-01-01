@@ -383,6 +383,16 @@ test.each(['[Song](#song)', '[[#Song]]'])(
   },
 );
 
+test('a link by the words of a heading with a note opens the source page where another heading has them', () => {
+  const copied = pastedOnto('Trip\n\n## Song', '[[#Song]]\n\n## Song %%ask Ana%%');
+  expect(saved(copied)).toBe('[[Field/Notes#Song]]\n\n## Song %%ask Ana%%');
+});
+
+test('a link by the words of a heading keeps leading to it beside its note when both are copied', () => {
+  const section = '[[#Song]], [Song](#song)\n\n## Song %%ask Ana%%';
+  expect(saved(pastedOnto('Trip', section))).toBe(section);
+});
+
 test.each([
   ['another address', '[key]: Other.md', '[a map](../Field/Birds.md)'],
   ['the same address', '[KEY]: ../Field/Birds.md', '[a map][key]\n\n[key]: ../Field/Birds.md'],

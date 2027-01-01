@@ -85,7 +85,7 @@ import { useIdentity } from '../presence/identity';
 import { registerEditor, unregisterEditor } from './active-editor';
 import { changedRangeIsOnScreen, followPlacement, scrollTargetOf } from './agent-follow-scroll';
 import { subscribeToRepeatAnchorNavigation } from './anchor-navigation-event';
-import { findAnchorTarget } from './anchor-target';
+import { findLinkedAnchor } from './anchor-target';
 import { getAwarenessHeartbeat } from './awareness-heartbeat-runtime';
 import { buildAwarenessUser, buildEditorAwarenessState } from './awareness-user';
 import { bindingStalenessGuardPlugin, type WedgeDetail } from './binding-staleness-guard';
@@ -1483,7 +1483,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
 
     function scrollAnchorIntoView(anchor: string): boolean {
       const realView = getEditorView(editor);
-      const el = realView ? findAnchorTarget(realView.dom, anchor) : null;
+      const el = realView ? findLinkedAnchor(realView, anchor) : null;
       if (!el) return false;
       const view = getEditorView(editor);
       if (!view) return false;

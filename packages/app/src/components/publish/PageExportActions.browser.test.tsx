@@ -558,6 +558,70 @@ test('the PDF waits for math fonts first used by a late stylesheet', async () =>
   expect(await printing).toMatchObject({ status: 'cancelled' });
 });
 
+test('links in the PDF lead to headings that are named by the words they show', async () => {
+  const links = [
+    'costs-ask-ana',
+    'fares',
+    'dates-old',
+    'dates',
+    'paid-old',
+    'map-old',
+    'costs_ask_ana',
+    'fares-ask-ana',
+  ];
+  openEditor(
+    'trip',
+    `${links.map((name) => `[to](#${name})`).join(' ')}
+
+<Accordion title="Before" id="fares-ask-ana">
+
+Bus
+
+</Accordion>
+
+## Costs %%ask Ana%%
+
+## Fares %%ask Ana%%
+
+## Dates %%old%%
+
+## Dates
+
+## Paid %%old%% #tag
+
+## ![Map %%old%%](${PIXEL_PNG})
+
+## %%ask Ana%%
+
+<Accordion title="More" id="costs_ask_ana">
+
+Ferry
+
+</Accordion>
+
+## Trains %%ask Ana%%
+
+## Trains %%ask Ana%%
+
+## Trains %%ask Ana 1%%`,
+  );
+  const printed = catchPrints();
+  mountExport('trip', { source: '' });
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as PDF' }));
+  await vi.waitFor(() => expect(printed).toHaveLength(1), { timeout: 15_000 });
+
+  const paper = printed[0].contentDocument?.body;
+  if (!paper) throw new Error('Missing print copy');
+  const places = [...paper.querySelectorAll('h2, [id*="ask"]')];
+  const opens = [...paper.querySelectorAll('p > a')].map((link) =>
+    places.findIndex(({ id }) => link.getAttribute('href') === `#${id}`),
+  );
+  expect(opens).toEqual([1, 2, 3, 4, 5, 6, 8, 0]);
+  const names = Array.from(paper.querySelectorAll('h2'), ({ id }) => id);
+  expect(names.join()).not.toMatch(/ana|old/);
+});
+
 test('the PDF opens folded sections and labels every tab without changing the editor', async () => {
   const editor = openEditor(
     'survey',

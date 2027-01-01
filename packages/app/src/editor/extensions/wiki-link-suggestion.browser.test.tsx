@@ -477,7 +477,7 @@ describe('[[# lists the headings of the page one is on', () => {
   async function openPageWithHeadings() {
     const note = await openNote('brain', WITH_COMPONENTS);
     const page =
-      '# Harbour\n\n## Loan kit\n\n## Rope | knots\n\n## Plan [draft\n\n## [[Costs]]\n\n## Loan kit\n\nBring';
+      '# Harbour\n\n## Loan kit\n\n## Rope | knots\n\n## Plan [draft\n\n## [[Costs]]\n\n## Loan kit\n\n## Cabin %%ask Ana%%\n\n## Tide %%late%%\n\n## Tide\n\n## %%to do%%\n\nBring';
     const read = getEditorContentMarkdownManager().parse(page);
     act(() => void note.chain().setContent(read).focus('end').run());
     await userEvent.keyboard(' ');
@@ -497,6 +497,10 @@ describe('[[# lists the headings of the page one is on', () => {
     { typed: '#rope', offered: ['H2Rope | knots'], picked: '[[#rope-knots]]' },
     { typed: '#plan', offered: ['H2Plan [draft'], picked: '[[#plan-draft]]' },
     { typed: '#cost', offered: ['H2Costs'], picked: '[[#Costs]]' },
+    { typed: '#cabin', offered: ['H2Cabin'], picked: '[[#Cabin]]' },
+    { typed: '#tide', offered: ['H2Tide', 'H2Tide late'], picked: '[[#Tide]]' },
+    { typed: '#tide', offered: ['H2Tide', 'H2Tide late'], down: 1, picked: '[[#Tide late|Tide]]' },
+    { typed: '#do', offered: [], picked: '[[#do]]' },
     { typed: '#Mooring', offered: [], picked: '[[#Mooring]]' },
   ])('$typed: Enter writes $picked', async ({ typed, offered, down = 0, picked }) => {
     const note = await openPageWithHeadings();
@@ -697,6 +701,37 @@ test.each([
   expect(chip).toHaveTextContent('next steps');
   expect(chip).toHaveAccessibleName(/next steps/);
 });
+
+test.each([
+  { query: 'Plan#cab', row: 'H2Cabin', picked: '[[Plan#cabin]]' },
+  { query: 'Plan#late', row: 'H2Tide %%late%%', picked: '[[Plan#tide-late|Plan#Tide]]' },
+  { query: 'Plan#late|then', row: 'H2Tide %%late%%', picked: '[[Plan#tide-late|then]]' },
+  { query: 'Plan#fare bo', row: 'H2Fare %%ask Bo%%', picked: '[[Plan#fare-ask-bo|Plan#Fare]]' },
+])(
+  'a heading of another page is linked by the words one sees: $query',
+  async ({ query, row, picked }) => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([{ kind: 'document', documentPath: 'Plan.md', docExt: '.md', title: 'Plan' }]),
+    );
+    publishListedDocuments(['Plan.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+    listWikiLinkTargetHeadings.mockResolvedValue([
+      { level: 2, text: 'Cabin %%ask Ana%%', slug: 'cabin-ask-ana' },
+      { level: 2, text: 'Tide %%late%%', slug: 'tide-late' },
+      { level: 2, text: 'Tide', slug: 'tide' },
+      { level: 2, text: 'Fare %%ask Ana%%', slug: 'fare-ask-ana' },
+      { level: 2, text: 'Fare %%ask Bo%%', slug: 'fare-ask-bo' },
+    ]);
+    const note = await openNote('brain');
+
+    await typeWikiQuery(query);
+    const [first] = await screen.findAllByRole('option');
+    expect(first).toHaveTextContent(row);
+    await userEvent.keyboard('{Enter}');
+
+    expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(picked);
+  },
+);
 
 test('a page picked while bold is on is bold, and so is what is typed behind it', async () => {
   listBrainEntries.mockResolvedValue(

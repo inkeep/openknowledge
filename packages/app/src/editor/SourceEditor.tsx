@@ -13,7 +13,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { findMarkdownHeading } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { findMarkdownHeading } from '@inkeep/openknowledge-core/markdown';
 import { useLingui } from '@lingui/react/macro';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';

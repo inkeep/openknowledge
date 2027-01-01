@@ -141,6 +141,17 @@ interface UnknownComponentParse {
 }
 
 export type { Nodes as MdastNode } from 'mdast';
+export {
+  findMarkdownHeading,
+  type HeadingToLink,
+  headingReadingsIn,
+  headingsToLink,
+  linkByShownWords,
+  namesNoOtherHeadingHas,
+  type ShownHeading,
+  shownHeadingIn,
+  shownLinkNames,
+} from '../utils/heading-links.ts';
 export { markdownSourcePositions } from './block-positions.ts';
 export { calloutTypeOf } from './callout-transformer.ts';
 export { splitDocumentHeadBom } from './doc-edge-blank-runs.ts';

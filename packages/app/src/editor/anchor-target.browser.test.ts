@@ -1,14 +1,18 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { cleanup } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
 import { createElement, Fragment } from 'react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { anchorFromHash, hashFromMirrorSource } from '@/lib/doc-hash';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { findAnchorTarget } from './anchor-target';
+import { findAnchorTarget, findLinkedAnchor, shownLinkNamer } from './anchor-target';
 import { MirrorSource } from './components/MirrorSource';
+import { headingAnchorTargets } from './extensions/heading-anchors';
+import { sharedExtensions } from './extensions/shared';
 import { toMarkdownTargetHashHref } from './internal-link-helpers';
 import { showSoleDocument } from './page-list-cache';
+import { getEditorContentMarkdownManager } from './utils/md-singleton';
 
 let hideListedPage = () => {};
 
@@ -129,4 +133,102 @@ describe('findAnchorTarget', () => {
     expect(findAnchorTarget(root, 'missing')).toBeNull();
     expect(findAnchorTarget(root, '!!!')).toBeNull();
   });
+});
+
+function openPage(source: string) {
+  const editor = new Editor({
+    element: document.body.appendChild(document.createElement('div')),
+    extensions: sharedExtensions,
+    content: getEditorContentMarkdownManager().parse(source),
+  });
+  onTestFinished(() => editor.destroy());
+  return {
+    editor,
+    headings: [...editor.view.dom.querySelectorAll<HTMLElement>('h2')],
+    nameOf: (nth: number) =>
+      shownLinkNamer(editor.view)(headingAnchorTargets(editor.state.doc)[nth]),
+  };
+}
+
+test.each([
+  ['costs-ask-ana', 0],
+  ['Costs ask Ana', 0],
+  ['costs', 1],
+  ['dates-old', 2],
+  ['dates', 2],
+  ['Dates', 2],
+  ['paid', 3],
+  ['map', 4],
+  ['trip-plans', 5],
+  ['rail', 6],
+  ['rail-ask-ana-or-bo', 6],
+  ['old', -1],
+  ['%%', -1],
+])(
+  '#%s opens the heading with that name, and only then one that shows these words',
+  (anchor, nth) => {
+    const page =
+      '## Costs %%ask Ana%%\n\n## Costs\n\n## Dates %%old%%\n\n## Paid %%$5%% #tag\n\n## ![Map %%new%%](map.png)\n\n## [[Trip|Trip %%my%% plans]]\n\n## Rail %%ask **Ana** or [Bo](bo.md)%%\n\n## Dates %%new%%\n';
+    const { editor, headings } = openPage(page);
+
+    const opened = findLinkedAnchor(editor.view, anchor);
+
+    expect(opened === null ? -1 : headings.indexOf(opened)).toBe(nth);
+  },
+);
+
+test('a note just typed into a heading, still standing there in letters, is no part of its name', () => {
+  const { editor, headings, nameOf } = openPage('## Costs\n\n## `%%each%%` sign\n');
+  editor.commands.insertContentAt(1 + 'Costs'.length, { type: 'text', text: ' %%ask Ana%%' });
+  expect(headings[0].textContent).toBe('Costs %%ask Ana%%');
+
+  expect(nameOf(0)).toBe('costs');
+  expect(findLinkedAnchor(editor.view, 'costs')).toBe(headings[0]);
+  expect(nameOf(1)).toBeNull();
+  expect(findLinkedAnchor(editor.view, 'each-sign')).toBe(headings[1]);
+  expect(findLinkedAnchor(editor.view, 'sign')).toBeNull();
+});
+
+test('headings that show the same words keep the names they have', () => {
+  const { editor, headings, nameOf } = openPage(
+    '## Costs %%ask Ana%%\n\n## Costs %%ask Bo%%\n\n## Dates %%old%% #trip\n\n## Dates: trip %%new%%\n\n## Fares ![Map](map.png) #rail\n\n## Fares: rail %%new%%\n\n## Install [[Guide#Windows]]\n\n## Install Guide: Windows %%new%%\n\n## <a href="u.md">Rail</a>\n\n## Rail %%new%%\n',
+  );
+
+  expect(headings.map((_, at) => nameOf(at))).toEqual([
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ]);
+  expect(findLinkedAnchor(editor.view, 'costs')).toBe(headings[0]);
+});
+
+test.each(['costs', 'Costs'])(
+  'the id "%s" of a block that is not drawn yet leads to no heading',
+  (id) => {
+    const { editor, headings, nameOf } = openPage(
+      `<Accordion title="More" id="${id}">\n\nFerry\n\n</Accordion>\n\n## Costs %%ask Ana%%\n`,
+    );
+    expect(editor.view.dom.querySelector(`#${id}`)).toBeNull();
+
+    expect(findLinkedAnchor(editor.view, 'costs')).toBeNull();
+    expect(findLinkedAnchor(editor.view, 'Costs')).toBeNull();
+    expect(nameOf(0)).toBeNull();
+    expect(findLinkedAnchor(editor.view, 'costs-ask-ana')).toBe(headings[0]);
+  },
+);
+
+test('an id written on a block that takes none leaves the name to the heading', () => {
+  const { editor, headings, nameOf } = openPage(
+    '<Callout type="note" id="costs">\n\nFerry\n\n</Callout>\n\n## Costs %%ask Ana%%\n',
+  );
+
+  expect(nameOf(0)).toBe('costs');
+  expect(findLinkedAnchor(editor.view, 'costs')).toBe(headings[0]);
 });

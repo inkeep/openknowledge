@@ -1,5 +1,5 @@
+import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { Editor } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { copyLinkForHash } from '@/lib/document-link';
@@ -8,13 +8,13 @@ import { HeadingCopyLink } from './heading-copy-link';
 
 vi.mock('@/lib/document-link', () => ({ copyLinkForHash: vi.fn() }));
 
-function openHeading(documentPath: string) {
+function openHeading(documentPath: string, content = '<h2>Intro</h2><p>Body</p>') {
   const host = document.createElement('div');
   document.body.append(host);
   const editor = new Editor({
     element: host,
-    extensions: [StarterKit, HeadingAnchors, HeadingCopyLink.configure({ documentPath })],
-    content: '<h2>Intro</h2><p>Body</p>',
+    extensions: [...sharedExtensions, HeadingAnchors, HeadingCopyLink.configure({ documentPath })],
+    content,
   });
   onTestFinished(() => {
     editor.destroy();
@@ -54,4 +54,14 @@ test('pointing at a heading shows a # that copies its link and stays out of the 
 test('the copy link of a page the listing has not named yet addresses its own file', () => {
   openHeading('drafts/unlisted.mdx').link().click();
   expect(copyLinkForHash).toHaveBeenCalledExactlyOnceWith('#/drafts/unlisted.mdx#intro');
+});
+
+const NOTED = '<h2>Costs <span data-comment-mark>ask Ana</span></h2><p>Body</p>';
+
+test.each([
+  { page: NOTED, name: 'costs' },
+  { page: `${NOTED}<h2>Costs</h2>`, name: 'costs-ask-ana' },
+])('the link of a heading with a note opens it again: $name', ({ page, name }) => {
+  openHeading('trip.md', page).link().click();
+  expect(copyLinkForHash).toHaveBeenCalledExactlyOnceWith(`#/trip.md#${name}`);
 });

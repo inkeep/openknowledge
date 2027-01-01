@@ -21,6 +21,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { getEditorForDoc, getVisibleEditorForDoc, registerPagePrint } from '@/editor/active-editor';
+import { namesOfNotedHeadings } from '@/editor/anchor-target';
 import {
   OK_INTERNAL_CLIPBOARD_MIME,
   stripClipboardOmittedFromNode,
@@ -129,6 +130,7 @@ function usePageExport(
       return;
     }
     const content = view.dom;
+    const headingNames = () => (view.isDestroyed ? new Map() : namesOfNotedHeadings(view));
     const desktop = window.okDesktop;
     const failure = desktop
       ? t`Couldn't save the PDF. Try again.`
@@ -136,7 +138,7 @@ function usePageExport(
     summaryOnDemand(provider, editor, documentPath, t`Untitled`, nameOf)
       .then(async ({ title }) => {
         const { printPageContent } = await import('@/lib/print-page');
-        const result = await printPageContent(content, title, fallbackFocus);
+        const result = await printPageContent(content, title, fallbackFocus, headingNames);
         if (!desktop || !result || result.status === 'cancelled') return;
         if (result.status === 'failed') {
           toast.show({ title: failure, tone: 'error' });

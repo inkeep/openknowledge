@@ -27,6 +27,7 @@ const HEADINGS = [
   { level: 1, text: 'Alpha', slug: 'alpha' },
   { level: 3, text: 'Beta', slug: 'beta' },
   { level: 2, text: 'Gamma', slug: 'gamma' },
+  { level: 2, text: 'Delta %%ask Ana%%', slug: 'delta-ask-ana' },
 ];
 
 vi.mock('@/components/PageListContext', async (importOriginal) => ({
@@ -103,4 +104,13 @@ test('a desktop window showing a Cloud brain copies the hosted section URL witho
     ),
   );
   expect(window.location.hash).toBe('#/notes/outline-dispatch.md');
+
+  await userEvent.click(screen.getByRole('button', { name: /^Copy link to Delta/ }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenLastCalledWith(
+      'https://cloud.example.com/acme/docs/~/notes/outline-dispatch.md#delta',
+    ),
+  );
+  await userEvent.click(screen.getByRole('button', { name: /^Delta/ }));
+  expect(window.location.hash).toBe('#/notes/outline-dispatch.md#delta');
 });

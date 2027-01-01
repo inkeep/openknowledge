@@ -20,9 +20,9 @@ import {
   renderWikiLink,
   wikiLinkHoldsTarget,
 } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { type HeadingToLink, headingsToLink } from '@inkeep/openknowledge-core/markdown';
 import { readWikiLinkAt } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
-import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import {
   buildWikiLinkAssetTargetKeys,
@@ -89,7 +89,7 @@ const EMPTY_WIKI_LINK_LOOKUP: WikiLinkLookupIndex = {
   pagesByBasename: new Map(),
   assetPaths: new Set(),
 };
-const headingsCache = new Map<string, { headings: HeadingEntry[]; time: number }>();
+const headingsCache = new Map<string, { headings: HeadingToLink[]; time: number }>();
 const contextCache = new Map<string, { context: WikiLinkContext; time: number }>();
 
 registerBrainScopeReset(() => {
@@ -120,13 +120,13 @@ function cachedHeadings(target: string, now: number) {
   if (cached !== undefined && now - cached.time < PAGES_CACHE_TTL_MS) return cached.headings;
 }
 
-async function getHeadings(target: string): Promise<HeadingEntry[]> {
+async function getHeadings(target: string): Promise<HeadingToLink[]> {
   const now = Date.now();
   const cached = cachedHeadings(target, now);
   if (cached) return cached;
   const scopeGeneration = getBrainScopeGeneration();
   try {
-    const headings = await listWikiLinkTargetHeadings(target);
+    const headings = headingsToLink(await listWikiLinkTargetHeadings(target));
     if (scopeGeneration === getBrainScopeGeneration()) {
       headingsCache.set(target, { headings, time: now });
     }
@@ -400,7 +400,7 @@ function wikiLinkQuery(state: EditorState, pos: number) {
 }
 
 function headingCompletion(
-  headings: HeadingEntry[],
+  headings: HeadingToLink[],
   { pageTarget, alias, anchorQuery, from }: NonNullable<ReturnType<typeof wikiLinkQuery>>,
   currentPath: string | null,
 ) {
@@ -415,10 +415,11 @@ function headingCompletion(
       label: h.text,
       detail: `H${h.level}`,
       apply(view: EditorView, _c: unknown, from: number, to: number) {
+        const target = pageTarget.trim();
         replaceTypedLink(
           view,
           { from: from - pageTarget.length - 3, to },
-          { target: pageTarget.trim(), alias, anchor: h.slug },
+          { target, alias: alias ?? (h.alias ? `${target}#${h.alias}` : null), anchor: h.slug },
           { kind: 'page', path: headingPagePath(pageTarget) },
           currentPath ?? '',
         );

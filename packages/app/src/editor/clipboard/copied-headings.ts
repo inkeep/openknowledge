@@ -1,20 +1,26 @@
 import { createGithubSlugger, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import type { Fragment, Node } from '@tiptap/pm/model';
-import { headingAnchorTargets } from '../extensions/heading-anchors';
+import { headingAnchorTargets, shownHeading } from '../extensions/heading-anchors';
 
 function headingsIn(content: Fragment) {
   const ids = new Map<string, Node>();
   const githubNames = new Map<string, Node>();
+  const shownNames = new Map<string, Node>();
   const githubName = createGithubSlugger();
   const page = content.firstChild?.type.schema.topNodeType.create(null, content);
   for (const { id, node } of page ? headingAnchorTargets(page) : []) {
     if (!ids.has(id)) ids.set(id, node);
     githubNames.set(githubName(node.textContent), node);
+    for (const name of shownHeading(node)?.names ?? [])
+      if (!shownNames.has(name)) shownNames.set(name, node);
   }
   return {
-    names: [...ids.keys(), ...githubNames.keys()],
+    names: [...new Set([...ids.keys(), ...githubNames.keys(), ...shownNames.keys()])],
     openedBy: (anchor: string) =>
-      ids.get(anchor) ?? ids.get(toWikiLinkSlug(anchor)) ?? githubNames.get(anchor),
+      ids.get(anchor) ??
+      ids.get(toWikiLinkSlug(anchor)) ??
+      githubNames.get(anchor) ??
+      shownNames.get(toWikiLinkSlug(anchor)),
   };
 }
 

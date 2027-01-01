@@ -2191,6 +2191,35 @@ describe('the edit dialog of a link', () => {
     expect(savedText(editor)).toBe('See [[guides/install#advanced-set-up|Supplies]] today');
   });
 
+  test('a section picked by the words of its heading is saved by them', async () => {
+    listPages([NOTE, 'packing-list.md']);
+    headingsRead.mockReset().mockResolvedValue([
+      { level: 2, text: 'Cabin %%ask Ana%%', slug: 'cabin-ask-ana' },
+      { level: 2, text: 'Tide %%late%%', slug: 'tide-late' },
+      { level: 2, text: 'Tide', slug: 'tide' },
+    ]);
+    const { editor } = mountNote(`See ${wikiLink('packing-list')} today`);
+    for (const { typed, row, saved } of [
+      { typed: 'cabin', row: 'Cabin', saved: '[[packing-list#cabin]]' },
+      {
+        typed: 'tide-late',
+        row: 'Tide %%late%%',
+        saved: '[[packing-list#tide-late|packing-list#Tide]]',
+      },
+    ]) {
+      activate(editor);
+      await page.getByRole('button', { name: 'Edit' }).click();
+      await page.getByRole('combobox', { name: /^Section/ }).fill(typed);
+      const option = page.getByRole('option');
+      await expect.element(option).toMatchTextContent(row);
+      await expect.element(option).not.toMatchTextContent(/ask/);
+      await option.click();
+      await page.getByRole('button', { name: 'Save' }).click();
+      await toolbarClosed();
+      expect(savedText(editor)).toBe(`See ${saved} today`);
+    }
+  });
+
   test('offers the page a wiki link names with a space after its colon', async () => {
     listPages([NOTE, 're: invoice.md']);
     const { editor } = mountNote(`See ${wikiLink('packing-list')} today`);

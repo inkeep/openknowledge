@@ -118,13 +118,15 @@ vi.mock('./skill-actions', () => ({
 vi.mock('@/editor/active-editor', async () => {
   const actual =
     await vi.importActual<typeof import('@/editor/active-editor')>('@/editor/active-editor');
-  return {
-    ...actual,
-    getEditorForDoc: () => ({
-      isDestroyed: false,
-      editorView: { dom: document.createElement('div') },
-    }),
-  };
+  const { Editor, Node } = await import('@tiptap/core');
+  const editor = new Editor({
+    element: document.createElement('div'),
+    extensions: [
+      Node.create({ name: 'doc', topNode: true, content: 'text*' }),
+      Node.create({ name: 'text' }),
+    ],
+  });
+  return { ...actual, getEditorForDoc: () => editor };
 });
 vi.mock('@/lib/publish/page-summary-loader', async () => {
   const actual = await vi.importActual<typeof import('@/lib/publish/page-summary-loader')>(

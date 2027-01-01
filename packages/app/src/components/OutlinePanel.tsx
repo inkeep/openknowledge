@@ -2,6 +2,7 @@
 
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
+import { shownLinkNames } from '@inkeep/openknowledge-core/markdown';
 import { publicApiNotFoundResource } from '@inkeep/openknowledge-core/public-api';
 import {
   readHeadings,
@@ -151,6 +152,7 @@ function useLocalHeadings(
 
 interface OutlineTarget extends OutlineRowRef {
   readonly index: number;
+  readonly name: string;
 }
 
 function targetNow(
@@ -161,7 +163,9 @@ function targetNow(
   if (text.toString() === read.source) return clicked;
   const now = refresh();
   const index = clickedHeadingNow(text, { letters, read, row: clicked.index }, now);
-  return index === undefined ? undefined : { ...withSlugOccurrences(now.headings)[index], index };
+  if (index === undefined) return undefined;
+  const heading = withSlugOccurrences(now.headings)[index];
+  return { ...heading, index, name: shownLinkNames(now.headings)[index] ?? heading.slug };
 }
 
 function isPageNotOnServer(error: unknown): boolean {
@@ -187,6 +191,15 @@ function useProviderSynced(provider: HocuspocusProvider | null): boolean {
 
 const LEVEL_W = 12;
 const MARKER_SIZE = 6;
+
+function useHeadingLinks(documentPath: string, headings: HeadingEntry[]) {
+  const address = useDocumentLinkAddress();
+  const names = shownLinkNames(headings);
+  return headings.map(({ slug }, index) => {
+    const name = names[index] ?? slug;
+    return { name, link: documentLink(documentPath, name, address) };
+  });
+}
 
 function outlineHeadingId(documentPath: string, slug: string): string {
   return `outline-heading-${encodeURIComponent(documentPath)}-${slug}`;
@@ -255,7 +268,6 @@ function OutlinePanelInner({
   onNavigated?: (target: HTMLElement) => void;
 }) {
   const { t } = useLingui();
-  const linkAddress = useDocumentLinkAddress();
   const { pages, loading, error: pageListError } = usePageList();
   const { activeProvider, activePath, readOnlyDocument } = useDocumentContext();
   const isKnownPage =
@@ -305,7 +317,7 @@ function OutlinePanelInner({
   const headings = hasOutline ? (localHeadings?.headings ?? remote.data?.items ?? []) : [];
   const hasMentions = headings.some((heading) => heading.text.includes('<@'));
   const mentionName = useMentionName(canResolve && hasMentions);
-  const links = headings.map(({ slug }) => documentLink(documentPath, slug, linkAddress));
+  const links = useHeadingLinks(documentPath, headings);
   const labels = headings.map(
     (heading) =>
       getSharedMarkdownManager().readHeadingLabel(heading.level, heading.text, mentionName) ??
@@ -383,9 +395,9 @@ function OutlinePanelInner({
       });
       return;
     }
-    const { index, slug, occurrence } = target;
+    const { index, slug, occurrence, name } = target;
     pushHashWithoutNavigation(
-      hashFromDocOrArtifactName(documentPath, slug),
+      hashFromDocOrArtifactName(documentPath, name),
       readManagedHashHistoryEntry(window.history.state)?.disposition ?? 'permanent',
     );
     const detail: OutlineNavDetail = {
@@ -453,7 +465,7 @@ function OutlinePanelInner({
               const isActive = heading.slug === activeSlug;
               const label = labels[index];
               const headingId = outlineHeadingId(documentPath, heading.slug);
-              const link = links[index];
+              const { name, link } = links[index];
               return (
                 <div
                   // biome-ignore lint/suspicious/noArrayIndexKey: headings are positionally stable per load
@@ -465,7 +477,7 @@ function OutlinePanelInner({
                     variant="ghost"
                     type="button"
                     aria-current={isActive ? 'location' : undefined}
-                    onClick={() => handleNav({ ...heading, index })}
+                    onClick={() => handleNav({ ...heading, index, name })}
                     className={cn(
                       "min-w-0 flex-1 justify-start py-1.5 pe-1 text-start text-sm transition-colors group-hover/outline-row:bg-muted group-hover/outline-row:pe-(--outline-copy-reserve) [:where([class~='group/outline-row']):has(:focus-visible)_&]:pe-(--outline-copy-reserve) [@media(hover:none)]:pe-(--outline-copy-reserve) dark:group-hover/outline-row:bg-muted/50",
                       isActive

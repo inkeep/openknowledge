@@ -1,11 +1,28 @@
+import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
+import { type ShownHeading, shownHeadingIn } from '@inkeep/openknowledge-core/markdown';
 import { appHeadingName } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { Extension } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { getSharedMarkdownManager } from '../utils/md-singleton';
 import { editsParagraphText } from './edits-paragraph-text';
 
-interface HeadingAnchorTarget {
+const shownHeadings = new WeakMap<PmNode, ShownHeading | null>();
+
+export function shownHeading(heading: PmNode): ShownHeading | null {
+  const known = shownHeadings.get(heading);
+  if (known !== undefined) return known;
+  const shown = shownHeadingIn(heading, getSharedMarkdownManager());
+  shownHeadings.set(heading, shown);
+  return shown;
+}
+
+export function headingWords(heading: PmNode): string {
+  return heading.textBetween(0, heading.content.size, null, (leaf) => commentLeafText(leaf));
+}
+
+export interface HeadingAnchorTarget {
   readonly pos: number;
   readonly node: PmNode;
   readonly id: string;
