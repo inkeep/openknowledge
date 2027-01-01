@@ -318,8 +318,7 @@ export function deadObjectLink(): string {
   return url;
 }
 
-export function wavBytes(): Uint8Array<ArrayBuffer> {
-  const samples = 800;
+export function wavBytes(samples = 800): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(44 + samples);
   const view = new DataView(bytes.buffer);
   const ascii = (at: number, text: string) => {

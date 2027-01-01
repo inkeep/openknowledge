@@ -32,6 +32,7 @@ interface LargeFileEditorStateProps {
   documentPath: string;
   size: number;
   limit: number;
+  opensInActivePane?: boolean;
   backNav?: {
     previousPath: string;
     onNavigateBack: (previousPath: string) => void;
@@ -57,6 +58,7 @@ export function LargeFileEditorState({
   documentPath: storedPath,
   size,
   limit,
+  opensInActivePane = true,
   backNav,
 }: LargeFileEditorStateProps) {
   const documentPath = escapeNameForDisplay(storedPath);
@@ -64,14 +66,14 @@ export function LargeFileEditorState({
   const otherAppPath = hostOpensFilesInOtherApps() ? refusedFilePath(storedPath) : undefined;
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusSettledRef = useRef(!opensInActivePane);
   const titleId = useId();
 
   useEffect(() => {
-    if (canGoBack) {
-      backButtonRef.current?.focus();
-    } else {
-      headingRef.current?.focus();
-    }
+    const heading = headingRef.current;
+    if (focusSettledRef.current && document.activeElement !== heading) return;
+    focusSettledRef.current = true;
+    (canGoBack ? backButtonRef.current : heading)?.focus();
   }, [canGoBack]);
 
   return (
@@ -85,7 +87,7 @@ export function LargeFileEditorState({
       <EmptyHeader role="status" aria-labelledby={titleId} className="max-w-md gap-1">
         <EmptyTitle
           render={
-            <h2 ref={headingRef} id={titleId} tabIndex={canGoBack ? undefined : -1}>
+            <h2 ref={headingRef} id={titleId} tabIndex={-1}>
               <Trans>File too large to open</Trans>
             </h2>
           }
@@ -127,19 +129,32 @@ export function LargeFileEditorState({
   );
 }
 
-export function LargeFileView({ documentPath, size, limit, backNav }: LargeFileEditorStateProps) {
+export function LargeFileView({
+  documentPath,
+  size,
+  limit,
+  opensInActivePane,
+  backNav,
+}: LargeFileEditorStateProps) {
   if (brainCapabilities().oversizePages === 'refused') {
     return (
       <LargeFileEditorState
         documentPath={documentPath}
         size={size}
         limit={limit}
+        opensInActivePane={opensInActivePane}
         backNav={backNav}
       />
     );
   }
   return (
-    <ReadOnlyLargePage documentPath={documentPath} size={size} limit={limit} backNav={backNav} />
+    <ReadOnlyLargePage
+      documentPath={documentPath}
+      size={size}
+      limit={limit}
+      opensInActivePane={opensInActivePane}
+      backNav={backNav}
+    />
   );
 }
 
@@ -147,7 +162,13 @@ interface ReadOnlyLargePageProps extends Omit<LargeFileEditorStateProps, 'size'>
   size?: number;
 }
 
-export function ReadOnlyLargePage({ documentPath, size, limit, backNav }: ReadOnlyLargePageProps) {
+export function ReadOnlyLargePage({
+  documentPath,
+  size,
+  limit,
+  opensInActivePane,
+  backNav,
+}: ReadOnlyLargePageProps) {
   const pageList = useOptionalPageList();
   const meta = pageList?.pageMeta.get(documentPath);
   const listedSize = meta?.size !== undefined && meta.size > limit ? meta.size : undefined;
@@ -168,6 +189,7 @@ export function ReadOnlyLargePage({ documentPath, size, limit, backNav }: ReadOn
         documentPath={documentPath}
         size={knownSize}
         limit={ASSET_TEXT_MAX_BYTES}
+        opensInActivePane={opensInActivePane}
         backNav={backNav}
       />
     );

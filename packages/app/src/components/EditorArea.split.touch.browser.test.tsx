@@ -1,8 +1,13 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { applyToggleAtEveryWidth } from '@/lib/sidebar-pin-store';
-import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
-import { openEmptySplit, readyToType } from './EditorArea.empty-split.test-helper';
+import { centerOf, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import {
+  openEmptySplit,
+  openFolderSplit,
+  panelOpen,
+  readyToType,
+} from './EditorArea.split.test-helper';
 import { twoFrames } from './file-tree-window.test-helper';
 import { paneButton } from './pane-window.test-helper';
 
@@ -29,4 +34,23 @@ test('an embedded empty tab keeps the control under the finger until it acts', a
   await expect.element(empty.getByRole('textbox', { name: 'Page content' })).toBeVisible();
   await expect.poll(() => sentPaths('create')).toHaveLength(1);
   await expect.element(log).toBeVisible();
+});
+
+test('a folder is the active half as soon as a finger scrolls it', async () => {
+  const { target } = await openFolderSplit('left');
+  await expect.element(panelOpen).toBeVisible();
+  const { x, y } = centerOf(target.getByRole('link', { name: /Tide 20/ }).element());
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', by?: number) =>
+    cdp().send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: by === undefined ? [] : [{ x, y: y - by }],
+    });
+  await touch('touchStart', 0);
+  try {
+    for (const by of [20, 60, 120]) await touch('touchMove', by);
+    await expect.element(target).toHaveAttribute('aria-current', 'true');
+    await expect.element(panelOpen).not.toBeInTheDocument();
+  } finally {
+    await touch('touchEnd');
+  }
 });
