@@ -184,8 +184,12 @@ test.describe('lone-file window lifecycle', () => {
           .poll(() =>
             image(name).evaluate((element) => {
               if (!(element instanceof HTMLImageElement)) return element.tagName;
-              const { origin, pathname } = new URL(element.currentSrc);
-              return { origin, pathname, width: element.naturalWidth };
+              const address = URL.parse(element.currentSrc);
+              return {
+                origin: address?.origin,
+                pathname: address?.pathname,
+                width: element.naturalWidth,
+              };
             }),
           )
           .toEqual({ origin, pathname: `/${file}`, width: 1 });
