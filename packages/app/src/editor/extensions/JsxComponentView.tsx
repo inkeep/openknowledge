@@ -5,6 +5,7 @@
 
 import type { Popover as BasePopover } from '@base-ui/react/popover';
 import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
+import { readWikiImageAlias } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   incrementJsxActionAborted,
   incrementJsxAutoConvertFailed,
@@ -17,7 +18,7 @@ import {
   incrementJsxStuckDeleteFailed,
   type JsxNodeAction,
 } from '@inkeep/openknowledge-core/metrics/parse-health';
-import { attributeOnTag } from '@inkeep/openknowledge-core/registry';
+import { attributeOnTag, isWrittenOnTag } from '@inkeep/openknowledge-core/registry';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor, NodeViewProps } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
@@ -108,6 +109,7 @@ import { authoredText } from '../utils/authored-text.ts';
 import { formatContainerAriaLabel } from '../utils/editor-strings.ts';
 import { editorVisibleBand } from '../utils/editor-visible-region.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
+import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { reconstructSource } from '../utils/reconstruct-source.ts';
 import { WIKI_EMBED_COMPONENTS, wikiEmbedPropsFor } from '../wiki-embed-target.ts';
 import {
@@ -202,6 +204,7 @@ interface ElementJsxAttrs extends Record<string, unknown> {
   kind: 'element';
   componentName: string;
   props: Record<string, unknown>;
+  sourceRaw?: string;
 }
 
 export function getElementJsxAttrs(attrs: Record<string, unknown>): ElementJsxAttrs | null {
@@ -263,14 +266,37 @@ export function attrsWithSavedSource(
   };
 }
 
+function isLeftOutWhenSaved(
+  { componentName, sourceRaw = '' }: ElementJsxAttrs,
+  prop: JsxComponentDescriptor['props'][number] | undefined,
+  propName: string,
+  value: unknown,
+): boolean {
+  if (componentName === 'HtmlDetailsAccordion' && propName === 'defaultOpen')
+    return value === false;
+  const isDefault = prop?.omitOnDefault && 'defaultValue' in prop && prop.defaultValue === value;
+  if (!isDefault) return false;
+  return !isWrittenOnTag(attributeOnTag(componentName, propName, value), sourceRaw);
+}
+
 export function attrsWithChangedProp(
   elementAttrs: ElementJsxAttrs,
   descriptor: Pick<JsxComponentDescriptor, 'props'>,
   propName: string,
-  value: unknown,
+  input: unknown,
   doc?: PmNode,
 ): ElementJsxAttrs {
-  const legacyNames = descriptor.props.find((prop) => prop.name === propName)?.legacyNames ?? [];
+  const prop = descriptor.props.find((candidate) => candidate.name === propName);
+  const legacyNames = prop?.legacyNames ?? [];
+  let value = isLeftOutWhenSaved(elementAttrs, prop, propName, input) ? undefined : input;
+  if (
+    propName === 'title' &&
+    (elementAttrs.componentName === 'GFMCallout' ||
+      elementAttrs.componentName === 'HtmlDetailsAccordion') &&
+    typeof value === 'string'
+  ) {
+    value = value.trim() || undefined;
+  }
   const removedNames = new Set(value === undefined ? [propName, ...legacyNames] : legacyNames);
   const nextProps: Record<string, unknown> = { ...elementAttrs.props };
   for (const removedName of removedNames) delete nextProps[removedName];
@@ -308,6 +334,21 @@ export function attrsWithChangedProp(
     delete nextProps.sourceUrl;
   }
   if (
+    propName === 'alias' &&
+    WIKI_EMBED_COMPONENTS.has(elementAttrs.componentName) &&
+    'sourceTarget' in elementAttrs.props
+  ) {
+    const raw = typeof value === 'string' && value !== '' ? value : null;
+    const alias = raw?.trim().replace(/\\\|/g, '|') || null;
+    nextProps.alias = alias;
+    nextProps.sourceAlias = raw === alias ? null : raw;
+    if (elementAttrs.componentName === 'WikiEmbedImage') {
+      nextProps.alt = readWikiImageAlias(alias).alt ?? nextProps.target;
+    } else if (elementAttrs.componentName !== 'WikiEmbedFile') {
+      nextProps.title = alias ?? nextProps.target;
+    }
+  }
+  if (
     propName === 'target' &&
     WIKI_EMBED_COMPONENTS.has(elementAttrs.componentName) &&
     typeof value === 'string' &&
@@ -316,6 +357,16 @@ export function attrsWithChangedProp(
     Object.assign(nextProps, wikiEmbedPropsFor(value));
     const isWrittenAsTag = !('sourceTarget' in elementAttrs.props);
     if (isWrittenAsTag) delete nextProps.sourceTarget;
+  }
+  if (elementAttrs.componentName === 'HtmlAlignBlock' && propName === 'align') {
+    const markdown = getSharedMarkdownManager();
+    const attrs = { ...elementAttrs, props: nextProps, sourceDirty: true };
+    const written = markdown.serialize({ type: 'doc', content: [{ type: 'jsxComponent', attrs }] });
+    const saved = markdown.parseWithFallback(written).content?.[0]?.attrs;
+    if (saved?.componentName === 'HtmlAlignBlock') {
+      nextProps.sourceAttrs = saved.props.sourceAttrs;
+      nextProps.tag = saved.props.tag;
+    }
   }
   const attributes = Array.isArray(elementAttrs.attributes) ? elementAttrs.attributes : [];
   const kept =
@@ -617,17 +668,21 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   ) => {
     const elementAttrs = getElementJsxAttrs(element.attrs);
     if (!elementAttrs) return;
-    editedHere.current = true;
-    editor.view.dispatch(
-      setNodeAttrsKeepingSelection(
-        editor.state.tr,
-        elementPos,
-        attrsWithChangedProp(elementAttrs, elementDescriptor, propName, value, editor.state.doc),
-      ),
+    const next = attrsWithChangedProp(
+      elementAttrs,
+      elementDescriptor,
+      propName,
+      value,
+      editor.state.doc,
     );
+    const { sourceDirty } = element.attrs;
+    if (element.hasMarkup(element.type, { ...next, sourceDirty }, element.marks)) return;
+    editedHere.current = true;
+    editor.view.dispatch(setNodeAttrsKeepingSelection(editor.state.tr, elementPos, next));
   };
 
   const changeProp = (propName: string, value: unknown) => {
+    if (!popoverOpen) return;
     const target = resolveElementActionTarget('edit-properties');
     if (target) setElementProp(target.pos, target.node, descriptor, propName, value);
   };

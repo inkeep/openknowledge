@@ -432,27 +432,34 @@ export const wikiLinkFromMarkdown: FromMarkdownExtension = {
   },
 };
 
+function destinationSegment(
+  raw: string | null | undefined,
+  value: string,
+  beforeSeparator: boolean,
+): string {
+  const segment = rawSegmentOr(raw, value, 'separatorAdjacent');
+  return !beforeSeparator && segment.trim() === `${value}\\`
+    ? segment.replace(/\\(\s*)$/, '$1')
+    : segment;
+}
+
 function wikiLinkToMarkdownHandler(opener: string): ToMarkdownHandle {
   return (node: WikiLinkMdast | WikiLinkEmbedMdast, _parent, state, _info) => {
     const data = node.data;
     const inTableCell = state.stack.includes('tableCell');
     const safe = (bytes: string): string => (inTableCell ? escapeTableCellPipes(bytes) : bytes);
-    const target = data?.target ?? '';
-    const anchor = data?.anchor;
-    const alias = data?.alias;
-    let out = `${opener}${safe(rawSegmentOr(data?.sourceTarget, target, 'separatorAdjacent'))}`;
-    if (anchor) {
-      out += `#${safe(rawSegmentOr(data?.sourceAnchor, anchor, 'separatorAdjacent'))}`;
-    } else {
-      const emptyAnchorRaw = safe(rawSegmentOr(data?.sourceAnchor, '', 'separatorAdjacent'));
-      if (emptyAnchorRaw.length > 0) out += `#${emptyAnchorRaw}`;
-    }
-    const aliasSegment = alias
-      ? rawSegmentOr(data?.sourceAlias, alias, 'alias')
-      : rawSegmentOr(data?.sourceAlias, '', 'alias');
-    if (aliasSegment.length > 0) {
+    const alias = rawSegmentOr(data?.sourceAlias, data?.alias ?? '', 'alias');
+    const anchor = destinationSegment(data?.sourceAnchor, data?.anchor ?? '', alias !== '');
+    const target = destinationSegment(
+      data?.sourceTarget,
+      data?.target ?? '',
+      anchor === '' && alias !== '',
+    );
+    let out = `${opener}${safe(target)}`;
+    if (anchor) out += `#${safe(anchor)}`;
+    if (alias) {
       const separator = inTableCell && !out.endsWith('\\') ? '\\|' : '|';
-      out += `${separator}${safe(aliasSegment)}`;
+      out += `${separator}${safe(alias)}`;
     }
     return restoreBesideTypedEscapes(`${out}]]`);
   };

@@ -93,6 +93,10 @@ function authoredSpelling({ name, value }: MdxJsxAttribute, sourceRaw: string): 
   return authored?.text === text ? authored.written : undefined;
 }
 
+export function isWrittenOnTag(attribute: MdxJsxAttribute, sourceRaw: string): boolean {
+  return authoredSpelling(attribute, sourceRaw) !== undefined;
+}
+
 export function attributeOnTag(
   componentName: string,
   name: string,

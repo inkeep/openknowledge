@@ -92,6 +92,19 @@ export function settleFocusedProp(): void {
   }
 }
 
+function withoutOuterBlanks(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
+
+interface Draft {
+  readonly value: unknown;
+  readonly isLeft?: true;
+}
+
+function isStillShown({ value, isLeft }: Draft, saved: unknown): boolean {
+  return value !== saved && (!isLeft || withoutOuterBlanks(value) === (saved ?? ''));
+}
+
 export interface PropUploadTarget extends UploadOwner {
   readonly release: () => void;
 }
@@ -127,18 +140,26 @@ export function PropPanel({
   const noticeId = useId();
   const [openedAsMarkdown] = useState(markdownCallout);
   const [advancedOpen, setAdvancedOpen] = useState(() => readAdvancedOpenState(descriptor.name));
-  const [entered, setEntered] = useState<{ name: string; value: unknown } | null>(null);
-  if (entered && entered.value === values[entered.name]) setEntered(null);
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
+  const shown = [...drafts].filter(([name, draft]) => isStillShown(draft, values[name]));
+  if (shown.length < drafts.size) setDrafts(new Map(shown));
 
   if (editableProps.length === 0) return null;
 
   function shownValue(name: string): unknown {
-    return entered?.name === name ? entered.value : values[name];
+    return drafts.has(name) ? drafts.get(name)?.value : values[name];
   }
 
   function changeValue(name: string, value: unknown) {
-    setEntered({ name, value });
+    setDrafts((current) => new Map(current).set(name, { value }));
     onChange(name, value);
+  }
+
+  function leaveField() {
+    setDrafts(
+      (current) =>
+        new Map([...current].map(([name, { value }]) => [name, { value, isLeft: true }])),
+    );
   }
 
   return (
@@ -146,7 +167,7 @@ export function PropPanel({
       role="presentation"
       data-prop-panel=""
       className="flex flex-col gap-4 py-2 text-sm"
-      onBlur={() => setEntered(null)}
+      onBlur={leaveField}
     >
       {commonProps.map((propDef) => (
         <PropControl

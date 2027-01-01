@@ -215,3 +215,76 @@ test('Undo brings back a callout once that I gave an icon and deleted after a to
 
   expect(page.file()).toBe(NOTE.replace('Tides', 'Rules'));
 });
+
+test.each([
+  ['![[map.png|First floor]]', 'Entrance', '![[map.png|Entrance]]'],
+  ['![[map.png|First floor]]', 'North\\|South', '![[map.png|North\\|South]]'],
+  ['See ![[map.png|First floor]] here', '320', 'See ![[map.png|320]] here'],
+  ['![[tour.mp4|Lobby]]', 'Gallery ', '![[tour.mp4|Gallery ]]'],
+  ['![[guide.mp3|Lobby]]', 'Garden', '![[guide.mp3|Garden]]'],
+  ['![[hours.csv|Winter]]', '', '![[hours.csv]]'],
+])('Undo and Redo restore the edited label of %s across a tool edit', (original, label, edited) => {
+  const page = openPage(`${original}\n`);
+  page.set('alias', label);
+  expect(page.file()).toBe(`${edited}\n`);
+  page.toolWrites(`Guide\n\n${page.file()}`);
+
+  page.history.undo();
+  expect(page.file()).toBe(`Guide\n\n${original}\n`);
+  page.history.redo();
+  expect(page.file()).toBe(`Guide\n\n${edited}\n`);
+});
+
+test.each<[string, string, unknown, string]>([
+  [
+    '<details>\n<summary>Route</summary>\n\nNorth\n\n</details>',
+    'title',
+    'New ',
+    '<details>\n<summary>New</summary>\n\nNorth\n\n</details>',
+  ],
+  ['<img src="road.png" align="right" />', 'align', 'center', '<img src="road.png" />'],
+  ['<audio src="walk.mp3" controls={false} />', 'controls', true, '<audio src="walk.mp3" />'],
+  [
+    '<details open>\n<summary>Route</summary>\n\nNorth\n\n</details>',
+    'defaultOpen',
+    false,
+    '<details>\n<summary>Route</summary>\n\nNorth\n\n</details>',
+  ],
+  [
+    '<div id="map" align="center">\n\nNorth\n\n</div>',
+    'align',
+    'left',
+    '<div id="map" align="left">\n\nNorth\n\n</div>',
+  ],
+  ['<center>\n\nNorth\n\n</center>', 'align', undefined, '<div>\n\nNorth\n\n</div>'],
+])('Undo restores %s after a tool adds a paragraph', (original, prop, value, edited) => {
+  const page = openPage(`${original}\n`);
+  page.set(prop, value);
+  expect(page.file()).toBe(`${edited}\n`);
+  page.toolWrites(`Guide\n\n${page.file()}`);
+
+  page.history.undo();
+  expect(page.file()).toBe(`Guide\n\n${original}\n`);
+  page.history.redo();
+  expect(page.file()).toBe(`Guide\n\n${edited}\n`);
+});
+
+test.each([
+  ['<video src="tour.mp4" controls />', 'controls', false, true],
+  ['<img src="map.png" loading=\'lazy\' alt="Map" />', 'loading', 'eager', 'lazy'],
+])(
+  '%s keeps the default it was written with when one chooses that again',
+  (original, prop, other, own) => {
+    const page = openPage(`${original}\n`);
+    page.set(prop, other);
+    expect(page.file()).not.toBe(`${original}\n`);
+
+    page.set(prop, own);
+    expect(page.file()).toBe(`${original}\n`);
+
+    page.toolWrites(`Guide\n\n${page.file()}`);
+    page.history.undo();
+    page.history.undo();
+    expect(page.file()).toBe(`Guide\n\n${original}\n`);
+  },
+);

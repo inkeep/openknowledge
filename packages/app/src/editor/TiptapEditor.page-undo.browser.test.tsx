@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act } from '@testing-library/react';
+import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { Suspense, useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
@@ -15,6 +16,7 @@ import {
 import { performEditHistory } from '@/lib/file-op-shortcut';
 import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
+import { mdManager, schema } from '../../../server/src/md-manager.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { __resetCacheForTests } from './editor-cache';
@@ -512,4 +514,32 @@ test('leaving a property keeps a link changed while typing and Undo takes back o
   expect(only.source()).toBe(note('Review [[Proposal]] by noon'));
   await userEvent.keyboard(UNDO);
   expect(only.source()).toBe(theirs);
+});
+
+function pageMarkdown(opened: OpenPage): string {
+  return mdManager.serialize(yXmlFragmentToProseMirrorRootNode(opened.fragment, schema).toJSON());
+}
+
+test('Undo moves a centered picture back to the left after a tool changes another paragraph', async () => {
+  const left = '<img src="/trail.png" alt="Trail" align="left" />';
+  const center = '<img src="/trail.png" alt="Trail" />';
+  const { only } = await openPages({ only: `Walk\n\n${left}\n\nFinish\n` });
+  const picture = only.on.getByRole('img', { name: /Trail/ });
+  await vi.waitFor(
+    () => expect(picture.element().closest('[data-image-error]')).not.toBeNull(),
+    15_000,
+  );
+  await picture.click();
+  await page.getByRole('button', { name: 'Align center' }).click();
+  expect(pageMarkdown(only)).toBe(`Walk\n\n${center}\n\nFinish\n`);
+
+  applyRemoteChange(only.ydoc, (remote) =>
+    composeAndWriteRawBody(remote, `Hike\n\n${center}\n\nFinish\n`, 'agent'),
+  );
+  await only.on.getByText('Finish').click();
+  await expect.element(only.text).toHaveFocus();
+  await userEvent.keyboard(UNDO);
+  expect(pageMarkdown(only)).toBe(`Hike\n\n${left}\n\nFinish\n`);
+  await userEvent.keyboard(REDO);
+  expect(pageMarkdown(only)).toBe(`Hike\n\n${center}\n\nFinish\n`);
 });

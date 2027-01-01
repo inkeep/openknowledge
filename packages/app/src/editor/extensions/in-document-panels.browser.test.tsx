@@ -11,6 +11,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { DocumentEditsContext } from '../document-access';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { EditorContent } from '../EditorContent';
+import { undoManagerOf } from '../undo-isolation';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { openProperties, openPropertyPage, propertiesPanel } from './property-page.test-helper';
 import { sharedExtensions } from './shared';
@@ -1009,4 +1010,115 @@ test.each(['{Enter}', '{ }'])('%s on a selected block itself opens its propertie
   await userEvent.keyboard(key);
 
   await expect.element(page.getByRole('dialog', { name: 'Excalidraw Properties' })).toBeVisible();
+});
+
+test('a tool edit leaves the typed space and focus in the callout title and lets me undo it', async () => {
+  const { editor, saved, otherWriter } = openPropertyPage(
+    'walk.md',
+    'Walk\n\n> [!NOTE] Supplies\n> Bring water.\n',
+  );
+  const history = undoManagerOf(editor.state);
+  if (!history) throw new Error('The editor keeps no Undo steps');
+  history.captureTimeout = Number.POSITIVE_INFINITY;
+  await page.getByText('Bring water.').hover();
+  await page.getByRole('button', { name: 'Callout properties' }).click();
+  const title = propertiesPanel().getByRole('textbox', { name: 'Title' });
+  await title.fill('Pack ');
+  const markdown = saved();
+  expect(markdown).toContain('> [!NOTE] Pack');
+
+  otherWriter(markdown.replace('Walk', 'Hike'));
+  await expect.element(page.getByText('Hike')).toBeVisible();
+  expect(title.query()).toHaveFocus();
+  await userEvent.keyboard('light');
+  expect(title.element()).toHaveValue('Pack light');
+  expect(saved()).toContain('> [!NOTE] Pack light');
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  await page.getByText('Hike').click();
+  await expect.element(pageText()).toHaveFocus();
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe('Hike\n\n> [!NOTE] Supplies\n> Bring water.\n');
+});
+
+test('a teammate renaming the callout after I type a space keeps their title', async () => {
+  const { saved, otherWriter } = openPropertyPage(
+    'walk.md',
+    '> [!NOTE] Supplies\n> Bring water.\n',
+  );
+  await page.getByText('Bring water.').hover();
+  await page.getByRole('button', { name: 'Callout properties' }).click();
+  const panel = propertiesPanel();
+  const title = panel.getByRole('textbox', { name: 'Title' });
+  await title.click();
+  await userEvent.keyboard('{End} needed ');
+  expect(title.element()).toHaveValue('Supplies needed ');
+
+  const closing = holdClosingPanels();
+  const theirs = '> [!NOTE] Packing list\n> Bring water.\n';
+  otherWriter(theirs);
+  await expect.element(panel).toHaveAttribute('data-closed');
+  title.element().focus();
+  await userEvent.keyboard('now');
+  closing.remove();
+  expect(saved()).toBe(theirs);
+  await expect.element(panel).not.toBeInTheDocument();
+});
+
+test('a blank typed behind an unchanged callout title writes nothing', async () => {
+  const original = '> [!NOTE]   Supplies\n> Bring water.\n';
+  const { saved } = openPropertyPage('walk.md', original);
+  await page.getByText('Bring water.').hover();
+  await page.getByRole('button', { name: 'Callout properties' }).click();
+  const title = propertiesPanel().getByRole('textbox', { name: 'Title' });
+  await title.click();
+  await userEvent.keyboard('{End} ');
+
+  expect(title.element()).toHaveValue('Supplies ');
+  expect(saved()).toBe(original);
+});
+
+test.each([
+  ['GFMCallout', 'Title', '> [!NOTE] Old\n> Bring water.\n'],
+  ['WikiEmbedImage', 'Alias', '![[map.png|Old]]\n'],
+])(
+  'the blank typed in the %s %s is still there after a visit to another field',
+  async (block, name, original) => {
+    const { saved } = openPropertyPage('walk.md', original);
+    const panel = await openProperties(block);
+    const field = panel.getByRole('textbox', { name });
+    await field.fill('First ');
+    await userEvent.tab();
+    await expect.element(field).not.toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard('{End}floor');
+
+    expect(saved()).toBe(original.replace('Old', 'First floor'));
+  },
+);
+
+test('a title goes on where it stopped after another setting of the callout was changed', async () => {
+  const { saved } = openPropertyPage('walk.md', '> [!NOTE] Old\n> Bring water.\n');
+  const panel = await openProperties('GFMCallout');
+  const title = panel.getByRole('textbox', { name: 'Title' });
+  await title.fill('First ');
+  await panel.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Tip' }).click();
+  await title.click();
+  await userEvent.keyboard('{End}floor');
+
+  expect(saved()).toBe('> [!TIP] First floor\n> Bring water.\n');
+});
+
+test('Ctrl+Z brings back a title of which only the blank was left', async () => {
+  const { saved } = openPropertyPage('walk.md', '> [!NOTE] First floor\n> Bring water.\n');
+  const title = (await openProperties('GFMCallout')).getByRole('textbox', { name: 'Title' });
+  await title.click();
+  await userEvent.keyboard('{End}{Shift>}{ArrowLeft>5/}{/Shift}{Delete}');
+  await userEvent.keyboard('{Home}{Shift>}{ArrowRight>5/}{/Shift}{Delete}');
+  await userEvent.keyboard('{Tab}{Shift>}{Tab}{/Shift}{Control>}z{/Control}');
+
+  expect(saved()).toBe('> [!NOTE] First\n> Bring water.\n');
 });

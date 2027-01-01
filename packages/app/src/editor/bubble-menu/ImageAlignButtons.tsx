@@ -7,6 +7,8 @@ import { useEditorState } from '@tiptap/react';
 import { AlignCenter, AlignLeft, AlignRight } from 'lucide-react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/base-toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
+import { attrsWithChangedProp, getElementJsxAttrs } from '../extensions/JsxComponentView.tsx';
+import { getDescriptor } from '../registry/index.ts';
 import { ALIGNABLE_DESCRIPTOR_NAMES } from '../utils/alignable-descriptors.ts';
 import { runWithAlignAnimation } from '../utils/animate-align-change.ts';
 
@@ -39,21 +41,17 @@ function readActiveImageAlign(editor: Editor): Align | null {
 
 function alignSelectedImage(editor: Editor, align: Align) {
   const sel = editor.state.selection;
-  const liveNode = (sel as { node?: { type: { name: string }; attrs: Record<string, unknown> } })
-    .node;
-  if (liveNode?.type.name !== 'jsxComponent') return;
-  const componentName = String(liveNode.attrs.componentName ?? '');
-  if (!ALIGNABLE_DESCRIPTOR_NAMES.has(componentName)) return;
-  if (liveNode.attrs.kind !== 'element') return;
-  const isCommonMark = componentName === 'CommonMarkImage';
-  const pos = (sel as { from: number }).from;
-  const nextProps = {
-    ...((liveNode.attrs.props ?? {}) as Record<string, unknown>),
+  if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'jsxComponent') return;
+  const attrs = getElementJsxAttrs(sel.node.attrs);
+  if (!attrs || !ALIGNABLE_DESCRIPTOR_NAMES.has(attrs.componentName)) return;
+  const componentName = attrs.componentName === 'CommonMarkImage' ? 'img' : attrs.componentName;
+  const pos = sel.from;
+  const nextAttrs = attrsWithChangedProp(
+    { ...attrs, componentName },
+    getDescriptor(componentName),
+    'align',
     align,
-  };
-  const nextAttrs = isCommonMark
-    ? { ...liveNode.attrs, componentName: 'img', props: nextProps, sourceDirty: true }
-    : { ...liveNode.attrs, props: nextProps, sourceDirty: true };
+  );
   const tr = editor.state.tr.setNodeMarkup(pos, null, nextAttrs);
   tr.setSelection(NodeSelection.create(tr.doc, pos));
   const wrapperEl = editor.view.nodeDOM(pos) as HTMLElement | null;
