@@ -75,15 +75,26 @@ describe('readAssetReferenceCandidates', () => {
       head('spaces.md', '![x](page.assets/R&D%20plan.png)'),
       head('percent.md', '<img src="/docs/page.assets/50%25 off.png" />'),
       head('hash.md', '<img src="/docs/page.assets/Take %232.png" />'),
+      head('unicode-hash.md', '![x](page.assets/café%20%231.png)'),
+      head('parens.md', '![x](page.assets/R&D%20%281%29.png)'),
       head('unrelated.md', 'no links'),
     ]);
     const found = await readAssetReferenceCandidates(corpus.documentCorpusReadService, [
       'docs/page.assets/R&D plan.png',
       'docs/page.assets/50% off.png',
       'docs/page.assets/Take #2.png',
+      'docs/page.assets/café #1.png',
+      'docs/page.assets/R&D (1).png',
     ]);
     if (found === undefined) throw new Error('read under the cap was past it');
-    expect([...found.keys()].sort()).toEqual(['editor.md', 'hash.md', 'percent.md', 'spaces.md']);
+    expect([...found.keys()].sort()).toEqual([
+      'editor.md',
+      'hash.md',
+      'parens.md',
+      'percent.md',
+      'spaces.md',
+      'unicode-hash.md',
+    ]);
   });
 
   test('no moved asset reads nothing', async () => {

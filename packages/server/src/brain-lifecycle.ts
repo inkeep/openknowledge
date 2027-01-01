@@ -331,8 +331,13 @@ function exactRemovals(
   names: readonly DocumentPath[],
   removed: readonly DocDeleteEntry[],
 ): ExactCloseTarget[] {
+  const byPath = new Map<DocumentPath, DocDeleteEntry>();
+  for (const entry of removed) {
+    const { path } = entry;
+    if (!byPath.has(path)) byPath.set(path, entry);
+  }
   return names.map((name) => {
-    const entry = removed.find((candidate) => candidate.path === name);
+    const entry = byPath.get(name);
     if (entry?.epoch === undefined)
       throw new Error(`The removal of ${name} does not carry the exact lifetime it removed`);
     return { name, owner: { docId: entry.id, epoch: entry.epoch } };

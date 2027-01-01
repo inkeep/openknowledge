@@ -379,6 +379,13 @@ describe('collectAssetReferenceRewrites', () => {
     ['Noël & co.png', '![x](page.assets/No%C3%ABl%20&%20co.png)', '![x](page.assets/renamed.png)'],
     ['café (1).png', '![x](page.assets/caf%C3%A9%20(1).png)', '![x](page.assets/renamed.png)'],
     ['R&D (1).png', '![x](page.assets/R%26D%20(1).png)', '![x](page.assets/renamed.png)'],
+    [
+      'café #1 (draft).png',
+      '![x](page.assets/café%20%231%20(draft).png)',
+      '![x](page.assets/renamed.png)',
+    ],
+    ['café plan?.png', '![x](page.assets/café%20plan%3F.png)', '![x](page.assets/renamed.png)'],
+    ['café 50%.png', '![x](page.assets/café%2050%25.png)', '![x](page.assets/renamed.png)'],
   ])('moving %s rewrites a stored page whose only link is %s', async (name, link, moved) => {
     const fromPath = `docs/page.assets/${name}`;
     const sources = { 'docs/page.md': `${link}\n` };

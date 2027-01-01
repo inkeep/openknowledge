@@ -21,7 +21,7 @@ function basenameForms(assetPaths: Iterable<string>): string[] {
     const basename = posix.basename(path);
     forms.push(basename, basename.normalize('NFC'), basename.normalize('NFD'));
   }
-  return forms;
+  return [...new Set(forms)];
 }
 
 function formSpellings(form: string): string[] {
@@ -38,7 +38,8 @@ export function assetReferenceNeedles(assetPaths: Iterable<string>): string[] {
       basenameForms(assetPaths).flatMap((form) => [
         ...formSpellings(form),
         encodeMediaSrcPathSegment(form),
-        form.replaceAll(' ', '%20'),
+        form.replace(/[ %#?]/g, (character) => encodeHrefPathSegment(character)),
+        form.replace(/[ %#?()]/g, (character) => encodeHrefPathSegment(character)),
         encodeURI(form),
         encodeURIComponent(form),
         doubleQuotedYamlScalar(form).slice(1, -1),

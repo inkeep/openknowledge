@@ -893,6 +893,51 @@ describe('closing exact resident lifetimes', () => {
     expect(rig.closeAllForDoc).not.toHaveBeenCalled();
   });
 
+  it('indexes a large removal batch once and closes each open page by the first removal entry for its path', async () => {
+    const rig = fixture();
+    const lifetimes = ledger();
+    const owner = closing(rig, lifetimes, rig.sessionManager);
+    const count = 100;
+    const names = Array.from({ length: count }, (_, index) =>
+      storedDocumentPath(`folder/note-${index}.md`),
+    );
+    let pathReads = 0;
+    const removed = names.map((path, index) => ({
+      id: parseDocId(`id-${index}`),
+      epoch: `e-${index}`,
+      get path() {
+        pathReads += 1;
+        return path;
+      },
+    }));
+    const open = [0, count - 1].map((index) => {
+      const resident = document(`folder/note-${index}.md`);
+      lifetimes.bind(resident, { docId: parseDocId(`id-${index}`), epoch: `e-${index}` });
+      return resident;
+    });
+    removed.push({
+      id: parseDocId('id-later'),
+      path: storedDocumentPath('folder/note-0.md'),
+      epoch: 'e-later',
+    });
+
+    await closeRemovedResidents(
+      rig.hocuspocus,
+      rig.sessionManager,
+      owner,
+      names,
+      'deleted-upstream',
+      removed,
+    );
+
+    expect(pathReads).toBe(count);
+    for (const resident of open) {
+      expect(resident.getMap('lifecycle').get('status')).toBe('deleted-upstream');
+      expect(lifetimes.retired.has(resident)).toBe(true);
+      expect(rig.unloadDocument).toHaveBeenCalledWith(resident);
+    }
+  });
+
   it('closes and retires an unbound destination resident without marking it removed, while leaving a current destination resident alone', async () => {
     const rig = fixture();
     const lifetimes = ledger();
