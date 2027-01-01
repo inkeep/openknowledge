@@ -2,4 +2,4 @@
 '@inkeep/openknowledge': patch
 ---
 
-With the cursor in the Markdown view, or while you read a text or Mermaid file, your line stays in place when somebody adds text above the part of the page you see.
+While you write in the Markdown view or in a text or Mermaid file, your line no longer jumps out of sight when somebody else adds text to the page, and what you read in a text or Mermaid file stays in place too.

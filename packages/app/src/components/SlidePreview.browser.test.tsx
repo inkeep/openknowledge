@@ -4,7 +4,7 @@ import { SUPPORTED_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import { I18nProvider } from '@lingui/react';
 import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import {
@@ -13,7 +13,10 @@ import {
 } from '@/editor/ask-composer-inset';
 import { evictCmEditor } from '@/editor/editor-cache';
 import { getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
-import { buildSeededPatternDProvider } from '@/editor/pattern-d-provider.test-helper';
+import {
+  applyRemoteChange,
+  buildSeededPatternDProvider,
+} from '@/editor/pattern-d-provider.test-helper';
 import { SourceEditor } from '@/editor/SourceEditor';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { queryClient } from '@/lib/data/query-client';
@@ -26,6 +29,7 @@ import {
 import { pollWhileActive, watchScreenLock } from '@/lib/page-polling';
 import { onServerRestartSucceeded, restartCollabServer } from '@/lib/restart-collab-server';
 import { createSlidevSettingFixture } from '@/settings/root/slidev-setting.test-helper';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { SlidePreview } from './SlidePreview';
 import { SLIDE_DECK_GRID_CLASS, SLIDE_DECK_SOURCE_CLASS } from './slide-deck-layout';
 
@@ -869,7 +873,7 @@ async function mountDeckAboveAskAi(width: number, inset: number) {
   const view = getMarkdownSourceViewForDoc(deck.documentPath);
   if (!view) throw new Error('Missing source editor');
   await userEvent.click(screen.getByText('slides: true'));
-  return { frame, view, port: screen.getByTestId('scrollport') };
+  return { deck, frame, view, port: screen.getByTestId('scrollport') };
 }
 
 test('jumping to the last slide keeps the side-by-side preview and caret above Ask AI', async () => {
@@ -919,6 +923,30 @@ test('a tall Ask AI draft leaves the side-by-side slide in sight', async () => {
   expect(height).toBeGreaterThan(port.clientHeight / 3);
   const pane = screen.getByRole('region', { name: 'Slide preview' });
   expect(pane.getBoundingClientRect().height).toBeGreaterThanOrEqual(height);
+});
+
+test('in a stacked deck the line one writes in stays in place when an agent adds slides at the end', async ({
+  signal,
+}) => {
+  const { deck, view } = await mountDeckAboveAskAi(720, 124);
+  const source = screen.getByTestId('source-pane');
+  await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
+  await expect.poll(() => source.scrollTop).toBeGreaterThan(0);
+  await document.fonts.ready;
+  source.scrollTop = source.scrollHeight;
+  await framesPassed(signal);
+  const topOfCaret = () => view.coordsAtPos(view.state.selection.main.head)?.top;
+  const place = topOfCaret();
+  assert(place !== undefined);
+
+  applyRemoteChange(deck.ydoc, (remote) => {
+    const text = remote.getText('source');
+    text.insert(text.length, '\n\n---\n\n# One more\n\nLooking for stars'.repeat(10));
+  });
+
+  await framesPassed(signal);
+  expect(view.state.doc.toString()).toContain('One more');
+  expect(topOfCaret()).toBeCloseTo(place, 0);
 });
 
 test('a stacked deck reserves the room for Ask AI once', async () => {

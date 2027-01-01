@@ -544,8 +544,52 @@ export function markdownChanges(
   return changes;
 }
 
+function scrollerAround(view: EditorView): HTMLElement {
+  for (let node = view.contentDOM.parentElement; node; node = node.parentElement) {
+    const hasMore = node.scrollHeight > node.clientHeight;
+    if (hasMore && /auto|scroll/.test(getComputedStyle(node).overflowY)) return node;
+  }
+  return view.scrollDOM;
+}
+
+function measureNow(view: EditorView): void {
+  view.requestMeasure();
+  view.lineBlockAtHeight(0);
+}
+
+// UPSTREAM(@codemirror/view@6.44.3): with the end of the text in view it holds the end instead of the line, and a second update before it measures loses what it holds.
+function holdPlace(view: EditorView, format: SourceFormat, changes: ChangeSet): () => void {
+  const browserHoldsIt = format === 'markdown' && !view.hasFocus;
+  if (browserHoldsIt) return () => {};
+
+  const scroller = scrollerAround(view);
+  const { left, top, bottom } = scroller.getBoundingClientRect();
+  const boxOf = ({ head, assoc }: SelectionRange) => view.coordsAtPos(head, assoc || 1);
+  const topOf = (range: SelectionRange) =>
+    boxOf(range)?.top ?? view.documentTop + view.lineBlockAt(range.head).top;
+  const caret = () => view.state.selection.main;
+  const caretBox = view.hasFocus ? boxOf(caret()) : null;
+  const caretInView = caretBox !== null && caretBox.bottom > top && caretBox.top < bottom;
+  const noted = caretInView
+    ? caret()
+    : EditorSelection.cursor(view.posAtCoords({ x: left, y: top }, false));
+  const notedSide = scroller.scrollTop > 0 ? 1 : -1;
+  const place = topOf(noted);
+
+  return () => {
+    const held = caretInView ? caret() : noted.map(changes, notedSide);
+    for (let round = 0; round < 3; round++) {
+      measureNow(view);
+      const moved = topOf(held) - place;
+      if (Math.abs(moved) <= 0.5) return;
+      scrollerAround(view).scrollTop += moved;
+    }
+  };
+}
+
 function dispatchRemoteChanges(
   view: EditorView,
+  format: SourceFormat,
   specs: readonly ChangeSpec[],
   annotations: readonly Annotation<unknown>[],
 ): void {
@@ -563,6 +607,7 @@ function dispatchRemoteChanges(
     });
     return keepsWords || keptLength === to - from;
   };
+  const returnToPlace = holdPlace(view, format, changes);
   view.dispatch({
     changes,
     selection: selection.ranges.every(keepsSelectedText)
@@ -579,8 +624,7 @@ function dispatchRemoteChanges(
         ),
     annotations,
   });
-  // UPSTREAM(@codemirror/view@6.44.3): a second update before the page is measured loses the line being read. Asking for a block's place measures it now.
-  view.lineBlockAtHeight(0);
+  returnToPlace();
 }
 
 class TextSourceSync implements PluginValue {
@@ -601,12 +645,13 @@ class TextSourceSync implements PluginValue {
         Transaction.addToHistory.of(false),
       ];
       const regions = regionsOf(before, after, event.delta);
-      if (binding.format === 'markdown') {
-        dispatchRemoteChanges(view, markdownChanges(regions, before, after), annotations);
+      const { format } = binding;
+      if (format === 'markdown') {
+        dispatchRemoteChanges(view, format, markdownChanges(regions, before, after), annotations);
         return;
       }
       const changes = editorChangesFor(regions, before, after);
-      if (changes.length > 0) dispatchRemoteChanges(view, changes, annotations);
+      if (changes.length > 0) dispatchRemoteChanges(view, format, changes, annotations);
     };
     binding.ytext.observe(this.#observer);
   }

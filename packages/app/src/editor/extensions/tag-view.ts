@@ -1,13 +1,33 @@
 import { Tag as BaseTag } from '@inkeep/openknowledge-core/extensions/tag';
+import type { Node } from '@tiptap/pm/model';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { TagView } from '../components/TagView.tsx';
+import { isLocalUserActivityOrigin } from './autonomous-fragment-edit.ts';
 import { configureTagSuggestion, tagSuggestionKey } from './tag-suggestion.ts';
+import { isTagWithoutName, tagsToName } from './tags-to-name.ts';
+
+function holds(page: Node, node: Node): boolean {
+  let found = false;
+  page.descendants((inside) => {
+    found ||= inside === node;
+    return !found;
+  });
+  return found;
+}
 
 export const Tag = BaseTag.extend({
   priority: 200,
 
   addNodeView() {
     return ReactNodeViewRenderer(TagView);
+  },
+
+  onTransaction({ editor, transaction }) {
+    if (!transaction.docChanged || !isLocalUserActivityOrigin(transaction)) return;
+    const { empty, $from } = editor.state.selection;
+    const tag = $from.nodeBefore;
+    if (!empty || !isTagWithoutName(tag)) return;
+    if (!holds(transaction.before, tag)) tagsToName.add(tag);
   },
 
   addKeyboardShortcuts() {

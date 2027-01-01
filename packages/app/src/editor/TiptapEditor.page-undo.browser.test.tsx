@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act } from '@testing-library/react';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { Suspense, useRef, useState } from 'react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { useViewUsedLast } from '@/components/editor-destination-focus';
 import { PageListProvider } from '@/components/PageListContext';
@@ -20,7 +20,9 @@ import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/brid
 import { mdManager, schema } from '../../../server/src/md-manager.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { getVisibleEditorForDoc } from './active-editor';
 import { __resetCacheForTests } from './editor-cache';
+import { textPosition } from './editor-rig.test-helper';
 import { __resetMountPromiseCache } from './mount-promise';
 import {
   applyRemoteChange,
@@ -326,6 +328,77 @@ test('Undo from the empty field of a list takes back the entry just added or rem
   await expect.poll(only.source).not.toBe(labels);
   await userEvent.keyboard(UNDO);
   expect(only.source()).toBe(labels);
+});
+
+test('Undo and Redo go past a tag step by step, with the keyboard in its field while it has no name and in the text otherwise', async () => {
+  const { only } = await openPages({ only: 'Meeting\n' });
+  const field = only.on.getByRole('textbox', { name: 'Tag value' });
+  await only.text.click();
+  await userEvent.keyboard('{End} /tag');
+  await expect.element(page.getByRole('option', { name: 'Tag', selected: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('release{Enter}');
+  await expect.element(only.text).toHaveFocus();
+
+  await userEvent.keyboard(UNDO);
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard(UNDO);
+  await expect.element(only.text).toHaveFocus();
+  expect(pageMarkdown(only)).not.toContain('#');
+
+  await userEvent.keyboard(REDO);
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard(REDO);
+  await expect.element(only.text).toHaveFocus();
+  await userEvent.keyboard('today');
+  expect(pageMarkdown(only)).toBe('Meeting #release today\n');
+});
+
+test('Undo from the empty field of a tag picked right before another tag takes away the new one alone', async () => {
+  const { only } = await openPages({ only: 'Topics: #planning\n' });
+  await only.text.click();
+  const editor = getVisibleEditorForDoc(only.documentPath);
+  assert(editor);
+  editor.commands.setTextSelection(textPosition(editor, 'Topics: ') + 'Topics: '.length);
+  await userEvent.keyboard('/tag');
+  await expect.element(page.getByRole('option', { name: 'Tag', selected: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(only.on.getByRole('textbox', { name: 'Tag value' })).toHaveFocus();
+
+  await userEvent.keyboard(UNDO);
+  await expect.element(only.text).toHaveFocus();
+  await userEvent.keyboard(' next ');
+
+  expect(pageMarkdown(only)).toBe('Topics: /tag next #planning\n');
+});
+
+test('what is typed in the field of a tag stays its own for Undo and Redo', async () => {
+  const { only } = await openPages({ only: 'Meeting\n' });
+  const field = only.on.getByRole('textbox', { name: 'Tag value' });
+  await only.text.click();
+  await userEvent.keyboard('{End} /tag');
+  await expect.element(page.getByRole('option', { name: 'Tag', selected: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}d');
+
+  await userEvent.keyboard(UNDO);
+  await expect.element(field).toHaveValue('');
+  await userEvent.keyboard(REDO);
+  await expect.element(field).toHaveValue('d');
+});
+
+test('a character that no tag can start with leaves Undo to the page', async () => {
+  const { only } = await openPages({ only: 'Meeting\n' });
+  const field = only.on.getByRole('textbox', { name: 'Tag value' });
+  await only.text.click();
+  await userEvent.keyboard('{End} /tag');
+  await expect.element(page.getByRole('option', { name: 'Tag', selected: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}2');
+  await expect.element(field).toHaveValue('');
+
+  await userEvent.keyboard(UNDO);
+
+  await expect.element(field).not.toBeInTheDocument();
 });
 
 test('Undo right after clearing a text property brings its text back and leaves the page alone', async () => {

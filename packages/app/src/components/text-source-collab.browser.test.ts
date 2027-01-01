@@ -52,6 +52,7 @@ function mountTextEditor(text: string, format: 'text' | 'markdown' = 'text') {
       doc: editorTextForSource(ytext.toString()),
       extensions: [
         EditorState.allowMultipleSelections.of(true),
+        EditorView.lineWrapping,
         format === 'markdown'
           ? markdownSourceCollab(ytext, undoManager)
           : textSourceCollab(ytext, localAwareness, { undoManager }),
@@ -238,6 +239,94 @@ test('the line one reads in a text file stays in place when a teammate writes ab
 
   expect(view.state.doc.line(20).text).toBe('Added above');
   await expect.poll(topOfReading).toBeCloseTo(place, 0);
+});
+
+const PARAGRAPH = Array.from({ length: 600 }, (_, index) => `word${index}`).join(' ');
+const PAGE = [
+  ...Array.from({ length: 100 }, (_, index) => `Line ${index}`),
+  PARAGRAPH,
+  ...Array.from({ length: 20 }, (_, index) => `Last ${index}`),
+  'End',
+].join('\n');
+
+const LINES = 'Added words\n'.repeat(45);
+const WORDS = 'Added words '.repeat(200);
+
+async function whenDrawn(signal: AbortSignal): Promise<void> {
+  await framesPassed(signal);
+  await document.fonts.ready;
+  await framesPassed(signal);
+}
+
+test.for([
+  { doing: 'writing in', words: 'Last 15', where: 'at the end', added: LINES, at: 'End' },
+  { doing: 'reading', words: 'Last 15', where: 'at the end', added: LINES, at: 'End' },
+  { doing: 'writing in', words: 'Last 15', where: 'just above it', added: LINES, at: 'Last 14' },
+  { doing: 'writing in', words: 'word400', where: 'in its paragraph', added: WORDS, at: 'word10 ' },
+  { doing: 'reading', words: 'word400', where: 'in its paragraph', added: WORDS, at: 'word10 ' },
+  { doing: 'reading', words: 'Line 50', where: 'right before it', added: LINES, at: 'Line 50' },
+  {
+    doing: 'reading away from the cursor',
+    words: 'Line 50',
+    where: 'right before it',
+    added: LINES,
+    at: 'Line 50',
+  },
+])(
+  'the line one is $doing in a text file ($words) stays in place when a teammate adds text $where',
+  async ({ doing, words, added, at }, { signal }) => {
+    const { view, peerText } = mountTextEditor(PAGE);
+    view.dom.style.cssText = 'height: 300px; width: 400px';
+    const position = PAGE.indexOf(words);
+    const top = () => view.coordsAtPos(view.state.doc.toString().indexOf(words))?.top;
+    if (doing !== 'reading') view.focus();
+    view.dispatch({
+      selection: { anchor: doing === 'writing in' ? position : 0 },
+      effects: EditorView.scrollIntoView(position, { y: 'start', yMargin: 0 }),
+    });
+    await whenDrawn(signal);
+    const place = top();
+    assert(place !== undefined);
+
+    peerText.insert(PAGE.indexOf(at), added);
+
+    await framesPassed(signal);
+    expect(view.state.doc.length).toBe(PAGE.length + added.length);
+    expect(Math.abs((top() ?? Number.NaN) - place)).toBeLessThanOrEqual(1);
+  },
+);
+
+test('the cursor at the end of a wrapped row stays at its height when a teammate adds text in its paragraph', async ({
+  signal,
+}) => {
+  const { view, peerText } = mountTextEditor(PAGE);
+  view.dom.style.cssText = 'height: 300px; width: 400px';
+  view.focus();
+  const inRow = EditorSelection.cursor(PAGE.indexOf('word400'));
+  view.dispatch({ selection: inRow, scrollIntoView: true });
+  await whenDrawn(signal);
+  view.dispatch({ selection: EditorSelection.create([view.moveToLineBoundary(inRow, true)]) });
+  const rowOfCursor = () => view.coordsAtPos(view.state.selection.main.head, -1)?.top;
+  const place = rowOfCursor();
+  assert(place !== undefined && place === view.coordsAtPos(inRow.head)?.top);
+
+  peerText.insert(PAGE.indexOf('word10 '), WORDS);
+
+  await framesPassed(signal);
+  expect(Math.abs((rowOfCursor() ?? Number.NaN) - place)).toBeLessThanOrEqual(1);
+});
+
+test('at the very top of a text file, text that a teammate adds above the first line shows', async ({
+  signal,
+}) => {
+  const { view, peerText } = mountTextEditor(PAGE);
+  view.dom.style.height = '300px';
+  await framesPassed(signal);
+
+  peerText.insert(0, 'Added words\n');
+
+  await framesPassed(signal);
+  expect(view.scrollDOM.scrollTop).toBe(0);
 });
 
 function selectionDrawnIn(drawing: string) {

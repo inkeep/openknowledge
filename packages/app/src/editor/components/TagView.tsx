@@ -6,7 +6,7 @@ import { NodeViewWrapper } from '@tiptap/react';
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useHasLinkGraph } from '@/lib/brain-capabilities';
 import { isImeCompositionKey } from '@/lib/ime-composition';
-import { justPickedTags } from '../extensions/just-picked-tags';
+import { isTagWithoutName, tagsToName } from '../extensions/tags-to-name';
 
 function commitDraft(
   editor: NodeViewProps['editor'],
@@ -17,7 +17,7 @@ function commitDraft(
   if (!next || !INLINE_TAG_VALUE_RE.test(next)) return false;
   const { state, view } = editor;
   const curNode = state.doc.nodeAt(pos);
-  if (curNode?.type.name !== 'tag') return false;
+  if (!isTagWithoutName(curNode)) return false;
   const tr = state.tr.setNodeMarkup(pos, null, { ...curNode.attrs, value: next });
   const after = pos + curNode.nodeSize;
   tr.insertText(' ', after);
@@ -31,7 +31,7 @@ function cancelDraft(editor: NodeViewProps['editor'], pos: number | undefined): 
   if (typeof pos !== 'number') return;
   const { state, view } = editor;
   const curNode = state.doc.nodeAt(pos);
-  if (curNode?.type.name !== 'tag') return;
+  if (!isTagWithoutName(curNode)) return;
   const tr = state.tr.delete(pos, pos + curNode.nodeSize);
   view.dispatch(tr);
   view.focus();
@@ -60,20 +60,23 @@ function RenderedTagChip({ value }: RenderedTagChipProps) {
 
 interface PlaceholderInputProps {
   initialDraft: string;
-  wasJustPicked: () => boolean;
+  isToBeNamed: () => boolean;
   onCommit: (next: string) => boolean;
   onCancel: () => void;
+  returnKeyboard: () => void;
 }
 
 function PlaceholderInput({
   initialDraft,
-  wasJustPicked,
+  isToBeNamed,
   onCommit,
   onCancel,
+  returnKeyboard,
 }: PlaceholderInputProps) {
   const { t } = useLingui();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(initialDraft);
+  const [hasOwnHistory, setHasOwnHistory] = useState(false);
   const lastValidDraftRef = useRef(initialDraft);
   const committedRef = useRef(false);
 
@@ -85,9 +88,18 @@ function PlaceholderInput({
   };
 
   const takeKeyboard = useEffectEvent(() => {
-    if (wasJustPicked()) inputRef.current?.focus();
+    if (isToBeNamed()) inputRef.current?.focus();
   });
-  useLayoutEffect(() => queueMicrotask(() => takeKeyboard()), []);
+  const leaveKeyboardInText = useEffectEvent(() => {
+    if (document.activeElement === document.body) returnKeyboard();
+  });
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    queueMicrotask(() => takeKeyboard());
+    return () => {
+      if (document.activeElement === field) queueMicrotask(() => leaveKeyboardInText());
+    };
+  }, []);
 
   return (
     <span
@@ -104,17 +116,16 @@ function PlaceholderInput({
         size={Math.max(draft.length, 8)}
         placeholder={t`tag-name`}
         aria-label={t`Tag value`}
+        data-ok-declines-undo={hasOwnHistory ? undefined : ''}
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="off"
         className="bg-transparent border-0 p-0 outline-none focus:outline-none focus:ring-0 text-inherit"
         onChange={(e) => {
           const next = e.target.value;
-          if ((e.nativeEvent as InputEvent).isComposing) {
-            setDraft(next);
-            return;
-          }
-          acceptDraft(next);
+          if ((e.nativeEvent as InputEvent).isComposing) setDraft(next);
+          else if (!acceptDraft(next)) return;
+          setHasOwnHistory(true);
         }}
         onCompositionEnd={(e) => {
           if (!acceptDraft(e.currentTarget.value)) setDraft(lastValidDraftRef.current);
@@ -162,11 +173,12 @@ export function TagView({ node, getPos, editor }: NodeViewProps) {
       <NodeViewWrapper as="span">
         <PlaceholderInput
           initialDraft=""
-          wasJustPicked={() => justPickedTags.delete(node)}
+          isToBeNamed={() => tagsToName.delete(node)}
           onCommit={(next) =>
             commitDraft(editor, typeof getPos === 'function' ? getPos() : undefined, next)
           }
           onCancel={() => cancelDraft(editor, typeof getPos === 'function' ? getPos() : undefined)}
+          returnKeyboard={() => editor.view.focus()}
         />
       </NodeViewWrapper>
     );

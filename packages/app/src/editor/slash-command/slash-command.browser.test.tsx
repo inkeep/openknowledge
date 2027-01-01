@@ -650,6 +650,26 @@ test.each([
   },
 );
 
+test.each(['Enter', 'Escape'])(
+  'a tag left with %s that Undo brings back without its name takes the name typed next',
+  async (key) => {
+    const text = 'Price. ask Ana about it end.';
+    const { editor } = await openPage(text);
+    const field = page.getByRole('textbox', { name: 'Tag value' });
+    editor.commands.setTextSelection(textPosition(editor, 'about'));
+    editor.commands.insertContent('/tag');
+    await expect.element(highlighted).toHaveAccessibleName('Tag');
+    await userEvent.keyboard(`{Enter}release{${key}}`);
+    await expect.element(field).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard('launch ');
+
+    expect(savedMarkdown(editor)).toBe(`${text.replace('about', '#launch about')}\n`);
+  },
+);
+
 test('a tag that a teammate picks in the empty line one writes in leaves the keyboard there', async ({
   signal,
 }) => {
@@ -675,6 +695,24 @@ test('a tag that a teammate picks in the empty line one writes in leaves the key
       ],
     },
   ]);
+});
+
+test('when a teammate deletes the tag one is naming, the tag right behind it keeps its own name', async () => {
+  const { editor, shared } = await openPage('Topics: #planning');
+  const field = page.getByRole('textbox', { name: 'Tag value' });
+  editor.commands.setTextSelection(textPosition(editor, 'Topics: ') + 'Topics: '.length);
+  await pick(editor, 'tag');
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('rel');
+
+  applyRemoteChange(shared, (remote) => {
+    const line = remote.getXmlFragment('default').get(0);
+    assert(line instanceof Y.XmlElement);
+    line.delete(1, 1);
+  });
+
+  await expect.element(field).not.toBeInTheDocument();
+  expect(savedMarkdown(editor)).toBe('Topics: #planning\n');
 });
 
 test('a skill says what it does under its name, and every other command is a single line', () => {
