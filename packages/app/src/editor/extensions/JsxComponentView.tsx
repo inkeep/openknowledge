@@ -117,6 +117,7 @@ import {
   autonomousFragmentEditAllowed,
   markAutonomousFragmentEdit,
 } from './autonomous-fragment-edit.ts';
+import { isAboveBox } from './component-chrome-press.ts';
 import { findReferenceDefinition } from './image-reference-definition.ts';
 import {
   type JsxElementTarget,
@@ -934,7 +935,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (showPlaceholder || showSourcePlaceholder) return;
     if ((!isSelfClosingLeaf && !emptyBody) || !editable || e.shiftKey) return;
     const target = e.target as HTMLElement;
-    if (!e.currentTarget.contains(target)) return;
+    if (!e.currentTarget.contains(target) || isAboveBox(e.currentTarget, e)) return;
     if (target.closest('.jsx-component-chrome')) return;
     if (target.closest('.jsx-empty-child-placeholder')) return;
     if (target.closest(CONTENT_THAT_ACTS_ON_ITS_OWN)) return;

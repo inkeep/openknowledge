@@ -1,3 +1,4 @@
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
@@ -5,6 +6,7 @@ import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '../document-
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { positionsAt, type SelectionPlace, selectionPlace } from '../ysync-positions';
 import { isSelfClosingComponent } from './self-closing-component-selection.ts';
+import { caretBetweenBlocks } from './tab-selection.ts';
 
 export function isComponentChromeTarget(
   editorDom: HTMLElement,
@@ -21,18 +23,50 @@ export function isComponentChromeTarget(
   return !content.contains(island);
 }
 
+export function isAboveBox(element: Element, { clientY }: { clientY: number }): boolean {
+  return clientY < element.getBoundingClientRect().top;
+}
+
+function pressPageAt(view: EditorView, event: MouseEvent, clientX: number, clientY: number): void {
+  event.preventDefault();
+  view.dom.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+      button: event.button,
+      buttons: event.buttons,
+      detail: event.detail,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+    }),
+  );
+}
+
 function selectTextInsteadOfDraggingComponent(view: EditorView, event: MouseEvent): void {
   if (lastInputWasTouch()) return;
   if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
   const { target } = event;
-  if (!(target instanceof Element) || !target.closest('.jsx-component-wrapper')) return;
-  if (target.closest('[contenteditable]') !== view.dom) return;
+  if (!(target instanceof Element)) return;
+  const component = target.closest('.jsx-component-wrapper');
+  if (!component) return;
+  const isAboveComponent = target === component && isAboveBox(component, event);
+  const isOnPage = target.closest('[contenteditable]') === view.dom;
+  if (!isOnPage && !isAboveComponent) return;
+  const { clientX, clientY } = event;
+  const hit = view.posAtCoords({ left: clientX, top: clientY });
+  if (!hit) return;
+  const { doc, selection, tr } = view.state;
+  const between = event.shiftKey ? null : caretBetweenBlocks(view, doc.resolve(hit.pos), clientY);
+  if (between && (isAboveComponent || between instanceof GapCursor)) {
+    pressPageAt(view, event, clientX, clientY);
+    return;
+  }
+  if (!isOnPage || hit.inside < 0) return;
   const isInPadding = target
     .closest('.jsx-component-wrapper, [data-node-view-content]')
     ?.matches('.jsx-component-wrapper');
-  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
-  if (!hit || hit.inside < 0) return;
-  const { doc, selection, tr } = view.state;
   const pressed = doc.nodeAt(hit.inside);
   const isBesideText = isInPadding || pressed?.type.name === 'jsxComponent';
   const isInSelectedComponent =
@@ -55,23 +89,10 @@ function selectTextInsteadOfDraggingComponent(view: EditorView, event: MouseEven
   }
   if (!isBesideText) return;
   const text = view.coordsAtPos(caret.head, side);
-  const clientY = (text.top + text.bottom) / 2;
-  const besidePointer = view.posAtCoords({ left: event.clientX, top: clientY });
+  const middle = (text.top + text.bottom) / 2;
+  const besidePointer = view.posAtCoords({ left: clientX, top: middle });
   const keepsCaret = besidePointer?.pos === caret.head && besidePointer.inside === linePos;
-  event.preventDefault();
-  view.dom.dispatchEvent(
-    new MouseEvent('mousedown', {
-      bubbles: true,
-      cancelable: true,
-      clientX: keepsCaret ? event.clientX : text.left,
-      clientY,
-      button: event.button,
-      buttons: event.buttons,
-      detail: event.detail,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-    }),
-  );
+  pressPageAt(view, event, keepsCaret ? clientX : text.left, middle);
 }
 
 function letGoOfMark(view: EditorView, place: SelectionPlace | undefined): boolean {

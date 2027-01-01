@@ -215,6 +215,38 @@ function shownEnd(view: EditorView, $end: ResolvedPos, $other: ResolvedPos): Res
   return $shown;
 }
 
+function outsideBlocksNotPressed(
+  view: EditorView,
+  $pos: ResolvedPos,
+  clientY: number,
+): ResolvedPos {
+  const { doc } = $pos;
+  for (let depth = 1; depth <= $pos.depth; depth++) {
+    const block = view.nodeDOM($pos.before(depth));
+    if (!(block instanceof Element)) return $pos;
+    const { top, bottom } = block.getBoundingClientRect();
+    if (clientY < top) return doc.resolve($pos.before(depth));
+    if (clientY > bottom) return doc.resolve($pos.after(depth));
+  }
+  return $pos;
+}
+
+export function caretBetweenBlocks(
+  view: EditorView,
+  $pos: ResolvedPos,
+  clientY: number,
+): Selection | null {
+  const $gap = outsideBlocksNotPressed(view, $pos, clientY);
+  if (!view.editable || $gap.parent.inlineContent || isOutOfSight(view, $gap)) return null;
+  if ($pos.parent.inlineContent && !isOutOfSight(view, $pos)) return null;
+  const linesBeside = [-1, 1]
+    .map((direction) => Selection.findFrom($gap, direction, true))
+    .filter((line) => line !== null)
+    .filter(({ $head }) => !leavesOutBlock($gap, $head) && !isOutOfSight(view, $head));
+  if (linesBeside.length === 2) return null;
+  return gapCursorAt($gap) ?? linesBeside[0] ?? new GapCursor($gap);
+}
+
 function holdsTabs({ $from, $to }: Selection): boolean {
   let holds = false;
   $from.doc.nodesBetween($from.pos, $to.pos, (node) => {
@@ -267,43 +299,57 @@ function selectionOfShownPieces(selection: TextSelection): TabSelection | null {
   );
 }
 
-const tabSelection = new Plugin({
-  props: {
-    createSelectionBetween(view, $anchor, $head) {
-      if ($anchor.pos === $head.pos) return null;
-      const $end = shownEnd(view, $head, $anchor);
-      const $start = shownEnd(view, $anchor, $end);
-      const text = TextSelection.between($start, $end);
-      const isRestored = $head.doc !== view.state.doc;
-      const staysBesideBlock = ($place: ResolvedPos, $text: ResolvedPos, isMoved: boolean) =>
-        entersAnotherTab($text, [$start, $end]) ||
-        isOutOfSight(view, $text) ||
-        ((isMoved || isRestored) &&
-          (leavesOutBlock($place, $text) || entersIsolatedBlock($text, [$start, $end])));
-      const isBesideBlock =
-        staysBesideBlock($start, text.$anchor, $start !== $anchor) ||
-        staysBesideBlock($end, text.$head, $end !== $head);
-      if (isBesideBlock) return new TextSelection($start, $end);
-      return $start === $anchor && $end === $head ? null : text;
+function tabSelection(): Plugin {
+  let pressedY = 0;
+  let pressOrRelease: MouseEvent | undefined;
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        mousedown: (_view, event) => {
+          pressedY = event.clientY;
+          pressOrRelease = event;
+        },
+        mouseup: (_view, event) => {
+          pressOrRelease = event;
+        },
+      },
+      createSelectionBetween(view, $anchor, $head) {
+        if ($anchor.pos === $head.pos)
+          return pressOrRelease?.eventPhase ? caretBetweenBlocks(view, $head, pressedY) : null;
+        const $end = shownEnd(view, $head, $anchor);
+        const $start = shownEnd(view, $anchor, $end);
+        const text = TextSelection.between($start, $end);
+        const isRestored = $head.doc !== view.state.doc;
+        const staysBesideBlock = ($place: ResolvedPos, $text: ResolvedPos, isMoved: boolean) =>
+          entersAnotherTab($text, [$start, $end]) ||
+          isOutOfSight(view, $text) ||
+          ((isMoved || isRestored) &&
+            (leavesOutBlock($place, $text) || entersIsolatedBlock($text, [$start, $end])));
+        const isBesideBlock =
+          staysBesideBlock($start, text.$anchor, $start !== $anchor) ||
+          staysBesideBlock($end, text.$head, $end !== $head);
+        if (isBesideBlock) return new TextSelection($start, $end);
+        return $start === $anchor && $end === $head ? null : text;
+      },
     },
-  },
 
-  appendTransaction(_transactions, _old, { selection, tr }) {
-    if (
-      !(selection instanceof TextSelection) ||
-      selection.empty ||
-      selection instanceof TabSelection ||
-      selection.$from.sameParent(selection.$to)
-    )
-      return null;
-    const shown = selectionOfShownPieces(selection);
-    if (shown) return tr.setSelection(shown);
-    const { $anchor, $head } = selection;
-    const isInWords = $anchor.parent.inlineContent && $head.parent.inlineContent;
-    if (isInWords || selection instanceof BlockEdgeSelection) return null;
-    return tr.setSelection(new BlockEdgeSelection($anchor, $head));
-  },
-});
+    appendTransaction(_transactions, _old, { selection, tr }) {
+      if (
+        !(selection instanceof TextSelection) ||
+        selection.empty ||
+        selection instanceof TabSelection ||
+        selection.$from.sameParent(selection.$to)
+      )
+        return null;
+      const shown = selectionOfShownPieces(selection);
+      if (shown) return tr.setSelection(shown);
+      const { $anchor, $head } = selection;
+      const isInWords = $anchor.parent.inlineContent && $head.parent.inlineContent;
+      if (isInWords || selection instanceof BlockEdgeSelection) return null;
+      return tr.setSelection(new BlockEdgeSelection($anchor, $head));
+    },
+  });
+}
 
 export function isInUse({ storage }: Editor): boolean {
   return storage.tabSelection?.isInUse === true;
@@ -359,6 +405,6 @@ export const TabSelectionExtension = Extension.create<object, TabSelectionStorag
   },
 
   addProseMirrorPlugins() {
-    return [tabSelection];
+    return [tabSelection()];
   },
 });
