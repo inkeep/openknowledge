@@ -6,12 +6,22 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { resolveStorageNamespace } from '@/lib/brain-capabilities';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  cancelPageAccountSignOut,
+  endPageAccountSession,
+  notePageAccountChanged,
+  resetPageAccountForTests,
+  takeBackPageAccountChange,
+} from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { readRecoveredEdits, removeRecoveredEdit, saveRecoveredEdit } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
+import { saveRecoveredEditAsDocument } from './recovered-edits-save';
 import { clearRecoveryFailure } from './recovery-failure';
-import { localBrainScope } from './stored-names.test-helper';
+import { cloudBrainScope, localBrainScope } from './stored-names.test-helper';
 
 vi.mock('./recovered-edits-save', () => ({
   saveRecoveredEditAsDocument: vi.fn(),
@@ -29,6 +39,107 @@ afterEach(async () => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   for (const edit of await readRecoveredEdits(scope)) await removeRecoveredEdit(scope, edit.id);
+});
+
+const BRAIN = '5b0c7f9e-2d41-4c8a-9e3f-6a1b2c3d4e5f';
+const cloudScope = {
+  namespace: BRAIN,
+  accountId: 'member-a',
+  storageScope: cloudBrainScope('member-a', BRAIN),
+};
+
+async function showKeptCopy(from: typeof scope | typeof cloudScope) {
+  const edit = await saveRecoveredEdit(from, {
+    documentPath: 'field-notes.md',
+    branch: 'main',
+    markdown: 'Typed last\n',
+    reason: 'document-deleted',
+    editorKind: undefined,
+  });
+  onTestFinished(async () => {
+    endPageAccountSession();
+    resetPageAccountForTests();
+    toast.clearAll();
+    await removeRecoveredEdit(from, edit.id);
+  });
+  bindPageAccount('member-a');
+  renderWithI18n(<BaseToaster />);
+  showRecoveredEdit(from, edit);
+  const card = page.getByRole('dialog', { name: /^Unsent edits to field-notes/ });
+  await expect.element(card).toBeVisible();
+  return { edit, card };
+}
+
+test('a kept copy leaves the screen with its account and is offered again when that account is back', async () => {
+  const { edit, card } = await showKeptCopy(cloudScope);
+  beginPageAccountSignOut();
+  await expect.element(card).not.toBeInTheDocument();
+  cancelPageAccountSignOut();
+  await expect.element(card).toBeVisible();
+  endPageAccountSession();
+  await expect.element(card).not.toBeInTheDocument();
+  resetPageAccountForTests();
+  bindPageAccount('member-a');
+  showRecoveredEdit(cloudScope, edit);
+  await expect.element(card).toBeVisible();
+  expect(await readRecoveredEdits(cloudScope)).toEqual([edit]);
+});
+
+test('a kept copy is gone while another account answers, and back when that was a mistake', async () => {
+  const { card } = await showKeptCopy(cloudScope);
+  notePageAccountChanged();
+  await expect.element(card).not.toBeInTheDocument();
+  expect(takeBackPageAccountChange()).toBe(true);
+  await expect.element(card).toBeVisible();
+});
+
+const WAYS_TO_LEAVE = {
+  'is signing out': beginPageAccountSignOut,
+  'is not the one that answers': notePageAccountChanged,
+  'has signed out': endPageAccountSession,
+};
+
+test.each(
+  ['Download recovery copy', 'Save as new document', 'Discard copy'].flatMap((name) =>
+    Object.entries(WAYS_TO_LEAVE).map(([when, leave]) => ({ name, when, leave })),
+  ),
+)('a click on "$name" that comes when the account $when does nothing', async ({ name, leave }) => {
+  const saved = captureDownloads();
+  const { edit, card } = await showKeptCopy(cloudScope);
+  if (name === 'Discard copy')
+    await card.getByRole('button', { name: 'Discard recovery copy' }).click();
+  const button = page.getByRole('button', { name, exact: true }).element();
+  leave();
+  if (!(button instanceof HTMLElement)) throw new Error('Expected a button');
+  button.click();
+  await expect.element(card).not.toBeInTheDocument();
+  expect(saved).toEqual([]);
+  expect(saveRecoveredEditAsDocument).not.toHaveBeenCalled();
+  expect(await readRecoveredEdits(cloudScope)).toEqual([edit]);
+});
+
+test('a save that fails after its account has left says nothing', async () => {
+  const pending = Promise.withResolvers<never>();
+  vi.mocked(saveRecoveredEditAsDocument).mockReturnValueOnce(pending.promise);
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { card } = await showKeptCopy(cloudScope);
+  await card.getByRole('button', { name: 'Save as new document' }).click();
+  await vi.waitFor(() => expect(saveRecoveredEditAsDocument).toHaveBeenCalledOnce());
+  endPageAccountSession();
+  pending.reject(new TypeError('offline'));
+  await vi.waitFor(() => expect(warned).toHaveBeenCalled());
+  await expect.element(card).not.toBeInTheDocument();
+  expect(visibleToastTitles()).toEqual([]);
+});
+
+test("a kept copy of a folder's brain can still be discarded once the account has signed out", async () => {
+  const { card } = await showKeptCopy(scope);
+  beginPageAccountSignOut();
+  endPageAccountSession();
+  await card.getByRole('button', { name: 'Discard recovery copy' }).click();
+  await confirmDiscard();
+  await expect.element(card).not.toBeInTheDocument();
+  expect(await readRecoveredEdits(scope)).toEqual([]);
 });
 
 function visibleToastTitles() {

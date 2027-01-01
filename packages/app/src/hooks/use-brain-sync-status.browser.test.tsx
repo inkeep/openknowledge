@@ -10,9 +10,11 @@ import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
 import type { ProviderPool, UncommittedDocDiagnostic } from '@/editor/provider-pool';
-import { showRecoveryFailure } from '@/editor/recovered-edits-notice';
+import { removeRecoveredEdit, saveRecoveredEdit } from '@/editor/recovered-edits';
+import { showRecoveredEdit, showRecoveryFailure } from '@/editor/recovered-edits-notice';
 import { offerRecoveryCopy, retireRecoveryCopy } from '@/editor/recovery-copy-offers';
 import { clearRecoveryFailure } from '@/editor/recovery-failure';
+import { cloudBrainScope } from '@/editor/stored-names.test-helper';
 import {
   forgetLocalCopy,
   forgetSyncFailure,
@@ -33,7 +35,14 @@ import { bindCloudConnectionSocket } from '@/lib/cloud-connection';
 import { type FakeCloudSocket, fakeCloudSocket } from '@/lib/cloud-connection.test-helper';
 import { reportCloudConvertStatus } from '@/lib/cloud-convert-running';
 import type { HeldNewPage } from '@/lib/held-new-pages';
-import { endPageAccountChange } from '@/lib/page-account';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  cancelPageAccountSignOut,
+  endPageAccountChange,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
 import { notePageCreateRefused, notePageCreateSettled } from '@/lib/page-create-refusals';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { showStaleChunkToast } from '@/lib/stale-chunk-toast';
@@ -569,6 +578,50 @@ test('unsent edits kept for a reason other than a refusal say they were kept, an
   act(() => offer('refused-roadmap', 'roadmap', true));
   await advance(0);
   expect(shown()).toBe("Couldn't save roadmap");
+});
+
+test('a kept copy and its toast leave with its account, and both are back once the sign-out is cancelled', async () => {
+  useCloudBrain();
+  const scope = {
+    namespace: resolveStorageNamespace(),
+    accountId: 'member-a',
+    storageScope: cloudBrainScope('member-a', '5b0c7f9e-2d41-4c8a-9e3f-6a1b2c3d4e5f'),
+  };
+  const edit = await saveRecoveredEdit(scope, {
+    documentPath: 'plan',
+    branch: 'main',
+    markdown: 'Typed last',
+    reason: 'document-deleted',
+    editorKind: undefined,
+  });
+  onTestFinished(async () => {
+    endPageAccountSession();
+    resetPageAccountForTests();
+    await removeRecoveredEdit(scope, edit.id);
+  });
+  bindPageAccount('member-a');
+  renderWithI18n(
+    <>
+      <BaseToaster />
+      <SyncStatusDot />
+    </>,
+  );
+  await advance(0);
+  const kept = 'Kept unsent edits to plan';
+
+  act(() => showRecoveredEdit(scope, edit));
+  await advance(0);
+  await vi.waitFor(() => expect(toastTitles()).toEqual([kept]));
+
+  act(() => void beginPageAccountSignOut());
+  await advance(SYNC_SUCCESS_SHOWN_MS);
+  expect(shown()).toBeNull();
+  await vi.waitFor(() => expect(toastTitles()).toEqual([]));
+
+  act(() => void cancelPageAccountSignOut());
+  await advance(0);
+  expect(shown()).toBe(kept);
+  await vi.waitFor(() => expect(toastTitles()).toEqual([kept]));
 });
 
 test('a read-only document never shows the dot', async () => {

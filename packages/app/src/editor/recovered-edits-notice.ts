@@ -11,6 +11,12 @@ import { renderEntityName } from '@/components/entity-name';
 import { RecoveryVersionDetail, recoveredEditActions } from '@/components/RecoveredEditActions';
 import { pageLabelOf } from '@/lib/listed-entry';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
+import {
+  hasAccountSessionEnded,
+  pageAccountGone,
+  pageAccountSigningOut,
+  subscribeAccountSession,
+} from '@/lib/page-account';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 import { brainCapabilities, resolveStorageNamespace } from '../lib/brain-capabilities';
@@ -28,7 +34,7 @@ import {
   subscribeSyncDotShownStatus,
   syncDotCanShowRecoveryFailure,
 } from '../lib/sync-dot-shown-status';
-import { type ToastAction, toast, toastId } from '../lib/toast';
+import { type Notice, type ToastAction, toast, toastId } from '../lib/toast';
 import {
   type RecoveredEdit,
   type RecoveryScope,
@@ -236,6 +242,10 @@ function recoveredEditMessage(edit: RecoveredEdit, missingWords?: string) {
   );
 }
 
+function isOutOfReach({ accountId }: RecoveryScope): boolean {
+  return accountId !== undefined && (pageAccountGone() || pageAccountSigningOut());
+}
+
 export function showRecoveredEdit(
   scope: RecoveryScope,
   edit: RecoveredEdit,
@@ -287,14 +297,21 @@ export function showRecoveredEdit(
         documentSourceBytes(edit.markdown) <= policy.editorOpenByteLimit)
     );
   };
-  const retire = () => {
-    if (copies.delete(activeCopy) && copies.size === 0) versionsByPath.delete(pathKey);
+  const hide = () => {
     toast.clear(id);
     retireRecoveryCopy(edit.id);
+  };
+  const retire = () => {
+    if (copies.delete(activeCopy) && copies.size === 0) versionsByPath.delete(pathKey);
+    hide();
+  };
+  const tell = (notice: Notice) => {
+    if (!isOutOfReach(scope)) toast.show(notice);
   };
   const save = async () => {
     if (pending !== null || savedPath !== undefined || recoveryDocumentCreation(scope) === null)
       return;
+    if (isOutOfReach(scope)) return;
     pending = 'save';
     render();
     let step: RecoverySaveStep = 'create';
@@ -312,7 +329,7 @@ export function showRecoveredEdit(
       if (!retained) {
         unsubscribe();
         retire();
-        toast.show({ title: renderLocalizedMessage(msg`Saved`), tone: 'success' });
+        tell({ title: renderLocalizedMessage(msg`Saved`), tone: 'success' });
         return;
       }
       if (canOpen() && ownsRecoveryBrain(scope)) {
@@ -328,7 +345,7 @@ export function showRecoveredEdit(
       const failure = logFailure(step, error);
       preferDownload = downloadAfterRefusal(failure) !== undefined;
       if (savedPath !== undefined) {
-        toast.show({
+        tell({
           title: renderLocalizedMessage(
             step === 'receipt'
               ? msg`A new document was saved, but its recovery copy could not be marked as saved. Download it before leaving. Saving again after a reload can create another document.`
@@ -337,7 +354,7 @@ export function showRecoveredEdit(
           tone: 'error',
         });
       } else if (error instanceof RecoveryDestinationChangedError) {
-        toast.show({
+        tell({
           title: renderLocalizedMessage(
             msg`The destination changed. Your recovery copy is still on this device.`,
           ),
@@ -349,7 +366,7 @@ export function showRecoveredEdit(
         failure.source === 'gateway' ||
         failure.source === 'response'
       ) {
-        toast.show({
+        tell({
           title: renderOnLocaleChange(({ _ }) => {
             const detail = downloadAfterRefusal(failure) ?? saveRetryDetail(failure);
             return _(
@@ -359,7 +376,7 @@ export function showRecoveredEdit(
           tone: 'error',
         });
       } else {
-        toast.show({
+        tell({
           title: renderLocalizedMessage(
             msg`Could not save a new document. Your recovery copy is still on this device. Try again when connected.`,
           ),
@@ -372,7 +389,7 @@ export function showRecoveredEdit(
     render();
   };
   const discard = async () => {
-    if (pending !== null) return undefined;
+    if (pending !== null || isOutOfReach(scope)) return undefined;
     pending = 'discard';
     try {
       await removeRecoveredEdit(scope, edit.id);
@@ -412,19 +429,26 @@ export function showRecoveredEdit(
         : msg({ message: 'This copy is from {brain}.' });
     return createElement('p', null, renderLocalizedMessage(message, { brain: name }));
   };
-  const download = () =>
-    downloadedFile === undefined
-      ? downloadMarkdown(edit.documentPath, edit.markdown, suffix)
-      : downloadRecoveredFile(downloadedFile, edit.markdown, suffix);
+  const download = () => {
+    if (isOutOfReach(scope)) return;
+    if (downloadedFile === undefined) downloadMarkdown(edit.documentPath, edit.markdown, suffix);
+    else downloadRecoveredFile(downloadedFile, edit.markdown, suffix);
+  };
   const render = () => {
     if (
-      edit.reason === 'named-page-draft' &&
-      database !==
-        recoveredEditsDatabaseName({ namespace: null, storageScope: brainStorageScope() })
+      (scope.accountId !== undefined && hasAccountSessionEnded()) ||
+      (edit.reason === 'named-page-draft' &&
+        database !==
+          recoveredEditsDatabaseName({ namespace: null, storageScope: brainStorageScope() }))
     ) {
       unsubscribe();
       retire();
       shown.delete(key);
+      return;
+    }
+    if (isOutOfReach(scope)) {
+      announced = undefined;
+      hide();
       return;
     }
     const { version } = activeCopy;
@@ -495,10 +519,12 @@ export function showRecoveredEdit(
   const unsubscribeShown =
     edit.reason === 'named-page-draft' ? subscribePageBrain(render) : subscribeShownBrain(render);
   const unsubscribeHosts = subscribeSyncStatusHosts(render);
+  const unsubscribeAccount = subscribeAccountSession(render);
   const unsubscribe = () => {
     unsubscribeCreation();
     unsubscribeShown();
     unsubscribeHosts();
+    unsubscribeAccount();
   };
   copies.add(activeCopy);
   versionsByPath.set(pathKey, copies);
