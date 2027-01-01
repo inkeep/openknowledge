@@ -2562,6 +2562,21 @@ describe('a line that an earlier version read otherwise', () => {
     );
   }
 
+  test('keeps braces in a picture description on reopening and typing below it', async () => {
+    const picture = '![Bay {/* tide */} {day}](bay.png)';
+    const file = `${picture}\n\nLast words\n`;
+    const earlier = mdManager.parse('![Bay /\\* tide \\*/ day](bay.png)\n\nLast words\n');
+    const { document } = await openStored(
+      file,
+      earlier,
+      (page) => new Transform(page).setNodeAttribute(0, 'sourceRaw', picture).doc,
+    );
+
+    expect.soft(pageOf(document).child(0).attrs.props.alt).toBe('Bay {/* tide */} {day}');
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(`${picture}\n\nLast words, typed\n`);
+  });
+
   test.each<[string, string, JSONContent[]]>([
     ['italics behind a line-break tag', 'June<br>_[Corrected: July]_\n', NOTE],
     ['italics behind one in a table', '| June<br>_[Corrected: July]_ | b |\n| - | - |\n', NOTE],

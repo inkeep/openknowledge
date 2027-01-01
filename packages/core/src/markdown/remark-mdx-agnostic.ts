@@ -4,6 +4,15 @@ import type { Processor } from 'unified';
 
 const MICROMARK_EXT = mdx();
 const FROM_MARKDOWN_EXT = mdxFromMarkdown();
+FROM_MARKDOWN_EXT.push({
+  exit: {
+    mdxTextExpressionMarker(token) {
+      if (this.stack.some((node) => node.type === 'image')) {
+        this.config.exit.mdxTextExpressionChunk.call(this, token);
+      }
+    },
+  },
+});
 export const TO_MARKDOWN_EXT = mdxToMarkdown();
 
 export function remarkMdxAgnostic(this: Processor): void {

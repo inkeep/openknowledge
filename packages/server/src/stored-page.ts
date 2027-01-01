@@ -161,7 +161,8 @@ export function differOnlyOnPartOfCode(
 
 function componentsAsWritten(node: JSONContent): string[] {
   const source = sourceAsWritten(node);
-  if (node.content && source !== '') return [source];
+  const pictureWithBraces = node.attrs?.componentName === 'CommonMarkImage' && source.includes('{');
+  if (source !== '' && (node.content || pictureWithBraces)) return [source];
   return (node.content ?? []).flatMap(componentsAsWritten);
 }
 
