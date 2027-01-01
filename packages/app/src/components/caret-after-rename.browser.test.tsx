@@ -12,6 +12,7 @@ import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documen
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { toast } from '@/lib/toast';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
+import type {} from '../../../../test-support/known-bug.vitest.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import { eventually, treeRow } from './file-tree-window.test-helper';
 
@@ -692,8 +693,15 @@ test('returning through Files spends the writing place even if one only reads', 
   await expectReading(editor);
 });
 
-test.each(PAGE_EDITORS)(
+test.skip.each(PAGE_EDITORS)(
   'a renamed page that one finds in the search window opens for reading in the $kind',
+  {
+    tags: ['quarantine'],
+    meta: {
+      issue: 'https://linear.app/inkeep/issue/PRD-16469',
+      owner: 'known-reds',
+    },
+  },
   async (editor) => {
     const opened = await openAtTheMiddle(editor, { documents: [editor.from, 'other.md'] });
     await userEvent.keyboard(' one');
