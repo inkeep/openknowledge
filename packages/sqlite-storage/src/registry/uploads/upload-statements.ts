@@ -813,8 +813,8 @@ export function sqlRestorePart(
   partNumber: number,
   token: string,
   restore: PartReceipt,
-): void {
-  writePartReceipt(conn, uploadId, partNumber, token, restore);
+): boolean {
+  return writePartReceipt(conn, uploadId, partNumber, token, restore);
 }
 
 export function sqlReceivePart(

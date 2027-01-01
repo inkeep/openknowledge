@@ -216,7 +216,6 @@ export type UploadBase = Omit<
 
 export type UploadDirectEvent = Extract<
   UploadEventKind,
-  | 'door-refused'
   | 'content-mismatch'
   | 'digest-mismatch'
   | 'expire'
@@ -247,6 +246,10 @@ export interface UploadPageImportWrite {
   readonly from: string | null;
   readonly to: string;
 }
+
+export type UploadRefusePartResult =
+  | UploadEventResult
+  | { readonly kind: 'lease-lost'; readonly upload: UploadRecord };
 
 export interface UploadPartLeaseRequest {
   readonly uploadId: string;
@@ -476,7 +479,13 @@ export interface UploadRecords {
     partNumber: number,
     token: string,
     restore?: UploadPartReceiptFields,
-  ): Promise<void>;
+  ): Promise<boolean>;
+  refuseUploadPart(input: {
+    readonly uploadId: string;
+    readonly partNumber: number;
+    readonly token: string;
+    readonly now: number;
+  }): Promise<UploadRefusePartResult>;
   recordUploadPart(receipt: UploadPartReceipt): Promise<UploadRecordPartResult>;
   setUploadMultipart(
     uploadId: string,

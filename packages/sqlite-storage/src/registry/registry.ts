@@ -295,6 +295,7 @@ import {
   type UploadRecord,
   type UploadRecordPartResult,
   type UploadRecords,
+  type UploadRefusePartResult,
   type UploadRequestAttempt,
   type UploadRequestPageAnswer,
   type UploadRequestPageAnswerResult,
@@ -4305,12 +4306,37 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     partNumber: number,
     token: string,
     restore?: UploadPartReceiptFields,
-  ): Promise<void> {
-    await this.db.transaction((conn) =>
+  ): Promise<boolean> {
+    return this.db.transaction((conn) =>
       restore === undefined
         ? sqlReleasePart(conn, uploadId, partNumber, token)
         : sqlRestorePart(conn, uploadId, partNumber, token, restore),
     );
+  }
+
+  refuseUploadPart(input: {
+    readonly uploadId: string;
+    readonly partNumber: number;
+    readonly token: string;
+    readonly now: number;
+  }): Promise<UploadRefusePartResult> {
+    return this.runExclusive(async () => {
+      const outcome = await this.withUploadTransaction((conn): UploadRefusePartResult => {
+        const before = sqlReadUpload(conn, this.brainId, input.uploadId);
+        if (before === undefined) return { kind: 'not-found' };
+        if (
+          before.state === 'uploading' &&
+          !sqlReleasePart(conn, input.uploadId, input.partNumber, input.token)
+        )
+          return { kind: 'lease-lost', upload: before };
+        return this.moveUploadInTx(conn, before, 'door-refused', input.now);
+      });
+      if (outcome.kind === 'moved') {
+        this.settleReplicaUpload(outcome.before, outcome.after);
+        if (outcome.effects.listing !== 'none') this.bump();
+      }
+      return outcome;
+    });
   }
 
   async recordUploadPart(receipt: UploadPartReceipt): Promise<UploadRecordPartResult> {
