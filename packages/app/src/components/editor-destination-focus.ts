@@ -1,4 +1,5 @@
 import type { EditorView as SourceView } from '@codemirror/view';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import type { Node as PageNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { type RefObject, useLayoutEffect } from 'react';
@@ -18,6 +19,7 @@ import {
   type FullPageCmHost,
   focusPageForReading,
 } from '@/editor/document-scrollports';
+import { getEditorPath } from '@/editor/extensions/doc-context';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
@@ -174,6 +176,7 @@ function drawCaretAtOnce(view: SourceView): void {
 
 const viewUsedLast = new Map<string, PageEditorKind>();
 const leftWithCaretInSight = new Set<string>();
+const textsUsed = new WeakSet<EventTarget>();
 
 registerBrainScopeReset(() => {
   viewUsedLast.clear();
@@ -363,6 +366,15 @@ function shownView(documentPath: string, mode: EditorModeValue): WritingView | u
   return view && canTakeFocus(view.text) ? view : undefined;
 }
 
+export function giveKeyboardToPage(pane: HTMLElement): void {
+  const { editor } = pane.querySelector<TiptapEditorHTMLElement>('.ProseMirror') ?? {};
+  const documentPath = editor && textsUsed.has(editor.view.dom) ? getEditorPath(editor) : null;
+  const canBeSeen = documentPath !== null && caretPlaceIsInSight(documentPath, 'wysiwyg');
+  const view = canBeSeen ? shownView(documentPath, 'wysiwyg') : undefined;
+  if (view?.canTypeOn()) view.typeOn();
+  else focusPageForReading(pane);
+}
+
 function canTypeOnIn(documentPath: string, view: WritingView): boolean {
   const kind = view.mode === 'source' ? 'sourceEditor' : 'visual';
   return viewUsedLast.get(documentPath) === kind && view.canTypeOn();
@@ -527,6 +539,7 @@ export function useViewUsedLast(pane: RefObject<HTMLElement | null>, documentPat
       page.addEventListener(use, noteUse, options);
     const noteField = ({ target, relatedTarget }: FocusEvent) => {
       const view = viewOf(target);
+      if (view && target) textsUsed.add(target);
       const cameFromPage = relatedTarget instanceof Node && page.contains(relatedTarget);
       if (view && cameFromPage) viewUsedLast.set(documentPath, view);
       const markdown = getFullPageCmEntryForDoc(documentPath)?.view.dom;

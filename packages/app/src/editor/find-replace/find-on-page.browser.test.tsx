@@ -1261,29 +1261,59 @@ test.each([
 );
 
 test.each([
-  ['a web link', '[Read](https://example.org) more', '[Read](https://example.org) moreX'],
-  ['a hidden note', '%%Read%% more', '%%Read%% moreX'],
-])(
-  'typing after Replace all and Escape goes behind a phrase that Replace left for %s in it',
-  async (_what, left, typed) => {
-    const { editor, bar, query, replacement, markdown } = await openPage(
-      `Read more here.\n\nFirst ${left} later.`,
-    );
-    await userEvent.keyboard(REPLACE);
-    await query.fill('read more');
-    await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  ['a phrase across a web link', 'First [Read](https://example.org) more.'],
+  ['a phrase across a hidden note', 'First %%Read%% more.'],
+  [
+    'a page link in a closed section',
+    '<Accordion title="Later">\n\nFirst [[Read more]].\n\n</Accordion>',
+  ],
+])('typing goes on where one was writing when Replace all leaves %s', async (_what, left) => {
+  const { editor, bar, query, replacement, paragraph, markdown } = await openPage(
+    `Read more here.\n\n${left}\n\nBring gloves.\n\nGet supplies.`,
+  );
+  await userEvent.click(paragraph('Get supplies.'));
+  await userEvent.keyboard(`{End}${REPLACE}`);
+  await query.fill('read more');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await replacement.fill('See');
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  await userEvent.keyboard('X');
+
+  expect(markdown()).toBe(`See here.\n\n${left}\n\nBring gloves.\n\nGet supplies.X\n`);
+});
+
+test.each([
+  ['looking something up', false],
+  ['Replace all', true],
+])('a line marked before stays as it is when %s takes it out of sight', async (_what, replaces) => {
+  const days = Array.from({ length: 40 }, (_, day) => `Day ${day + 1}.`).join('\n\n');
+  const { bar, query, replacement, paragraph, scroller, markdown } = await openPage(
+    `Read more here.\n\nFirst [[Read more]].\n\n${days}\n\nGet supplies.`,
+  );
+  await userEvent.tripleClick(paragraph('Get supplies.'));
+  await userEvent.keyboard(REPLACE);
+  await query.fill('read more');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  if (replaces) {
     await replacement.fill('See');
     await bar.getByRole('button', { name: 'Replace all matches' }).click();
     await expect.element(bar).toMatchTextContent(/1 \/ 1/);
-    await userEvent.keyboard('{Escape}');
-    await expect.element(bar).not.toBeInTheDocument();
-    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  }
+  await expect.element(paragraph('Get supplies.')).not.toBeInViewport();
+  const found = markdown();
 
-    await userEvent.keyboard('X');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard(' X');
 
-    expect(markdown()).toBe(`See here.\n\nFirst ${typed} later.\n`);
-  },
-);
+  expect(markdown()).toBe(found);
+});
 
 async function openPageWithSource(timeout: number, ...sources: string[]) {
   const opened = await openPage('Plant basil.');

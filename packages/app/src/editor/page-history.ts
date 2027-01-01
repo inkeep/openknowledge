@@ -10,7 +10,7 @@ import { type EditorState, Plugin } from '@tiptap/pm/state';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import { flushSync } from 'react-dom';
 import type { UndoManager } from 'yjs';
-import { focusDestinationEditor } from '@/components/editor-destination-focus';
+import { giveKeyboardToPage } from '@/components/editor-destination-focus';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { historyShortcutDirection } from '@/lib/file-op-shortcut';
 import { newestWaitingBatch, takeBackWaitingBatch } from './image-upload/index.ts';
@@ -206,7 +206,7 @@ export function listenForPageHistory(page: HTMLElement, editor: Editor): () => v
     if (hasOwnHistory(event.composedPath()[0] ?? null)) return;
     event.preventDefault();
     flushSync(() => editor.commands[direction]());
-    if (document.activeElement === document.body) focusDestinationEditor(page);
+    if (document.activeElement === document.body) giveKeyboardToPage(page);
   };
   page.addEventListener('keydown', (key) => take(key, historyShortcutDirection(key)), { signal });
   page.addEventListener(

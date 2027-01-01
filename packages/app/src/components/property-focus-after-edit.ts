@@ -1,5 +1,5 @@
 import type { SyntheticEvent } from 'react';
-import { focusDestinationEditor } from '@/components/editor-destination-focus';
+import { giveKeyboardToPage } from '@/components/editor-destination-focus';
 import { editorScrollContainerOf } from '@/editor/editor-cache';
 
 const LIST = '[data-testid="list-widget"], [data-testid="array-of-objects-widget"]';
@@ -48,6 +48,6 @@ export function keepKeyboardInProperties({
   queueMicrotask(() => {
     if (document.activeElement !== document.body) return;
     if (panel.isConnected) (nextControl?.() ?? editedRow())?.focus({ preventScroll: true });
-    else if (page) focusDestinationEditor(page);
+    else if (page) giveKeyboardToPage(page);
   });
 }

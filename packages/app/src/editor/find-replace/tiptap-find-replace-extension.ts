@@ -229,20 +229,8 @@ export function createReplaceAllFindMatchesTransaction(
 
   const tr = state.tr.setStoredMarks(null);
   for (const match of textMatches.reverse()) replaceMatch(tr, match, replacement);
-  const nextMatches = findMatches(
-    tr.doc,
-    pluginState.query,
-    pluginState.options,
-    pluginState.comments,
-    pluginState.diagrams,
-  );
-  const activeIndex = normalizeActiveIndex(0, nextMatches.length);
-  const nextMatch = nextMatches[activeIndex];
-  tr.setMeta(findReplacePluginKey, {
-    type: 'setActiveIndex',
-    activeIndex,
-  } satisfies FindReplaceMeta);
-  return selectMatch(tr, nextMatch).scrollIntoView();
+  const meta: FindReplaceMeta = { type: 'setActiveIndex', activeIndex: 0 };
+  return tr.setMeta(findReplacePluginKey, meta).scrollIntoView();
 }
 
 function selectMatchTransaction(state: EditorState, activeIndex: number): Transaction | null {

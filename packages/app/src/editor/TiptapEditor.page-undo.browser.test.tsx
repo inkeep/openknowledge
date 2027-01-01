@@ -1,9 +1,10 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act } from '@testing-library/react';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { Suspense, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import { useViewUsedLast } from '@/components/editor-destination-focus';
 import { PageListProvider } from '@/components/PageListContext';
 import { PropertyProvider } from '@/components/PropertyContext';
 import { PropertyPanel } from '@/components/PropertyPanel';
@@ -90,8 +91,16 @@ afterEach(() => {
 
 function PageOnScreen({ name, provider }: { name: string; provider: HocuspocusProvider }) {
   const [portalTarget] = useState(() => document.createElement('div'));
+  const pane = useRef<HTMLElement>(null);
+  useViewUsedLast(pane, provider.configuration.name);
   return (
-    <section aria-label={name} data-testid="editor-scroll-container">
+    <section
+      ref={pane}
+      aria-label={name}
+      data-testid="editor-scroll-container"
+      tabIndex={-1}
+      className="editor-doc-scroll max-h-96 overflow-y-auto"
+    >
       <button type="button">Change cover</button>
       <PropertyPanel provider={provider} />
       <Suspense fallback={null}>
@@ -350,16 +359,73 @@ test('Undo pressed in an open menu leaves the page alone, also when a list field
   expect(only.source()).toBe(withoutOwner);
 });
 
-test("removing the page's only property puts the keyboard in the page's text, where Undo brings it back", async () => {
+test("removing the page's only property lets one type on where one was, even at the very start, and Undo brings it back", async () => {
   const { only } = await openPages({ only: ONE_PROPERTY });
+  await only.text.click();
+  await userEvent.keyboard('{ControlOrMeta>}{Home}{/ControlOrMeta}');
   await only.control('Remove status').click();
-  await expect.element(only.text).toHaveFocus();
   expect(only.source()).toBe('Meeting notes\n');
+  await userEvent.keyboard('x');
+  expect(only.text.element().textContent).toBe('xMeeting notes');
 
-  await userEvent.keyboard(UNDO);
+  await userEvent.keyboard(`${UNDO}${UNDO}`);
 
   expect(only.source()).toBe(ONE_PROPERTY);
 });
+
+test("removing the only property of a page whose text one hasn't touched leaves Space and letters out of it, and Undo brings it back", async () => {
+  const { only } = await openPages({ only: ONE_PROPERTY });
+  await only.control('Remove status').click();
+  await expect.element(only.on).toHaveFocus();
+
+  await userEvent.keyboard(' x');
+  expect(only.text.element().textContent).toBe('Meeting notes');
+
+  await userEvent.keyboard(UNDO);
+  expect(only.source()).toBe(ONE_PROPERTY);
+});
+
+const removeStatus = ({ control }: OpenPage) => control('Remove status').click();
+const takeTagOutAndBack = async ({ control }: OpenPage) => {
+  await control('Remove team').click();
+  await userEvent.keyboard(UNDO);
+};
+
+const ONLY_STATUS = {
+  edit: 'the only property goes',
+  properties: 'status: draft',
+  make: removeStatus,
+};
+const TAG_AND_BACK = {
+  edit: 'a tag comes back',
+  properties: 'tags: [team, notes]',
+  make: takeTagOutAndBack,
+};
+
+test.each([
+  { ...ONLY_STATUS, line: 'marked line', marked: 'Bring the contract.' },
+  { ...ONLY_STATUS, line: 'line with the cursor', marked: '' },
+  { ...TAG_AND_BACK, line: 'marked line', marked: 'Bring the contract.' },
+])(
+  'a $line further down the page stays as it is when $edit and one goes on with the keyboard',
+  async ({ properties, make, marked }) => {
+    const lines = Array.from({ length: 30 }, (_, index) => `Line ${index + 1}.`).join('\n\n');
+    const { only } = await openPages({
+      only: `---\n${properties}\n---\n\n${lines}\n\nBring the contract.\n`,
+    });
+    const line = only.text.getByText('Bring the contract.', { exact: true });
+    await (marked ? line.tripleClick() : line.click());
+    expect(getSelection()?.toString().trim()).toBe(marked);
+
+    const written = only.text.element().textContent;
+
+    await make(only);
+    await userEvent.keyboard(' x');
+
+    expect(only.text.element().textContent).toBe(written);
+    await expect.element(only.on).toHaveFocus();
+  },
+);
 
 test("when Undo takes away the property the keyboard is on, the keyboard goes to the page's text", async () => {
   const { only } = await openPages({ only: 'Meeting notes\n' });

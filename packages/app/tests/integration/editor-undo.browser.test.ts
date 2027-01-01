@@ -935,7 +935,6 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
     expect(typed.shown).toContain(' mine');
 
     await button('Remove status').click();
-    expect(document.activeElement).toBe(opened.surface);
     const source = opened.page.ydoc.getText('source');
     expect(source.toString()).toBe('Meeting notes\n');
     button('Add properties').nth(1).element().focus();

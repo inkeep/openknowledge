@@ -25,6 +25,8 @@ import { useCommentThreads } from '@/comments/v1-store';
 import { forgetViewUsedLast } from '@/components/editor-destination-focus';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { getDiagramFind, getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
+import { caretPlaceIsInSight } from '@/editor/caret-reveal';
+import { focusPageForReading } from '@/editor/document-scrollports';
 import { getEditorPageId, subscribeEditorPageId } from '@/editor/extensions/doc-context';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
@@ -206,8 +208,14 @@ function openFindForEditor(
   });
 }
 
+function hasMarkedOutOfSight(editor: Editor, documentPath: string | null): boolean {
+  if (editor.state.selection.empty || documentPath === null) return false;
+  return !caretPlaceIsInSight(documentPath, 'wysiwyg');
+}
+
 function closeFindForEditor(
   editor: Editor | null,
+  documentPath: string | null,
   setFindState: Dispatch<SetStateAction<FindReplaceUiState>>,
   setMatchSummary: Dispatch<SetStateAction<MatchSummary>>,
   cover: FindReplaceCover | null,
@@ -215,7 +223,10 @@ function closeFindForEditor(
   const findHadFocus = document.activeElement?.closest('[data-find-overlay]') != null;
   if (editor && !editor.isDestroyed) {
     editor.commands.clearFindMatches();
-    getEditorView(editor)?.focus();
+    const view = getEditorView(editor);
+    if (view && hasMarkedOutOfSight(editor, documentPath))
+      focusPageForReading(editorScrollContainerOf(view.dom));
+    else view?.focus();
     const { selection, tr } = editor.state;
     if (selection.$head.parent.type.name === 'rawMdxFallback')
       editor.emit('selectionUpdate', { editor, transaction: tr });
@@ -593,7 +604,7 @@ export function FindReplaceController({
 
   const stepFromKeyboard = useEffectEvent(step);
   const closeFindFromKeyboard = useEffectEvent(() =>
-    closeFindForEditor(editor, setFindState, setMatchSummary, cover),
+    closeFindForEditor(editor, activePath, setFindState, setMatchSummary, cover),
   );
 
   useEffect(() => {
@@ -657,7 +668,7 @@ export function FindReplaceController({
   }));
 
   function closeFind() {
-    closeFindForEditor(editor, setFindState, setMatchSummary, cover);
+    closeFindForEditor(editor, activePath, setFindState, setMatchSummary, cover);
   }
 
   function replaceCurrent() {
