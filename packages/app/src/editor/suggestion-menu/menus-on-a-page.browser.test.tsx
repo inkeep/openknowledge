@@ -537,14 +537,14 @@ test.each([
     'Plant',
     'Plant',
     ' {ControlOrMeta>}b{/ControlOrMeta}#garden',
-    'Plant **#garden today**',
+    'Plant **\\#garden today**',
   ],
   [
     'italic',
     'Plant',
     'Plant',
     ' {ControlOrMeta>}i{/ControlOrMeta}#garden',
-    'Plant *#garden today*',
+    'Plant *\\#garden today*',
   ],
   ['continued bold', '**Plant**', 'Plant', ' #garden', '**Plant \\#garden today**'],
   [

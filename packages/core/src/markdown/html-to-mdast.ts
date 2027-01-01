@@ -48,7 +48,7 @@ import { rehypeStripMsoStyles } from './rehype-plugins/strip-mso-styles.ts';
 import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts';
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
 import { styleKeyword } from './rehype-plugins/style-value.ts';
-import { rehypeUnlinkAnchors } from './rehype-plugins/unlink-anchors.ts';
+import { rehypeUnlinkAnchors, tagIn } from './rehype-plugins/unlink-anchors.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { toMarkdownHandlers } from './to-markdown-handlers.ts';
 import { isUserMentionId } from './user-mention-id.ts';
@@ -268,7 +268,7 @@ function canTouch(neighbor: string, piece: MdastNodes, side: 'start' | 'end'): b
 
 function edgeOf(node: MdastNodes, side: 'start' | 'end'): string {
   const at = side === 'start' ? 0 : -1;
-  if (node.type === 'text') return node.value.at(at) ?? '';
+  if (node.type === 'text' || node.type === 'html') return node.value.at(at) ?? '';
   if (node.type === 'break') return '\n';
   const isStarred = node.type === 'strong' || node.type === 'emphasis';
   const child = isStarred && !showsWhenBlank(node) ? node.children.at(at) : undefined;
@@ -303,8 +303,9 @@ function okUserMentionId(node: HastElement): string | null {
 
 const spanHandler: RehypeRemarkHandler = (state, node) => {
   const userId = okUserMentionId(node as HastElement);
-  if (userId === null) return state.all(node as HastElement);
-  const result: Html = { type: 'html', value: `<@${userId}>`, data: { hName: 'span' } };
+  const value = userId === null ? tagIn(node as HastElement) : `<@${userId}>`;
+  if (value === null) return state.all(node as HastElement);
+  const result: Html = { type: 'html', value, data: { hName: 'span' } };
   state.patch(node, result);
   return result;
 };

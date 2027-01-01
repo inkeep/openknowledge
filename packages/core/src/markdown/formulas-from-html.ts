@@ -4,6 +4,7 @@ import { type InlineMath, mathToMarkdown } from 'mdast-util-math';
 import type { Handle } from 'mdast-util-to-markdown';
 import type { Options } from 'rehype-remark';
 import { SKIP, visit } from 'unist-util-visit';
+import { keepingHash } from './tag-promotion.ts';
 import { inlineMathHandler } from './to-markdown-handlers.ts';
 
 type HtmlHandler = NonNullable<Options['handlers']>[string];
@@ -100,7 +101,7 @@ export function formulaHandlers(tree: Root): Record<string, Handle> {
     return SKIP;
   });
   const text: Handle = (node: Text, parent, state, info) => {
-    const written = state.safe(node.value, info);
+    const written = keepingHash(state.safe(node.value, info), node, parent);
     if (!parent || !besideFormula.has(parent)) return written;
     const joinsFormula =
       written.includes('$$') ||

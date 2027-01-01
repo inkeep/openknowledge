@@ -1,4 +1,4 @@
-import type { Parent, Text } from 'mdast';
+import type { Nodes, Parent, Parents, Text } from 'mdast';
 import type { TagMdast } from './mdast-augmentation.ts';
 import {
   deriveFragmentPosition,
@@ -17,6 +17,19 @@ export function createTagInTextRegex(): RegExp {
 const TAG_IN_TEXT_RE = createTagInTextRegex();
 
 export const INLINE_TAG_VALUE_RE = new RegExp(`^${INLINE_TAG_VALUE_PATTERN_SOURCE}$`, 'u');
+
+const TAG_AT_START_RE = new RegExp(
+  `^#${INLINE_TAG_VALUE_PATTERN_SOURCE}(?!\\p{DI}*${TAG_CHAR_CLASS_SOURCE})`,
+  'u',
+);
+
+export function keepingHash(written: string, node: Text, parent: Parents | undefined): string {
+  if (!written.startsWith('#') || !TAG_AT_START_RE.test(node.value)) return written;
+  const siblings: readonly Nodes[] = parent?.children ?? [];
+  const before = siblings[siblings.indexOf(node) - 1];
+  const isReadWithWordsBefore = before?.type === 'text' || before?.type === 'tag';
+  return isReadWithWordsBefore ? written : `\\${written}`;
+}
 
 export function promoteTagsInParent(parent: Parent, source: string = ''): void {
   const newChildren: Parent['children'] = [];

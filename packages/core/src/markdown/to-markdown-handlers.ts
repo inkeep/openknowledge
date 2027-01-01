@@ -50,6 +50,7 @@ import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler, writeRowOnce } from './serialize-block-memo.ts';
 import { fitsSingleDollars } from './single-dollar-math-promoter.ts';
 import { isValidSourceLiteralRaw } from './source-literal.ts';
+import { keepingHash } from './tag-promotion.ts';
 import { TYPED_WS_REF_PUA } from './typed-ws-ref-sentinel.ts';
 import { isInlineWhitespaceNumericCharRef } from './whitespace-char-ref.ts';
 import { escapeDecodedTableCellPipes, escapeTableCellPipes } from './wiki-escape.ts';
@@ -234,8 +235,11 @@ export const toMarkdownHandlers = {
       }
     }
 
+    const withHash = (written: string): string =>
+      state.options.asVersion === 'earlier' ? written : keepingHash(written, node, parent);
+
     const onOneLine = writeWithoutLineBreaks(node, parent, state, info);
-    if (onOneLine !== undefined) return onOneLine;
+    if (onOneLine !== undefined) return withHash(onOneLine);
 
     const escapeProvenance = validateEscapeProvenance(node.data);
     if (
@@ -299,10 +303,10 @@ export const toMarkdownHandlers = {
       if (lastIdx < value.length) {
         appendPlain(value.slice(lastIdx), info.after);
       }
-      return escapeTypedTags(state, result);
+      return withHash(escapeTypedTags(state, result));
     }
 
-    return escapeTypedTags(state, safeText(state, node.value ?? '', info));
+    return withHash(escapeTypedTags(state, safeText(state, node.value ?? '', info)));
   },
 
   emphasis(node, parent, state, info) {

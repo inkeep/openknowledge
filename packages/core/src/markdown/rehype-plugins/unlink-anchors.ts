@@ -1,7 +1,16 @@
 import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
 import { decodeHrefAnchor } from '../../utils/resolve-internal-href.ts';
+import { INLINE_TAG_VALUE_RE } from '../tag-promotion.ts';
 import { isBlank, textOf } from './text-of.ts';
+
+export function tagIn({ properties: { dataTag, href }, children }: Element): string | null {
+  if (typeof dataTag !== 'string' || !INLINE_TAG_VALUE_RE.test(dataTag)) return null;
+  if (typeof href === 'string' && !decodeHrefAnchor(href).endsWith(`#tag/${dataTag}`)) return null;
+  const [name] = children;
+  const isNameOnly = children.length === 1 && name.type === 'text' && name.value === `#${dataTag}`;
+  return isNameOnly ? name.value : null;
+}
 
 export const rehypeUnlinkAnchors: Plugin<[], Root> = () => {
   return (tree) => walk(tree);
@@ -17,7 +26,8 @@ function walk(parent: Root | Element, heading?: Element): void {
         previous = child;
         continue;
       }
-      if (child.tagName === 'a' && child.properties.href === undefined) child.tagName = 'span';
+      if (child.tagName === 'a' && (child.properties.href === undefined || tagIn(child)))
+        child.tagName = 'span';
       const target = heading ?? previous;
       if (target && child.tagName === 'a' && isPermalink(child, target)) {
         child.tagName = 'span';
