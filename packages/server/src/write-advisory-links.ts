@@ -6,8 +6,10 @@ import {
   createWikiAssetResolver,
   type LocalTargetDiagnosticEvidence,
   type TargetNamespace,
+  type WikiLinkLookupIndex,
 } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { isLinkSourceExcludedDoc } from './cc1-broadcast.ts';
 import { isSupportedDocFile } from './doc-extensions.ts';
 import {
@@ -200,6 +202,7 @@ interface AdmittedNamespaces {
   readonly documents: TargetNamespace<'document'>;
   readonly folders: TargetNamespace<'folder'>;
   tolerant: ((documentPath: string) => string | null) | undefined;
+  wiki: WikiLinkLookupIndex | undefined;
 }
 
 const frozenAdmittedNamespaces = new WeakMap<readonly string[], AdmittedNamespaces>();
@@ -213,6 +216,7 @@ function admittedNamespaces(admittedDocs: Iterable<string>): AdmittedNamespaces 
     documents,
     folders: addDocumentFolders(createTargetNamespace('folder'), documents),
     tolerant: undefined,
+    wiki: undefined,
   };
   if (frozen) frozenAdmittedNamespaces.set(admittedDocs, built);
   return built;
@@ -244,6 +248,7 @@ function writeAdvisoryInventory(admittedDocs: Iterable<string>, targets: WriteAd
     fileExcluded,
     hasFolder: (folderPath: string): boolean => resolveFolder(folderPath) !== undefined,
     inventory,
+    wikiLookup: () => (namespaces.wiki ??= buildBrainWikiLinkLookup(documents)),
   };
 }
 
@@ -266,10 +271,8 @@ export function computeWriteAdvisoryLinks(
   targets: WriteAdvisoryTargets,
 ): WriteAdvisoryLink[] {
   if (isLinkSourceExcludedDoc(sourceDocumentPath)) return [];
-  const { documents, fileExists, fileExcluded, hasFolder, inventory } = writeAdvisoryInventory(
-    admittedDocs,
-    targets,
-  );
+  const { documents, fileExists, fileExcluded, hasFolder, inventory, wikiLookup } =
+    writeAdvisoryInventory(admittedDocs, targets);
   const assessments = assessLocalTargets(markdown, sourceDocumentPath, inventory);
   const inlineLinkHrefs = new Set(
     assessments
@@ -286,6 +289,7 @@ export function computeWriteAdvisoryLinks(
     fileExists,
     hasFolder,
     fileExcluded,
+    wikiLookup,
   ).filter(
     (link) =>
       link.sourceForm === 'jsx' || link.href.startsWith('[[') || inlineLinkHrefs.has(link.href),

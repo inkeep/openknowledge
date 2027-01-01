@@ -1,6 +1,7 @@
 import { buildPagesBySlugIndex, toWikiLinkSlug } from '@inkeep/openknowledge-core';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createBrainAssetInventory } from './brain-asset-inventory.ts';
+import * as brainWikiLinkLookup from './brain-wiki-link-lookup.ts';
 import {
   computeWriteAdvisoryLinks,
   registryWriteAdvisoryTargets,
@@ -279,6 +280,77 @@ describe('computeWriteAdvisoryLinks', () => {
     expect(indexed.get('guide-notes')).toBe('Guide-Notes');
     expect(fallbackFor(['guide notes.md', 'Guide-Notes.md'])).toEqual(['Guide-Notes.md']);
     expect(fallbackFor(['Guide-Notes.md', 'guide notes.md'])).toEqual(['Guide-Notes.md']);
+  });
+
+  test('reuses the wiki lookup lazily across writes on a frozen snapshot and rebuilds on new or unfrozen lists', () => {
+    const buildSpy = vi.spyOn(brainWikiLinkLookup, 'buildBrainWikiLinkLookup');
+    onTestFinished(() => buildSpy.mockRestore());
+
+    const firstSnapshot = Object.freeze(['notes/page.md', 'notes/guide.md']);
+    expect(
+      computeWriteAdvisoryLinks(
+        'Plain text with no wiki links.\n',
+        'notes/page.md',
+        firstSnapshot,
+        {
+          ...NOTHING_TRACKED,
+          fileExists: fileOracle(),
+        },
+      ),
+    ).toEqual([]);
+    expect(buildSpy).toHaveBeenCalledTimes(0);
+
+    expect(
+      computeWriteAdvisoryLinks(
+        'See [[guide]] and [[missing-one]].\n',
+        'notes/page.md',
+        firstSnapshot,
+        { ...NOTHING_TRACKED, fileExists: fileOracle() },
+      ).map((link) => link.href),
+    ).toEqual(['[[missing-one]]']);
+    expect(buildSpy).toHaveBeenCalledTimes(1);
+
+    expect(
+      computeWriteAdvisoryLinks(
+        'See [[guide]] and [[missing-two]].\n',
+        'notes/page.md',
+        firstSnapshot,
+        { ...NOTHING_TRACKED, fileExists: fileOracle() },
+      ).map((link) => link.href),
+    ).toEqual(['[[missing-two]]']);
+    expect(buildSpy).toHaveBeenCalledTimes(1);
+
+    const nextSnapshot = Object.freeze(['notes/page.md', 'notes/guide.md', 'notes/runbook.md']);
+    expect(
+      computeWriteAdvisoryLinks('See [[runbook]].\n', 'notes/page.md', nextSnapshot, {
+        ...NOTHING_TRACKED,
+        fileExists: fileOracle(),
+      }),
+    ).toEqual([]);
+    expect(buildSpy).toHaveBeenCalledTimes(2);
+    expect(
+      computeWriteAdvisoryLinks('See [[runbook]].\n', 'notes/page.md', firstSnapshot, {
+        ...NOTHING_TRACKED,
+        fileExists: fileOracle(),
+      }).map((link) => link.href),
+    ).toEqual(['[[runbook]]']);
+    expect(buildSpy).toHaveBeenCalledTimes(2);
+
+    const mutable = ['notes/page.md'];
+    expect(
+      computeWriteAdvisoryLinks('See [[runbook]].\n', 'notes/page.md', mutable, {
+        ...NOTHING_TRACKED,
+        fileExists: fileOracle(),
+      }).map((link) => link.href),
+    ).toEqual(['[[runbook]]']);
+    mutable.push('notes/runbook.md');
+    expect(
+      computeWriteAdvisoryLinks('See [[runbook]].\n', 'notes/page.md', mutable, {
+        ...NOTHING_TRACKED,
+        fileExists: fileOracle(),
+      }),
+    ).toEqual([]);
+    expect(buildSpy).toHaveBeenCalledTimes(4);
   });
 
   test('does not report an image whose target exists', () => {

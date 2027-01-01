@@ -982,6 +982,7 @@ export function computeBrokenOutboundLinks(
   fileExists?: (contentRootRelativePath: string) => boolean,
   folderExists?: (folderPath: string) => boolean,
   fileExcluded?: (contentRootRelativePath: string) => boolean,
+  resolveWikiLookup?: () => WikiLinkLookupIndex,
 ): BrokenOutboundLink[] {
   const documents = asTargetNamespace('document', admittedDocs);
   const missingFileReason = (filePath: string): BrokenLinkReason =>
@@ -1085,7 +1086,7 @@ export function computeBrokenOutboundLinks(
   let wikiLookup: WikiLinkLookupIndex | undefined;
 
   const recordWikiLink = (target: string, anchor: string | null): void => {
-    wikiLookup ??= buildBrainWikiLinkLookup(documents);
+    wikiLookup ??= resolveWikiLookup ? resolveWikiLookup() : buildBrainWikiLinkLookup(documents);
     const resolved = resolveWikiLinkTarget(target, anchor, wikiLookup);
     if (resolved?.kind !== 'doc') return;
     if (
