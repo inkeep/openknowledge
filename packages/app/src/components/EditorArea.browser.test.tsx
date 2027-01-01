@@ -129,6 +129,7 @@ let docCtx:
   | typeof DOC_COLD_CTX
   | typeof SKILL_FILE_DOC_CTX = FOLDER_DOC_CTX;
 vi.doMock('@/editor/DocumentContext', () => ({
+  DocumentContextBridge: ({ children }: { children: ReactNode }) => children,
   useDocumentContext: () => docCtx,
   useOptionalDocumentContext: () => null,
   useDocumentTransition: () => ({ openDocumentTransition: null }),

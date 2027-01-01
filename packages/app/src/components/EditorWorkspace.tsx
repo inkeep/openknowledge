@@ -17,7 +17,6 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
   type Ref,
-  startTransition,
   type UIEvent,
   use,
   useDeferredValue,
@@ -46,8 +45,6 @@ import {
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
 } from '@/editor/sidebar-drop';
 import { isMovedTo } from '@/lib/arrival-editor-focus';
-import { lastInputWasKeyboard } from '@/lib/input-modality';
-import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
 import { useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
 import { isEditorWindow, isNoteWindow } from '@/lib/note-window-mode';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
@@ -106,6 +103,8 @@ interface TabDropPlacement {
 }
 
 type TabDropEvent = Pick<DragEndEvent, 'active' | 'over'> & Partial<Pick<DragEndEvent, 'delta'>>;
+
+const PLAYER_PRESS_MS = 500;
 
 function activityPathForPane(pane: EditorPaneState): string | null {
   if (pane.activeTarget?.kind === 'large-file') return null;
@@ -315,53 +314,26 @@ function PaneActionMount({
     const host = ref.current;
     const row = host?.parentElement;
     if (!host || !row) return;
-    let press: { pointerId: number; release?: () => void } | null = null;
-    let releaseFrame = 0;
-    const finish = () => {
-      cancelAnimationFrame(releaseFrame);
-      press?.release?.();
-      press = null;
-    };
-    const down = (event: PointerEvent) => {
-      if (
-        event.button !== 0 ||
-        !event.isPrimary ||
-        !(event.target instanceof Element && event.target.closest('button, a[href]'))
-      )
-        return;
-      finish();
-      press = { pointerId: event.pointerId, release: beginPress(host) };
-    };
-    const up = (event: PointerEvent) => {
-      if (event.pointerId !== press?.pointerId) return;
-      if (
-        event.type === 'pointercancel' ||
-        !(event.target instanceof Node && host.contains(event.target))
-      )
-        finish();
-      else releaseFrame = requestAnimationFrame(finish);
-    };
+    const isControl = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('button, a[href]') !== null;
+    const press = holdLayoutWhilePressed(host, () => beginPress(host), isControl);
     const focus = (event: FocusEvent) => {
-      if (!press && event.target instanceof Element && event.target.matches(':focus-visible'))
+      if (
+        !press.held() &&
+        event.target instanceof Element &&
+        event.target.matches(':focus-visible')
+      )
         selectPane();
     };
     const click = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('button, a[href]')) selectPane();
+      if (isControl(event.target)) selectPane();
     };
-    host.addEventListener('pointerdown', down, true);
-    host.ownerDocument.addEventListener('pointerup', up, true);
-    host.ownerDocument.addEventListener('pointercancel', up, true);
-    window.addEventListener('blur', finish);
     host.addEventListener('focusin', focus, true);
     host.addEventListener('click', click, true);
     const slot = bindPaneActionSlot(host, row);
     registerHost(paneId, { element: host, slot });
     return () => {
-      finish();
-      host.removeEventListener('pointerdown', down, true);
-      host.ownerDocument.removeEventListener('pointerup', up, true);
-      host.ownerDocument.removeEventListener('pointercancel', up, true);
-      window.removeEventListener('blur', finish);
+      press.dispose();
       slot.dispose();
       host.removeEventListener('focusin', focus, true);
       host.removeEventListener('click', click, true);
@@ -384,35 +356,86 @@ function PaneActionMount({
   );
 }
 
+function holdLayoutWhilePressed(
+  host: HTMLElement,
+  begin: () => (() => void) | undefined,
+  applies: (target: EventTarget | null) => boolean,
+) {
+  let press: { pointerId?: number; release?: () => void } | null = null;
+  let releaseFrame = 0;
+  let playerTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopWaiting = () => {
+    cancelAnimationFrame(releaseFrame);
+    clearTimeout(playerTimer);
+  };
+  const finish = () => {
+    stopWaiting();
+    press?.release?.();
+    press = null;
+  };
+  const down = (event: PointerEvent) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (press === null && !applies(event.target)) return;
+    stopWaiting();
+    press = { pointerId: event.pointerId, release: press?.release ?? begin() };
+  };
+  const focusPlayer = (event: FocusEvent) => {
+    if (press !== null || !(event.target instanceof HTMLMediaElement) || !applies(event.target))
+      return;
+    press = { release: begin() };
+    playerTimer = setTimeout(finish, PLAYER_PRESS_MS);
+  };
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== press?.pointerId) return;
+    if (
+      event.type === 'pointercancel' ||
+      !(event.target instanceof Node && host.contains(event.target))
+    )
+      finish();
+    else
+      releaseFrame = requestAnimationFrame(() => {
+        releaseFrame = requestAnimationFrame(finish);
+      });
+  };
+  host.addEventListener('pointerdown', down, true);
+  host.addEventListener('focusin', focusPlayer, true);
+  host.ownerDocument.addEventListener('pointerup', up, true);
+  host.ownerDocument.addEventListener('pointercancel', up, true);
+  host.ownerDocument.addEventListener('contextmenu', finish, true);
+  window.addEventListener('blur', finish);
+  return {
+    held: () => press !== null,
+    dispose() {
+      finish();
+      host.removeEventListener('pointerdown', down, true);
+      host.removeEventListener('focusin', focusPlayer, true);
+      host.ownerDocument.removeEventListener('pointerup', up, true);
+      host.ownerDocument.removeEventListener('pointercancel', up, true);
+      host.ownerDocument.removeEventListener('contextmenu', finish, true);
+      window.removeEventListener('blur', finish);
+    },
+  };
+}
+
 function PaneActivityMount({
   documentPath,
   inert,
   onActivityMount,
-  onPaneFocus,
   paneId,
 }: {
   documentPath: string | null | undefined;
   inert: boolean;
   onActivityMount: (paneId: string, element: HTMLElement | null) => void;
-  onPaneFocus: (paneId: string) => void;
   paneId: string;
 }) {
   const activityMountRef = useRef<HTMLDivElement>(null);
   const notifyActivityMount = useEffectEvent(onActivityMount);
-  const notifyPaneFocus = useEffectEvent(onPaneFocus);
 
   useLayoutEffect(() => {
     const mount = activityMountRef.current;
     if (!mount) return;
-    const focus = () => notifyPaneFocus(paneId);
-    mount.addEventListener('pointerdown', focus, true);
-    mount.addEventListener('focusin', focus, true);
     notifyActivityMount(paneId, mount);
-    return () => {
-      mount.removeEventListener('pointerdown', focus, true);
-      mount.removeEventListener('focusin', focus, true);
-      notifyActivityMount(paneId, null);
-    };
+    return () => notifyActivityMount(paneId, null);
   }, [paneId]);
 
   return (
@@ -455,6 +478,28 @@ function WorkspacePane({
   const activityPath = activityPathForPane(pane);
   const hostsPreviousDocument =
     activityPath !== null && hostedPath != null && hostedPath !== activityPath;
+  const begin = use(BeginPageActionContext);
+  const isInactive = useEffectEvent(() => !isFocused);
+  const selectPane = useEffectEvent(() => focusPane(pane.id));
+  const selectPaneHoldingLayout = useEffectEvent(() => {
+    const release = begin?.(pane.id);
+    focusPane(pane.id);
+    return release;
+  });
+
+  useLayoutEffect(() => {
+    const element = paneRef.current;
+    if (!element) return;
+    const press = holdLayoutWhilePressed(element, () => selectPaneHoldingLayout(), isInactive);
+    const select = () => selectPane();
+    element.addEventListener('pointerdown', select, true);
+    element.addEventListener('focusin', select, true);
+    return () => {
+      press.dispose();
+      element.removeEventListener('pointerdown', select, true);
+      element.removeEventListener('focusin', select, true);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = paneRef.current;
@@ -508,8 +553,6 @@ function WorkspacePane({
     };
   }, [openTargetInPane, pane.activeNewTabId, pane.id]);
 
-  const isInactiveEmptyTab = !isFocused && pane.activeTarget === null;
-
   return (
     <section
       ref={paneRef}
@@ -524,16 +567,6 @@ function WorkspacePane({
         sidebarDropActive &&
           'after:pointer-events-none after:absolute after:inset-2 after:z-20 after:rounded-lg after:bg-primary/5 after:ring-2 after:ring-primary/70 after:ring-inset forced-colors:after:border-2 forced-colors:after:border-[Highlight]',
       )}
-      onPointerDownCapture={(event) => {
-        if (!isInactiveEmptyTab || event.button !== 0) focusPane(pane.id);
-      }}
-      onFocusCapture={(event) => {
-        if (!isInactiveEmptyTab || lastInputWasKeyboard() || isEditableShortcutTarget(event.target))
-          focusPane(pane.id);
-      }}
-      onClickCapture={() => {
-        if (isInactiveEmptyTab) startTransition(() => focusPane(pane.id));
-      }}
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
         {renderPane({
@@ -546,7 +579,6 @@ function WorkspacePane({
               documentPath={hostedPath}
               inert={hostsPreviousDocument && !isMovedTo(hostedPath, activityPath)}
               onActivityMount={onActivityMount}
-              onPaneFocus={focusPane}
               paneId={pane.id}
             />
           ) : null,

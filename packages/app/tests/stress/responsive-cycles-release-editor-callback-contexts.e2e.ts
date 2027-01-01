@@ -128,32 +128,29 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
     }
   }
   expect(editorAreaPanels).toHaveLength(1);
-  const editorAreaDestinationCallbacks = editorAreaPanels.flatMap((panel) =>
+  const editorAreaFibers = editorAreaPanels.flatMap((panel) =>
     outgoing(panel)
       .filter((edge) => edge.type === 'property' && edge.name?.startsWith('__reactFiber$'))
-      .flatMap((edge) =>
-        outgoing(edge.target)
-          .filter((candidate) => candidate.type === 'property' && candidate.name === 'sibling')
-          .flatMap((candidate) =>
-            outgoing(candidate.target)
-              .filter((props) => props.type === 'property' && props.name === 'memoizedProps')
-              .flatMap((props) =>
-                outgoing(props.target)
-                  .filter((nested) => nested.type === 'property' && nested.name === 'props')
-                  .flatMap((nested) =>
-                    outgoing(nested.target)
-                      .filter(
-                        (callback) =>
-                          callback.type === 'property' &&
-                          callback.name === 'onDestinationRequested',
-                      )
-                      .map((callback) => callback.target)
-                      .filter((target) => nodeType(target) === 'closure'),
-                  ),
-              ),
-          ),
-      ),
+      .map((edge) => edge.target),
   );
+  const editorAreaDestinationCallbacks = [
+    'sibling',
+    'memoizedProps',
+    'props',
+    'children',
+    'props',
+    'onDestinationRequested',
+  ]
+    .reduce(
+      (found, name) =>
+        found.flatMap((index) =>
+          outgoing(index)
+            .filter((edge) => edge.type === 'property' && edge.name === name)
+            .map((edge) => edge.target),
+        ),
+      editorAreaFibers,
+    )
+    .filter((target) => nodeType(target) === 'closure');
   expect(editorAreaDestinationCallbacks).toHaveLength(1);
 
   const appMainNodes: number[] = [];
@@ -188,9 +185,16 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
   expect(appMainEffectCallbacks).toHaveLength(1);
 
   const queryRoots = new Map<string, number[]>();
+  let documentContexts = 0;
   for (let index = 0; index < nodeCount; index++) {
     if (nodeType(index) !== 'object') continue;
     const edges = outgoing(index);
+    if (
+      ['recycleDocument', 'focusedPaneId'].every((name) =>
+        edges.some((edge) => edge.type === 'property' && edge.name === name),
+      )
+    )
+      documentContexts++;
     const queryHash = edges.find((edge) => edge.type === 'property' && edge.name === 'queryHash');
     if (!queryHash) continue;
     const hash = nodeName(queryHash.target);
@@ -273,6 +277,7 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
     ]),
   );
   return {
+    documentContexts,
     files: depthFrom(refs),
     docPanelHandle: depthFrom(
       docPanelHandleCallbacks,
@@ -577,11 +582,13 @@ test.describe('responsive cycles', () => {
         Math.max(...roots.map(([, { maxDepth }]) => maxDepth)),
         'the heap reader goes on from a scope to the callbacks in it',
       ).toBeGreaterThan(1);
+      expect(before.documentContexts, 'the heap reader finds document contexts').toBeGreaterThan(0);
       const oneQueryPerDoc = Object.fromEntries(docs.map((doc) => [doc.name, 1]));
       expect({
         before: before.pageHeadings.queriesByDoc,
         after: after.pageHeadings.queriesByDoc,
       }).toEqual({ before: oneQueryPerDoc, after: oneQueryPerDoc });
+      expect.soft(after.documentContexts - before.documentContexts).toBeLessThanOrEqual(8);
       expect
         .soft(after.pageHeadings.maxDepth - before.pageHeadings.maxDepth)
         .toBeLessThanOrEqual(8);

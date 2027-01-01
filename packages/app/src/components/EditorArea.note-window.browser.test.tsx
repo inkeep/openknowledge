@@ -9,6 +9,7 @@ vi.mock('@/components/PropertyContext', () => ({
   useProperties: () => ({ requestAddProperty: () => {} }),
 }));
 vi.mock('@/editor/DocumentContext', () => ({
+  DocumentContextBridge: ({ children }: { children: ReactNode }) => children,
   useDocumentContext: () => ({
     focusedPaneId: 'pane-test',
     activePath: null,
