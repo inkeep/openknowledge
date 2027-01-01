@@ -1,4 +1,4 @@
-import type { SpawnOptions, spawn } from 'node:child_process';
+import { execFile, type SpawnOptions, type spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { DESKTOP_PRODUCTS, shellSingleQuote } from '@inkeep/openknowledge-core';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/brain-discovery';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -237,3 +238,34 @@ describe.skipIf(process.platform === 'win32')(
     );
   },
 );
+
+test('a desktop that the version it replaced starts again goes by its own release, not by the one it is handed', async ({
+  signal,
+}) => {
+  await withTempDir('ok-desktop-release-at-start-', async (dir) => {
+    const root = realpathSync(dir);
+    const resources = join(root, 'resources');
+    writeRelease(join(resources, 'cli'), desktopVersion);
+    const reportPath = join(root, 'desktop.json');
+
+    await promisify(execFile)(
+      process.execPath,
+      ['--conditions=development', '--input-type=module', '-e', packagedMainStandIn(resources)],
+      {
+        cwd: root,
+        signal,
+        windowsHide: true,
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          OK_RELEASE_VERSION: otherCliVersion,
+          OK_TEST_DESKTOP_REPORT: reportPath,
+        },
+      },
+    );
+
+    const report = readReport(reportPath);
+    expect(report.inherited).toBe(otherCliVersion);
+    expect(report.version).toBe(desktopVersion);
+  });
+});

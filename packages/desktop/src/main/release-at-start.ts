@@ -1,5 +1,5 @@
-import { exportReleaseVersion } from '@inkeep/openknowledge-core/brain-discovery';
+import { exportOwnReleaseVersion } from '@inkeep/openknowledge-core/brain-discovery';
 
 export function exportOwnReleaseAtStart(): void {
-  exportReleaseVersion(process.env, undefined, process.resourcesPath);
+  exportOwnReleaseVersion(process.env, undefined, process.resourcesPath);
 }

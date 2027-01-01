@@ -1,6 +1,6 @@
 import { HOST_CHILD_ARG_PREFIX } from '@inkeep/openknowledge-core/server';
 
-function runsForBackgroundProcess(argv: readonly string[]): boolean {
+export function runsForBackgroundProcess(argv: readonly string[]): boolean {
   if (argv[0] === 'host') return argv[1] !== 'mcp-proxy';
   return argv.some((arg) => arg.startsWith(HOST_CHILD_ARG_PREFIX));
 }

@@ -70,6 +70,7 @@ export {
 export { carryLocalPrincipalId } from './principal-id.ts';
 export { PROTOCOL_VERSION } from './protocol-version.ts';
 export {
+  exportOwnReleaseVersion,
   exportReleaseVersion,
   RELEASE_VERSION_FILE,
   readReleaseVersion,

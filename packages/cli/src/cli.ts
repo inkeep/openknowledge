@@ -15,13 +15,14 @@ import { gunzipSync } from 'node:zlib';
 import { CLI_NAME } from '@inkeep/openknowledge-core';
 import {
   allowSlowConnections,
+  exportOwnReleaseVersion,
   exportReleaseVersion,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { loggerFactory, trustSystemCertificates } from '@inkeep/openknowledge-server';
 import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
 import { HOST_LOG_LINE } from './background-host/host/host-log.ts';
-import { followsEnvironmentProxy } from './background-process-command.ts';
+import { followsEnvironmentProxy, runsForBackgroundProcess } from './background-process-command.ts';
 import { DEVICE_ADVICE } from './brain/running-product.ts';
 import { resolveBrainAnchor } from './brain-anchor.ts';
 import { getCliLogger, initCliLogger, logCliPhase } from './cli-logger.ts';
@@ -36,7 +37,9 @@ import { followEnvironmentProxy } from './environment-proxy.ts';
 import { chosenLogLevel, unsupportedLogLevelMessage } from './main-root-options.ts';
 import { earlyHandshakeAnswers, WorkingDirectoryError } from './working-directory.ts';
 
-exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
+const entry = fileURLToPath(import.meta.url);
+if (runsForBackgroundProcess(process.argv.slice(2))) exportOwnReleaseVersion(process.env, entry);
+exportReleaseVersion(process.env, entry);
 
 const RUNS_THROUGH_UPDATES = ['start', 'host', 'folder-sync', 'mcp', 'mcp-proxy'];
 

@@ -40,3 +40,12 @@ export function exportReleaseVersion(
   const version = readReleaseVersion(env, entry, resourcesPath);
   if (version !== undefined) env.OK_RELEASE_VERSION = version;
 }
+
+export function exportOwnReleaseVersion(
+  env: NodeJS.ProcessEnv,
+  entry?: string,
+  resourcesPath?: string,
+): void {
+  const own = readReleaseVersion({}, entry, resourcesPath);
+  if (own !== undefined) env.OK_RELEASE_VERSION = own;
+}

@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { exportReleaseVersion, readReleaseVersion } from './release-version.ts';
+import {
+  exportOwnReleaseVersion,
+  exportReleaseVersion,
+  readReleaseVersion,
+} from './release-version.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -55,3 +59,16 @@ test('a release bundle exports its version, and an inherited one is kept', () =>
   exportReleaseVersion(inherited, entry, undefined);
   expect(inherited.OK_RELEASE_VERSION).toBe('0.86.0');
 });
+
+test.each([
+  ['a release bundle', '0.85.1-cloud.1700', '0.85.1-cloud.1700'],
+  ['a development build, which has none of its own,', undefined, '0.86.0'],
+])(
+  '%s that exports its own release over an inherited one ends up with the right one',
+  (_name, stamped, expected) => {
+    const { entry, resources } = bundle(stamped);
+    const env: NodeJS.ProcessEnv = { OK_RELEASE_VERSION: '0.86.0' };
+    exportOwnReleaseVersion(env, entry, resources);
+    expect(env.OK_RELEASE_VERSION).toBe(expected);
+  },
+);
