@@ -31,6 +31,7 @@ import {
 } from './resolve-conflict-dispatch';
 
 interface PendingStage {
+  readonly sides: ConflictSides;
   readonly strategy: ConflictResolveStrategy;
   readonly content?: string;
 }
@@ -361,9 +362,8 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
   }
 
   async function stageChoice(choice: PendingStage, focusOwned: boolean) {
-    if (sides === null) return;
     setIsResolving(true);
-    const result = await stageCloudConflict({ conflict, sides, ...choice });
+    const result = await stageCloudConflict({ conflict, ...choice });
     setIsResolving(false);
     if (result.ok) {
       if (focusOwned) focusAfterChoice.current = 'unstage';
@@ -437,12 +437,12 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusOwned = focusForAction();
     if (held) {
-      await stageChoice({ strategy: 'content', content }, focusOwned);
+      await stageChoice({ sides, strategy: 'content', content }, focusOwned);
       return;
     }
     const result = await conflictSource.resolve({ conflict, sides, strategy: 'content', content });
     if (!result.ok && result.reason === 'held') {
-      setPending({ strategy: 'content', content });
+      setPending({ sides, strategy: 'content', content });
       if (focusOwned) focusAfterChoice.current = 'notice';
     }
     handleResolveResult(
@@ -461,7 +461,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
     pendingOpener.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (held) {
-      setPending({ strategy });
+      setPending({ sides, strategy });
       return;
     }
     const focusOwned = focusForAction();
@@ -469,7 +469,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
     const result = await conflictSource.resolve({ conflict, sides, strategy });
     setIsResolving(false);
     if (!result.ok && result.reason === 'held') {
-      setPending({ strategy });
+      if (sides.texts !== null) setPending({ sides, strategy });
       if (focusOwned) focusAfterChoice.current = 'notice';
     }
     handleResolveResult(result, <Trans>Couldn't resolve the conflict for {path}.</Trans>);
@@ -547,7 +547,10 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       pendingLabel={
         pending === null
           ? null
-          : stagedChoiceLabel(resolutionStrategyOf(pending.strategy, sides.kind), sides.kind)
+          : stagedChoiceLabel(
+              resolutionStrategyOf(pending.strategy, pending.sides.kind),
+              pending.sides.kind,
+            )
       }
       busy={isResolving}
       onStage={() => {

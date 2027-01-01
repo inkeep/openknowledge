@@ -12,9 +12,11 @@ import type {
   CloudFolderUnstageChoiceRequest,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { getFiletypeFromFileName, getHighlighterOptions, preloadHighlighter } from '@pierre/diffs';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import type { Notice } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -45,6 +47,7 @@ vi.doMock('next-themes', async (importOriginal) => {
 const { enterBrain, switchBrainScope } = await import('@/lib/brain-scope');
 const { DiffViewBoundary } = await import('./DiffViewBoundary');
 const { _resetCloudFolderState } = await import('@/lib/cloud-folder-state');
+const { okPierreTheme } = await import('@/lib/pierre-theme');
 
 const CLOUD_SERVER = 'https://ok.example.com';
 const BRAIN_ID = '44444444-4444-4444-8444-444444444444';
@@ -64,12 +67,15 @@ const unstageCalls: (CloudFolderUnstageChoiceRequest & { projectUrl: string })[]
 let resolveResults: CloudFolderCommandResult[] = [];
 let stageResults: CloudFolderStageResult[] = [];
 let daemonStaged: CloudFolderConflictContent['stagedChoice'] = null;
+let daemonRevision = 'rev-1';
+let daemonGeneration = 9;
+let daemonHolds: CloudFolderSafety['holds'] = [];
 let stateListener: ((event: CloudFolderStateEvent) => void) | null = null;
 
 function safety(holds: CloudFolderSafety['holds']): CloudFolderSafety {
   return {
     bindingId: 'binding-1',
-    generation: 9,
+    generation: daemonGeneration,
     phase: holds.length > 0 ? 'paused' : 'ready',
     holds,
     rescanRequired: false,
@@ -117,12 +123,13 @@ function conflictContent(shape: CloudFolderConflictShape): CloudFolderConflictCo
     theirs: '# Plan\n\n- ship in Q4\n',
     reason: 'block-conflict',
     shape,
-    revision: 'rev-1',
+    revision: daemonRevision,
     stagedChoice: daemonStaged,
   };
 }
 
 function installCloudWindow(shape: CloudFolderConflictShape, holds: CloudFolderSafety['holds']) {
+  daemonHolds = holds;
   const fetchContent = vi.fn(
     async (): Promise<CloudFolderConflictContent | null> => conflictContent(shape),
   );
@@ -153,9 +160,17 @@ function installCloudWindow(shape: CloudFolderConflictShape, holds: CloudFolderS
           input: CloudFolderStageChoiceRequest & { projectUrl: string },
         ): Promise<CloudFolderStageResult> => {
           stageCalls.push(input);
+          const isOlderState = input.generation !== daemonGeneration;
+          if (isOlderState || input.conflictRevision !== daemonRevision)
+            return {
+              ok: false,
+              reason: isOlderState ? 'stale' : 'conflict-changed',
+              message: 'this changed since it was shown',
+              status: safety(daemonHolds),
+            };
           const result = stageResults.shift() ?? {
             ok: true,
-            status: safety(holds),
+            status: safety(daemonHolds),
             staged: { conflictId: input.conflictId, strategy: input.strategy, stagedAtMs: 5 },
           };
           if (result.ok) daemonStaged = result.staged;
@@ -166,7 +181,7 @@ function installCloudWindow(shape: CloudFolderConflictShape, holds: CloudFolderS
         ): Promise<CloudFolderStageResult> => {
           unstageCalls.push(input);
           daemonStaged = null;
-          return { ok: true, status: safety(holds), staged: null };
+          return { ok: true, status: safety(daemonHolds), staged: null };
         },
       },
     },
@@ -189,6 +204,12 @@ const ENTRY = {
   documentPath: DOC,
 };
 
+beforeAll(async () => {
+  await preloadHighlighter(
+    getHighlighterOptions(getFiletypeFromFileName(FILE), { theme: okPierreTheme() }),
+  );
+});
+
 beforeEach(() => {
   resolveCalls.length = 0;
   stageCalls.length = 0;
@@ -197,6 +218,8 @@ beforeEach(() => {
   resolveResults = [];
   stageResults = [];
   daemonStaged = null;
+  daemonRevision = 'rev-1';
+  daemonGeneration = 9;
 });
 
 afterEach(() => {
@@ -549,6 +572,90 @@ describe('resolving a conflict while folder sync is held', () => {
     await waitFor(() => expect(stageCalls).toHaveLength(1));
     expect(stageCalls[0]?.strategy).toBe('mine');
     expect(resolveCalls).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      choice: 'a merged result',
+      press: ["Use this computer's change for conflict 1", 'Apply changes'],
+    },
+    { choice: 'a whole version', press: ["Keep this computer's version"] },
+  ])(
+    '$choice that waits for staging is asked about again once a teammate has changed the page',
+    async ({ press }) => {
+      const fetchContent = installCloudWindow('both-modified', []);
+      resolveResults = [{ ok: false, reason: 'held-stage-instead', message: 'paused' }];
+      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+      for (const name of press) await userEvent.click(await screen.findByRole('button', { name }));
+      const confirm = await screen.findByTestId('conflict-stage-confirm');
+
+      daemonRevision = 'rev-2';
+      daemonGeneration = 10;
+      daemonHolds = [REVIEW_HOLD];
+      fetchContent.mockImplementation(async () => ({
+        ...conflictContent('both-modified'),
+        theirs: '# Plan\n\n- ship in May\n',
+      }));
+      act(() =>
+        stateListener?.({
+          projectUrl: BRAIN_URL,
+          state: {
+            ...folderState(daemonHolds),
+            updatedAt: 2,
+          },
+        }),
+      );
+      await expect.element(page.getByText('ship in May', { exact: false }).first()).toBeVisible();
+      await userEvent.click(confirm);
+
+      await waitFor(() => expect(screen.queryByTestId('conflict-stage-pending')).toBeNull());
+      expect(screen.queryByTestId('conflict-staged')).toBeNull();
+      expect(toasts.at(-1)?.text).toBe(
+        'This file changed since you opened it; the sides were refreshed',
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Use the cloud change for conflict 1' }),
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Stage this choice' }));
+      await screen.findByTestId('conflict-staged');
+      expect(stageCalls.at(-1)?.manualContent).toContain('ship in May');
+    },
+  );
+
+  test('the waiting choice keeps its name when the page is deleted in the cloud meanwhile', async () => {
+    const fetchContent = installCloudWindow('both-modified', [REVIEW_HOLD]);
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+    await userEvent.click(await screen.findByTestId('conflict-use-theirs'));
+    daemonRevision = 'rev-2';
+    daemonGeneration = 10;
+    fetchContent.mockImplementation(async () => conflictContent('modify-delete'));
+    act(() =>
+      stateListener?.({
+        projectUrl: BRAIN_URL,
+        state: { ...folderState([REVIEW_HOLD]), updatedAt: 2 },
+      }),
+    );
+    await screen.findByTestId('conflict-accept-deletion');
+    expect(screen.getByTestId('conflict-stage-pending').textContent).toContain(
+      'Your choice: Use the cloud version',
+    );
+  });
+
+  test('a choice made before the versions could be read is asked about again once they are there', async () => {
+    const fetchContent = installCloudWindow('both-modified', []);
+    fetchContent.mockRejectedValue(new Error('Reply too large.'));
+    resolveResults = [{ ok: false, reason: 'held-stage-instead', message: 'paused' }];
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+    await userEvent.click(await screen.findByTestId('conflict-keep-mine'));
+    daemonHolds = [REVIEW_HOLD];
+    fetchContent.mockImplementation(async () => conflictContent('both-modified'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('conflict-held-notice');
+    expect(screen.queryByTestId('conflict-stage-pending')).toBeNull();
+    await userEvent.click(await screen.findByTestId('conflict-keep-mine'));
+    await userEvent.click(await screen.findByTestId('conflict-stage-confirm'));
+    await screen.findByTestId('conflict-staged');
+    expect(stageCalls).toHaveLength(1);
   });
 
   test('when the hold is already gone, staging is refused and the person is asked to choose again', async () => {
