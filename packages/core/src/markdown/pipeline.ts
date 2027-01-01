@@ -35,7 +35,7 @@ import {
   materializeDocEdgeBlankRuns,
   splitDocumentHeadBom,
 } from './doc-edge-blank-runs.ts';
-import { escapeDollarsThatPairUp } from './dollars-in-words.ts';
+import { escapeDollarsAroundNotes, escapeDollarsThatPairUp } from './dollars-in-words.ts';
 import { emptyTaskItemUnmintPlugin } from './empty-task-item.ts';
 import { restoreEntityRefsPlugin } from './entity-ref-guard.ts';
 import { escapeProvenancePlugin } from './escape-provenance.ts';
@@ -372,6 +372,8 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: Saved
 
   if (!isAsEarlier && opts.highlightTags !== false)
     for (const block of mdast.children) useTagsWhereMisread(block, saved);
+
+  if (!isAsEarlier) escapeDollarsAroundNotes(mdast, saved);
 
   pruneZeroEmissionBlocks(mdast);
 
