@@ -414,7 +414,7 @@ export function tracedLinkSync(existingPath: string, newPath: string): void {
 }
 
 export function tracedSymlinkSync(
-  target: string,
+  target: string | Buffer,
   linkPath: string,
   type?: 'dir' | 'file' | 'junction',
 ): void {
@@ -422,7 +422,7 @@ export function tracedSymlinkSync(
     'fs.symlinkSync',
     {
       attributes: buildAttrs('symlinkSync', linkPath, {
-        'fs.source_path': normalizeFsPath(target),
+        'fs.source_path': normalizeFsPath(String(target)),
       }),
     },
     () => {

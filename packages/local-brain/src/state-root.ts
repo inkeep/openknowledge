@@ -23,6 +23,12 @@ export function scanStateRoot(): string {
 
 export const BRAIN_DATABASE_FILE = 'project.sqlite';
 
+export const LOCAL_SYNC_TRASH_DIR = 'sync-trash';
+
+export function localSyncTrashDir(stateDirectory: string): string {
+  return join(stateDirectory, LOCAL_SYNC_TRASH_DIR);
+}
+
 export function brainDatabasePath(stateRoot: string, brainId: string): string {
   return join(localBrainDirectory(stateRoot, brainId), BRAIN_DATABASE_FILE);
 }

@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   chmod,
   cp,
@@ -16,8 +25,9 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { importProgressPath } from '@inkeep/openknowledge-core/brain-discovery';
+import { Trash } from '@inkeep/openknowledge-daemon';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { preSquashLedger } from '@inkeep/openknowledge-sqlite-storage/db/pre-squash-ledger';
@@ -321,6 +331,44 @@ test('a failed backup leaves the original database in place', async () => {
   expect(await readFile(join(stateRoot, 'backups'), 'utf8')).toBe('occupied');
   await rm(join(stateRoot, 'backups'));
   expect((await open()).projectId).toBe(old.projectId);
+});
+
+test('rebuilds a brain whose sync-trash holds recovered links while still refusing links elsewhere in brain storage', async () => {
+  const { old, backups } = await beforeSquash();
+  await mkdir(join(folder, 'docs'));
+  await writeFile(join(folder, 'docs', 'guide.md'), '# Guide\n');
+  const trash = new Trash({
+    boundFolder: folder,
+    trashDir: join(old.stateDirectory, 'sync-trash'),
+  });
+  const recovered: Array<{ readonly rel: string; readonly target: string }> = [];
+  for (const [name, target, type] of [
+    ['dir-link', 'docs', 'dir'],
+    ['file-link', 'note.md', 'file'],
+    ['dangling-link', 'not-yet', 'file'],
+  ] as const) {
+    const abs = join(folder, name);
+    await symlink(target, abs, type);
+    const trashed = await trash.recover(name, abs);
+    recovered.push({ rel: relative(old.stateDirectory, trashed), target });
+  }
+
+  const rebuilt = await open();
+  expect(rebuilt.rebuiltOnThisOpen).toBe(true);
+  const [stamp] = await readdir(backups);
+  expect(stamp).toBeDefined();
+  for (const { rel, target } of recovered) {
+    const backedUp = join(backups, String(stamp), rel);
+    expect(lstatSync(backedUp).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(backedUp)).toBe(target);
+  }
+  rebuilt.close();
+
+  const second = await beforeSquash();
+  await mkdir(join(second.old.stateDirectory, 'other', 'sync-trash'), { recursive: true });
+  await symlink(folder, join(second.old.stateDirectory, 'other', 'sync-trash', 'link'), 'junction');
+  await expect(open()).rejects.toThrow(/is a link or a special file/);
+  await rm(join(second.old.stateDirectory, 'other'), { recursive: true, force: true });
 });
 
 test.each(['verifying', 'activating'])(

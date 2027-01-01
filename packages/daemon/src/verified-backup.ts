@@ -56,14 +56,14 @@ export async function fileDigest(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-function copySymlink(source: string, linkTarget: string, destination: string): void {
+function copySymlink(source: string, linkTarget: Buffer, destination: string): void {
   const linkType = isFolderLink(source) ? 'dir' : 'file';
   try {
     tracedSymlinkSync(linkTarget, destination, linkType);
   } catch (error) {
     if (
       linkType === 'dir' &&
-      isAbsolute(linkTarget) &&
+      isAbsolute(linkTarget.toString()) &&
       (isErrno(error, 'EPERM') || isErrno(error, 'EACCES'))
     ) {
       tracedSymlinkSync(linkTarget, destination, 'junction');
@@ -101,9 +101,9 @@ async function storageDigest(
         await storageDigest(path, target === undefined ? nested : { ...nested, copyTo: target }),
       );
     } else if (keepsLinks && entry.isSymbolicLink()) {
-      const linkTarget = await readlink(path);
+      const linkTarget = await readlink(path, 'buffer');
       if (target) copySymlink(path, linkTarget, target);
-      hash.update(JSON.stringify(['symlink', linkTarget]));
+      hash.update(JSON.stringify(['symlink', linkTarget.toString('hex')]));
     } else {
       if (!entry.isFile()) throw new BackupRefusedError('special-file', path);
       if (target) {

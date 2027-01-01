@@ -319,6 +319,23 @@ test('a link recovered into the sync trash is backed up as a link and reused acr
   }
 });
 
+test.runIf(process.platform === 'linux')(
+  'a backed-up link whose target is not UTF-8 keeps its exact target',
+  async () => {
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    const source = join(folder, 'alias');
+    symlinkSync(target, source);
+    const trash = new Trash({ boundFolder: folder, trashDir: syncTrashDir(stateDir) });
+    const trashed = await trash.recover('alias', source);
+    writeFileSync(custodyPath(), Buffer.alloc(8192, 7));
+
+    const { backup } = await refusedStart();
+
+    const backedUp = join(backup, relative(stateDir, trashed));
+    expect(readlinkSync(backedUp, 'buffer')).toEqual(target);
+  },
+);
+
 test('a backup refuses a copy whose bytes differ from the original and removes its partial folder', async () => {
   const storage = join(root, 'verified-storage');
   const directory = join(root, 'verified-backups');

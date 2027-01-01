@@ -78,7 +78,7 @@ import { OutsideWrites, type OutsideWriteWaits } from './outside-writes.ts';
 import { pendingProjectionDocs } from './projection-namespace.ts';
 import { LocalProjector, type LocalProjectorOptions, lastPendingOperation } from './projector.ts';
 import { watcherReportsSavedFolders } from './saved-folder-reports.ts';
-import { folderStateRoot } from './state-root.ts';
+import { folderStateRoot, localSyncTrashDir } from './state-root.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly loadPrincipal?: never;
@@ -183,10 +183,6 @@ interface LocalRuntimeFirstImportCheck {
 const APPEND_PROJECTION_DELAY_MS = 250;
 const NO_RESIDENTS: ReadonlyMap<string, Y.Doc> = new Map();
 const log = getLogger('local-brain-runtime');
-
-function localSyncTrashDir(stateDirectory: string): string {
-  return join(stateDirectory, 'sync-trash');
-}
 
 function holdsUpdate(replicaUpdate: Uint8Array, update: Uint8Array): boolean {
   const replica = new Y.Doc();

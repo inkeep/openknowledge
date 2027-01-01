@@ -27,7 +27,12 @@ import { ImportCheckError } from './import.ts';
 import { InventoryChangedError } from './inventory.ts';
 import { type BrainLocator, safeDirectoryUnder } from './locator.ts';
 import { classifyFileFailure } from './publication-failure.ts';
-import { BRAIN_DATABASE_FILE, brainBackupsDirectory, isRegularFile } from './state-root.ts';
+import {
+  BRAIN_DATABASE_FILE,
+  brainBackupsDirectory,
+  isRegularFile,
+  LOCAL_SYNC_TRASH_DIR,
+} from './state-root.ts';
 
 const RECEIPT = 'rebuild.json';
 
@@ -137,6 +142,7 @@ export async function preserveBrain(source: BackupSource): Promise<string> {
     directory: brainBackupsDirectory(stateRoot, brainId),
     partialName: '.partial',
     leavesOut: (name) => name === LOCAL_DIR,
+    keepsLinksIn: (name) => name === LOCAL_SYNC_TRASH_DIR,
     sameSource: (recorded) => {
       const { data } = backupManifest.safeParse(recorded);
       return (
