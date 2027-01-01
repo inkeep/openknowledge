@@ -177,6 +177,18 @@ describe('the mode of a file the daemon publishes', () => {
     expect(permissions(target)).toBe(mode);
   });
 
+  test.runIf(process.platform !== 'win32')(
+    'a cloud edit on a Mac can replace a read-only page and keep it read-only',
+    async () => {
+      const writer = materializer({ platform: 'darwin' });
+      await writer.materialize(input('one\n', 1, null));
+      chmodSync(target, 0o444);
+      await writer.materialize(input('two\n', 2, 'one\n'));
+      expect(readFileSync(target, 'utf8')).toBe('two\n');
+      expect(permissions(target)).toBe(0o444);
+    },
+  );
+
   test.each([
     ['0755', 0o755],
     ['0640', 0o640],
@@ -205,7 +217,9 @@ describe('the mode of a file the daemon publishes', () => {
       chmodSync(target, 0o444);
 
       await expect(
-        materializer({ acceptReadOnly: false }).materialize(input('two\n', 2, 'one\n')),
+        materializer({ acceptReadOnly: false, fsAdapter: daemonFsAdapter }).materialize(
+          input('two\n', 2, 'one\n'),
+        ),
       ).rejects.toThrow(/permission denied/i);
     },
   );

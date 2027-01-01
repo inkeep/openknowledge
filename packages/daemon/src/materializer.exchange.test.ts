@@ -303,6 +303,25 @@ describe('Materializer replaces a file through the exchange', () => {
     rmSync(folder, { recursive: true, force: true });
   });
 
+  test.runIf(swapping)('a Mac swap lands before another task can close admission', async () => {
+    let checked = false;
+    let nextTurn: string | undefined;
+    const writer = new Materializer({
+      boundFolder: folder,
+      custody,
+      platform: 'darwin',
+      assertAdmitted: () => {
+        if (checked || artifacts('capture')[0] !== B) return;
+        checked = true;
+        queueMicrotask(() => {
+          nextTurn = readFileSync(target, 'utf8');
+        });
+      },
+    });
+    await writer.materialize(input(B, 2, A));
+    expect(nextTurn).toBe(B);
+  });
+
   test.runIf(swapping)('a replaced file is at its path at every step', async () => {
     const steps: Step[] = [];
     const present: boolean[] = [];

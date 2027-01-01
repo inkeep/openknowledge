@@ -52,15 +52,18 @@ describe('Publication import contract', () => {
     );
   });
 
-  test('a record an older version wrote has no short-name flag, a record this version writes keeps it through storage, and any other value fails closed', () => {
-    expect(decodePublication(stored())).not.toHaveProperty('shortArtifactNames');
-    const current = decodePublication(stored({ shortArtifactNames: true }));
-    expect(current.shortArtifactNames).toBe(true);
-    expect(decodePublication(encodePublication(current)).shortArtifactNames).toBe(true);
-    expect(() => decodePublication(stored({ shortArtifactNames: 'true' }))).toThrow(
-      'Invalid publication custody boolean',
-    );
-  });
+  test.each(['shortArtifactNames', 'linkedAside'] as const)(
+    'a record an older version wrote has no %s, a record this version writes keeps it through storage, and any other value fails closed',
+    (flag) => {
+      expect(decodePublication(stored())).not.toHaveProperty(flag);
+      const current = decodePublication(stored({ [flag]: true }));
+      expect(current[flag]).toBe(true);
+      expect(decodePublication(encodePublication(current))[flag]).toBe(true);
+      expect(() => decodePublication(stored({ [flag]: 'true' }))).toThrow(
+        'Invalid publication custody boolean',
+      );
+    },
+  );
 
   test.each([
     { publicationSucceeded: 'true', stagedIdentity: '5:7', phase: 'held' },

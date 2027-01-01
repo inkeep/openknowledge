@@ -1789,6 +1789,7 @@ export class SyncCoordinator {
   #pendingDisable: SafetyHold | null = null;
   readonly #settling: BindingSettling;
   readonly #deferredIncoming = new Set<string>();
+  readonly #vanishedFiles = new Map<string, 'unseen' | 'seen'>();
   readonly #deferredMovesOut = new Map<string, AdmittedDocumentPath>();
   readonly #deferredLineage = new Set<string>();
   readonly #evictedLineage = new Map<string, EvictedLineageRefusal>();
@@ -6298,9 +6299,10 @@ export class SyncCoordinator {
     let expected = own.file;
     let observed = current;
     if (
-      current === null &&
       own.capture !== undefined &&
-      absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath)))
+      (current === null
+        ? absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath)))
+        : current.fileIdentity === own.capture.file.fileIdentity)
     ) {
       expected = own.capture.file;
       observed = observeFileSync(own.capture.path);
@@ -7314,6 +7316,7 @@ export class SyncCoordinator {
 
   #afterSettled(): void {
     if (this.#stopRequested() || !this.#gate.isOpen()) return;
+    this.#sawVanishedFiles();
     const incoming = [...this.#deferredIncoming];
     this.#deferredIncoming.clear();
     for (const docId of incoming) this.#runServerChange(docId);
@@ -7573,6 +7576,7 @@ export class SyncCoordinator {
     }
     countEchoHits(echoes);
     if (nonEcho.length === 0) return;
+    await this.#finishWritesOfMovedFiles(nonEcho);
 
     return withSpan(
       'daemon.watch.batch',
@@ -7682,6 +7686,21 @@ export class SyncCoordinator {
         if (pending.size > 0) await this.#publishInitialPages(pending);
       },
     );
+  }
+
+  async #finishWritesOfMovedFiles(events: readonly FolderEvent[]): Promise<void> {
+    const added = events.filter((event) => event.kind === 'add');
+    if (added.length === 0) return;
+    for (const { key, record } of this.#custody.listPublications(this.#workspaceId)) {
+      if (record.stagedIdentity === null || !this.#fileGone(record.relPath)) continue;
+      const inode = fileIdOfIdentity(record.stagedIdentity);
+      if (!added.some(({ absPath }) => fileIdentityHint(absPath).inode === inode)) continue;
+      try {
+        await this.#settlePendingPublication(key);
+      } catch (error) {
+        await this.#recordOriginalFailure(this.#targetForDocId(key.docId), error, 'recover-bind');
+      }
+    }
   }
 
   async #publishInitialPages(pending: Map<string, InitialPage>): Promise<void> {
@@ -9085,6 +9104,32 @@ export class SyncCoordinator {
     this.#requestReconcile();
   }
 
+  #oweInterruptedWrite(docId: string): void {
+    if (this.#custody.readPublication({ workspaceId: this.#workspaceId, docId }) !== null)
+      this.#deferredIncoming.add(docId);
+  }
+
+  #letsTheFolderGoFirst(key: DocKey, relPath: string): boolean {
+    const { docId } = key;
+    const vanished = this.#vanishedFiles.get(docId);
+    if (vanished === 'seen' || !this.#custody.hasBase(key) || this.#stuck.get(docId) !== null) {
+      this.#vanishedFiles.delete(docId);
+      return false;
+    }
+    this.#deferredIncoming.add(docId);
+    if (vanished === undefined) {
+      this.#vanishedFiles.set(docId, 'unseen');
+      this.#carry([relPath]);
+    }
+    return true;
+  }
+
+  #sawVanishedFiles(): void {
+    for (const [docId, state] of this.#vanishedFiles)
+      if (state === 'seen') this.#vanishedFiles.delete(docId);
+      else this.#vanishedFiles.set(docId, 'seen');
+  }
+
   #clearServerChangeTimer(docId: string): boolean {
     const timer = this.#serverChangeTimers.get(docId);
     if (timer === undefined) return false;
@@ -9109,8 +9154,10 @@ export class SyncCoordinator {
     if (
       this.#holdDefers('incoming-change', { docId, documentPath: binding.documentPath }) ||
       this.#diskFull.held
-    )
+    ) {
+      this.#oweInterruptedWrite(docId);
       return false;
+    }
     if (this.#conflictOpen(docId, binding.documentPath)) return false;
     const key: DocKey = { workspaceId: this.#workspaceId, docId };
     if (this.#settlingOnly() && !this.#incomingMayLand(key, binding.relPath)) {
@@ -9163,6 +9210,7 @@ export class SyncCoordinator {
       async (span) => {
         this.#injectFailure('server-change', this.#targetForDocId(docId));
         const { local, readOrder } = await this.#readOrdered(relPath);
+        if (local !== null) this.#vanishedFiles.delete(docId);
         const server = binding.conn.readSource();
         if (this.#quarantineBlocks(key, binding.relPath, server)) return false;
         if (local?.text === server && this.#outstandingPush.has(docId)) return true;
@@ -9175,6 +9223,10 @@ export class SyncCoordinator {
         if (this.#settlingOnly() && !cleanIncoming) {
           span.setAttributes({ 'server_change.action': 'deferred' });
           this.#deferWhileHeld('incoming-change', { docId, documentPath: binding.documentPath });
+          return false;
+        }
+        if (local === null && this.#letsTheFolderGoFirst(key, relPath)) {
+          span.setAttributes({ 'server_change.action': 'deferred' });
           return false;
         }
         if (local === null || local.text === base) {
@@ -12469,12 +12521,9 @@ export class SyncCoordinator {
       return held;
     const local = await this.#readLocal(relPath);
     if (held.local === null) {
-      if (
-        local !== null ||
-        this.#holdClosed() ||
-        !this.#custody.accountPublicationAbsence(key, publication.id)
-      )
-        return held;
+      if (local !== null) return held;
+      if (this.#holdClosed()) this.#gate.require('local-landing', { docId: key.docId, relPath });
+      if (!this.#custody.accountPublicationAbsence(key, publication.id)) return held;
       const changed = await this.#materializer.retirePublication(
         key,
         {
@@ -14973,6 +15022,7 @@ export class SyncCoordinator {
     };
     if (site === 'recover-bind') this.#publicationRecoveryOwed = true;
     if (this.#holdClosed()) {
+      this.#oweInterruptedWrite(target.docId);
       this.#gate.deferUntilRelease();
       this.#log.debug(fields, 'a sync operation waits because folder sync is paused');
       return;

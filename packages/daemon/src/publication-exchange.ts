@@ -1,10 +1,10 @@
+import { lstatSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import { messageOf } from './error-message.ts';
 import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 import type { PublicationExchange, PublicationExchangePurpose } from './materializer.ts';
-import { isMissingFile } from './publication.ts';
 import { countPublicationExchangeFallback } from './telemetry.ts';
 
 type PlatformFallback = 'unseen-by-watchers' | 'unsupported-platform';
@@ -38,14 +38,9 @@ const PLATFORM_FALLBACKS: ReadonlySet<PublicationExchangeFallback> = new Set<Pla
   'unsupported-platform',
 ]);
 
-async function identity(path: string): Promise<string | null> {
-  try {
-    const entry = await lstat(path, { bigint: true });
-    return `${entry.dev}:${entry.ino}`;
-  } catch (error) {
-    if (isMissingFile(error)) return null;
-    throw error;
-  }
+function identity(path: string): string | null {
+  const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return entry === undefined ? null : `${entry.dev}:${entry.ino}`;
 }
 
 function platformFallback(platform: NodeJS.Platform): PlatformFallback | null {
@@ -165,12 +160,12 @@ export function createNativeExchange(options: NativeExchangeOptions = {}): Publi
     async swap(from, to, purpose) {
       const native = calls();
       if (native === null) return fallBack('unavailable', 'unavailable', {}, purpose);
-      const parked = await identity(from);
-      const displaced = await identity(to);
+      const parked = identity(from);
+      const displaced = identity(to);
       const reported = native.exchangeFiles(from, to);
       if (!reported) return decline('refused', to, await device(to), purpose);
-      const landed = await identity(to);
-      const left = await identity(from);
+      const landed = identity(to);
+      const left = identity(from);
       if (landed === parked && left === displaced) return true;
       if (landed === displaced && left === parked)
         return decline('refused', to, await device(to), purpose);

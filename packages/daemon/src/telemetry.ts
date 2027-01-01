@@ -307,12 +307,12 @@ function daemonCounters(): DaemonCounters {
         'ok.daemon.publication_exchange_fallbacks_total',
         {
           description:
-            'Replacements of an existing page by the local projector that did not use the one-step exchange, by reason',
+            'Replacements of an existing page by the local projector or folder sync that did not use the one-step exchange, by reason',
         },
       ),
       publicationLinkFallbacks: meter.createCounter('ok.daemon.publication_link_fallbacks_total', {
         description:
-          'Replacements of an existing page by the local projector that fell back from a hard link and one rename to two steps, by reason',
+          'Replacements of an existing page by the local projector or folder sync that fell back from a hard link and one rename to two steps, by reason',
       }),
     };
   }

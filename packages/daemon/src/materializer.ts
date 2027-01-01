@@ -59,6 +59,8 @@ export type {
   PublishedFile,
 } from './publication.ts';
 
+import { createNativeExchange } from './publication-exchange.ts';
+import { createLinkReplace } from './publication-link-replace.ts';
 import { preserveFileMetadata } from './publication-metadata.ts';
 import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
@@ -113,6 +115,7 @@ export interface PublicationFsAdapter extends AtomicWriteFsAdapter {
   copyMetadata?: typeof preserveFileMetadata;
   readonly exchange?: PublicationExchange;
   readonly linkReplace?: PublicationLinkReplace;
+  readonly refusesChangedPage?: boolean;
 }
 
 export const daemonFsAdapter: PublicationFsAdapter = {
@@ -311,6 +314,7 @@ export class Materializer {
   readonly #boundFolder: string;
   readonly #custody: MaterializationCustody;
   readonly #fs: PublicationFsAdapter;
+  readonly #replacement: Pick<PublicationFsAdapter, 'exchange' | 'linkReplace'>;
   readonly #ensureDirectory: (path: string) => Promise<void>;
   readonly #ownDirectory: ((absDir: string) => void) | undefined;
   readonly #onReplaced: MaterializerConfig['onReplaced'];
@@ -343,6 +347,14 @@ export class Materializer {
     this.#log = config.logger ?? getDaemonLogger('materializer');
     this.#hostNames = config.hostNames ?? HOST_NAME_RULES;
     this.#platform = config.platform ?? process.platform;
+    this.#replacement = config.fsAdapter ?? {
+      exchange: createNativeExchange({ platform: this.#platform }),
+      linkReplace: createLinkReplace({
+        platform: this.#platform,
+        sync: async (path) => syncFileAndParents(path, this.#acceptReadOnly),
+        rename: async (from, to) => publishFile(from, to, true, this.#acceptReadOnly),
+      }),
+    };
   }
 
   #landing(relPath: string, cleanIncoming = false, grant?: SafetyGrant): SafetyPermit | undefined {
@@ -507,7 +519,11 @@ export class Materializer {
     registerCaptureRelease(this.#onStaged?.(input.relPath, staged, paths.capture));
     if (downloads !== null)
       return this.#publishDownload(input, record, paths, staged, downloads, permit);
-    const replaceable = await this.#replaceable(record);
+    const page = await this.#replacementTarget(record);
+    const changed = page !== null && !equalPublicationBytes(page.bytes, record.accountedBytes);
+    if (changed && this.#fs.refusesChangedPage !== true)
+      return this.#hold(input.key, record, 'unaccounted-file', page.bytes, permit);
+    const replaceable = changed ? null : page;
     const exchanged =
       replaceable === null ? null : await this.#exchangeIntoPlace(record, replaceable, permit);
     let linked = false;
@@ -552,7 +568,16 @@ export class Materializer {
             );
             return this.#hold(input.key, record, 'destination-recreated', null, permit);
           }
-          if (outcome === 'refused') await this.#replaceInTwoSteps(input.key, record, permit);
+          if (outcome === 'refused') {
+            record = { ...record, linkedAside: false };
+            await this.#custody.writePublication(input.key, record);
+            try {
+              await this.#replaceInTwoSteps(input.key, record, permit);
+            } catch (error) {
+              if (!isSafetyRefusal(error)) throw error;
+              throw new Error(`Another program keeps '${record.relPath}' from being replaced`);
+            }
+          }
         }
       } catch (error) {
         if (error instanceof PublicationAdmissionRefused) throw error;
@@ -747,12 +772,10 @@ export class Materializer {
     return { kind: 'settled', file: current, ...this.#createdMode(record) };
   }
 
-  async #replaceable(record: PublicationRecord): Promise<PublishedFile | null> {
-    if (this.#fs.exchange === undefined && this.#fs.linkReplace === undefined) return null;
-    const current = await this.#read(record, this.#paths(record).target);
-    return current !== null && equalPublicationBytes(current.bytes, record.accountedBytes)
-      ? current
-      : null;
+  async #replacementTarget(record: PublicationRecord): Promise<PublishedFile | null> {
+    if (this.#replacement.exchange === undefined && this.#replacement.linkReplace === undefined)
+      return null;
+    return this.#read(record, this.#paths(record).target);
   }
 
   async #linkAside(
@@ -761,11 +784,15 @@ export class Materializer {
     current: PublishedFile | null,
     permit: SafetyPermit | undefined,
   ): Promise<{ readonly record: PublicationRecord; readonly linked: boolean }> {
-    const linkReplace = this.#fs.linkReplace;
+    const linkReplace = this.#replacement.linkReplace;
     if (linkReplace === undefined || current === null) return { record, linked: false };
     const paths = this.#paths(record);
     if (!(await linkReplace.supports(paths.target, 'publish'))) return { record, linked: false };
-    const planned: PublicationRecord = { ...record, displacedIdentity: current.fileIdentity };
+    const planned: PublicationRecord = {
+      ...record,
+      displacedIdentity: current.fileIdentity,
+      linkedAside: true,
+    };
     await this.#custody.writePublication(key, planned);
     this.#checkAdmission(planned);
     const linked = await crossWith(permit, () =>
@@ -775,14 +802,16 @@ export class Materializer {
         this.#owned(planned, 'capture', current.fileIdentity),
       ),
     );
-    return { record: planned, linked };
+    if (linked) return { record: planned, linked };
+    await this.#custody.writePublication(key, record);
+    return { record, linked };
   }
 
   async #replaceLinked(
     record: PublicationRecord,
     permit: SafetyPermit | undefined,
   ): Promise<'replaced' | 'refused' | 'renamed-away'> {
-    const linkReplace = this.#fs.linkReplace;
+    const linkReplace = this.#replacement.linkReplace;
     const identity = record.displacedIdentity;
     if (linkReplace === undefined || identity === null)
       throw new Error('Linked publication lost its displaced file');
@@ -794,7 +823,12 @@ export class Materializer {
       this.#checkAdmission(record);
       try {
         const replaced = await crossWith(permit, () =>
-          linkReplace.replace(paths.stage, paths.target, this.#owned(record, 'capture', identity)),
+          linkReplace.replace(
+            paths.stage,
+            paths.target,
+            this.#owned(record, 'capture', identity),
+            () => crossWith(permit, () => this.#checkAdmission(record)),
+          ),
         );
         return replaced ? 'replaced' : 'refused';
       } catch (error) {
@@ -812,14 +846,14 @@ export class Materializer {
   }
 
   #displacedFileHasAnotherName(record: PublicationRecord): boolean {
-    if (this.#fs.linkReplace === undefined) return false;
+    if (record.linkedAside !== true) return false;
     const displaced = lstatSync(this.#paths(record).capture, { throwIfNoEntry: false });
     return displaced !== undefined && displaced.nlink > 1;
   }
 
   #displacedTextStandsBeside(record: PublicationRecord): boolean {
     return (
-      this.#fs.linkReplace !== undefined &&
+      record.linkedAside === true &&
       standsBesideAsAPage(this.#paths(record).capture, record.relPath)
     );
   }
@@ -859,11 +893,12 @@ export class Materializer {
     current: PublishedFile,
     permit: SafetyPermit | undefined,
   ): Promise<{ readonly retained: PublishedFile | null; readonly mode: number | null } | null> {
-    const exchange = this.#fs.exchange;
+    const exchange = this.#replacement.exchange;
     if (exchange === undefined) return null;
     const paths = this.#paths(record);
     if (!(await exchange.supports(paths.target, 'publish'))) return null;
     const mode = await this.#publishedMode(record, paths.stage, paths.target, current, permit);
+    if (this.#acceptReadOnly && mode !== null && (mode & constants.S_IWUSR) === 0) return null;
     if (mode !== null) await this.#chmodStaged(record, paths.stage, mode, permit);
     await this.#verifyStaged(record, paths.stage);
     this.#checkAdmission(record);
@@ -970,10 +1005,10 @@ export class Materializer {
         return false;
       }
     };
-    const exchange = this.#fs.exchange;
+    const exchange = this.#replacement.exchange;
     if (exchange !== undefined && (await offered(exchange)))
       return this.#swapBack(exchange, record, permit, admission);
-    const linkReplace = this.#fs.linkReplace;
+    const linkReplace = this.#replacement.linkReplace;
     if (linkReplace !== undefined && (await offered(linkReplace)))
       return this.#linkBack(key, record, permit, admission);
     this.#log.warn(
@@ -988,7 +1023,7 @@ export class Materializer {
     permit: SafetyPermit | undefined,
     admission: 'checked' | 'unchecked' = 'checked',
   ): Promise<void> {
-    const linkReplace = this.#fs.linkReplace;
+    const linkReplace = this.#replacement.linkReplace;
     const identity = record.stagedIdentity;
     if (linkReplace === undefined || identity === null) return;
     const paths = this.#paths(record);
@@ -1471,7 +1506,11 @@ export class Materializer {
         const paths = this.#paths(retained);
         await this.#unparkStaged(retained, permit, 'unchecked');
         await this.#normalizeOwnedLinks(key, retained, permit, 'unchecked');
-        if ((await this.#exists(paths.capture)) && !(await this.#exists(paths.target))) {
+        if (
+          (await this.#exists(paths.capture)) &&
+          !(await this.#exists(paths.target)) &&
+          !this.#displacedFileHasAnotherName(retained)
+        ) {
           try {
             await this.#publish(paths.capture, paths.target, undefined, permit);
           } catch (restoreError) {

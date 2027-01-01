@@ -19,9 +19,21 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as nativeConfig from '@inkeep/openknowledge-native-config';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import * as Y from 'yjs';
+import { BindingSafetyGate } from './binding-safety/binding-safety-gate.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
+import { createDaemonLogger } from './logger.ts';
 import {
   daemonFsAdapter,
   Materializer,
@@ -515,14 +527,10 @@ describe('Materializer replaces a file through a hard link and one rename', () =
   test('a page whose replacement is refused is replaced in two steps in the same save and linked on the next', async () => {
     const before = await fallbackCounts();
     const log = capturingLog();
-    let refuse = true;
     const linkReplace = createLinkReplace({
       logger: log,
       rename: async (from, to) => {
-        if (refuse) {
-          refuse = false;
-          throw failure('EPERM');
-        }
+        if (readFileSync(to, 'utf8') === A) throw failure('EPERM');
         nativeConfig.publishFile(from, to, true);
       },
     });
@@ -559,6 +567,33 @@ describe('Materializer replaces a file through a hard link and one rename', () =
     expect(leftovers()).toEqual([]);
   });
 
+  test('a page that another program has open for a moment on win32 is replaced as soon as it is free', async () => {
+    const before = await fallbackCounts();
+    const log = capturingLog();
+    let triesWhileOpen = 2;
+    const linkReplace = createLinkReplace({
+      logger: log,
+      platform: 'win32',
+      rename: async (from, to) => {
+        if (triesWhileOpen-- > 0) throw failure('EPERM');
+        nativeConfig.publishFile(from, to, true);
+      },
+    });
+    const steps: Step[] = [];
+    const adapter = recording(linking(linkReplace), target, steps);
+    expect(await materializer(adapter).materialize(input(B, 2, A))).toMatchObject({
+      kind: 'settled',
+    });
+    expect(readFileSync(target, 'utf8')).toBe(B);
+    expect(steps).toEqual([
+      ['link', 'note.md', 'capture'],
+      ['replace', 'stage', 'note.md'],
+    ]);
+    expect(await countedSince(before)).toEqual({});
+    expect(log.warnings).toEqual([]);
+    expect(leftovers()).toEqual([]);
+  });
+
   test('a page renamed while the save waits for the disk has already been replaced', async () => {
     const stage = join(folder, 'stage.md');
     const moved = join(folder, 'moved.md');
@@ -583,6 +618,97 @@ describe('Materializer replaces a file through a hard link and one rename', () =
     await otherProgram;
     expect(readFileSync(moved, 'utf8')).toBe(B);
     expect(existsSync(target)).toBe(false);
+  });
+
+  test('an unaccounted edit stays at the page name while it is saved for a conflict', async () => {
+    writeFileSync(target, W);
+    const capture = custody.captureFile.bind(custody);
+    const observed: string[] = [];
+    using _capture = vi.spyOn(custody, 'captureFile').mockImplementation((...args) => {
+      if (args[3] === 'unaccounted-file') observed.push(readFileSync(target, 'utf8'));
+      capture(...args);
+    });
+    const result = await materializer(linking()).materialize(input(B, 2, A));
+    expect(result).toMatchObject({
+      kind: 'held',
+      reason: 'unaccounted-file',
+      local: encoder.encode(W),
+    });
+    expect(observed).toContain(W);
+  });
+
+  test('running out of space while linking leaves the page in place', async () => {
+    const diskFull = failure('ENOSPC');
+    const adapter = linking(
+      createLinkReplace({
+        link: async () => {
+          throw diskFull;
+        },
+      }),
+    );
+    await expect(materializer(adapter).materialize(input(B, 2, A))).rejects.toBe(diskFull);
+    expect(readFileSync(target, 'utf8')).toBe(A);
+  });
+
+  test.each([
+    ['is excluded', 'from the flush of its new text on'],
+    ['waits for Git', 'from the flush of its new text on'],
+    ['is excluded', 'while another program has it open on win32'],
+    ['waits for Git', 'while another program has it open on win32'],
+  ] as const)('a page that %s %s is never replaced', async (change, when) => {
+    const gate = BindingSafetyGate.load({
+      store: custody.safetyFor(key.workspaceId),
+      folder,
+      identity: {
+        workspaceId: key.workspaceId,
+        serverUrl: 'https://cloud.test/projects/link-workspace',
+        principalId: null,
+      },
+      logger: createDaemonLogger('link-gate', { level: 'silent' }),
+    });
+    onTestFinished(() => gate.dispose());
+    gate.finishChecking();
+    const refusal = new Error('Excluded during the flush');
+    let excluded = false;
+    let renamed = false;
+    let open = when === 'while another program has it open on win32';
+    const begin = () => {
+      if (change === 'is excluded') excluded = true;
+      else gate.raise('branch-mismatch', { repository: '.' });
+    };
+    const writer = new Materializer({
+      boundFolder: folder,
+      custody,
+      safety: gate,
+      assertAdmitted: () => {
+        if (excluded) throw refusal;
+      },
+      fsAdapter: stagingThrough(
+        linking(
+          createLinkReplace({
+            platform: open ? 'win32' : process.platform,
+            sync: async () => {
+              if (!open) begin();
+            },
+            rename: async (from, to) => {
+              if (open) {
+                open = false;
+                begin();
+                throw failure('EPERM');
+              }
+              renamed = true;
+              nativeConfig.publishFile(from, to, true);
+            },
+          }),
+        ),
+      ),
+    });
+    const outcome = await writer.materialize(input(B, 2, A)).catch((error: unknown) => error);
+    if (change === 'is excluded') expect(outcome).toBe(refusal);
+    else expect(outcome).toMatchObject({ name: 'SafetyRefusedError' });
+    expect(renamed).toBe(false);
+    expect(readFileSync(target, 'utf8')).toBe(A);
+    expect(artifacts('stage')).toEqual([B]);
   });
 
   test('the replacement checks the fence after syncing the stage and before the rename', async () => {
@@ -1563,6 +1689,26 @@ describe('Materializer replaces a file through a hard link and one rename', () =
     expect(inode(target)).toBe(original);
     expect(links(target)).toBe(1n);
     expect(artifacts('capture')).toEqual([]);
+  });
+
+  test('a page renamed and then excluded between the link and the replace is not written again under its old name', async () => {
+    const moved = join(folder, 'moved.md');
+    const refusal = new Error('Synthetic path exclusion');
+    const outcome = await materializer(
+      linking(
+        intercepting(createLinkReplace({ logger: capturingLog() }), {
+          afterLink: () => renameSync(target, moved),
+        }),
+      ),
+      () => {
+        if (existsSync(moved)) throw refusal;
+      },
+    )
+      .materialize(input(B, 2, A))
+      .catch((error: unknown) => error);
+    expect(outcome).toBe(refusal);
+    expect(existsSync(target)).toBe(false);
+    expect(readFileSync(moved, 'utf8')).toBe(A);
   });
 
   test('an admission refusal between the link and the replace leaves the page untouched and drops the second name', async () => {

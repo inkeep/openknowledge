@@ -1275,6 +1275,7 @@ export class LocalProjector {
         if (path !== this.#folder) await tracedMkdir(path, { recursive: true });
       },
       fsAdapter: {
+        refusesChangedPage: true,
         writeFile: async (path, content, options) => {
           await assertMutation([path], true);
           await this.#fs.writeFile(

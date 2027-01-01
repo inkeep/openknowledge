@@ -79,6 +79,7 @@ interface PublicationFields {
   readonly sourceRemoval: PublicationSourceRemoval | null;
   readonly executable?: boolean;
   readonly shortArtifactNames?: boolean;
+  readonly linkedAside?: boolean;
 }
 
 export type PublicationRecord = PublicationFields &
@@ -163,7 +164,7 @@ export function neverTouchedPage(publication: PublicationRecord): boolean {
   return (
     !publication.publicationSucceeded &&
     publication.accountedBytes !== null &&
-    publication.displacedBytes === null
+    (publication.displacedBytes === null || publication.linkedAside === true)
   );
 }
 
@@ -446,6 +447,7 @@ export function decodePublication(payload: Uint8Array): PublicationRecord {
     ...(value.shortArtifactNames == null
       ? {}
       : { shortArtifactNames: boolean(value.shortArtifactNames) }),
+    ...(value.linkedAside == null ? {} : { linkedAside: boolean(value.linkedAside) }),
   };
   return phase === 'held'
     ? { ...fields, phase, holdReason: reason ?? 'recovery-required' }

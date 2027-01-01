@@ -1,6 +1,7 @@
 import { type BigIntStats, lstatSync, readFileSync } from 'node:fs';
 import { lstat, link as nodeLink, unlink as nodeUnlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import { messageOf } from './error-message.ts';
@@ -28,6 +29,8 @@ export interface LinkReplaceOptions {
 const POSIX_VOLUME_REFUSALS: ReadonlySet<string> = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
 
 const WINDOWS_VOLUME_REFUSALS: ReadonlySet<string> = new Set(['EISDIR', 'ENOTSUP', 'ENOSYS']);
+
+const WINDOWS_OPEN_FILE_WAITS_MS = [20, 40, 80, 160];
 
 async function entry(path: string): Promise<BigIntStats | null> {
   try {
@@ -78,6 +81,7 @@ export function createLinkReplace(options: LinkReplaceOptions = {}): Publication
   const logger = options.logger ?? getDaemonLogger('publication-link-replace');
   const windows = (options.platform ?? process.platform) === 'win32';
   const volumeRefusals = windows ? WINDOWS_VOLUME_REFUSALS : POSIX_VOLUME_REFUSALS;
+  const openFileWaits = windows ? WINDOWS_OPEN_FILE_WAITS_MS : [];
   const logged = new Set<string>();
   const declined = new Set<bigint>();
   const fallBack = (reason: PublicationLinkFallback, scope: string, data: object): false => {
@@ -148,6 +152,7 @@ export function createLinkReplace(options: LinkReplaceOptions = {}): Publication
         if ((await identity(aside)) !== null) throw error;
         if (isMissingFile(error)) return false;
         const code = errorCode(error);
+        if (code === 'ENOSPC') throw error;
         if (code === undefined || !volumeRefusals.has(code))
           return refusedHere(restoring, 'link-failed', target, error);
         let volume: bigint;
@@ -176,16 +181,21 @@ export function createLinkReplace(options: LinkReplaceOptions = {}): Publication
     async replace(from, to, owned, beforeRename) {
       const restoring = owned.source === 'stage';
       if (!restoring) await sync(from);
-      beforeRename?.();
-      const page = lstatSync(to, { bigint: true, throwIfNoEntry: false });
-      if (page === undefined || filesystemIdentity(page) !== owned.fileIdentity)
-        throw new Error('Publication target changed before its replacement');
-      if (owned.text !== undefined && !readFileSync(to).equals(owned.text)) return false;
-      try {
-        await rename(from, to);
-      } catch (error) {
-        if (restoring || (await identity(to)) !== owned.fileIdentity) throw error;
-        return failedHere('replace-refused', to, error);
+      for (let tries = 0; ; tries++) {
+        beforeRename?.();
+        const page = lstatSync(to, { bigint: true, throwIfNoEntry: false });
+        if (page === undefined || filesystemIdentity(page) !== owned.fileIdentity)
+          throw new Error('Publication target changed before its replacement');
+        if (owned.text !== undefined && !readFileSync(to).equals(owned.text)) return false;
+        try {
+          await rename(from, to);
+          break;
+        } catch (error) {
+          if (restoring || (await identity(to)) !== owned.fileIdentity) throw error;
+          const wait = openFileWaits[tries];
+          if (wait === undefined) return failedHere('replace-refused', to, error);
+          await delay(wait);
+        }
       }
       if (restoring)
         await sync(to).catch((error: unknown) => {
