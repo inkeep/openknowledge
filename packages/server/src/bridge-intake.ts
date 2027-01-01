@@ -21,6 +21,7 @@ import { getLogger } from './runtime-logger.ts';
 import { recentSourceWriters } from './source-writers.ts';
 import { type AgentWriteContext, isStagingRequest } from './storage/providers.ts';
 import { setActiveSpanAttributes, withSpanSync } from './telemetry-api.ts';
+import { spellTypedLines } from './typed-spelling.ts';
 import { withWaitingSpelling } from './waiting-spelling.ts';
 
 const log = getLogger('bridge-derive-loss');
@@ -225,6 +226,7 @@ export function composeAndWriteRawBody(
       );
 
       const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
+      spellTypedLines(document, xmlFragment, currentYText, pmNode, buildParseOpts(embedResolver));
 
       const derivedNode = withPreservedFragmentOnlyState(
         xmlFragment,
@@ -290,6 +292,7 @@ export function replaceRawBody(
       const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
 
       const currentText = ytext.toString();
+      spellTypedLines(document, xmlFragment, currentText, pmNode, buildParseOpts(embedResolver));
       const derivedNode = withPreservedFragmentOnlyState(
         xmlFragment,
         schema,
@@ -343,6 +346,7 @@ export function deriveFragmentFromYtext(
   );
 
   const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
+  spellTypedLines(document, xmlFragment, sourceBefore ?? fullMd, pmNode, parseOpts);
 
   const derivedNode = withPreservedFragmentOnlyState(
     xmlFragment,

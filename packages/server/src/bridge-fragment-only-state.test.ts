@@ -1,5 +1,6 @@
 import type { Document } from '@hocuspocus/server';
 import {
+  applyFastDiff,
   COMMENT_THREAD_MARK_NAME,
   findCommentThreadRange,
   findCommentThreadRanges,
@@ -3163,4 +3164,242 @@ test.each([
 
   const edited = rederive(session, `${word}${edge}text\n\nDone\n`);
   expectDerivedWins(session, edited);
+});
+
+const AGENT_WRITES = {
+  'changes the page': (doc: Y.Doc, next: string) => composeAndWriteRawBody(doc, next, 'agent'),
+  'replaces the page': (doc: Y.Doc, next: string) => replaceRawBody(doc, next),
+  'takes back a change': (doc: Y.Doc, next: string) => {
+    const source = doc.getText('source');
+    const before = source.toString();
+    applyFastDiff(source, before, next);
+    deriveFragmentFromYtext(doc, undefined, undefined, before);
+  },
+};
+
+function writeWhileALetterIsOnItsWay(
+  page: ObservedServer,
+  line: string,
+  next: string,
+  write = AGENT_WRITES['changes the page'],
+): void {
+  page.editFromReplica(line, (text) => {
+    text.insert(text.length, 's');
+    page.server.transact(() => write(page.server, next), AGENT_WRITE_ORIGIN);
+  });
+}
+
+test.each([
+  ['paragraphs', ' #seed', ' \\#seed', 's'],
+  ['paragraphs', ' #seed ', ' \\#seed', ' s'],
+  ['a list', ' ~20 tulip', ' \\~20 tulip', 's'],
+  ['a list', ' https://example.org  ', ' https\\://example.org', '  s'],
+  ['a list', ' me@example.org ', ' me@example.org', ' s'],
+  ['a table', ' www.example.org', ' www\\.example.org', 's'],
+] as const)(
+  'a letter stays on the typed line in %s when an agent adds one above, after "%s"',
+  (kind, typed, written, ending) => {
+    const pageOf = PAGES_OF_LINES[kind];
+    const page = observedServer(pageOf(['Garden']));
+    onTestFinished(page.dispose);
+    page.typeFromReplica('Garden', typed);
+
+    writeWhileALetterIsOnItsWay(page, 'Garden', pageOf(['Plant bulbs', `Garden${written}`]));
+
+    expect(page.source()).toBe(pageOf(['Plant bulbs', `Garden${written}${ending}`]));
+  },
+);
+
+test.each(['changes the page', 'replaces the page', 'takes back a change'] as const)(
+  'a letter stays on the typed line when an agent %s and a line comes in above',
+  (way) => {
+    const page = observedServer('Garden\n');
+    onTestFinished(page.dispose);
+    page.typeFromReplica('Garden', ' #seed');
+
+    writeWhileALetterIsOnItsWay(page, 'Garden', 'Shed\n\nGarden \\#seed\n', AGENT_WRITES[way]);
+
+    expect(page.source()).toBe('Shed\n\nGarden \\#seeds\n');
+  },
+);
+
+test.each([
+  [' #seed', ' \\#seed', ' \\#seeds'],
+  [' ~20', ' ~20', ' \\~20s'],
+])(
+  'a letter stays on the line with "%s", and a comment on its words, when an agent adds a line above and writes "%s"',
+  (typed, written, becomes) => {
+    const page = observedServer('Garden\n');
+    onTestFinished(page.dispose);
+    const fragment = page.server.getXmlFragment('default');
+    const comment = schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId: 'thread-1' });
+    const live = yXmlFragmentToProseMirrorRootNode(fragment, schema);
+    applyTarget(page.server, fragment, new Transform(live).addMark(1, 5, comment).doc);
+    page.typeFromReplica('Garden', typed);
+
+    writeWhileALetterIsOnItsWay(page, 'Garden', `Shed\n\nGarden${written}\n`);
+
+    expect(page.source()).toBe(`Shed\n\nGarden${becomes}\n`);
+    const commented = yXmlFragmentToProseMirrorRootNode(fragment, schema);
+    const { from, to } = findCommentThreadRange(commented, 'thread-1') ?? { from: 0, to: 0 };
+    expect(commented.textBetween(from, to)).toBe('Gard');
+  },
+);
+
+test.each([
+  {
+    agent: 'writes the typed words under another heading',
+    page: '## Train\n\nAsk Mia\n\n## Bus\n\nPlan\n',
+    typed: ['Plan', ' ~20'],
+    next: '## Train\n\nPlan \\~20\n\n## Bus\n\nOld plan \\~20\n',
+    letterIn: 'Plan',
+    becomes: '## Train\n\nPlan \\~20\n\n## Bus\n\nOld plan \\~20s\n',
+  },
+  {
+    agent: 'moves the typed line above a heading and adds lines under it',
+    page: '## Bus\n\nPlan\n',
+    typed: ['Plan', ' ~20'],
+    next: 'Plan \\~20\n\n## Bus\n\nAsk Mia\n\nAsk Jo\n',
+    letterIn: 'Bus',
+    becomes: 'Plan \\~20\n\n## Buss\n\nAsk Mia\n\nAsk Jo\n',
+  },
+  {
+    agent: 'writes the typed words above a picture, with a line more',
+    page: `Ask Mia\n\n${RESIZED_PICTURE}\n\nPlan\n`,
+    typed: ['Plan', ' ~20'],
+    next: `Plan \\~20\n\nAsk Jo\n\n${RESIZED_PICTURE}\n\nOld plan \\~20\n`,
+    letterIn: 'Plan',
+    becomes: `Plan \\~20\n\nAsk Jo\n\n${RESIZED_PICTURE}\n\nOld plan \\~20s\n`,
+  },
+  {
+    agent: 'gives the next line the typed words and the typed line others',
+    page: '- Plan\n- Ask Mia\n',
+    typed: ['Plan', ' ~20'],
+    next: '- Old plan \\~20\n- Plan \\~20\n',
+    letterIn: 'Plan',
+    becomes: '- Old plan \\~20s\n- Plan \\~20\n',
+  },
+  {
+    agent: 'swaps the lines above and below',
+    page: 'Fence\n\nCall Jo\n\nGarden\n',
+    typed: ['Garden', ' #seed'],
+    next: 'Garden \\#seed\n\nCall Jo\n\nFence\n',
+    letterIn: 'Call Jo',
+    becomes: 'Garden \\#seed\n\nCall Jos\n\nFence\n',
+  },
+  {
+    agent: 'ticks the typed task and adds it anew',
+    page: '- [ ] Stock\n- [ ] Report\n',
+    typed: ['Stock', ' #daily'],
+    next: '- [x] Stock \\#daily\n- [ ] Stock \\#daily\n- [ ] Report\n',
+    letterIn: 'Stock',
+    becomes: '- [x] Stock \\#dailys\n- [ ] Stock \\#daily\n- [ ] Report\n',
+  },
+  {
+    agent: 'adds a line above and rewords the one beside it',
+    page: 'Ask Mia\n\nGarden\n',
+    typed: ['Garden', ' #seed'],
+    next: 'Ask Mia and Jo\n\nPlant bulbs\n\nGarden \\#seed\n',
+    letterIn: 'Garden',
+    becomes: 'Ask Mia and Jo\n\nPlant bulbs\n\nGarden \\#seeds\n',
+  },
+])(
+  'a letter stays in "$letterIn" when an agent $agent',
+  ({ page: seed, typed: [line, words], next, letterIn, becomes }) => {
+    const page = observedServer(seed);
+    onTestFinished(page.dispose);
+    page.typeFromReplica(line, words);
+
+    writeWhileALetterIsOnItsWay(page, letterIn, next);
+
+    expect(page.source()).toBe(becomes);
+  },
+);
+
+test('a letter stays on its line when an agent takes out one of two equal lines above', () => {
+  const page = observedServer('Garden\n\nGarden \\#seed\n\nShed\n');
+  onTestFinished(page.dispose);
+  page.typeFromReplica('Garden', ' #seed');
+  page.typeFromReplica('Shed', ' #tool');
+
+  writeWhileALetterIsOnItsWay(page, 'Shed', 'Garden \\#seed\n\nShed \\#tool\n');
+
+  expect(page.source()).toBe('Garden \\#seed\n\nShed \\#tools\n');
+});
+
+test('a letter stays on its line when signs were typed in two lists and an agent adds a line to the first', () => {
+  const page = observedServer('- Garden\n\nSaturday\n\n- Shed\n');
+  onTestFinished(page.dispose);
+  page.typeFromReplica('Garden', ' #seed');
+  page.typeFromReplica('Shed', ' #tool');
+  const rest = '\n\nSaturday\n\n- Shed \\#tool\n';
+
+  writeWhileALetterIsOnItsWay(page, 'Garden', `- Plant bulbs\n- Garden \\#seed${rest}`);
+
+  expect(page.source()).toBe(`- Plant bulbs\n- Garden \\#seeds${rest}`);
+});
+
+test.each([
+  {
+    agent: 'puts a heading before the last one',
+    page: '- Soil\n- Pot\n- Seeds\n- Water\n- Fence\n',
+    next: '- Soil \\~20\n- Pot\n- Seeds\n- Water\n\n## Later\n\n- Fence \\~45\n',
+  },
+  {
+    agent: 'takes out the line between their lists',
+    page: '- Soil\n- Pot\n- Seeds\n\nLater\n\n- Fence\n',
+    next: '- Soil \\~20\n- Pot\n- Seeds\n\n- Fence \\~45\n',
+  },
+])(
+  'a letter stays in a plain item between two typed ones when an agent $agent',
+  ({ page: seed, next }) => {
+    const page = observedServer(seed);
+    onTestFinished(page.dispose);
+    page.typeFromReplica('Soil', ' ~20');
+    page.typeFromReplica('Fence', ' ~45');
+
+    writeWhileALetterIsOnItsWay(page, 'Pot', next);
+
+    expect(page.source()).toBe(next.replace('Pot', 'Pots'));
+  },
+);
+
+const LINES_ALIKE = '- Garden ~20\n- Shed\n- Garden ~20\n';
+const FIRST_CHANGED_AND_ADDED = '- Garden ~25\n- Garden \\~20\n- Shed\n- Garden ~20\n';
+
+test.each([
+  ['paragraphs', ' ~20', 's'],
+  ['paragraphs', ' ~20 ', ' s'],
+  ['a list', ' ~20', 's'],
+  ['a list', ' ~20 ', ' s'],
+  ['a table', ' ~20', 's'],
+] as const)(
+  'a letter stays on the typed line in %s when an agent adds one above and writes "%s" as it was typed',
+  (kind, typed, ending) => {
+    const pageOf = PAGES_OF_LINES[kind];
+    const page = observedServer(pageOf(['Garden']));
+    onTestFinished(page.dispose);
+    page.typeFromReplica('Garden', typed);
+
+    writeWhileALetterIsOnItsWay(page, 'Garden', pageOf(['Plant bulbs', 'Garden ~20']));
+
+    expect(page.source()).toBe(pageOf(['Plant bulbs', `Garden \\~20${ending}`]));
+  },
+);
+
+test('a line that the page spells otherwise than it would be printed is matched by its place', () => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment('default');
+  doc.transact(() => composeAndWriteRawBody(doc, LINES_ALIKE, 'agent'));
+  const first = findXmlTextContaining(fragment, 'Garden');
+  if (!first) throw new Error('missing line');
+  first.format(0, first.length, { sourceLiteral: null });
+  const caret = Y.createRelativePositionFromTypeIndex(first, 0);
+
+  doc.transact(() => composeAndWriteRawBody(doc, FIRST_CHANGED_AND_ADDED, 'agent'));
+
+  const line = Y.createAbsolutePositionFromRelativePosition(caret, doc)?.type;
+  expect(line instanceof Y.XmlText && line.toDelta()).toMatchObject([
+    { insert: expect.stringContaining('25') },
+  ]);
 });
