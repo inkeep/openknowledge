@@ -1,6 +1,7 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
+import type { Node as PmNode } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { CopyPlus, ExternalLink, FileUp, Hash, Link2 } from 'lucide-react';
@@ -321,6 +322,20 @@ function getDefaultProps(descriptor: JsxComponentDescriptor): Record<string, unk
     }
   }
   return defaults;
+}
+
+const MDX_COMMENT = /^\{\s*\/\*.*\*\/\s*\}$/s;
+
+export function canAddChild(parent: PmNode, childName: string): boolean {
+  const parts = parent.children.flatMap((child) =>
+    child.type.name === 'paragraph' ? child.children : [child],
+  );
+  const isOwn = ({ attrs }: PmNode) => attrs.componentName === childName;
+  const isForeign = (part: PmNode) =>
+    part.type.name === 'rawMdxFallback'
+      ? !MDX_COMMENT.test(part.textContent.trim())
+      : part.attrs.kind === 'element' && !isOwn(part);
+  return parts.length === 0 || (parts.some(isOwn) && !parts.some(isForeign));
 }
 
 export function createChildNode(

@@ -18,6 +18,7 @@ import {
   selectForAutoOpen,
   setPendingAutoOpen,
 } from './component-items';
+import { getEmbedStarterItems } from './embed-starter-items';
 import type { SlashCommandItem } from './items';
 
 const manager = new MarkdownManager({ extensions: sharedExtensions });
@@ -135,14 +136,14 @@ describe('what the slash menu offers', () => {
   test.each([
     ['header cell', 'head'],
     ['data cell', 'data'],
-  ])('a %s is offered what a cell can hold, and no block component', (_cell, text) => {
+  ])('a %s is offered what a cell can hold, no block component and no preview', (_cell, text) => {
     const inCell = labels(offered(editorWithCaretAfter('| head |\n| - |\n| data |\n', text)));
 
-    expect(inCell).toEqual(expect.arrayContaining(['Heading 1', 'Table', 'Link', 'Tag', 'HTML']));
+    expect(inCell).toEqual(expect.arrayContaining(['Heading 1', 'Table', 'Link', 'Tag']));
     const elsewhere = labels(offered(page()));
     expect(elsewhere).toEqual(expect.arrayContaining(inCell));
     expect(elsewhere.filter((label) => !inCell.includes(label)).toSorted()).toEqual(
-      labels(getComponentItems()).toSorted(),
+      labels([...getComponentItems(), ...getEmbedStarterItems()]).toSorted(),
     );
   });
   test('a hidden note is offered nothing that writes a block', () => {

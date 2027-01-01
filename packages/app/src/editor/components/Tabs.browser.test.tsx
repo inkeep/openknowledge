@@ -264,6 +264,51 @@ test('a tab stays open while its cursor waits for a field beside the page and an
   expect(document.activeElement).toBe(field);
 });
 
+test('a group of TabItems has no Add tab button', async () => {
+  openMarkdownPage('<Tabs>\n<TabItem value="one">\n\nOne.\n\n</TabItem>\n</Tabs>\n');
+  await expect.element(page.getByRole('tablist')).toBeVisible();
+  expect(page.getByRole('button', { name: 'Add tab' }).query()).toBeNull();
+});
+
+test.each([
+  ['a comment', '<Tab label="One">\n\nFirst.\n\n</Tab>\n{/* Two comes later */}'],
+  ['words', '<Tab label="One">\n\nFirst.\n\n</Tab>\n\nTwo comes later.'],
+  [
+    'tabs on one line each',
+    '  <Tab label="One">First.</Tab>\n  <Tab label="Two">Two, later.</Tab>',
+  ],
+])('a group of our own tabs with %s takes another tab', async (_what, children) => {
+  const { saved } = openMarkdownPage(`<Tabs>\n${children}\n</Tabs>\n`);
+  await page.getByRole('button', { name: 'Add tab' }).click();
+  await expect.poll(saved).toContain('<Tab label="Tab">');
+  expect(saved()).toContain('later');
+});
+
+test.each([
+  [
+    'on one line each',
+    '  <TabItem value="one">One.</TabItem>\n  <TabItem value="two">Two.</TabItem>',
+  ],
+  [
+    'and our own tabs on one line each',
+    '  <Tab label="One">One.</Tab>\n  <TabItem value="two">Two.</TabItem>',
+  ],
+  ['written by code', '{names.map((name) => <TabItem value={name}>{name}</TabItem>)}'],
+])('a group of TabItems %s has no Add tab button', async (_how, children) => {
+  openMarkdownPage(`<Tabs>\n${children}\n</Tabs>\n`);
+  await expect.element(page.getByRole('group', { name: /^Tabs with/ })).toBeVisible();
+  expect(page.getByRole('button', { name: 'Add tab' }).query()).toBeNull();
+});
+
+test('the gutter adds a line below a mixed group without adding a tab', async () => {
+  const group =
+    '<Tabs>\n<Tab label="One">\n\nFirst.\n\n</Tab>\n\n<TabItem value="two">\n\nSecond.\n\n</TabItem>\n</Tabs>';
+  const { saved } = openMarkdownPage(group + '\n');
+  await page.getByRole('tablist').hover();
+  await page.getByRole('button', { name: 'Add block below' }).click();
+  expect(saved()).toBe(group + '\n\n/\n');
+});
+
 test("a page opens on the first tab, a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {
   const markdown = (...labels: string[]) =>
     `<Tabs>\n${labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;

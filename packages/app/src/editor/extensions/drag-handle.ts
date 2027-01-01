@@ -19,7 +19,11 @@ import { OPT_OUT_ATTR } from '../clipboard/index.ts';
 import { pieceFor, withoutTouchedHeadings } from '../clipboard/touched-headings.ts';
 import { getDescriptor } from '../registry/index.ts';
 import { getEntryLabel } from '../selection/entry-label.ts';
-import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
+import {
+  canAddChild,
+  createChildNode,
+  focusInsertedComponent,
+} from '../slash-command/component-items.tsx';
 import { isYSyncTransaction } from '../ysync-positions.ts';
 import { getEditorPath } from './doc-context.ts';
 import { GUTTER_PLUS_SVG } from './gutter-plus-icon.ts';
@@ -106,11 +110,10 @@ function addBlockBelow(editor: Editor, hoveredNodePos: number, hoveredNode: PmNo
   if (hoveredNode.type.name === 'jsxComponent') {
     const componentName = (hoveredNode.attrs.componentName as string | undefined) ?? '';
     if (componentName) {
-      const descriptor = getDescriptor(componentName);
-      if (descriptor.emptyChildName) {
+      const childName = getDescriptor(componentName).emptyChildName;
+      if (childName && canAddChild(hoveredNode, childName)) {
         const insertPos = hoveredNodePos + 1 + hoveredNode.content.size;
         if (insertPos > state.doc.content.size) return;
-        const childName = descriptor.emptyChildName;
         editor.chain().focus().insertContentAt(insertPos, createChildNode(childName)).run();
         focusInsertedComponent(editor, insertPos, getDescriptor(childName));
         return;

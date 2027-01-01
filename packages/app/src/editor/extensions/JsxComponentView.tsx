@@ -101,6 +101,7 @@ import {
 } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import {
+  canAddChild,
   consumeAutoOpen,
   createChildNode,
   focusInsertedComponent,
@@ -651,13 +652,17 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     onTargetLost: (loss) => recordAbortedAction('edit-properties', loss),
   });
 
-  const insertChild = (childName: string) => {
-    const target = resolveActionTarget('insert-child');
-    if (!target) return;
-    const insertPos = target.pos + 1 + target.node.content.size;
-    editor.chain().focus().insertContentAt(insertPos, createChildNode(childName)).run();
-    focusInsertedComponent(editor, insertPos, getDescriptor(childName));
-  };
+  const childName = descriptor.emptyChildName;
+  const addChild =
+    editable && childName && canAddChild(node, childName)
+      ? () => {
+          const target = resolveActionTarget('insert-child');
+          if (!target) return;
+          const insertPos = target.pos + 1 + target.node.content.size;
+          editor.chain().focus().insertContentAt(insertPos, createChildNode(childName)).run();
+          focusInsertedComponent(editor, insertPos, getDescriptor(childName));
+        }
+      : null;
 
   const setElementProp = (
     elementPos: number,
@@ -1103,13 +1108,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             const target = resolveElementTarget();
             return typeof target === 'string' ? undefined : target.pos;
           },
-          addChild:
-            editable && descriptor.emptyChildName
-              ? () => {
-                  const childName = descriptor.emptyChildName as string;
-                  insertChild(childName);
-                }
-              : null,
+          addChild,
           updateTextProp: editable ? changeTextProp : null,
           updateTextPropFrom: editable ? changeTextPropFrom : null,
           openProperties: editable && hasEditableProps ? openPanelOn : null,
@@ -1455,15 +1454,12 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             </JsxComponentHostProvider>
           </ComponentErrorBoundary>
         )}
-        {editable && descriptor.emptyChildName && node.childCount === 0 && (
+        {addChild && node.childCount === 0 && (
           <BareButton
             contentEditable={false}
             className="jsx-empty-child-placeholder"
             onMouseDown={(e) => e.stopPropagation()}
-            onClick={() => {
-              const childName = descriptor.emptyChildName as string;
-              insertChild(childName);
-            }}
+            onClick={addChild}
             {...{ [OPT_OUT_ATTR]: 'true' }}
           >
             <span>
