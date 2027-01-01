@@ -412,27 +412,43 @@ function letGoOfPage(editor: Editor, event: KeyboardEvent): boolean {
   const isArrow = key === 'ArrowLeft' || key === 'ArrowRight';
   const movesCaret = isApple ? isArrow : !altKey && (isArrow || key === 'Home' || key === 'End');
   if (!(selection instanceof AllSelection) || shiftKey || !movesCaret) return false;
-  const first = shownTextCaretFrom(view, doc.resolve(0), 1);
-  const isReversed = first !== null && textDirectionAt(view, first.head) === 'rtl';
-  const isForward = isArrow && (key === 'ArrowRight') !== isReversed;
-  const isWordBack = isArrow && !isForward && ctrlKey && !isApple;
-  if (isArrow && !isForward && !isWordBack) return goToPageStart(editor);
+  const isWordStep = isArrow && ctrlKey && !isApple;
   const last = shownTextCaretFrom(view, doc.resolve(doc.content.size), -1);
+  const leftFrom = isWordStep ? last : shownTextCaretFrom(view, doc.resolve(0), 1);
+  const isReversed = leftFrom !== null && textDirectionAt(view, leftFrom.head) === 'rtl';
+  const isForward = isArrow && (key === 'ArrowRight') !== isReversed;
+  if (isArrow && !isForward && !isWordStep) return goToPageStart(editor);
   if (isForward || !last) return goToPageEnd(editor);
-  view.dispatch(tr.setSelection(last).scrollIntoView());
-  return false;
+  const object = isWordStep ? last.$head.nodeBefore : null;
+  const isObject = object !== null && !object.isText && NodeSelection.isSelectable(object);
+  const caret = isObject ? TextSelection.create(doc, last.head - object.nodeSize) : last;
+  view.dispatch(tr.setSelection(caret).scrollIntoView());
+  return isObject;
+}
+
+function caretBackAt(view: EditorView, $pos: ResolvedPos): Selection {
+  if ($pos.parent.inlineContent) return new TextSelection($pos);
+  const block = $pos.nodeAfter ?? $pos.nodeBefore;
+  const text = shownTextCaretFrom(view, $pos, $pos.nodeAfter ? 1 : -1);
+  const isInBlock = text && block && Math.abs(text.head - $pos.pos) < block.nodeSize;
+  return gapCursorAt($pos) ?? (isInBlock ? text : new GapCursor($pos));
+}
+
+function markingBetween(view: EditorView, $anchor: ResolvedPos, head: number): Selection {
+  if (head === $anchor.pos) return caretBackAt(view, $anchor);
+  return TextSelection.create($anchor.doc, $anchor.pos, head);
 }
 
 function extendToPageStart({ view }: Editor): boolean {
-  const { doc, selection, tr } = view.state;
-  const { $anchor } = selection;
+  const { selection, tr } = view.state;
+  const { $anchor, anchor } = selection;
   const startsCell = $anchor.parentOffset === 0 && cellAround($anchor) !== null;
   if (selection instanceof AllSelection || startsCell) return false;
-  if (selection.from > 0) {
+  if (selection.head > 0) {
     const caret = caretStartingPage(view);
     const isBelowTable = caret && cellAround(caret.$head) && !cellAround($anchor);
-    const head = caret && !isBelowTable ? caret.head : 0;
-    tr.setSelection(TextSelection.create(doc, selection.anchor, head));
+    const head = caret && !isBelowTable && caret.head <= anchor ? caret.head : 0;
+    tr.setSelection(markingBetween(view, $anchor, head));
   }
   view.dispatch(tr.scrollIntoView());
   return true;
@@ -440,14 +456,29 @@ function extendToPageStart({ view }: Editor): boolean {
 
 function extendToPageEnd({ view }: Editor): boolean {
   const { doc, selection, tr } = view.state;
-  const { $anchor, anchor, to } = selection;
-  if (to < doc.content.size) {
+  const { $anchor, anchor } = selection;
+  if (selection.head < doc.content.size) {
     const caret = caretEndingPage(view);
     const endsInText = caret && (caret.$head.parentOffset > 0 || caret.$head.sameParent($anchor));
-    tr.setSelection(TextSelection.create(doc, anchor, endsInText ? caret.head : doc.content.size));
+    const head = endsInText && caret.head >= anchor ? caret.head : doc.content.size;
+    tr.setSelection(markingBetween(view, $anchor, head));
   }
   scrollToLastBlock(view);
   view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+function stepBesideBlock(editor: Editor, dir: 'left' | 'right'): boolean {
+  const { view } = editor;
+  const { doc, selection, tr } = view.state;
+  if (selection instanceof NodeSelection) return tryEnterCompoundJsx(editor, dir, 'folded');
+  if (!(selection instanceof GapCursor)) return false;
+  const { $head, head } = selection;
+  const forward = (dir === 'right') !== isInRightToLeftBlock(view, $head);
+  const block = blockBeside($head, forward);
+  if (!block) return true;
+  const selected = NodeSelection.create(doc, forward ? head : head - block.nodeSize);
+  view.dispatch(tr.setSelection(selected).scrollIntoView());
   return true;
 }
 
@@ -525,6 +556,9 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
 
   addKeyboardShortcuts() {
     return {
+      'Shift-ArrowLeft': ({ editor }) => stepBesideBlock(editor, 'left'),
+      'Shift-ArrowRight': ({ editor }) => stepBesideBlock(editor, 'right'),
+
       Backspace: ({ editor }) => takeOutEmptyCallout(editor),
       'Mod-Backspace': ({ editor }) => takeOutEmptyCallout(editor),
 

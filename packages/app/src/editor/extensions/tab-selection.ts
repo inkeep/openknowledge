@@ -11,8 +11,9 @@ import {
 } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Mappable } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import { revealEditorTarget } from '../reveal-editor-target';
-import { gapCursorAt, selectAnew } from '../selection/place-caret';
+import { gapCursorAt, isShownAt, selectAnew } from '../selection/place-caret';
 import { caretInFirstClearedCell } from '../table-cell-context';
 import { isOwnUndoRedo } from './autonomous-fragment-edit';
 
@@ -85,7 +86,17 @@ function isLastLineOfTab($end: ResolvedPos, tab: number): boolean {
   return isLast;
 }
 
-export class TabSelection extends TextSelection {
+class BlockEdgeSelection extends TextSelection {
+  override map(doc: Node, mapping: Mappable): Selection {
+    const anchor = mapping.mapResult(this.anchor);
+    const head = mapping.mapResult(this.head);
+    if (anchor.deletedAcross || head.deletedAcross || anchor.pos === head.pos)
+      return super.map(doc, mapping);
+    return new BlockEdgeSelection(doc.resolve(anchor.pos), doc.resolve(head.pos));
+  }
+}
+
+export class TabSelection extends BlockEdgeSelection {
   readonly pieces: readonly SelectionRange[];
   private readonly goesOnAtEnd: boolean;
   private readonly startsOfEndTabs: readonly number[];
@@ -102,14 +113,6 @@ export class TabSelection extends TextSelection {
     this.ranges = ranges;
     this.goesOnAtEnd = goesOnAtEnd;
     this.startsOfEndTabs = startsOfEndTabs;
-  }
-
-  override map(doc: Node, mapping: Mappable): Selection {
-    const anchor = mapping.mapResult(this.anchor);
-    const head = mapping.mapResult(this.head);
-    if (anchor.deletedAcross || head.deletedAcross || anchor.pos === head.pos)
-      return super.map(doc, mapping);
-    return new TextSelection(doc.resolve(anchor.pos), doc.resolve(head.pos));
   }
 
   giveEmptiedTabsALine(tr: Transaction, start = 0): void {
@@ -174,12 +177,32 @@ export class TabSelection extends TextSelection {
   }
 }
 
-function entersAnotherTab($end: ResolvedPos, ends: readonly ResolvedPos[]): boolean {
-  const shared = Math.max(...ends.map(({ pos }) => $end.sharedDepth(pos)));
-  return panelDepths($end, shared - 1).length > 0;
+function sharedDepthWith($end: ResolvedPos, ends: readonly ResolvedPos[]): number {
+  return Math.max(...ends.map(({ pos }) => $end.sharedDepth(pos)));
 }
 
-function shownEnd($end: ResolvedPos, $other: ResolvedPos): ResolvedPos {
+function entersAnotherTab($end: ResolvedPos, ends: readonly ResolvedPos[]): boolean {
+  return panelDepths($end, sharedDepthWith($end, ends) - 1).length > 0;
+}
+
+function entersIsolatedBlock($end: ResolvedPos, ends: readonly ResolvedPos[]): boolean {
+  for (let depth = $end.depth; depth > sharedDepthWith($end, ends); depth--) {
+    const { isolating, code } = $end.node(depth).type.spec;
+    if (isolating || code) return true;
+  }
+  return false;
+}
+
+function leavesOutBlock($end: ResolvedPos, $text: ResolvedPos): boolean {
+  const levelsBetween = $text.depth - $text.sharedDepth($end.pos);
+  return Math.abs($end.pos - $text.pos) > levelsBetween;
+}
+
+function isOutOfSight(view: EditorView, { depth, doc, pos }: ResolvedPos): boolean {
+  return depth > 0 && doc === view.state.doc && !isShownAt(view, pos);
+}
+
+function shownEnd(view: EditorView, $end: ResolvedPos, $other: ResolvedPos): ResolvedPos {
   const { doc } = $end;
   const isBehind = $end.pos > $other.pos;
   const shared = $end.sharedDepth($other.pos);
@@ -187,7 +210,8 @@ function shownEnd($end: ResolvedPos, $other: ResolvedPos): ResolvedPos {
     return doc.resolve(isBehind ? $other.end(shared + 1) : $other.start(shared + 1));
   }
   let $shown = $end;
-  while (isTabs($shown.parent)) $shown = doc.resolve(isBehind ? $shown.before() : $shown.after());
+  while (isTabs($shown.parent) || isOutOfSight(view, $shown))
+    $shown = doc.resolve(isBehind ? $shown.before() : $shown.after());
   return $shown;
 }
 
@@ -245,13 +269,21 @@ function selectionOfShownPieces(selection: TextSelection): TabSelection | null {
 
 const tabSelection = new Plugin({
   props: {
-    createSelectionBetween(_view, $anchor, $head) {
+    createSelectionBetween(view, $anchor, $head) {
       if ($anchor.pos === $head.pos) return null;
-      const $end = shownEnd($head, $anchor);
-      const $start = shownEnd($anchor, $end);
+      const $end = shownEnd(view, $head, $anchor);
+      const $start = shownEnd(view, $anchor, $end);
       const text = TextSelection.between($start, $end);
-      if ([text.$anchor, text.$head].some(($pos) => entersAnotherTab($pos, [$start, $end])))
-        return new TextSelection($start, $end);
+      const isRestored = $head.doc !== view.state.doc;
+      const staysBesideBlock = ($place: ResolvedPos, $text: ResolvedPos, isMoved: boolean) =>
+        entersAnotherTab($text, [$start, $end]) ||
+        isOutOfSight(view, $text) ||
+        ((isMoved || isRestored) &&
+          (leavesOutBlock($place, $text) || entersIsolatedBlock($text, [$start, $end])));
+      const isBesideBlock =
+        staysBesideBlock($start, text.$anchor, $start !== $anchor) ||
+        staysBesideBlock($end, text.$head, $end !== $head);
+      if (isBesideBlock) return new TextSelection($start, $end);
       return $start === $anchor && $end === $head ? null : text;
     },
   },
@@ -265,7 +297,11 @@ const tabSelection = new Plugin({
     )
       return null;
     const shown = selectionOfShownPieces(selection);
-    return shown && tr.setSelection(shown);
+    if (shown) return tr.setSelection(shown);
+    const { $anchor, $head } = selection;
+    const isInWords = $anchor.parent.inlineContent && $head.parent.inlineContent;
+    if (isInWords || selection instanceof BlockEdgeSelection) return null;
+    return tr.setSelection(new BlockEdgeSelection($anchor, $head));
   },
 });
 

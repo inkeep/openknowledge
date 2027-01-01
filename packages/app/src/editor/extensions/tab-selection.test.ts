@@ -309,30 +309,6 @@ test.each([
 });
 
 test.each([
-  { ends: 'in the tab before it', head: (_: number, group: number) => group + 4, left: 'Bake ' },
-  {
-    ends: 'between two tabs before it',
-    head: (_: number, group: number) => group + 1,
-    left: 'Bake ',
-  },
-  { ends: 'in the tab behind it', head: (end: number) => end, left: 'bread.' },
-])(
-  'a mark that the browser stretches from an open tab to a place $ends stays in that tab',
-  ({ head, left }) => {
-    const editor = headlessEditor({ extensions: pageExtensions, content: manager.parse(page) });
-    const { doc } = editor.state;
-    const $anchor = doc.resolve(textPosition(editor, 'bread.'));
-    const $head = doc.resolve(head(textPosition(editor, 'shelves.'), $anchor.before(-2)));
-    const [selection] = editor.state.plugins.flatMap(
-      (plugin) =>
-        plugin.props.createSelectionBetween?.call(plugin, editor.view, $anchor, $head) ?? [],
-    );
-    assert(selection);
-    expect(doc.textBetween(selection.from, selection.to, '|')).toBe(left);
-  },
-);
-
-test.each([
   {
     mark: 'from a component to the last words',
     from: 'Above.',

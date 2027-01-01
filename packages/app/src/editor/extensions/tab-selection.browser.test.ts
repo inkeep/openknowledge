@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import { Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -13,6 +14,7 @@ import {
   readUndoManager,
   textPosition,
 } from '../editor-rig.test-helper';
+import { putDroppedPiece } from './put-dropped-piece';
 
 const page = `<Callout>
   <Tabs>
@@ -65,6 +67,50 @@ test.each([
     expect(lines.filter((line) => line !== '' && !line.startsWith('<'))).toEqual(becomes);
   },
 );
+
+test.each([
+  { ends: 'in the tab before it', head: (_: number, group: number) => group + 4, left: 'Bake ' },
+  {
+    ends: 'between two tabs before it',
+    head: (_: number, group: number) => group + 1,
+    left: 'Bake ',
+  },
+  { ends: 'in the tab behind it', head: (end: number) => end, left: 'bread.' },
+])(
+  'a mark that the browser stretches from an open tab to a place $ends stays in that tab',
+  async ({ head, left }) => {
+    const tab = (label: string, line: string) =>
+      `  <Tab label="${label}">\n    ${line}\n  </Tab>\n`;
+    const tabs = [tab('Garden', 'Plant beans.'), tab('Kitchen', 'Bake bread.')];
+    const editor = await mountClipboardEditor(
+      `<Tabs>\n${[...tabs, tab('Garage', 'Mend shelves.')].join('\n')}</Tabs>\n\nFinish chores.\n`,
+    );
+    await userEvent.click(editor.view.dom.querySelectorAll('[role="tab"]')[1]);
+    editor.view.focus();
+    const { doc } = editor.state;
+    const $anchor = doc.resolve(textPosition(editor, 'bread.'));
+    const end = head(textPosition(editor, 'shelves.'), $anchor.before(-2));
+    const [start, stretched] = [$anchor.pos, end].map((pos) => editor.view.domAtPos(pos));
+
+    getSelection()?.setBaseAndExtent(start.node, start.offset, stretched.node, stretched.offset);
+
+    await expect
+      .poll(() => doc.textBetween(editor.state.selection.from, editor.state.selection.to, '|'))
+      .toBe(left);
+  },
+);
+
+test('steps put down between the steps of another list stay marked from word to word', async () => {
+  const editor = await mountClipboardEditor('1. Pack\n2. Drive\n');
+  const { tr, schema } = editor.state;
+  const steps = schema.nodeFromJSON(markdown.parse('1. Swim\n2. Eat\n')).child(0).content;
+  const behindFirstStep = tr.doc.resolve(textPosition(editor, 'Pack')).after(2);
+
+  putDroppedPiece(editor.view, tr, behindFirstStep, new Slice(steps, 0, 0));
+
+  const { $from, $to } = tr.selection;
+  expect([$from, $to].map(({ parent }) => parent.textContent)).toEqual(['Swim', 'Eat']);
+});
 
 test.each(['{Backspace}', '{Delete}'])(
   '%s over a mark from the end of a line to the start of the only line of the tab below takes no letter',

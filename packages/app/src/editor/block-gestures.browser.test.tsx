@@ -5,7 +5,7 @@ import { type Editor, getSchema, isMacOS } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import axe from 'axe-core';
 import { Suspense } from 'react';
-import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
@@ -657,6 +657,108 @@ test.each([
     expect(saved()).toBe(markdown.replace(words, '').replace('" ', '"').replace(' "', '"'));
   },
 );
+
+describe('a closed section beside what one marks', () => {
+  const SECTION = '<Accordion title="Itinerary">\nMeet at the east gate.\n</Accordion>';
+  const FOLD = '<details>\n<summary>Itinerary</summary>\n\nMeet at the east gate.\n\n</details>';
+  const PICTURE = `<img src="${SHOT}" alt="Shot" width="200" height="100" />`;
+  const onTitle = () => middle(boxOf('Itinerary'));
+  const aboveTitle = () => ({ x: onTitle().x, y: boxOf('Itinerary').top - 30 });
+
+  test.each([
+    { section: SECTION, side: 'below', from: 'Third', left: ['First', SECTION, '!ird'] },
+    { section: SECTION, side: 'above', from: 'First', left: ['Fi!', SECTION, 'Second', 'Third'] },
+    { section: FOLD, side: 'below', from: 'Third', left: ['First', FOLD, '!ird'] },
+    { section: FOLD, side: 'above', from: 'First', left: ['Fi!', FOLD, 'Second', 'Third'] },
+  ])(
+    'keeps its words when one marks from $side up to the title of $section and types',
+    async ({ section, from, left }) => {
+      await open(`${['First', section, 'Second', 'Third'].join('\n\n')}\n`);
+
+      await drag(middle(boxOf(from)), onTitle());
+      await userEvent.keyboard('!');
+
+      expect(saved()).toBe(`${left.join('\n\n')}\n`);
+    },
+  );
+
+  const toStart = isMacOS() ? '{Meta>}{ArrowUp}{/Meta}' : '{Control>}{Home}{/Control}';
+  const markToStart = isMacOS()
+    ? '{Shift>}{Home}{/Shift}'
+    : '{Control>}{Shift>}{Home}{/Shift}{/Control}';
+
+  test.each([
+    { way: 'the key that marks to the start', mark: () => userEvent.keyboard(markToStart) },
+    { way: 'a drag up past it', mark: () => drag(endOf('Second'), aboveTitle()) },
+    {
+      way: 'Shift and a click below it',
+      mark: async () => {
+        await userEvent.keyboard(`${toStart}{Shift>}`);
+        await click(endOf('Second'));
+        await userEvent.keyboard('{/Shift}');
+      },
+    },
+  ])('is marked as a whole by $way when it stands first', async ({ mark }) => {
+    await open(`${SECTION}\n\nSecond\n\nThird\n`);
+    caretAfter('Second');
+    editor.view.focus();
+
+    await mark();
+    await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+    expect(saved()).toContain('**Second**');
+    await expect.poll(() => ringOf('Accordion')).toBe(1);
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe('!\n\nThird\n');
+  });
+
+  const TABLE = '| a | b |\n| - | - |\n| c | d |';
+
+  test.each([
+    { what: 'picture', from: 'First', block: PICTURE },
+    { what: 'picture', from: 'Last', block: PICTURE },
+    { what: 'table', from: 'First', block: TABLE },
+    { what: 'table', from: 'Last', block: TABLE },
+  ])(
+    'leaves a whole $what in what one marks from $from across it to the title',
+    async ({ from, block }) => {
+      const isFromAbove = from === 'First';
+      const blocks = isFromAbove ? [from, block, SECTION, 'Last'] : ['First', SECTION, block, from];
+      await open(`${blocks.join('\n\n')}\n`);
+
+      await drag(middle(boxOf(from)), onTitle());
+      await userEvent.keyboard('!');
+
+      const left = isFromAbove ? ['Fi!', SECTION, 'Last'] : ['First', SECTION, '!st'];
+      expect(saved()).toBe(`${left.join('\n\n')}\n`);
+    },
+  );
+
+  test.each([
+    { block: 'section', first: SECTION },
+    { block: 'quote that begins with a picture', first: `> ${PICTURE}\n>\n> Meet here.` },
+    { block: 'HTML preview', first: '```html preview\n<p>Meet at the east gate.</p>\n```' },
+  ])(
+    'a $block stays marked as a whole when someone else writes, and after Undo',
+    async ({ first }) => {
+      await open(`${first}\n\nSecond\n\nThird\n`);
+      joinQuickChangesIntoOneUndoStep(editor);
+      caretAfter('Second');
+      editor.view.focus();
+      await userEvent.keyboard(markToStart);
+
+      someoneElseTypesAfter('Third');
+      await expect.poll(saved).toContain('Third 4711');
+      await userEvent.keyboard('!');
+      expect(saved()).toBe('!\n\nThird 4711\n');
+
+      await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+      expect(saved()).toBe(`${first}\n\nSecond\n\nThird 4711\n`);
+      await userEvent.keyboard('?');
+      expect(saved()).toBe('?\n\nThird 4711\n');
+    },
+  );
+});
 
 test('a section still moves by its header after someone else removes the description being pressed', async () => {
   await open(

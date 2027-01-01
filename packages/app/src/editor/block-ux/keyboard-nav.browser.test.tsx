@@ -1309,11 +1309,124 @@ const toDos = (...items: string[]) => ({
 });
 const codeLines = (text: string) => ({ type: 'codeBlock', content: [{ type: 'text', text }] });
 
+const TO_START = isMacOS() ? '{Meta>}{ArrowUp}{/Meta}' : '{Control>}{Home}{/Control}';
+const TO_END = isMacOS() ? '{Meta>}{ArrowDown}{/Meta}' : '{Control>}{End}{/Control}';
+const EXTEND_TO_START = isMacOS()
+  ? '{Shift>}{Home}{/Shift}'
+  : '{Control>}{Shift>}{Home}{/Shift}{/Control}';
+const EXTEND_TO_END = isMacOS()
+  ? '{Shift>}{End}{/Shift}'
+  : '{Control>}{Shift>}{End}{/Shift}{/Control}';
+
+describe('from a page’s start or end that is no text', () => {
+  const picture = component('img', { src: PIXEL, alt: 'pixel' });
+
+  test.each<[string, object, string[]]>([
+    ['paragraph', paragraph('alpha'), ['!alpha']],
+    ['picture', picture, ['!', '']],
+    ['closed accordion', closedAccordion, ['!', 'hidden']],
+  ])(
+    'marking to the end and back to the start marks nothing below a first %s',
+    async (_, first, start) => {
+      const editor = await openBlocks(first, paragraph('omega'));
+      await putCaretIn(editor, 'omega', 'end');
+
+      await userEvent.keyboard(`${TO_START}${EXTEND_TO_END}`);
+      expect(editor.state.selection.empty).toBe(false);
+      await userEvent.keyboard(`${EXTEND_TO_START}!`);
+
+      expect(textsOf(editor)).toEqual([...start, 'omega']);
+    },
+  );
+
+  test.each<[string, object, string[]]>([
+    ['paragraph', paragraph('omega'), ['omega!']],
+    ['picture', picture, ['', '!']],
+    ['closed accordion', closedAccordion, ['hidden', '!']],
+  ])(
+    'marking to the start and back to the end marks nothing above a last %s',
+    async (_, last, end) => {
+      const editor = await openBlocks(paragraph('alpha'), last);
+      await putCaretIn(editor, 'alpha', 'start');
+
+      await userEvent.keyboard(`${TO_END}${EXTEND_TO_START}`);
+      expect(editor.state.selection.empty).toBe(false);
+      await userEvent.keyboard(`${EXTEND_TO_END}!`);
+
+      expect(textsOf(editor)).toEqual(['alpha', ...end]);
+    },
+  );
+
+  test.each<[string, object, string[]]>([
+    ['closed accordion', closedAccordion, ['!', 'hidden', 'hidden', 'omega']],
+    ['picture', picture, ['!', '', 'hidden', 'omega']],
+  ])(
+    'Shift and Right above a %s select it, and back at the start nothing',
+    async (_, first, texts) => {
+      const editor = await openBlocks(first, closedAccordion, paragraph('omega'));
+      await putCaretIn(editor, 'omega', 'end');
+
+      await userEvent.keyboard(`${TO_START}{Shift>}{ArrowRight}{/Shift}`);
+      expect(describeSelection(editor.state.selection)).toMatchObject({ kind: 'node', from: 0 });
+
+      await userEvent.keyboard(`${EXTEND_TO_START}!`);
+      expect(textsOf(editor)).toEqual(texts);
+    },
+  );
+
+  test.each<[string, object]>([
+    ['closed accordion', closedAccordion],
+    ['picture', picture],
+  ])('Shift and Left below a %s select it, and marking to the end keeps it so', async (_, last) => {
+    const editor = await openBlocks(paragraph('alpha'), closedAccordion, last);
+    await putCaretIn(editor, 'alpha', 'start');
+
+    await userEvent.keyboard(`${TO_END}{Shift>}{ArrowLeft}{/Shift}`);
+    const selected = { kind: 'node', to: editor.state.doc.content.size };
+    expect(describeSelection(editor.state.selection)).toMatchObject(selected);
+
+    await userEvent.keyboard(EXTEND_TO_END);
+    expect(describeSelection(editor.state.selection)).toMatchObject(selected);
+  });
+
+  test('a second Shift and Right goes past a closed accordion behind the selected block', async () => {
+    const editor = await openBlocks(picture, closedAccordion, paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'end');
+
+    await userEvent.keyboard(`${TO_START}{Shift>}{ArrowRight}{ArrowRight}{/Shift}`);
+
+    const atOmega = TextSelection.create(editor.state.doc, textPosition(editor, 'omega'));
+    expect(editor.state.selection.toJSON()).toEqual(atOmega.toJSON());
+  });
+
+  test('marking to the start from a first paragraph selected as a block goes into that paragraph', async () => {
+    const editor = await openBlocks(paragraph('alpha'), paragraph('omega'));
+    editor.commands.setNodeSelection(0);
+    editor.view.focus();
+
+    await userEvent.keyboard(`${EXTEND_TO_START}!`);
+
+    expect(textsOf(editor)).toEqual(['!alpha', 'omega']);
+  });
+
+  test('Shift and Right behind the last block of an open tab leave the tabs and the cursor alone', async () => {
+    const tab = (label: string, block: object) => component('Tab', { label }, block);
+    const editor = await openBlocks(
+      component('Tabs', {}, tab('Garden', picture), tab('Kitchen', paragraph('hidden'))),
+      paragraph('omega'),
+    );
+    const behindPicture = 2 + (editor.state.doc.nodeAt(2)?.nodeSize ?? 0);
+    editor.view.focus();
+    const cursor = new GapCursor(editor.state.doc.resolve(behindPicture));
+    editor.view.dispatch(editor.state.tr.setSelection(cursor));
+
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+
+    expect(editor.state.selection.toJSON()).toEqual(cursor.toJSON());
+  });
+});
+
 describe('the key to the start of a page', () => {
-  const TO_START = isMacOS() ? '{Meta>}{ArrowUp}{/Meta}' : '{Control>}{Home}{/Control}';
-  const EXTEND_TO_START = isMacOS()
-    ? '{Shift>}{Home}{/Shift}'
-    : '{Control>}{Shift>}{Home}{/Shift}{/Control}';
   const picture = component('img', { src: PIXEL, alt: 'pixel' });
 
   test.each<[string, object, string[]]>([
@@ -1378,6 +1491,26 @@ describe('the key to the start of a page', () => {
 
     await userEvent.keyboard(TO_START);
     expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+    await userEvent.keyboard(EXTEND_TO_START);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+  });
+
+  test('leaves a cursor above a first table where it is, also after marking to the end', async () => {
+    const editor = await openBlocks(table('alpha'), paragraph('omega'));
+    await putCaretIn(editor, 'alpha', 'start');
+    await userEvent.keyboard('{ArrowUp}');
+    const { selection } = editor.state;
+    expect(selection.head).toBe(0);
+
+    await userEvent.keyboard(TO_START);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+    await userEvent.keyboard(EXTEND_TO_START);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+
+    await userEvent.keyboard(EXTEND_TO_END);
+    expect(editor.state.selection.empty).toBe(false);
+    await userEvent.keyboard(EXTEND_TO_START);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
   });
 });
 
@@ -1438,6 +1571,42 @@ describe('after Select all', () => {
     expect(textsOf(editor)).toEqual(['!alpha', 'hidden']);
   });
 
+  test.runIf(!isMacOS()).each(['[[Roadmap]]', '$x^2$'])(
+    'Ctrl+Left goes in front of a last line that is only %s',
+    async (line) => {
+      const markdown = getSharedMarkdownManager();
+      const [last] = markdown.parse(line).content ?? [];
+      const editor = await openBlocks(paragraph('alpha'), last as object);
+
+      await userEvent.keyboard(`${SELECT_ALL}{Control>}{ArrowLeft}{/Control}q`);
+
+      expect(markdown.serialize(editor.getJSON()).trim()).toBe(`alpha\n\nq${line}`);
+    },
+  );
+
+  test.runIf(!isMacOS()).each([
+    { first: hebrew, last: 'keep omega', key: '{ArrowLeft}', end: 'keep !omega' },
+    { first: hebrew, last: 'keep omega', key: '{ArrowRight}', end: 'keep omega!' },
+    {
+      first: 'alpha',
+      last: `${hebrew} ${hebrewBelow}`,
+      key: '{ArrowRight}',
+      end: `${hebrew} !${hebrewBelow}`,
+    },
+    {
+      first: 'alpha',
+      last: `${hebrew} ${hebrewBelow}`,
+      key: '{ArrowLeft}',
+      end: `${hebrew} ${hebrewBelow}!`,
+    },
+  ])('Ctrl and $key follow the last line, not the first', async ({ first, last, key, end }) => {
+    const editor = await openBlocks(paragraph(first), paragraph(last));
+
+    await userEvent.keyboard(`${SELECT_ALL}{Control>}${key}{/Control}!`);
+
+    expect(textsOf(editor)).toEqual([first, end]);
+  });
+
   test.runIf(!isMacOS()).each([
     { key: '{End}', texts: ['alpha', 'omega!'] },
     { key: '{Home}', texts: ['alpha', '!omega'] },
@@ -1479,10 +1648,6 @@ describe('after Select all', () => {
 
 describe('the key to the end of a page longer than two screens', () => {
   const LINES = Array.from({ length: 60 }, (_, index) => paragraph(`Line ${index + 1}.`));
-  const TO_END = isMacOS() ? '{Meta>}{ArrowDown}{/Meta}' : '{Control>}{End}{/Control}';
-  const EXTEND_TO_END = isMacOS()
-    ? '{Shift>}{End}{/Shift}'
-    : '{Control>}{Shift>}{End}{/Shift}{/Control}';
   const list = (...items: string[]) => ({
     type: 'list',
     content: items.map((item) => ({ type: 'listItem', content: [paragraph(item)] })),
