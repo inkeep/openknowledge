@@ -7,6 +7,7 @@ import * as Y from 'yjs';
 import { revealCaretLabels } from '@/editor/cursor-label-visibility';
 import { i18n } from '@/lib/i18n';
 import russian from '@/locales/ru/messages.json';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   editorTextForSource,
@@ -215,6 +216,29 @@ test.for(['text', 'markdown'] as const)(
     expect(drawnLine.isConnected).toBe(true);
   },
 );
+
+test('the line one reads in a text file stays in place when a teammate writes above it and their cursor follows', async ({
+  signal,
+}) => {
+  const page = Array.from({ length: 200 }, (_, index) => `Line ${index + 1}`).join('\n');
+  const { view, peerText, peerCaretAt } = mountTextEditor(page);
+  const reading = view.state.doc.line(100);
+  const topOfReading = () =>
+    [...view.contentDOM.children]
+      .find((line) => line.textContent === reading.text)
+      ?.getBoundingClientRect().top;
+  view.dom.style.height = '300px';
+  view.dispatch({ effects: EditorView.scrollIntoView(reading.from, { y: 'center' }) });
+  await framesPassed(signal);
+  const place = topOfReading();
+  assert(place !== undefined);
+
+  peerText.insert(0, 'Added above\n'.repeat(20));
+  peerCaretAt(0);
+
+  expect(view.state.doc.line(20).text).toBe('Added above');
+  await expect.poll(topOfReading).toBeCloseTo(place, 0);
+});
 
 function selectionDrawnIn(drawing: string) {
   const anchor = drawing.search(/[[|]/);

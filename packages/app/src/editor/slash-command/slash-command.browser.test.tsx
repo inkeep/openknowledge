@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/core';
 import { Sparkles } from 'lucide-react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { ParkingActivity } from '@/lib/activity-park';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
@@ -15,12 +16,15 @@ import {
   DISK_FILE_OPS_CAPABILITIES,
   setFileOpsCapabilities,
 } from '@/lib/file-ops-capability-store';
+import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { EditorContent } from '../EditorContent';
+import { textPosition } from '../editor-rig.test-helper';
 import { InteractionLayerView } from '../interaction-layer';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { buildPageEditor, savedMarkdown } from '../page-editor.test-helper';
+import { applyRemoteChange } from '../pattern-d-provider.test-helper';
 import { suggestionMenuProps } from '../suggestion-menu/suggestion-menu-props.test-helper';
 import { undoManagerOf } from '../undo-isolation';
 import { getComponentItems } from './component-items';
@@ -74,7 +78,7 @@ function EditorPage({ editor, shown }: { editor: Editor; shown: boolean }) {
 }
 
 async function openPage(markdown = '') {
-  const { editor } = buildPageEditor(markdown);
+  const { editor, shared } = buildPageEditor(markdown);
   const view = renderWithI18n(<EditorPage editor={editor} shown />);
   onTestFinished(() => view.unmount());
   editor.commands.focus('end');
@@ -83,6 +87,7 @@ async function openPage(markdown = '') {
   if (pane === null) throw new Error('the editor is not in its scrolling page');
   return {
     editor,
+    shared,
     pane,
     leave: () => view.rerender(<EditorPage editor={editor} shown={false} />),
   };
@@ -613,11 +618,63 @@ test('a formula, a link, a tag and an emoji each open their own editor where the
 
   expect(editor.state.doc.textContent).toBe('Notes ');
   await pick(editor, 'tag');
+  await expect.element(page.getByRole('textbox', { name: 'Tag value' })).toHaveFocus();
   await userEvent.keyboard('release ');
   await expect.poll(() => savedMarkdown(editor)).toBe('Notes #release\n');
 
   await pick(editor, 'link');
   await expect.element(page.getByRole('dialog', { name: 'Edit markdown link' })).toBeVisible();
+});
+
+test.each([
+  ['a line', 'Price. ask Ana about it end.'],
+  ['a hidden note', 'Price. %%ask Ana about it%% end.'],
+])(
+  'what is typed right after a tag is picked in %s is its name, also before the next frame',
+  async (_, text) => {
+    const { editor } = await openPage(text);
+    editor.commands.setTextSelection(textPosition(editor, 'about'));
+    editor.commands.insertContent('/tag');
+    await expect.element(highlighted).toHaveAccessibleName('Tag');
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+    onTestFinished(() => frames.mockRestore());
+
+    await userEvent.keyboard('{Enter}release ');
+
+    const tags: unknown[] = [];
+    editor.state.doc.descendants(({ type, attrs }) => {
+      if (type.name === 'tag') tags.push(attrs.value);
+    });
+    expect(tags).toEqual(['release']);
+    expect(savedMarkdown(editor)).toBe(`${text.replace('about', '#release about')}\n`);
+  },
+);
+
+test('a tag that a teammate picks in the empty line one writes in leaves the keyboard there', async ({
+  signal,
+}) => {
+  const { editor, shared } = await openPage();
+
+  applyRemoteChange(shared, (remote) => {
+    const line = remote.getXmlFragment('default').get(0);
+    assert(line instanceof Y.XmlElement);
+    const tag = new Y.XmlElement('tag');
+    tag.setAttribute('value', '');
+    line.insert(0, [tag]);
+  });
+  await expect.element(page.getByRole('textbox', { name: 'Tag value' })).toBeVisible();
+  await framesPassed(signal);
+  await userEvent.keyboard('My line');
+
+  expect(editor.getJSON().content).toMatchObject([
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'tag', attrs: { value: '' } },
+        { type: 'text', text: 'My line' },
+      ],
+    },
+  ]);
 });
 
 test('a skill says what it does under its name, and every other command is a single line', () => {

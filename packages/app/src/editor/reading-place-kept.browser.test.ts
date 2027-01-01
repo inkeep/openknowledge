@@ -1,3 +1,4 @@
+import type { AgentFlashEntry } from '@inkeep/openknowledge-core/types/awareness';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { openWebWindow } from '@/components/web-window.test-helper';
@@ -11,11 +12,18 @@ const SECTIONS = Array.from(
   (_, index) => `## Section ${index + 1}\n\n${TEXT}\n\n${TEXT}`,
 ).join('\n\n');
 
-for (const { name, mode, paragraphs, caret } of [
-  { name: 'wysiwyg', mode: 'wysiwyg', paragraphs: 4, caret: false },
-  { name: 'wysiwyg-caret', mode: 'wysiwyg', paragraphs: 4, caret: true },
-  { name: 'source', mode: 'source', paragraphs: 4, caret: false },
-  { name: 'source-caret', mode: 'source', paragraphs: 24, caret: true },
+for (const { name, mode, paragraphs, caret, highlighted } of [
+  { name: 'wysiwyg', mode: 'wysiwyg', paragraphs: 4, caret: false, highlighted: false },
+  { name: 'wysiwyg-caret', mode: 'wysiwyg', paragraphs: 4, caret: true, highlighted: false },
+  { name: 'source', mode: 'source', paragraphs: 4, caret: false, highlighted: false },
+  { name: 'source-caret', mode: 'source', paragraphs: 24, caret: true, highlighted: false },
+  {
+    name: 'source-caret-highlight',
+    mode: 'source',
+    paragraphs: 24,
+    caret: true,
+    highlighted: true,
+  },
 ] as const) {
   test(`what you are reading stays put when an agent writes above it (${name})`, async ({
     signal,
@@ -72,9 +80,16 @@ for (const { name, mode, paragraphs, caret } of [
     const provider = window.__activeProvider;
     assert(provider && provider.configuration.name === path && provider.isSynced);
     const above = Array(paragraphs).fill(`Added above. ${TEXT}`).join('\n\n');
-    applyRemoteChange(provider.document, (remote) =>
-      replaceRawBody(remote, `# Long page\n\n${above}\n\n${SECTIONS}`),
-    );
+    applyRemoteChange(provider.document, (remote) => {
+      replaceRawBody(remote, `# Long page\n\n${above}\n\n${SECTIONS}`);
+      if (!highlighted) return;
+      remote.getMap<AgentFlashEntry>('agent-flash').set('agent', {
+        agentId: 'agent',
+        timestamp: Date.now(),
+        type: 'insert',
+      });
+    });
+    if (highlighted) expect(reading.element()).toHaveClass('agent-flash');
     await expect.poll(() => port.scrollHeight).toBeGreaterThan(height + 200);
     await expect.poll(() => Math.abs(top() - place)).toBeLessThanOrEqual(1);
   });

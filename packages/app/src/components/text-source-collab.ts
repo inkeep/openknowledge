@@ -579,6 +579,8 @@ function dispatchRemoteChanges(
         ),
     annotations,
   });
+  // UPSTREAM(@codemirror/view@6.44.3): a second update before the page is measured loses the line being read. Asking for a block's place measures it now.
+  view.lineBlockAtHeight(0);
 }
 
 class TextSourceSync implements PluginValue {

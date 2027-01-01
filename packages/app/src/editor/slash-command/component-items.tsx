@@ -10,6 +10,7 @@ import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { openFilePicker } from '@/lib/file-picker';
 import { componentNames } from '../components/property-labels';
 import { findReferenceDefinition } from '../extensions/image-reference-definition.ts';
+import { justPickedTags } from '../extensions/just-picked-tags';
 import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
@@ -606,8 +607,12 @@ export function getInlineComponentItems(): SlashCommandItem[] {
           </p>
         ),
       },
-      command: ({ chain }) => {
+      command: ({ chain, editor, afterCommit }) => {
         chain().insertTag('').run();
+        afterCommit(() => {
+          const tag = editor.state.selection.$from.nodeBefore;
+          if (tag) justPickedTags.add(tag);
+        });
       },
     },
   ];

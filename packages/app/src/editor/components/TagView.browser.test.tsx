@@ -17,7 +17,7 @@ async function renderPlaceholder() {
   onTestFinished(() => editor.destroy());
   renderWithI18n(<EditorContent editor={editor} />);
   const tagInput = page.getByRole('textbox', { name: 'Tag value' });
-  await expect.element(tagInput).toHaveFocus();
+  await expect.element(tagInput).toBeVisible();
   const input = tagInput.element();
   assert(input instanceof HTMLInputElement);
   return { input, editor };

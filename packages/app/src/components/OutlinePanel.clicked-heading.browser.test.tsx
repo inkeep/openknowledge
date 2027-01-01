@@ -287,17 +287,26 @@ test('a paragraph edit can move the current section without changing headings or
   const position = scroller.scrollTop;
   const at = markdown.indexOf('## Beta');
   const added = 'Another line.\n\n';
+  const caret = view.opened.state.selection.from;
+  const applyEdit = () =>
+    view.opened
+      .chain()
+      .setContent(manager.parse(view.source.toString()))
+      .setTextSelection(caret)
+      .run();
   useControlledTime();
   view.source.insert(at, added);
-  view.opened.commands.setContent(manager.parse(view.source.toString()));
+  applyEdit();
   await outlineCatchesUp();
   expect(scroller.scrollTop).toBe(position);
   expect(betaTop()).toBeGreaterThan(middle);
   expect(markedRow()).toBe('Alpha');
 
   view.source.delete(at, added.length);
-  view.opened.commands.setContent(manager.parse(view.source.toString()));
+  applyEdit();
   await outlineCatchesUp();
+  expect(scroller.scrollTop).toBe(position);
+  expect(betaTop()).toBeLessThan(middle);
   expect(markedRow()).toBe('Beta');
 });
 

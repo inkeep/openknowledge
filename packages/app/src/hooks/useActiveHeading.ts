@@ -195,7 +195,7 @@ export function useActiveHeading(
       }
     }
 
-    function handleScroll() {
+    function measureInNextFrame() {
       if (rafRef.current !== null) return;
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null;
@@ -211,7 +211,10 @@ export function useActiveHeading(
       }
     }
 
-    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    document.addEventListener('scroll', measureInNextFrame, { capture: true, passive: true });
+    document.addEventListener('contentvisibilityautostatechange', measureInNextFrame, {
+      capture: true,
+    });
     document.addEventListener('wheel', noteUserScroll, { capture: true, passive: true });
     document.addEventListener('touchstart', noteUserScroll, { capture: true, passive: true });
     document.addEventListener('keydown', noteUserScroll, { capture: true });
@@ -220,7 +223,10 @@ export function useActiveHeading(
     compute();
 
     return () => {
-      document.removeEventListener('scroll', handleScroll, { capture: true });
+      document.removeEventListener('scroll', measureInNextFrame, { capture: true });
+      document.removeEventListener('contentvisibilityautostatechange', measureInNextFrame, {
+        capture: true,
+      });
       document.removeEventListener('wheel', noteUserScroll, { capture: true });
       document.removeEventListener('touchstart', noteUserScroll, { capture: true });
       document.removeEventListener('keydown', noteUserScroll, { capture: true });

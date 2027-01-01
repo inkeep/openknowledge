@@ -159,6 +159,26 @@ test('marks the section being read, from above the first heading to the last', a
   }
 });
 
+test('updates the current section when skipped paragraphs render after a scroll', async ({
+  signal,
+}) => {
+  const { scroller, rows } = await openDocument(THREE_SECTIONS);
+  await document.fonts.ready;
+  await framesPassed(signal);
+  scroller.style.overflowAnchor = 'none';
+  const middle = window.innerHeight / 2;
+  const betaTop = () => heading(scroller, 'beta').getBoundingClientRect().top;
+  const { result } = readHeadings(rows);
+  expect(result.current).toBe('alpha');
+
+  scrollAsReader(scroller, betaTop() - middle - 10);
+  const position = scroller.scrollTop;
+  expect(betaTop()).toBeGreaterThan(middle);
+  await waitFor(() => expect(betaTop()).toBeLessThan(middle));
+  await waitFor(() => expect(result.current).toBe('beta'));
+  expect(scroller.scrollTop).toBe(position);
+});
+
 test('marks the right row below tabs, an undefined link label and a hash line in math', async () => {
   const { scroller, rows } = await openDocument(
     [

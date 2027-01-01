@@ -3,9 +3,10 @@ import { useLingui } from '@lingui/react/macro';
 import type { NodeViewProps } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import { NodeViewWrapper } from '@tiptap/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useHasLinkGraph } from '@/lib/brain-capabilities';
 import { isImeCompositionKey } from '@/lib/ime-composition';
+import { justPickedTags } from '../extensions/just-picked-tags';
 
 function commitDraft(
   editor: NodeViewProps['editor'],
@@ -59,11 +60,17 @@ function RenderedTagChip({ value }: RenderedTagChipProps) {
 
 interface PlaceholderInputProps {
   initialDraft: string;
+  wasJustPicked: () => boolean;
   onCommit: (next: string) => boolean;
   onCancel: () => void;
 }
 
-function PlaceholderInput({ initialDraft, onCommit, onCancel }: PlaceholderInputProps) {
+function PlaceholderInput({
+  initialDraft,
+  wasJustPicked,
+  onCommit,
+  onCancel,
+}: PlaceholderInputProps) {
   const { t } = useLingui();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(initialDraft);
@@ -77,12 +84,10 @@ function PlaceholderInput({ initialDraft, onCommit, onCancel }: PlaceholderInput
     return true;
   };
 
-  useEffect(() => {
-    const handle = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(handle);
-  }, []);
+  const takeKeyboard = useEffectEvent(() => {
+    if (wasJustPicked()) inputRef.current?.focus();
+  });
+  useLayoutEffect(() => queueMicrotask(() => takeKeyboard()), []);
 
   return (
     <span
@@ -157,6 +162,7 @@ export function TagView({ node, getPos, editor }: NodeViewProps) {
       <NodeViewWrapper as="span">
         <PlaceholderInput
           initialDraft=""
+          wasJustPicked={() => justPickedTags.delete(node)}
           onCommit={(next) =>
             commitDraft(editor, typeof getPos === 'function' ? getPos() : undefined, next)
           }

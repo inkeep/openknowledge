@@ -521,6 +521,8 @@ test.each([
     const before = widthOf(informationPanel());
     await widen();
     await expect.poll(readDocPanelWidth).toBeGreaterThan(before);
-    await expectWidth(informationPanel(), readDocPanelWidth());
+    await expect
+      .poll(() => Math.abs(widthOf(informationPanel()) - readDocPanelWidth()))
+      .toBeLessThanOrEqual(1);
   },
 );
