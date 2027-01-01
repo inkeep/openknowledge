@@ -13,6 +13,7 @@ import { flushSync } from 'react-dom';
 import { EditPlaceContext, useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
 import type { CommitHandler } from '@/components/PropertyWidgets';
 import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
+import { onPageLeft } from '@/lib/on-page-left';
 import { pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { mergePropertyText } from './merge-property-text';
 
@@ -47,20 +48,6 @@ function valueAt(value: FrontmatterValue, path: FrontmatterPlace['path']) {
     value = Array.isArray(value) ? value[Number(key)] : value[key];
   }
   return value;
-}
-
-const LEAVING_SIGNALS = ['beforeunload', 'pagehide'] as const;
-
-function onPageLeft(leave: () => void): () => void {
-  const onHidden = () => {
-    if (document.visibilityState === 'hidden') leave();
-  };
-  for (const signal of LEAVING_SIGNALS) window.addEventListener(signal, leave);
-  document.addEventListener('visibilitychange', onHidden);
-  return () => {
-    for (const signal of LEAVING_SIGNALS) window.removeEventListener(signal, leave);
-    document.removeEventListener('visibilitychange', onHidden);
-  };
 }
 
 export function usePropertyDraft(

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { pasteShopPrice } from '@/lib/paste-raised-figures.test-helper';
@@ -21,6 +21,18 @@ async function replaceText(field: Locator, text: string) {
   await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
   await userEvent.keyboard(text === '' ? '{Backspace}' : text);
 }
+
+function hidePage() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  visibility.mockRestore();
+}
+
+const LEAVES = [
+  ['beforeunload', () => window.dispatchEvent(new Event('beforeunload'))],
+  ['pagehide', () => window.dispatchEvent(new PageTransitionEvent('pagehide'))],
+  ['visibilitychange', hidePage],
+] as const;
 
 function detailsOf(title: string): HTMLDetailsElement {
   const details = page.getByText(title).element().closest('details');
@@ -150,6 +162,93 @@ test('leaving a title untouched keeps the one another writer gave it meanwhile',
 
   await expect.element(titleField).toHaveTextContent('Their title');
   expect(saved()).toBe(fromWriter);
+});
+
+test.each(LEAVES)(
+  'a title is saved with the cursor still in it each time the page sends %s',
+  async (_signal, leave) => {
+    const markdown = '> [!NOTE] Old tip\n> Tip body.\n\nAfter.\n';
+    const { saved } = openMarkdownPage(markdown);
+    await titleField.click();
+    await replaceText(titleField, 'New');
+    expect(saved()).toBe(markdown);
+
+    leave();
+    expect(saved()).toBe(markdown.replace('Old tip', 'New'));
+
+    await userEvent.keyboard(' tip');
+    leave();
+    expect(saved()).toBe(markdown.replace('Old tip', 'New tip'));
+
+    await replaceText(titleField, 'Old tip');
+    await userEvent.keyboard('{Enter}');
+    expect(saved()).toBe(markdown);
+  },
+);
+
+test('hiding the page writes no title for the name that stands in for a missing one', async () => {
+  const markdown = '<Accordion defaultOpen>\nInside.\n</Accordion>\n\nAfter.\n';
+  const { saved } = openMarkdownPage(markdown);
+  await page.getByText('Accordion', { exact: true }).dblClick();
+  await expect.element(titleField).toHaveFocus();
+  await expect.element(titleField).toHaveTextContent('Accordion');
+
+  hidePage();
+
+  expect(saved()).toBe(markdown);
+});
+
+test('a title that is emptied to be typed anew keeps its name and its field when the page is hidden', async () => {
+  const markdown = '```ts title="old.ts"\nconst a = 1;\n```\n\nAfter.\n';
+  const { saved } = openMarkdownPage(markdown);
+  await titleField.click();
+  await replaceText(titleField, '');
+
+  hidePage();
+  expect(saved()).toBe(markdown);
+
+  await userEvent.keyboard('new.ts{Enter}');
+  expect(saved()).toBe(markdown.replace('old.ts', 'new.ts'));
+});
+
+test.each([
+  ['before', () => {}],
+  ['after', hidePage],
+])(
+  'the title another writer gave %s ours was saved on the way stays when the page is hidden, and Enter decides for ours',
+  async (_when, leaveFirst) => {
+    const { saved, anotherWriterSaves } = openMarkdownPage(
+      '> [!NOTE] Old tip\n> Tip body.\n\nAfter.\n',
+    );
+    await titleField.click();
+    await replaceText(titleField, 'Ours');
+    leaveFirst();
+    const theirs = '> [!WARNING] Shutdown\n> Stop all servers.\n\nAfter.\n';
+    anotherWriterSaves(theirs);
+    await expect.element(page.getByText('Stop all servers.')).toBeVisible();
+
+    hidePage();
+    expect(saved()).toBe(theirs);
+
+    await userEvent.keyboard('{Enter}');
+    expect(saved()).toBe(theirs.replace('Shutdown', 'Ours'));
+  },
+);
+
+test('a title that was saved when its window lost the cursor stays as another writer puts it back', async () => {
+  const markdown = '> [!NOTE] Old tip\n> Tip body.\n\nAfter.\n';
+  const { saved, anotherWriterSaves } = openMarkdownPage(markdown);
+  await titleField.click();
+  await replaceText(titleField, 'Ours');
+  titleField.element().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  expect(saved()).toBe(markdown.replace('Old tip', 'Ours'));
+  const theirs = markdown.replace('Tip body', 'Their body');
+  anotherWriterSaves(theirs);
+  await expect.element(page.getByText('Their body.')).toBeVisible();
+
+  hidePage();
+
+  expect(saved()).toBe(theirs);
 });
 
 test('a click on a collapsible title opens and closes it, and a double click edits it as it was', async () => {
@@ -338,6 +437,19 @@ test('a click on another tab during a rename keeps the new label and shows that 
   await expect.element(tab('Renamed')).toHaveAttribute('aria-selected', 'false');
 });
 
+test('a tab name is saved when the page is hidden, and typing goes on in it', async () => {
+  const { saved } = openMarkdownPage(tabsPage([FIRST, SECOND]));
+  await tab('First').dblClick();
+  await expect.element(tabField).toHaveFocus();
+  await userEvent.keyboard('Re');
+
+  hidePage();
+  expect(saved()).toBe(tabsPage([{ ...FIRST, label: 'Re' }, SECOND]));
+
+  await userEvent.keyboard('named{Enter}');
+  expect(saved()).toBe(tabsPage([{ ...FIRST, label: 'Renamed' }, SECOND]));
+});
+
 function shownLabels(): (string | null)[] {
   return [...document.querySelectorAll('.tab-panel')].map((panel) =>
     panel.getAttribute('data-tab-label'),
@@ -415,6 +527,24 @@ describe('while another writer changes the same Tabs block', () => {
       expect(saved()).toBe(tabsPage(tabs));
       toast.clearAll();
     }
+  });
+
+  test('a tab rename that was saved on the way gives way to the name another writer gives it then', async () => {
+    const { saved, anotherWriterSaves } = openMarkdownPage(tabsPage([FIRST, SECOND]));
+    await tab('First').dblClick();
+    await expect.element(tabField).toHaveFocus();
+    await userEvent.keyboard('Re');
+    hidePage();
+    expect(saved()).toBe(tabsPage([{ ...FIRST, label: 'Re' }, SECOND]));
+    await userEvent.keyboard('named');
+    const theirs = tabsPage([{ ...FIRST, label: 'Theirs' }, SECOND]);
+
+    anotherWriterSaves(theirs);
+
+    await expect.poll(shownTitles).toEqual([CHANGED]);
+    await expect.element(tabField).not.toBeInTheDocument();
+    expect(saved()).toBe(theirs);
+    toast.clearAll();
   });
 
   test('Tab Properties stay open on their tab while the writer changes its body or other parts', async () => {

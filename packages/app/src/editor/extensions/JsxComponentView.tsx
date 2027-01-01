@@ -675,7 +675,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     const started = childrenNamed(parent.pos, parent.node, childName)[nth];
     const element = started ? yElementAtPos(editor.state, started.pos) : null;
     if (!element) return null;
-    const startedKey = jsxContentKey(started.child);
+    let knownKey = jsxContentKey(started.child);
     const locate = () => {
       const childPos = posOfYElement(editor.state, element);
       if (childPos === null) return 'removed';
@@ -683,7 +683,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
       if (typeof target === 'string') return 'changed';
       const named = childrenNamed(target.pos, target.node, childName);
       const ordinal = named.findIndex(({ pos }) => pos === childPos);
-      if (ordinal < 0 || jsxContentKey(named[ordinal].child) !== startedKey) return 'changed';
+      if (ordinal < 0 || jsxContentKey(named[ordinal].child) !== knownKey) return 'changed';
       return { ...named[ordinal], ordinal };
     };
     return {
@@ -698,6 +698,8 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           return;
         }
         setElementTextProp(at.pos, at.child, getDescriptor(childName), propName, text);
+        const written = editor.state.doc.nodeAt(at.pos);
+        if (written) knownKey = jsxContentKey(written);
       },
     };
   };

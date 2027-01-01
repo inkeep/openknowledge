@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/core';
-import { useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { onPageLeft } from '@/lib/on-page-left';
 import { pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize.ts';
 import { keepHiddenWordsInApp } from '../clipboard/hidden-fields.ts';
@@ -100,8 +101,18 @@ export function InlineTextEdit({
 }: InlineTextEditProps) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const cancelled = useRef(false);
-  const textAtFocus = useRef('');
+  const textAtFocus = useRef<string | null>('');
+  const onPage = useRef<string | null>(null);
   const [, showValue] = useReducer((count: number) => count + 1, 0);
+
+  const saveOnLeavingPage = useEffectEvent(() => {
+    const typed = singleLine(ref.current?.textContent ?? '');
+    if (typed === '' || typed === textAtFocus.current || value !== onPage.current) return;
+    onCommit(typed);
+    onPage.current = typed;
+    textAtFocus.current = null;
+  });
+  useEffect(() => onPageLeft(() => saveOnLeavingPage()), []);
 
   useLayoutEffect(() => (ref.current ? keepHiddenWordsInApp(ref.current) : undefined), []);
 
@@ -145,12 +156,14 @@ export function InlineTextEdit({
       className={className}
       onFocus={(e) => {
         textAtFocus.current = singleLine(e.currentTarget.textContent ?? '');
+        onPage.current = value;
       }}
       onBlur={(e) => {
         const typed = singleLine(e.currentTarget.textContent ?? '');
         const discarded = cancelled.current || (restoreWhenEmpty && typed === '');
         const edited = !discarded && typed !== textAtFocus.current;
         cancelled.current = false;
+        onPage.current = null;
         if (edited && typed !== value) onCommit(typed);
         showValue();
         onDone?.();
