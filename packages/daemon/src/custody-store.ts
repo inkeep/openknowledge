@@ -1746,6 +1746,14 @@ export class CustodyStore {
     }));
   }
 
+  renumberConflict(key: DocKey, createdSeq: number): void {
+    this.#prep(
+      `UPDATE conflict_record SET created_seq = ? WHERE id = (
+         SELECT MAX(id) FROM conflict_record
+         WHERE workspace_id = ? AND doc_id = ? AND resolved_at IS NULL)`,
+    ).run(createdSeq, key.workspaceId, key.docId);
+  }
+
   clearConflicts(key: DocKey, reasonPrefix = ''): void {
     const matching = 'workspace_id = ? AND doc_id = ? AND substr(reason, 1, ?) = ?';
     const args = [key.workspaceId, key.docId, reasonPrefix.length, reasonPrefix] as const;

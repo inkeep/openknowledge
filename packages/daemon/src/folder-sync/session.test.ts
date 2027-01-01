@@ -1944,6 +1944,7 @@ describe('the folder sync session on the final wire contract', () => {
           documentPath: 'notes',
           relPath: 'notes.md',
           revision: 'rev-1',
+          shape: 'both-modified',
           ours: '# Local\n',
           oursPresent: true,
           theirs,

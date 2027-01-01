@@ -3116,6 +3116,9 @@ export class SyncCoordinator {
               cloud,
             );
       const reshaped = await this.#persistConflictSnapshot(admitted, key, snapshot);
+      const agreed = this.#custody.readBase(key)?.baseBytes ?? null;
+      if (local.kind === 'found' && !equalPublicationBytes(agreed, local.bytes))
+        this.#custody.renumberConflict(key, this.#nextSeq(key));
       if (reshaped) this.#stuck.reannounce(entry.docId);
     }
     return {
@@ -4354,11 +4357,12 @@ export class SyncCoordinator {
       documentPath: entry.documentPath,
       relPath: entry.relPath,
       revision: conflictRevision(entry, snapshot),
+      shape: snapshot.shape,
       ours: snapshot.ours,
       oursPresent: retainedLocal !== null,
       theirs: snapshot.theirs,
       theirsPresent: cloud.kind === 'text',
-      nameTaken: nameTaken(latest, cloud, accountedDisk),
+      nameTaken: nameTaken(latest, cloud),
       ...(cloud.kind === 'text' && cloud.moved !== undefined && { moved: cloud.moved }),
       accountedDisk,
       retainedLocal,
@@ -7477,10 +7481,10 @@ export class SyncCoordinator {
       relPath: mapping.relPath,
     });
     const base = this.#custody.readBase(key);
-    const dispatchesLive =
-      local !== null &&
-      !this.#conflictOpen(mapping.docId, mapping.relPath) &&
-      !(base !== null && equalPublicationBytes(base.baseBytes, local.bytes));
+    const hasOwnWords =
+      local !== null && !(base !== null && equalPublicationBytes(base.baseBytes, local.bytes));
+    const dispatchesLive = hasOwnWords && !this.#conflictOpen(mapping.docId, mapping.relPath);
+    if (hasOwnWords && !dispatchesLive) this.#custody.renumberConflict(key, this.#nextSeq(key));
     const captured = event.observation;
     const unaccounted =
       captured?.accounted !== true &&
@@ -7498,7 +7502,12 @@ export class SyncCoordinator {
       );
     } else if (unaccounted) {
       const conflicts = this.#custody.readConflicts(key);
-      if (!conflicts.some((row) => row.ours === event.content)) {
+      const setAside = () => {
+        const agreed = this.#custody.readAcknowledgedFile(key);
+        if (!hasOwnWords && agreed !== null) this.#custody.renumberConflict(key, agreed.seq);
+      };
+      if (conflicts.at(-1)?.ours === event.content) setAside();
+      else if (!conflicts.some((row) => row.ours === event.content)) {
         this.#custody.captureFile(
           key,
           event.relPath,
@@ -7520,6 +7529,7 @@ export class SyncCoordinator {
           const recovered = await this.#reconcileMissingCloudDocument(key, mapping.relPath);
           if (recovered.kind === 'missing') {
             this.#recordModifyDelete(key, mapping.relPath, event.content);
+            setAside();
             return null;
           }
           binding =
@@ -7539,6 +7549,7 @@ export class SyncCoordinator {
             },
             this.#nextSeq(key),
           );
+          setAside();
           this.#markConflict(mapping.docId, binding.relPath, 'block-conflict', 'both-modified');
         }
       }
@@ -16638,7 +16649,8 @@ export class SyncCoordinator {
         resolution,
         checked.shape,
         checked.snapshot?.theirs ?? null,
-        retainedLocal,
+        retainedLocal ??
+          (checked.shape === 'delete-modify' ? null : (checked.snapshot?.ours ?? null)),
         accountedDisk,
       );
       switch (outcome) {
@@ -16787,6 +16799,7 @@ export class SyncCoordinator {
         conflict?.createdSeq != null &&
         acknowledged.seq >= conflict.createdSeq;
       const unwritten =
+        conflict?.createdSeq === null &&
         acknowledged?.fileIdentity === local.file.fileIdentity &&
         acknowledged.mtimeNs === local.file.mtimeNs;
       if (
@@ -16837,9 +16850,10 @@ export class SyncCoordinator {
       };
     }
     const sides = {
+      shape: snapshot.shape,
       ours: snapshot.ours,
       theirsPresent: cloud.kind === 'text',
-      nameTaken: nameTaken(latest, cloud, onDisk),
+      nameTaken: nameTaken(latest, cloud),
     };
     if (keepsTextUnderTakenName(sides, choice))
       return {
@@ -18369,20 +18383,16 @@ function shapeFromSides(
   cloudPresent: boolean,
   localPresent: boolean,
 ): ConflictShape {
-  if (cloudPresent) return stored === 'modify-delete' ? 'both-modified' : stored;
-  return localPresent ? 'modify-delete' : stored;
+  if (!localPresent && stored === 'delete-modify') return stored;
+  return cloudPresent ? 'both-modified' : 'modify-delete';
 }
 
-function nameTaken(
-  { reason }: ConflictRow,
-  cloud: PresentCloudRead,
-  onDisk: FoundDoc | null,
-): boolean {
-  return cloud.kind === 'text' ? reason === NAME_TAKEN : cloud.nameTaken && onDisk !== null;
+function nameTaken({ reason }: ConflictRow, cloud: PresentCloudRead): boolean {
+  return cloud.kind === 'text' ? reason === NAME_TAKEN : cloud.nameTaken;
 }
 
 function oursFromDisk(row: ConflictRow, local: string | null): string {
-  return local === null || (row.base !== '' && local === row.base) ? row.ours : local;
+  return local ?? row.ours;
 }
 
 function deletesAPage({ strategy }: CloudFolderResolution, shape: ConflictShape | null): boolean {

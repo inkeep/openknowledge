@@ -110,6 +110,7 @@ function fixture(
       documentPath: 'notes',
       relPath: 'notes.md',
       revision: 'rev-1',
+      shape: theirsPresent ? 'both-modified' : 'modify-delete',
       ours,
       oursPresent: true,
       theirs,
@@ -602,6 +603,38 @@ describe('held conflict file reads', () => {
   }
 });
 
+describe('a staged choice for this computer without its file', () => {
+  test.for([
+    { shape: 'delete-modify', ours: '', staged: { ok: true } },
+    { shape: 'delete-modify', ours: '# Back for a while\n', staged: { ok: true } },
+    { shape: 'both-modified', ours: '', staged: { ok: false, reason: 'local-unavailable' } },
+    {
+      shape: 'both-modified',
+      ours: '# Mine\n',
+      staged: { ok: false, reason: 'local-unavailable' },
+    },
+  ] as const)(
+    'on a $shape conflict that shows "$ours" answers $staged',
+    async ({ shape, ours, staged }) => {
+      const { held, host, path, stage } = fixture();
+      const sides = await host.conflictSides('notes');
+      if (sides === null || sides === 'failed') throw new Error('the fixture has no conflict');
+      vi.spyOn(host, 'conflictSides').mockResolvedValue({
+        ...sides,
+        shape,
+        ours,
+        oursPresent: false,
+      });
+      unlinkSync(path);
+
+      expect(await stage('mine')).toMatchObject(staged);
+      expect((await held.content()).operations.map(({ kind }) => kind)).toEqual(
+        staged.ok ? ['delete'] : [],
+      );
+    },
+  );
+});
+
 describe('held conflict preparation', () => {
   test.for(['unchanged', 'deleted', 'given a newer version'] as const)(
     'a staged Cloud version that is %s decides whether the held save is retired',
@@ -755,6 +788,7 @@ function movePage({ host, snapshot }: ReturnType<typeof fixture>, ours: string) 
     documentPath: 'notes',
     relPath: 'notes.md',
     revision: 'rev-1',
+    shape: 'both-modified',
     ours,
     oursPresent: ours !== '',
     theirs: '# Cloud\n',
@@ -875,6 +909,7 @@ describe('held conflict recovery after a restart', () => {
       documentPath: 'notes',
       relPath: 'notes.md',
       revision: 'rev-2',
+      shape: 'both-modified',
       ours: '# Cloud\n',
       oursPresent: true,
       theirs: '# Cloud\n',

@@ -28,6 +28,7 @@ import type { CustodyStore, DocKey } from '../custody-store.ts';
 import { DocReadUnstableError, openContainedFile, readContainedChunks } from '../doc-target.ts';
 import { CloudDocumentTooLargeError, PageTooLargeError } from '../document-size.ts';
 import { isErrno, isLocalReadUnavailable, isMissingEntry } from '../errno.ts';
+import type { ConflictShape } from '../events.ts';
 import type { FileId } from '../file-id.ts';
 import { ReadEscapeError, resolveWriteTargetWithinFolder } from '../folder-escape.ts';
 import { fileStatHints } from '../fs-identity.ts';
@@ -66,6 +67,7 @@ export interface ConflictSides {
   readonly documentPath: string;
   readonly relPath: string;
   readonly revision: string;
+  readonly shape: ConflictShape;
   readonly ours: string;
   readonly oursPresent: boolean;
   readonly theirs: string;
@@ -75,10 +77,17 @@ export interface ConflictSides {
 }
 
 export function keepsTextUnderTakenName(
-  { ours, theirsPresent, nameTaken }: Pick<ConflictSides, 'ours' | 'theirsPresent' | 'nameTaken'>,
+  {
+    shape,
+    ours,
+    theirsPresent,
+    nameTaken,
+  }: Pick<ConflictSides, 'shape' | 'ours' | 'theirsPresent' | 'nameTaken'>,
   choice: { readonly strategy: string; readonly content?: string | undefined },
 ): boolean {
-  if (!nameTaken || choice.strategy === 'cloud') return false;
+  const keepsNoText =
+    choice.strategy === 'cloud' || (choice.strategy === 'mine' && shape === 'delete-modify');
+  if (!nameTaken || keepsNoText) return false;
   return !theirsPresent || choice.strategy === 'mine' || choice.content === ours;
 }
 
@@ -401,6 +410,12 @@ export class HeldConflicts {
         'conflict-changed',
         'the file on disk no longer matches the local version shown; reload the conflict',
       );
+    if (
+      bytes === null &&
+      sides.shape !== 'delete-modify' &&
+      ['mine', 'both'].includes(request.strategy)
+    )
+      return refuse('local-unavailable', 'the file of the local version shown has been deleted');
     const local = presenceOfBytes(bytes);
     const cloud = await this.#cloudSide(sides);
     if (cloud.kind === 'busy') return refuse('busy', cloud.message);
