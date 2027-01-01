@@ -14,7 +14,7 @@ import { fitGantt } from '@/editor/components/inline-gantt';
 import { type LoadedCloudImage, loadedCloudImages, readMemberAsset } from '@/lib/asset-link';
 import { forbiddenRefusal } from '@/lib/asset-text-client';
 import { localPageAssetServer } from '@/lib/brain-scope';
-import { pdfPrintPictures } from '@/lib/pdf-print-picture';
+import { lightDrawings, pdfPrintPictures } from '@/lib/pdf-print-picture';
 import { printJpeg } from '@/lib/print-image';
 import { headingTitle } from '@/lib/publish/page-summary';
 
@@ -58,6 +58,8 @@ const SCREEN_CLASSES = [
   'selectedCell',
   'ProseMirror-selectednode',
 ];
+const DRAWINGS = '.mw-svg-host > svg, .excalidraw-embed img';
+const DIAGRAM = '.ok-mermaid-svg';
 const COMMENTED = '[style*="--ok-comment"]';
 const LINKS_WITHOUT_ADDRESS = ':is([data-link], [data-wiki-link], a:not([href]))';
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
@@ -191,6 +193,37 @@ function addressOfWikiLink({ target = '', anchor = '' }: DOMStringMap) {
   return linked?.kind === 'external' ? linked.url : undefined;
 }
 
+interface PrintedDrawing {
+  readonly shown: Element;
+  readonly printed: Element;
+  readonly links: readonly { readonly link: Element; readonly written: string | null }[];
+}
+
+function isImage(element: Element): element is HTMLImageElement {
+  return element.localName === 'img';
+}
+
+async function drawnInLight({ shown, printed, links }: PrintedDrawing): Promise<Element | null> {
+  const drawing = await lightDrawings.get(shown.closest(DIAGRAM) ?? shown)?.();
+  if (!drawing) return null;
+  if (isImage(printed)) {
+    const image = printed.ownerDocument.importNode(printed);
+    const markup = new XMLSerializer().serializeToString(drawing);
+    image.src = `data:image/svg+xml,${encodeURIComponent(markup)}`;
+    await settled(image);
+    return image.naturalWidth > 0 ? image : null;
+  }
+  const inLight = printed.ownerDocument.importNode(drawing, true);
+  const addresses = new Map(links.map(({ link, written }) => [written, link.getAttribute('href')]));
+  for (const link of inLight.querySelectorAll('a[href]')) {
+    const address = addresses.get(link.getAttribute('href'));
+    if (address === undefined) return null;
+    if (address) link.setAttribute('href', address);
+    else link.removeAttribute('href');
+  }
+  return inLight;
+}
+
 function printableCopy(
   content: HTMLElement,
   into: Document,
@@ -198,6 +231,15 @@ function printableCopy(
   { names, find }: LinkedPlaces,
 ) {
   const copy = into.implementation.createHTMLDocument().importNode(content, true);
+  const shownDrawings = content.querySelectorAll(DRAWINGS);
+  const drawings: PrintedDrawing[] = Array.from(copy.querySelectorAll(DRAWINGS), (printed, i) => ({
+    shown: shownDrawings[i],
+    printed,
+    links: Array.from(printed.querySelectorAll('a[href]'), (link) => ({
+      link,
+      written: link.getAttribute('href'),
+    })),
+  }));
   const viewers = content.querySelectorAll<HTMLElement>('.ok-pdf');
   const pdfs: { snapshot: HTMLElement; viewer: HTMLElement }[] = [];
   for (const [i, shown] of copy.querySelectorAll('.ok-pdf').entries()) {
@@ -287,8 +329,11 @@ function printableCopy(
   }
   restorePortableLinks(copy);
   for (const link of copy.querySelectorAll('a[href^="#"]')) {
-    const anchor = decodeHrefAnchor(link.getAttribute('href')?.slice(1) ?? '');
-    const place = anchor ? find(anchor) : null;
+    const written = link.getAttribute('href')?.slice(1) ?? '';
+    const anchor = decodeHrefAnchor(written);
+    const namedAsWritten =
+      written !== anchor && content.querySelector(`[id="${CSS.escape(written)}"]`);
+    const place = namedAsWritten || (anchor ? find(anchor) : null);
     const name = place && ((place.matches(HEADINGS) && printedNames.get(place.id)) || place.id);
     if (name && copy.querySelector(`[id="${CSS.escape(name)}"]`))
       link.setAttribute('href', `#${name}`);
@@ -322,7 +367,8 @@ function printableCopy(
   const wrapper = copy.ownerDocument.createElement('div');
   wrapper.className = 'tiptap-editor';
   wrapper.append(copy);
-  return { wrapper, missing, pdfs };
+  const inPlace = drawings.filter(({ printed }) => copy.contains(printed));
+  return { wrapper, missing, pdfs, drawings: inPlace };
 }
 
 function focusRestorer(resolveTrigger: () => HTMLElement | null): () => void {
@@ -488,12 +534,12 @@ async function preparePage(
   const style = page.createElement('style');
   style.textContent = PRINT_STYLE;
   page.head.append(style);
-  const { wrapper, missing, pdfs } = printableCopy(content, page, title, places);
+  const { wrapper, missing, pdfs, drawings } = printableCopy(content, page, title, places);
   const loading = new AbortController();
   const images = loadPrintImages(content, wrapper, page, loading.signal);
   page.body.append(wrapper);
   const pictures = new Map<HTMLElement, HTMLImageElement>();
-  const drawings = pdfs.map(async ({ snapshot, viewer }) => {
+  const snapshots = pdfs.map(async ({ snapshot, viewer }) => {
     const picture = await pdfPrintPictures.get(viewer)?.();
     if (!picture) return;
     const image = page.createElement('img');
@@ -504,22 +550,41 @@ async function preparePage(
   });
   const fonts = Promise.all(styles).then(() => page.fonts.ready);
   for (const image of page.images) if (!image.complete) images.push(settled(image));
-  const unloaded = new Set(page.querySelectorAll('.mw-svg-host > svg image'));
-  for (const image of unloaded) {
-    image.addEventListener('load', () => unloaded.delete(image), { once: true });
-    images.push(settled(image));
+  const unloaded = new Set<Element>();
+  function loadPicturesIn(drawing: Element) {
+    const loads = Array.from(drawing.querySelectorAll('image'), (image) => {
+      unloaded.add(image);
+      image.addEventListener('load', () => unloaded.delete(image), { once: true });
+      return settled(image);
+    });
+    return Promise.all(loads);
   }
+  const unfinished = new Set(drawings);
+  const inLight = drawings.map(async (drawing) => {
+    const shownLoads = loadPicturesIn(drawing.printed);
+    const light = await drawnInLight(drawing).catch((error: unknown) => {
+      console.warn('[export] a drawing keeps its dark colors', error);
+      return null;
+    });
+    unfinished.delete(drawing);
+    if (loading.signal.aborted) return;
+    if (light) drawing.printed.replaceWith(light);
+    await (light ? loadPicturesIn(light) : shownLoads);
+  });
   const limit = Promise.withResolvers<void>();
   const timer = setTimeout(limit.resolve, LOAD_LIMIT_MS);
   await Promise.race([
-    Promise.all([fonts, Promise.allSettled([...images, ...drawings])]),
+    Promise.all([fonts, Promise.allSettled([...images, ...snapshots, ...inLight])]),
     limit.promise,
   ]).finally(() => clearTimeout(timer));
   loading.abort();
+  if (unfinished.size > 0)
+    console.warn('[export] drawings keep their dark colors, they took too long', unfinished.size);
   const failed = [...page.images].filter((image) => !image.complete || !image.naturalWidth);
-  for (const image of [...failed, ...unloaded]) image.remove();
+  const lost = [...unloaded].filter((image) => image.isConnected);
+  for (const image of [...failed, ...lost]) image.remove();
   for (const [snapshot, picture] of pictures) snapshot.append(picture);
-  return missing + failed.length + unloaded.size + pdfs.length - pictures.size;
+  return missing + failed.length + lost.length + pdfs.length - pictures.size;
 }
 
 export async function printPageContent(

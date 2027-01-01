@@ -12,6 +12,8 @@ import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error.ts'
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { matchesKeyboardShortcut, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { loadMermaid, MermaidResourceLoadError } from '@/lib/mermaid-renderer';
+import { lightDrawings } from '@/lib/pdf-print-picture';
+import { drawDiagram } from '@/lib/publish/diagrams';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
@@ -94,6 +96,27 @@ interface MermaidRenderInputs {
   id: string;
   chart: string;
   theme: unknown;
+}
+
+async function drawInLight(
+  container: HTMLElement,
+  { editor, resolveInstalledRender }: MermaidCanvas,
+): Promise<Element | null> {
+  const shown = container.querySelector<SVGSVGElement>('.mw-svg-host > svg');
+  if (!shown) return null;
+  const theme = resolveInstalledRender(shown.id)?.theme ?? 'dark';
+  if (theme !== 'dark') return null;
+  const chart = editor.code;
+  const { columnWidth } = shown.dataset;
+  const mermaid = await loadMermaid(document);
+  const gantt = columnWidth ? { gantt: { useWidth: Number(columnWidth) } } : undefined;
+  const drawn = document.createElement('template');
+  drawn.innerHTML = (await drawDiagram(mermaid, 'light', chart, shown.id, gantt)) ?? '';
+  const svg = drawn.content.querySelector('svg');
+  if (!svg) return null;
+  svg.style.maxWidth = `${svg.viewBox.baseVal.width}px`;
+  if (columnWidth) svg.dataset.columnWidth = columnWidth;
+  return svg;
 }
 
 function trackMermaidRenderInputs(
@@ -461,6 +484,7 @@ export function MermaidView({
       );
       if (target.gantt) offs.push(target.gantt.watch(target.view));
       if (container) {
+        lightDrawings.set(container, () => drawInLight(container, target));
         trackDiagramCanvas(container, {
           commitEdit: () => target.view.commitEdit(),
           saveOpenLabel: () =>

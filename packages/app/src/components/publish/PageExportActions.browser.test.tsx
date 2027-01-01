@@ -46,6 +46,7 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
+import { lightDrawings } from '@/lib/pdf-print-picture';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import { summaryOnDemand } from '@/lib/publish/page-summary-loader';
@@ -636,6 +637,32 @@ Ferry
   expect(names.join()).not.toMatch(/ana|old/);
 });
 
+test('in the PDF each link leads to the place it names, when that name holds a percent sign as well', async () => {
+  const editor = openEditor(
+    'costs',
+    'North[^rent%20data] and south[^rent-data], [[#June 25|that day]] or [that month](#June%202025).\n\n## June 25\n\n## June 2025\n\n[^rent%20data]: Paid in May.\n\n[^rent-data]: Paid in June.',
+  );
+  await expect.poll(() => editor.textContent).toContain('Paid in June.');
+  const printed = catchPrints();
+  mountExport('costs', { source: '' });
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as PDF' }));
+  await vi.waitFor(() => expect(printed).toHaveLength(1), { timeout: 15_000 });
+  const paper = printed[0].contentDocument;
+  const leadsTo = Array.from(paper?.querySelectorAll('a[href^="#"]') ?? [], (link) => {
+    const id = link.getAttribute('href')?.slice(1) ?? '';
+    return paper?.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent;
+  });
+  expect(leadsTo).toEqual([
+    'Paid in May.↩',
+    'Paid in June.↩',
+    'June 25',
+    'June 2025',
+    '[rent%20data]',
+    '[rent-data]',
+  ]);
+});
+
 test('in the PDF a link within the page jumps to its heading and a name without an address looks like the words around it', async () => {
   const editor = openEditor(
     'trip',
@@ -680,6 +707,184 @@ test('in the PDF a link within the page jumps to its heading and a name without 
         textDecorationLine: 'none',
       },
     );
+});
+
+test.each([
+  [
+    'a Git diagram and a sequence on one page',
+    ['gitGraph\n  commit id: "Launch"', 'sequenceDiagram\n  Dock->>Boat: Return at noon'],
+  ],
+  [
+    'a pie with a theme of its own',
+    ['---\nconfig:\n  theme: neutral\n---\npie title Cargo\n  "Tea" : 3\n  "Salt" : 5'],
+  ],
+  ['a Sankey diagram', ['sankey-beta\nRiver,Coast,2\nRail,Coast,3']],
+  [
+    'a flowchart that keeps its own width',
+    ['%%{init: {"flowchart": {"useMaxWidth": false}}}%%\nflowchart LR\n  A[West] --> B[East]'],
+  ],
+])('the PDF shows %s from the dark look as it does from the light look', async (_kind, charts) => {
+  applyTheme('dark');
+  onTestFinished(() => applyTheme('light'));
+  const fences = charts.map((chart) => `\`\`\`mermaid\n${chart}\n\`\`\``);
+  const editor = openEditor('survey', fences.join('\n\n'));
+  const lookOf = (svg: Element) => {
+    const shapes = Array.from(svg.querySelectorAll('text, path, rect, line, circle'), (shape) => {
+      const { fill, stroke, mixBlendMode } = getComputedStyle(shape);
+      const colors = `${fill} ${stroke}`.replace(/url\([^)]*\)/g, 'its own gradient');
+      const isUnseen = colors === 'none rgba(0, 0, 0, 0)';
+      return isUnseen ? '' : [shape.nodeName, shape.textContent, colors, mixBlendMode].join(' ');
+    });
+    const width = Math.round(svg.getBoundingClientRect().width);
+    return [`${width} wide`, ...shapes.filter(Boolean).sort()];
+  };
+  const looksOn = (root: ParentNode | null | undefined) =>
+    Array.from(root?.querySelectorAll('.mw-svg-host > svg') ?? [], lookOf);
+  await expect
+    .poll(() => editor.querySelectorAll('.mermaid-ready').length, { timeout: 15_000 })
+    .toBe(charts.length);
+  const dark = looksOn(editor);
+  const printed = catchPrints();
+  await printPageContent(editor, 'Survey', () => null);
+  const fromDark = looksOn(printed[0].contentDocument);
+  expect(looksOn(editor)).toEqual(dark);
+
+  applyTheme('light');
+  await expect
+    .poll(() => looksOn(editor).filter((look, i) => look.join() === dark[i].join()))
+    .toEqual([]);
+  await printPageContent(editor, 'Survey', () => null);
+
+  expect(fromDark).toEqual(looksOn(printed[1].contentDocument));
+});
+
+function shownBoard() {
+  const { container } = render(
+    <div className="ProseMirror">
+      <div className="excalidraw-embed" data-component-type="excalidraw">
+        <img src={PIXEL_PNG} alt="Map %%ask Ana%%" />
+      </div>
+    </div>,
+  );
+  const content = container.querySelector<HTMLElement>('.ProseMirror');
+  const shown = content?.querySelector('img');
+  if (!content || !shown) throw new Error('Missing board');
+  return { content, shown };
+}
+
+test.each([
+  ['as it looks in light ones, without the notes in its title', async () => inLightColors(), 40],
+  ['as the page shows it when it cannot be drawn anew', () => Promise.reject(new Error('No')), 1],
+])('a board that the page shows in dark colors goes into the PDF %s', async (_how, draw, width) => {
+  const { content, shown } = shownBoard();
+  lightDrawings.set(shown, draw);
+  const printed = catchPrints();
+  await printPageContent(content, 'Map', () => null);
+
+  const pictures = [...(printed[0].contentDocument?.images ?? [])];
+  expect(pictures.map(({ alt, naturalWidth }) => [alt, naturalWidth])).toEqual([['Map', width]]);
+  expect(content.querySelector('img')).toBe(shown);
+});
+
+test('a diagram whose link changes right then goes into the PDF with the link that the page shows', async () => {
+  const planFor = (day: string) => {
+    const plan = document.createElement('div');
+    plan.className = 'mw-svg-host';
+    plan.innerHTML = `<svg><a href="https://example.com/${day}"><text>${day}</text></a></svg>`;
+    return plan;
+  };
+  const content = document.createElement('div');
+  const diagram = document.createElement('div');
+  diagram.className = 'ok-mermaid-svg';
+  diagram.append(planFor('Monday'));
+  content.append(diagram);
+  lightDrawings.set(diagram, async () => planFor('Friday').firstElementChild);
+  const printed = catchPrints();
+  await printPageContent(content, 'Trip', () => null);
+
+  const link = printed[0].contentDocument?.querySelector('a');
+  expect([link?.textContent, link?.getAttribute('href')]).toEqual([
+    'Monday',
+    'https://example.com/Monday',
+  ]);
+});
+
+test('a board whose light drawing never comes does not hold up the PDF', async () => {
+  const { content, shown } = shownBoard();
+  await shown.decode();
+  const asked = Promise.withResolvers<void>();
+  lightDrawings.set(shown, () => {
+    asked.resolve();
+    return new Promise<never>(() => {});
+  });
+  const printed = catchPrints();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const printing = printPageContent(content, 'Map', () => null);
+  await asked.promise;
+  const frame = document.querySelector<HTMLIFrameElement>('iframe[data-ok-print-frame]');
+  await expect.poll(() => frame?.contentDocument?.images[0]?.naturalWidth).toBe(1);
+  vi.advanceTimersByTime(10_000);
+  vi.useRealTimers();
+  await printing;
+  expect(printed[0].contentDocument?.images).toHaveLength(1);
+});
+
+function inLightColors() {
+  const light = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  light.setAttribute('width', '40');
+  light.setAttribute('height', '30');
+  return light;
+}
+
+test('a PDF shows the page as it was when one asked for it, also when it changes while its diagrams are drawn', async () => {
+  applyTheme('dark');
+  onTestFinished(() => applyTheme('light'));
+  const plan = (day: string, name: string) => `[Budget](#costs-ask-${name.toLowerCase()}) for ${day}
+
+## Costs %%ask ${name}%%
+
+\`\`\`mermaid
+flowchart LR
+  A[${day}] --> B[Ferry]
+  click A "#costs-ask-${name.toLowerCase()}"
+  click B "https://example.com/ferry"
+\`\`\``;
+  const shown = openEditor('trip', plan('Monday', 'Ana'));
+  await expect
+    .poll(() => shown.querySelector('.mermaid-ready'), { timeout: 15_000 })
+    .not.toBeNull();
+  const diagram = shown.querySelector('.ok-mermaid-svg');
+  const draw = diagram && lightDrawings.get(diagram);
+  if (!diagram || !draw) throw new Error('Missing diagram');
+  const asked = Promise.withResolvers<void>();
+  const changed = Promise.withResolvers<void>();
+  lightDrawings.set(diagram, async () => {
+    const drawing = draw();
+    asked.resolve();
+    await changed.promise;
+    return drawing;
+  });
+  const printed = catchPrints();
+  mountExport('trip', { source: '' });
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as PDF' }));
+  await asked.promise;
+  const manager = new MarkdownManager({ extensions: sharedExtensions });
+  getEditorForDoc('trip')?.commands.setContent(manager.parse(plan('Friday', 'Ben')));
+  expect(shown.textContent).toContain('for Friday');
+  changed.resolve();
+  await vi.waitFor(() => expect(printed).toHaveLength(1), { timeout: 15_000 });
+
+  const paper = printed[0].contentDocument;
+  expect(paper?.querySelector('p')?.textContent).toBe('Budget for Monday');
+  expect(paper?.querySelector('h2')?.id).toBe('costs');
+  const svg = paper?.querySelector('.mw-svg-host > svg');
+  expect(svg?.id).toContain('light');
+  expect(svg?.textContent).toContain('Monday');
+  expect(
+    Array.from(paper?.querySelectorAll('a[href]') ?? [], (link) => link.getAttribute('href')),
+  ).toEqual(['#costs', '#costs', 'https://example.com/ferry']);
 });
 
 test('the PDF opens folded sections and labels every tab without changing the editor', async () => {
@@ -1253,11 +1458,15 @@ test.each([
   expect.soft(drawing.getBoundingClientRect().height).toBeGreaterThan(600);
 });
 
-test('a PDF fits task names and keeps dates apart in a tab that has not been opened', async () => {
-  const name = 'Coordinate field inspections and arrange transport for all regional survey crews';
-  const editor = openEditor(
-    'visits',
-    `<Tabs>
+test.each(['light', 'dark'] as const)(
+  'a PDF from the %s look fits task names and keeps dates apart in a tab that has not been opened',
+  async (look) => {
+    applyTheme(look);
+    onTestFinished(() => applyTheme('light'));
+    const name = 'Coordinate field inspections and arrange transport for all regional survey crews';
+    const editor = openEditor(
+      'visits',
+      `<Tabs>
 
 <Tab label="Summary">
 
@@ -1276,26 +1485,27 @@ gantt
 </Tab>
 
 </Tabs>`,
-  );
-  await expect.element(page.getByText(name, { exact: true })).toBeInTheDocument();
-  const printed = catchPrints();
-  await printPageContent(editor, 'Visits', () => null);
-  const frame = printed[0];
-  frame.style.height = '800px';
-  const chart = frame.contentDocument?.querySelector('[data-component-type="mermaid"]');
-  const label = chart?.querySelector('text[class*="taskText"]');
-  if (!chart || !label) throw new Error('Missing printed task');
-  expect(label.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-    chart.getBoundingClientRect().left,
-  );
-  const dates = [...chart.querySelectorAll('.tick text')]
-    .filter((date) => date.checkVisibility({ visibilityProperty: true }))
-    .map((date) => date.getBoundingClientRect());
-  expect(dates.length).toBeGreaterThan(2);
-  for (const [i, date] of dates.slice(1).entries()) {
-    expect(date.left).toBeGreaterThan(dates[i].right);
-  }
-});
+    );
+    await expect.element(page.getByText(name, { exact: true })).toBeInTheDocument();
+    const printed = catchPrints();
+    await printPageContent(editor, 'Visits', () => null);
+    const frame = printed[0];
+    frame.style.height = '800px';
+    const chart = frame.contentDocument?.querySelector('[data-component-type="mermaid"]');
+    const label = chart?.querySelector('text[class*="taskText"]');
+    if (!chart || !label) throw new Error('Missing printed task');
+    expect(label.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      chart.getBoundingClientRect().left,
+    );
+    const dates = [...chart.querySelectorAll('.tick text')]
+      .filter((date) => date.checkVisibility({ visibilityProperty: true }))
+      .map((date) => date.getBoundingClientRect());
+    expect(dates.length).toBeGreaterThan(2);
+    for (const [i, date] of dates.slice(1).entries()) {
+      expect(date.left).toBeGreaterThan(dates[i].right);
+    }
+  },
+);
 
 test('a twenty-column table fits including its outside border', async () => {
   const row = (value: string) => `|${` ${value} |`.repeat(20)}`;

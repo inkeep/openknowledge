@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { ParkingActivity } from '@/lib/activity-park';
+import { lightDrawings } from '@/lib/pdf-print-picture';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import type { LiveDocTextStatus } from './live-doc-pool';
 
@@ -130,6 +131,27 @@ describe('ExcalidrawEmbed', () => {
     expect(restoreElements.mock.calls.length).toBe(parsesBefore);
     expect(snapshotImg()).not.toBeNull();
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(firstUrl));
+  });
+
+  test('a PDF gets a board in light colors, drawn anew only when the page shows it in dark ones', async () => {
+    exportToSvg.mockImplementation(async ({ appState }) => {
+      const svg = svgNode();
+      svg.id = (appState as { exportWithDarkMode: boolean }).exportWithDarkMode ? 'dark' : 'light';
+      return svg;
+    });
+    const drawnForPdf = async () => {
+      const shown = snapshotImg();
+      const drawing = shown && (await lightDrawings.get(shown)?.());
+      return drawing?.id;
+    };
+    renderEmbed({ src: '/tests/board.excalidraw', title: 'Flow board' });
+    await waitFor(() => expect(snapshotImg()).not.toBeNull());
+    expect(await drawnForPdf()).toBeUndefined();
+
+    act(() => {
+      document.documentElement.classList.add('dark');
+    });
+    await expect.poll(drawnForPdf).toBe('light');
   });
 
   test('an unreachable board surfaces the banner with fixed copy and a working retry', async () => {

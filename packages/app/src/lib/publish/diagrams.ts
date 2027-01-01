@@ -36,22 +36,23 @@ function inTurn<T>(draw: () => Promise<T>): Promise<T> {
   return turn;
 }
 
-async function drawOne(
+export async function drawDiagram(
   mermaid: MermaidModule,
   mode: 'light' | 'dark',
   chart: string,
-  index: number,
+  name: string | number,
+  settings?: { gantt: { useWidth: number } },
 ): Promise<string | undefined> {
   try {
     const { svg } = await inTurn(() => {
       const config = configForChart(mermaidConfigFor(DEFAULT_SURFACES[mode]), chart);
-      mermaid.initialize(config as Parameters<MermaidModule['initialize']>[0]);
-      return mermaid.render(`ok-publish-${mode}-${index}-${Date.now()}`, chart);
+      mermaid.initialize({ ...config, ...settings } as Parameters<MermaidModule['initialize']>[0]);
+      return mermaid.render(`ok-publish-${mode}-${name}-${Date.now()}`, chart);
     });
     return svg;
   } catch (error) {
     console.warn(
-      '[publish] a diagram did not draw',
+      '[diagram] a diagram did not draw',
       error instanceof Error ? error.name : typeof error,
     );
     return undefined;
@@ -67,8 +68,8 @@ export async function drawDiagrams(editor: Editor): Promise<PublishDiagram[]> {
   for (const chart of charts) {
     const sourceHash = await mermaidSourceHash(chart);
     if (drawn.has(sourceHash)) continue;
-    const light = await drawOne(mermaid, 'light', chart, index);
-    const dark = await drawOne(mermaid, 'dark', chart, index);
+    const light = await drawDiagram(mermaid, 'light', chart, index);
+    const dark = await drawDiagram(mermaid, 'dark', chart, index);
     index += 1;
     if (light !== undefined && dark !== undefined)
       drawn.set(sourceHash, { sourceHash, light, dark });

@@ -11,7 +11,9 @@ import { MermaidDocEditor } from '@/components/MermaidDocEditor';
 import { getDiagramFind } from '@/editor/active-editor';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { lightDrawings } from '@/lib/pdf-print-picture';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
+import { applyTheme } from '../../tests/foundation/color-contrast.test-helper';
 import {
   clickWithPointer,
   dragPressedBlockTo,
@@ -43,7 +45,7 @@ vi.mock('@visimer/dom', async (importOriginal) => {
   };
 });
 
-let onRender: ((code: string, owner: Document) => Promise<void> | void) | undefined;
+let onRender: ((code: string, owner: Document, id: string) => Promise<void> | void) | undefined;
 
 vi.mock('@/lib/mermaid-renderer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/mermaid-renderer')>();
@@ -51,7 +53,7 @@ vi.mock('@/lib/mermaid-renderer', async (importOriginal) => {
     initialize: mermaid.initialize,
     parse: mermaid.parse,
     render: async (id: string, code: string) => {
-      await onRender?.(code, owner);
+      await onRender?.(code, owner, id);
       return mermaid.render(id, code);
     },
   });
@@ -1165,6 +1167,44 @@ describe('a label edited in the diagram', () => {
       await cdp().send('Emulation.setEmulatedMedia', { media: '' });
     }
   });
+
+  test.each([
+    ['gitGraph\n  commit id: "Launch"', '{Enter}', 'Return'],
+    ['gitGraph\n  commit id: "Launch"', '{Escape}', 'Launch'],
+    ['sequenceDiagram\n  Dock->>Boat: Launch', '{Enter}', 'Return'],
+  ])(
+    'a PDF from the dark look gets the accepted name while %s is drawn again after %s',
+    async (chart, end, name) => {
+      applyTheme('dark');
+      onTestFinished(() => applyTheme('light'));
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      const texts = () =>
+        Array.from(
+          editor.view.dom.querySelectorAll('.mw-svg-host > svg text'),
+          (text) => text.textContent,
+        );
+      const redraw = Promise.withResolvers<void>();
+      onTestFinished(() => redraw.resolve());
+      let isAccepted = false;
+      observeRenders((_code, _owner, id) => {
+        const isOpen = document.querySelector('.ok-mermaid-svg [contenteditable="true"]');
+        if (isAccepted && !isOpen && id.startsWith('mw-render-')) return redraw.promise;
+      });
+      await openLabel(label('Launch'));
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Re');
+      await expect.poll(texts).toContain('Re');
+      await userEvent.keyboard('turn');
+      await expect.poll(texts).toContain('Return');
+      isAccepted = true;
+      await userEvent.keyboard(end);
+      await expect.poll(texts).toContain(name);
+      await expect.poll(() => pageChart(editor)).toContain(name);
+      const diagram = editor.view.dom.querySelector('.ok-mermaid-svg');
+      const inLight = diagram && (await lightDrawings.get(diagram)?.());
+      expect(inLight?.textContent).toContain(name);
+    },
+  );
 
   test('typing in a Venn label changes the set name without replacing the page text', async () => {
     const { editor } = await renderDiagramPage(`Monday coverage.\n\n${VENN}\n\nReview Friday.`);

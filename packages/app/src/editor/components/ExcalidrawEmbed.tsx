@@ -2,7 +2,7 @@ import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { PanzoomObject } from '@panzoom/panzoom';
 import { AlertTriangle, ExternalLink, FolderOpen, PenTool } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Awareness } from 'y-protocols/awareness';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
@@ -12,6 +12,7 @@ import '@/lib/excalidraw-env';
 import { routeHref } from '@/lib/app-route';
 import { type ExcalidrawScene, restoreScene } from '@/lib/excalidraw-scene.ts';
 import { parseExcalidrawSource } from '@/lib/excalidraw-source.ts';
+import { lightDrawings } from '@/lib/pdf-print-picture';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { BoardCursorOverlay, type SnapshotFrame } from './BoardCursorOverlay.tsx';
@@ -72,6 +73,19 @@ function snapshotFrame(
     width,
     height,
   };
+}
+
+function drawBoard(mod: ExcalidrawModule, scene: ExcalidrawScene, colorMode: 'light' | 'dark') {
+  return mod.exportToSvg({
+    elements: scene.elements,
+    appState: {
+      ...scene.appState,
+      exportWithDarkMode: colorMode === 'dark',
+      exportBackground: false,
+    },
+    files: scene.files,
+    exportPadding: EXPORT_PADDING,
+  });
 }
 
 export function ExcalidrawEmbed({
@@ -188,16 +202,7 @@ export function ExcalidrawEmbed({
         setError({ documentPath: boardPath, kind: 'module-load' });
         return;
       }
-      const svg = await mod.exportToSvg({
-        elements: scene.value.elements,
-        appState: {
-          ...scene.value.appState,
-          exportWithDarkMode: colorMode === 'dark',
-          exportBackground: false,
-        },
-        files: scene.value.files,
-        exportPadding: EXPORT_PADDING,
-      });
+      const svg = await drawBoard(mod, scene.value, colorMode);
       if (cancelled) return;
       const markup = new XMLSerializer().serializeToString(svg);
       const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
@@ -238,6 +243,14 @@ export function ExcalidrawEmbed({
     currentError !== null || live.kind === 'unreachable' || live.kind === 'at-capacity';
   const currentSnapshot = snapshot && snapshot.documentPath === boardPath ? snapshot : null;
   const expandable = currentSnapshot !== null && !showError;
+
+  const drawInLight = useEffectEvent(async () => {
+    if (currentSnapshot?.colorMode !== 'dark') return null;
+    return drawBoard(await loadExcalidraw(), currentSnapshot.sceneValue, 'light');
+  });
+  useEffect(() => {
+    if (inlineImage) lightDrawings.set(inlineImage, () => drawInLight());
+  }, [inlineImage]);
 
   useEffect(() => {
     if (!showError && retryFocusRef.current) {
