@@ -48,4 +48,14 @@ export class FakeUpdater extends EventEmitter implements UpdaterLike {
   override off(event: string, listener: (...args: never[]) => void): this {
     return super.off(event, listener as (...args: unknown[]) => void);
   }
+  override emit(event: string, ...args: unknown[]): boolean {
+    const [offer, ...rest] = args;
+    if (event !== 'update-available' || typeof offer !== 'object')
+      return super.emit(event, ...args);
+    const files = [
+      { url: 'OpenKnowledge-0.3.2-arm64-mac.zip' },
+      { url: 'OpenKnowledge-arm64.dmg' },
+    ];
+    return super.emit(event, { files, ...offer }, ...rest);
+  }
 }

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
+import { releaseAssets } from './release-assets.test-helper.mjs';
 import { smokeHistoricalUpgrade } from './smoke-historical-upgrade.mjs';
 
 const workflow = parse(
@@ -58,43 +59,6 @@ function runCatalogCompileStep(step, i18nCompile) {
   }
 }
 
-const inventoryStep = workflow.jobs['publish-assets'].steps.find(
-  (step) => step.name === 'Define the expected asset inventory',
-);
-
-function inventory(channel, required) {
-  const dir = mkdtempSync(join(tmpdir(), 'ok-release-inventory-'));
-  try {
-    const envFile = join(dir, 'env');
-    const result = spawnSync('bash', ['-c', inventoryStep.run], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        GITHUB_ENV: envFile,
-        CHANNEL: channel,
-        REQUIRED: required,
-        ARTIFACT_NAME: channel === 'beta' ? 'OpenKnowledge-Beta' : 'OpenKnowledge',
-        VERSION: channel === 'beta' ? '0.78.0-beta.6' : '0.78.0',
-      },
-      encoding: 'utf8',
-    });
-    expect(result.status, result.stderr).toBe(0);
-    const contents = readFileSync(envFile, 'utf8');
-    return {
-      required: contents
-        .split('EXPECTED_ASSETS<<OK_INVENTORY_EOF\n')[1]
-        .split('\nOK_INVENTORY_EOF')[0]
-        .split('\n'),
-      allowed: contents
-        .split('ALLOWED_ASSETS<<OK_ALLOWED_EOF\n')[1]
-        .split('\nOK_ALLOWED_EOF')[0]
-        .split('\n'),
-    };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 describe('legacy desktop release compatibility', () => {
   test('the historical upgrade gate refuses a developer machine', async () => {
     vi.stubEnv('GITHUB_ACTIONS', undefined);
@@ -106,7 +70,7 @@ describe('legacy desktop release compatibility', () => {
   });
 
   test('requires the complete OpenKnowledge Beta family and nothing Stable-named before publishing', () => {
-    const { required, allowed } = inventory('beta', 'mac,windows,linux');
+    const { required, allowed } = releaseAssets('beta', 'mac,windows,linux');
     expect(required).toEqual(allowed);
     expect(required).toHaveLength(14);
     expect(new Set(required).size).toBe(14);
@@ -125,7 +89,7 @@ describe('legacy desktop release compatibility', () => {
   });
 
   test('does not change Stable asset names or manifests', () => {
-    const { required } = inventory('latest', 'mac,windows,linux');
+    const { required } = releaseAssets('latest', 'mac,windows,linux');
     expect(required).toHaveLength(14);
     expect(required).toContain('latest-mac.yml');
     expect(required).toContain('OpenKnowledge-0.78.0-arm64-mac.zip');
@@ -133,7 +97,7 @@ describe('legacy desktop release compatibility', () => {
   });
 
   test('a platform override still requires the complete macOS Beta family', () => {
-    const { required, allowed } = inventory('beta', 'mac');
+    const { required, allowed } = releaseAssets('beta', 'mac');
     expect(required).toHaveLength(5);
     expect(required).toContain('beta-product-mac.yml');
     expect(required).toContain('OpenKnowledge-Beta-arm64.dmg');

@@ -1588,7 +1588,7 @@ describe('cross-channel veto on update-available', () => {
 
   test('cloud-to-cloud same-channel offer downloads normally', () => {
     const { rig } = makeRig({ appVersion: '0.77.0-cloud.2' });
-    rig.updater.emit('update-available', { version: '0.77.0-cloud.3' });
+    rig.updater.emit('update-available', { version: '0.77.0-cloud.3', tag: 'v0.77.0-cloud.3' });
     expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
     expect(rig.dispatches).not.toContain('cross-channel-blocked' as DispatchKind);
   });
@@ -1598,6 +1598,71 @@ describe('cross-channel veto on update-available', () => {
     rig.updater.emit('update-available', { version: '0.3.2' });
     expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
     expect(rig.state.lastSuccessfulCheckAt).toBe(rig.now.toISOString());
+  });
+
+  test.each([
+    ['another name', { files: [{ url: 'another-app.zip' }] }, 'another-app.zip'],
+    ['another kind of file', { files: [{ url: 'OpenKnowledge-arm64.txt' }] }, 'arm64.txt'],
+    ['a file in a folder', { files: [{ url: 'files/OpenKnowledge-arm64.dmg' }] }, 'files/Open'],
+    [
+      'a file at another address',
+      { files: [{ url: 'https://example.com/OpenKnowledge-arm64.dmg' }] },
+      'https://example.com/',
+    ],
+    [
+      'one of its files unknown',
+      { files: [{ url: 'OpenKnowledge-arm64.dmg' }, { url: 'notes.zip' }] },
+      'notes.zip',
+    ],
+    ['a file without a name', { files: [{}] }, 'files: [ {} ]'],
+    ['no files', { files: [] }, 'files: []'],
+    [
+      'a single file outside the list',
+      { files: undefined, path: 'OpenKnowledge-arm64.dmg' },
+      'OpenKnowledge-arm64.dmg',
+    ],
+    [
+      'separate packages',
+      { packages: { x64: { path: 'OpenKnowledge-x64.7z' } } },
+      'OpenKnowledge-x64.7z',
+    ],
+    ['the tag of another release', { tag: 'v0.3.1' }, 'v0.3.1'],
+  ])('an offer with %s is no newer version, and the log shows it', (_, offer, shown) => {
+    const showCheckNowResult = vi.fn<CheckNowObserver>();
+    const { rig } = makeRig({ appVersion: '0.3.1', showCheckNowResult });
+    rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
+    rig.updater.emit('update-available', { version: '0.3.2', ...offer });
+    expect(rig.updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(showCheckNowResult).toHaveBeenCalledWith({
+      kind: 'not-available',
+      currentVersion: '0.3.1',
+    });
+    expect(rig.state.lastSuccessfulCheckAt).toBe(rig.now.toISOString());
+    expect(rig.logger.warn).toHaveBeenCalledWith(
+      'update-available vetoed',
+      expect.objectContaining({
+        reason: 'unrecognized-offer',
+        offered: expect.stringContaining(shown),
+      }),
+    );
+  });
+
+  test.each([
+    ['macOS', ['OpenKnowledge-0.3.2-arm64-mac.zip', 'OpenKnowledge-arm64.dmg']],
+    ['Windows', ['OpenKnowledge-Setup-x64.exe', 'OpenKnowledge-Setup-arm64.exe']],
+    ['Linux', ['OpenKnowledge-amd64.deb', 'OpenKnowledge-x86_64.rpm']],
+  ])('the %s files of a release download, from GitHub too', (_, names) => {
+    const { rig } = makeRig({ appVersion: '0.3.1' });
+    const sha512 = 'c2hhNTEy';
+    rig.updater.emit('update-available', {
+      tag: 'v0.3.2',
+      version: '0.3.2',
+      files: names.map((url) => ({ url, sha512, size: 1 })),
+      path: names[0],
+      sha512,
+      releaseDate: '2026-12-29T05:02:10.589Z',
+    });
+    expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
 
   test('menu-driven check: cross-channel offer remaps to not-available + does not download', () => {

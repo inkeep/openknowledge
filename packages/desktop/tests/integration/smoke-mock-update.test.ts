@@ -30,7 +30,7 @@ function runSmoke(env: Record<string, string>): Promise<SpawnResult> {
       stderr += buf.toString('utf-8');
     });
     child.on('error', reject);
-    child.on('exit', (code) => resolve({ code, stdout, stderr }));
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
   });
 }
 
@@ -43,7 +43,7 @@ describe('smoke-mock-update.mjs — self-test round-trip', () => {
     expect(result.stdout).toMatch(/\[mock-updater\] port=\d+/);
     expect(result.stdout).toContain('[mock-updater] event=served path=/latest-mac.yml status=200');
     expect(result.stdout).toContain(
-      '[mock-updater] event=served path=/openknowledge-mock.zip status=200',
+      '[mock-updater] event=served path=/OpenKnowledge-mock.zip status=200',
     );
     expect(result.stdout).toContain('[mock-updater] event=self-test-ok');
     expect(result.stdout).toContain('[mock-updater] event=shutdown reason=done');

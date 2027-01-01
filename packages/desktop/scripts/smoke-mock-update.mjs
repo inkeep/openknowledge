@@ -123,7 +123,7 @@ function buildMacYml({ version, channel, zipName, zipBytes, releaseDate }) {
 
 async function main() {
   const zipBytes = buildMinimalZip();
-  const zipName = 'openknowledge-mock.zip';
+  const zipName = 'OpenKnowledge-mock.zip';
   const manifest = buildMacYml({
     version: VERSION,
     channel: CHANNEL,

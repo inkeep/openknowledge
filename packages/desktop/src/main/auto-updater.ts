@@ -1,4 +1,5 @@
 import type { OutgoingHttpHeaders } from 'node:http';
+import { inspect } from 'node:util';
 import { MANUAL_CHECK_WATCHDOG_MS } from '@inkeep/openknowledge-core';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import {
@@ -25,6 +26,7 @@ import type { OkUpdateDispatchRequest, OkUpdateDispatchResult } from '../shared/
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
 import { type SendableWebContents, sendToRenderer } from '../shared/ipc-send.ts';
+import { isReleaseFile } from '../shared/release-files.ts';
 import { PUBLIC_RELEASES_URL, releaseUrlFor } from '../shared/release-links.ts';
 import {
   classifyInstallFailure,
@@ -43,6 +45,20 @@ const GITHUB_REPO = 'openknowledge';
 
 interface UpdateOffer {
   version?: string;
+  files?: unknown;
+  path?: unknown;
+  packages?: unknown;
+  tag?: unknown;
+}
+
+function namesOnlyReleaseFiles({ version, files, packages, tag }: UpdateOffer): boolean {
+  return (
+    packages == null &&
+    (tag === undefined || tag === `v${version}`) &&
+    Array.isArray(files) &&
+    files.length > 0 &&
+    files.every((file) => isReleaseFile(file?.url))
+  );
 }
 
 export interface UpdaterLike {
@@ -1435,13 +1451,13 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const classifyOffer = (
     offer: UpdateOffer,
-  ): 'same-channel' | 'empty-version' | 'channel-mismatch' => {
+  ): 'same-channel' | 'empty-version' | 'channel-mismatch' | 'unrecognized-offer' => {
     const offeredVersion = offer.version;
     if (typeof offeredVersion !== 'string' || offeredVersion === '') {
       return 'empty-version';
     }
     if (channelFromVersion(offeredVersion) !== buildChannel) return 'channel-mismatch';
-    return 'same-channel';
+    return namesOnlyReleaseFiles(offer) ? 'same-channel' : 'unrecognized-offer';
   };
 
   const reportedDownloadFailures = new WeakSet<Promise<unknown>>();
@@ -1502,13 +1518,19 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     logger.info('update-available', { version: info.version });
     const offeredVersion = info.version;
     const offerClass = classifyOffer(info);
-    if (offerClass === 'empty-version' || offerClass === 'channel-mismatch') {
+    if (offerClass !== 'same-channel') {
       logger.warn('update-available vetoed', {
         reason: offerClass,
         buildChannel,
         offeredVersion: info.version,
         offeredChannel:
           offerClass === 'channel-mismatch' ? channelFromVersion(info.version ?? '') : null,
+        ...(offerClass === 'unrecognized-offer' && {
+          offered: inspect(
+            { files: info.files, path: info.path, packages: info.packages, tag: info.tag },
+            { depth: 2, maxArrayLength: 5, maxStringLength: 120, breakLength: Infinity },
+          ),
+        }),
       });
       markCheckSucceeded();
       settleCheckWaiters('settled');
@@ -1595,7 +1617,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   const onUpdateAvailableForMenuCheck = (info: UpdateOffer): void => {
     if (menuCheck === null) return;
     const offerClass = classifyOffer(info);
-    if (offerClass === 'empty-version' || offerClass === 'channel-mismatch') {
+    if (offerClass !== 'same-channel') {
       settleMenuCheck({ kind: 'not-available', currentVersion: getAppVersion() });
       return;
     }
