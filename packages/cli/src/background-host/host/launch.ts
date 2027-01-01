@@ -22,6 +22,7 @@ import {
 import { hostKindFor, ossHostOrigin, packagedAppRoot } from '../../brain/cli-install-kind.ts';
 import { asSentence } from '../../utils/as-sentence.ts';
 import { backgroundWorkingDirectory } from '../../utils/background-working-directory.ts';
+import { withoutOwnRelease } from '../../utils/own-release-env.ts';
 import {
   LAUNCHCTL_NO_SUCH_DOMAIN,
   LAUNCHCTL_TIMEOUT_MS,
@@ -73,17 +74,19 @@ export function launchIconProgram(options: {
   };
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
+  readonly launcher?: string;
 }): void {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
+  const launcher = options.launcher ?? SYSTEM_APP_LAUNCHER;
   const standIn = env[TEST_ICON_PROGRAM_ENV];
   const menuBar = menuBarAppFor(options.cliEntry, env, platform);
-  const { ELECTRON_RUN_AS_NODE: _asNode, ...appEnv } = env;
+  const appEnv = withoutOwnRelease(env);
   const opener =
     standIn && sandboxedTestStateRoot(env) !== undefined
       ? { file: process.execPath, args: [standIn], env }
       : menuBar !== null
-        ? { file: SYSTEM_APP_LAUNCHER, args: ['-g', menuBar], env }
+        ? { file: launcher, args: ['-g', menuBar], env: appEnv }
         : platform !== 'darwin' &&
             process.versions.electron !== undefined &&
             hostKindFor(options.cliEntry) === 'app'
@@ -109,7 +112,7 @@ export function launchIconProgram(options: {
     ),
   );
   child.on('exit', (code, signal) => {
-    if (opener.file === SYSTEM_APP_LAUNCHER && code !== 0) {
+    if (opener.file === launcher && code !== 0) {
       options.logger.warn(
         { event: 'background-host.icon.open-refused', exitCode: code, signal },
         'the system app launcher did not open the icon program',

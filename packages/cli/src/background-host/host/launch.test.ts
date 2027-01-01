@@ -21,7 +21,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
-import { hostKindFor, serverBundleFor } from './launch.ts';
+import { hostKindFor, launchIconProgram, serverBundleFor } from './launch.ts';
 
 let root: string | undefined;
 
@@ -244,10 +244,11 @@ test('a directly started host records timed checkpoints before it can answer', a
 
 function standInLauncher(dir: string, exitCode: number) {
   const recorded = join(dir, 'launcher-args.json');
+  const received = join(dir, 'launcher-environment.json');
   const launcher = join(dir, 'open');
   writeFileSync(
     launcher,
-    `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.exit(${exitCode});\n`,
+    `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nrequire('node:fs').writeFileSync(${JSON.stringify(received)}, JSON.stringify(process.env));\nprocess.exit(${exitCode});\n`,
     { mode: 0o755 },
   );
   const requests = () =>
@@ -262,6 +263,7 @@ function standInLauncher(dir: string, exitCode: number) {
       expect(more).toEqual([]);
       return only ?? [];
     },
+    environment: () => JSON.parse(readFileSync(received, 'utf8')) as Record<string, string>,
   };
 }
 
@@ -363,6 +365,31 @@ test.skipIf(process.platform === 'win32')(
     expect(stand.args()).toEqual(
       expect.arrayContaining(['OK_DESKTOP_HOST_DEVICE=1', 'OK_CLOUD_ORIGIN=']),
     );
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'on a Mac, the icon program gets neither the Node mode nor the release of the process that opens it, since the app it opens would take both over',
+  async () => {
+    const { cliEntry, menuBar, home } = installedApp(true);
+    const stand = standInLauncher(home, 0);
+    launchIconProgram({
+      cliEntry,
+      logger: { info: () => undefined, warn: () => undefined },
+      env: {
+        PATH: process.env.PATH,
+        OPENKNOWLEDGE_CHANNEL: 'cloud',
+        ELECTRON_RUN_AS_NODE: '1',
+        OK_RELEASE_VERSION: '1.0.0',
+      },
+      platform: 'darwin',
+      launcher: stand.launcher,
+    });
+    await launchedProgramClosed();
+    expect(stand.args()).toEqual(['-g', menuBar]);
+    expect(stand.environment()).toMatchObject({ OPENKNOWLEDGE_CHANNEL: 'cloud' });
+    expect(stand.environment()).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+    expect(stand.environment()).not.toHaveProperty('OK_RELEASE_VERSION');
   },
 );
 
