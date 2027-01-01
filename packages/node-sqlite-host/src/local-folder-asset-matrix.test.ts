@@ -368,6 +368,25 @@ test('serves the exact image when the editor escapes punctuation in its name or 
   });
 });
 
+test('a picture with a comma in its name is served at every spelling of its address', async () => {
+  await seedTree({ 'docs/January 5, 2027.png': PNG });
+  const brain = await boot();
+
+  for (const address of ['/docs/January%205,%202027.png', '/docs/January%205%2C%202027.png'])
+    expect
+      .soft(await brain.servedAt(address), address)
+      .toEqual({ status: 200, sha256: sha256(PNG) });
+});
+
+test('a PDF and a video are served under names with punctuation in them', async () => {
+  const files = { 'docs/Q&A #2, final.pdf': PDF, 'docs/R&D @ home.mp4': MP4 };
+  await seedTree(files);
+  const brain = await boot();
+
+  for (const [path, bytes] of Object.entries(files))
+    expect.soft(await brain.served(path), path).toEqual({ status: 200, sha256: sha256(bytes) });
+});
+
 test('punctuation in the name of a skill file never opens its SVG, HTML or script as a page', async () => {
   const skill = '.agents/skills/example';
   await seedTree({
@@ -383,10 +402,14 @@ test('punctuation in the name of a skill file never opens its SVG, HTML or scrip
   expect(drawing.headers.get('content-disposition')).toMatch(/^attachment/);
   expect(drawing.headers.get('content-security-policy')).toMatch(/^sandbox; default-src 'none'/);
   expect(drawing.headers.get('x-content-type-options')).toBe('nosniff');
-  for (const name of ['R&D.html', 'R&D.js'])
-    expect
-      .soft(await brain.served(`${skill}/${name}`), name)
-      .toEqual({ status: 404, sha256: null });
+  for (const name of ['R&D.html', 'R&D.js']) {
+    expect.soft(await brain.served(`${skill}/${name}`), name).toMatchObject({ status: 200 });
+    expect.soft(await brain.servedHeaders(`${skill}/${name}`), name).toEqual({
+      contentType: 'application/octet-stream',
+      disposition: expect.stringMatching(/^attachment/),
+      nosniff: 'nosniff',
+    });
+  }
 });
 
 test('a file uploaded from a page lands beside it on disk, is served at its path and is listed as an asset', async () => {

@@ -578,12 +578,12 @@ describe('asset-serve middleware (narrow integration)', () => {
       }
     });
 
-    test('a path is checked as sirv decodes it, not as the extension gate decodes it', async () => {
+    test('an encoded sign names the file it stands for, not a link spelled with the escape', async () => {
       writeFileSync(join(contentDir, 'docs', 'x+.png'), 'harmless-bytes');
       symlinkSync('../.openknowledge/local/principal.json', join(contentDir, 'docs', 'x%2B.png'));
       const res = await fetch(`${harness.baseURL}/docs/x%2B.png`);
-      expect(res.status).toBe(404);
-      expect(await res.text()).not.toContain(SECRET);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('harmless-bytes');
     });
 
     test('a missing asset does not fall back to a linked html sibling', async () => {
@@ -799,7 +799,7 @@ describe('asset-serve middleware (narrow integration)', () => {
       ]);
     });
 
-    test('an encoded reserved character the gate and sirv decode differently is refused before sirv', async () => {
+    test('an encoded slash never serves the ignored file that is spelled with the escape', async () => {
       writeFileSync(join(contentDir, '.gitignore'), 'x%2Fy.png\n');
       writeFileSync(join(contentDir, 'docs', 'x%2Fy.png'), SECRET);
       await harness.close();

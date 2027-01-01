@@ -1,11 +1,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, relative, resolve, sep } from 'node:path';
-import {
-  encodeMediaSrcPathSegment,
-  IMAGE_EXTENSIONS,
-  SANDBOXED_HTML_EXTENSIONS,
-} from '@inkeep/openknowledge-core';
+import { SANDBOXED_HTML_EXTENSIONS } from '@inkeep/openknowledge-core';
 import { isWithinContentDir } from './content-path.ts';
 import { resolvesIntoPrivateState } from './fs-safety.ts';
 import { errorResponse } from './http/error-response.ts';
@@ -60,11 +56,6 @@ function sirvLookupPath(url: string): string {
   }
 }
 
-function editorImagePathname(relativePath: string): string {
-  const src = relativePath.split('/').map(encodeMediaSrcPathSegment).join('/');
-  return new URL(`/${src}`, 'http://localhost').pathname;
-}
-
 function urlLookingUpExactly(relativePath: string, requestUrl: string): string | null {
   let encoded: string;
   try {
@@ -77,9 +68,9 @@ function urlLookingUpExactly(relativePath: string, requestUrl: string): string |
   return sirvLookupPath(url) === `/${relativePath}` ? url : null;
 }
 
-function isServableContentFile(contentDir: string, url: string): boolean {
+function isServableContentFile(contentDir: string, relativePath: string): boolean {
   const root = resolve(contentDir);
-  const requested = normalize(join(`${root}${sep}`, sirvLookupPath(url)));
+  const requested = normalize(join(`${root}${sep}`, relativePath));
   if (!isWithinContentDir(requested, root)) return false;
   try {
     const contentRoot = realpathSync(root);
@@ -122,7 +113,7 @@ export function createAssetServeMiddleware(
     const ext = extensionOf(tracked);
     if (contentFilter.isPathIgnored(tracked) || !assetExtensions.has(ext)) return null;
     const url = urlLookingUpExactly(tracked, requestUrl);
-    return url !== null && (contentDir === undefined || isServableContentFile(contentDir, url))
+    return url !== null && (contentDir === undefined || isServableContentFile(contentDir, tracked))
       ? { url, ext }
       : null;
   };
@@ -153,7 +144,8 @@ export function createAssetServeMiddleware(
       res.end();
       return;
     }
-    const sirvLooksUpRel = sirvLookupPath(requestUrl) === `/${rel}`;
+    const looksUpRel =
+      (contentSirv.lookupPath?.(req) ?? sirvLookupPath(requestUrl).slice(1)) === rel;
     const requestedExt = extensionOf(rel);
     const isDocExt = requestedExt === 'md' || requestedExt === 'mdx';
     const skillFile = !isDocExt && contentFilter.isSkillFolderFile?.(rel) === true;
@@ -182,16 +174,10 @@ export function createAssetServeMiddleware(
       );
       return;
     }
-    const exactServable = sirvLooksUpRel
-      ? contentDir === undefined || isServableContentFile(contentDir, requestUrl)
-      : contentDir === undefined &&
-        resolveTrackedFile === undefined &&
-        IMAGE_EXTENSIONS.has(requestedExt) &&
-        inlineExtensions.has(requestedExt) &&
-        contentSirv.lookupPath?.(req) === rel &&
-        pathname === editorImagePathname(rel);
+    const exactServable =
+      looksUpRel && (contentDir === undefined || isServableContentFile(contentDir, rel));
     const tracked =
-      !sirvLooksUpRel || exactServable || isDocExt ? null : servableTrackedFile(rel, requestUrl);
+      !looksUpRel || exactServable || isDocExt ? null : servableTrackedFile(rel, requestUrl);
     const ext = tracked?.ext ?? requestedExt;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const untyped = skillFile && ext !== 'svg';
