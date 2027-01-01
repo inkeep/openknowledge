@@ -244,6 +244,33 @@ describe('relative Markdown page links after a rename', () => {
     expect(rewriteInCorpus(before, 'Team/Home.md', new Map([[page, to]])).markdown).toBe(after);
   });
 
+  test.each<[string, (map: string, coast: string) => string]>([
+    ['a picture', (map, coast) => `[![Map](${map} "Map")](${coast}#beach "Coast")`],
+    ['a picture with a size', (map, coast) => `[<img src="${map}" width="200" />](${coast})`],
+    [
+      'words and pictures in a table',
+      (map, coast) => `| [Coast ![Map](${map}) ![Photo](${map})](${coast}) | open |`,
+    ],
+    ['a picture by reference', (map, coast) => `[![Map][m]](${coast})\n\n[m]: ${map}`],
+    ['an embedded picture', (_map, coast) => `[![[Trips/map.png]]](${coast})`],
+  ])(
+    'a link around %s follows its page, and both follow when the page they are on moves',
+    (_, line) => {
+      const pages = ['Trips/Plan.md', 'Trips/Coast.md'];
+      const after = (from: string, to: string) =>
+        applyRenameMap(
+          line('map.png', 'Coast.md'),
+          'Trips/Plan.md',
+          createWikiRenameContext(pages, new Map([[from, to]])),
+        ).markdown;
+
+      expect(after('Trips/Coast.md', 'Routes/Shore.md')).toBe(
+        line('map.png', '../Routes/Shore.md'),
+      );
+      expect(after('Trips/Plan.md', 'Plan.md')).toBe(line('Trips/map.png', 'Trips/Coast.md'));
+    },
+  );
+
   test('leaves links to headings on the same page as they are when that page or a namesake moves', () => {
     const page = 'See [[#Plan]] and [[#Plan|later]].\n';
     const renames = new Map([

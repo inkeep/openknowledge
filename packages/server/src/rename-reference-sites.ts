@@ -12,6 +12,8 @@ import {
   type TagAttrReplacer,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
 import {
+  formatAngleDestination,
+  formatRawDestination,
   type JsxSrcRefTagSpec,
   type PropertyInlineSegment,
   stripFrontmatter,
@@ -100,12 +102,12 @@ export function htmlCommentEnd(line: string, idx: number): number | null {
   return close === -1 ? line.length : close + 3;
 }
 
-export function readImageRef(
-  markdownLinkAt: (start: number) => MarkdownLinkMatch | null,
-  start: number,
-): MarkdownLinkMatch | null {
-  const match = markdownLinkAt(start);
-  return match?.image ? match : null;
+export function linkOrImageScanner(
+  line: string,
+  referenceUses: ReferenceUses | undefined,
+): (idx: number) => MarkdownLinkMatch | null {
+  const markdownLinkAt = markdownLinkScanner(line, { nestedBracketLabels: true, referenceUses });
+  return (idx) => (line[idx] === '[' || line.startsWith('![', idx) ? markdownLinkAt(idx) : null);
 }
 
 interface TagReading {
@@ -222,6 +224,38 @@ function applyConstruct(walk: LineWalk, end: number, replacement: string | null)
   else replaceUntil(walk, end, replacement, 1);
 }
 
+export function formatDestination(hrefRaw: string, nextHref: string): string {
+  return hrefRaw.startsWith('<') && hrefRaw.endsWith('>')
+    ? formatAngleDestination(nextHref)
+    : formatRawDestination(nextHref);
+}
+
+export function replaceWords(
+  walk: LineWalk,
+  link: MarkdownLinkMatch,
+  words: RenameRewriteResult,
+): void {
+  if (words.rewrites === 0) return;
+  keepUntil(walk, link.start + 1);
+  replaceUntil(walk, walk.idx + link.label.length, words.markdown, words.rewrites);
+}
+
+function rewriteLinkOrImage(
+  walk: LineWalk,
+  match: MarkdownLinkMatch,
+  sites: LinkDestinationSites,
+  rewriteWords: (words: string) => RenameRewriteResult,
+): void {
+  if (!match.image) replaceWords(walk, match, rewriteWords(match.label));
+  const nextHref = match.image ? sites.image(match) : sites.link(match);
+  if (nextHref !== null) {
+    const end = match.end - match.titleSuffix.length - 1;
+    keepUntil(walk, end - match.hrefRaw.length);
+    replaceUntil(walk, end, formatDestination(match.hrefRaw, nextHref), 1);
+  }
+  keepUntil(walk, match.end);
+}
+
 export function finishLineWalk(walk: LineWalk): RenameRewriteResult {
   return {
     markdown: walk.rewritten + walk.line.slice(walk.keptFrom, walk.idx),
@@ -253,39 +287,20 @@ export function rewriteWikiLinkSitesInLine(
   return finishLineWalk(walk);
 }
 
-interface MarkdownLinkSites {
-  readonly referenceUses?: ReferenceUses;
-  readonly image: SiteRewrite<MarkdownLinkMatch>;
-  readonly link: SiteRewrite<MarkdownLinkMatch>;
-}
+type NextHref = (match: MarkdownLinkMatch) => string | null;
 
-function readDocumentLinkConstruct(
-  line: string,
-  idx: number,
-  sites: MarkdownLinkSites,
-  markdownLinkAt: (start: number) => MarkdownLinkMatch | null,
-): { readonly end: number; readonly rewrite: () => string | null } | null {
-  if (line[idx] === '[' && line[idx + 1] === '[') {
-    const wikiLink = readWikiLinkAt(line, idx);
-    if (wikiLink) return { end: wikiLink.end, rewrite: () => null };
-  }
-  if (line[idx] === '!' && line[idx + 1] === '[') {
-    const imageRef = readImageRef(markdownLinkAt, idx);
-    if (imageRef) return { end: imageRef.end, rewrite: () => sites.image(imageRef) };
-  }
-  if (line[idx] === '[') {
-    const markdownLink = markdownLinkAt(idx);
-    if (markdownLink) return { end: markdownLink.end, rewrite: () => sites.link(markdownLink) };
-  }
-  return null;
+interface LinkDestinationSites {
+  readonly referenceUses?: ReferenceUses;
+  readonly image: NextHref;
+  readonly link: NextHref;
 }
 
 export function rewriteMarkdownLinkSitesInLine(
   line: string,
-  sites: MarkdownLinkSites,
+  sites: LinkDestinationSites,
 ): RenameRewriteResult {
   const walk = startLineWalk(line, leadingMarkdownPrefixLength(line));
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses: sites.referenceUses });
+  const linkOrImageAt = linkOrImageScanner(line, sites.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
   while (walk.idx < line.length) {
     const { idx } = walk;
@@ -294,9 +309,16 @@ export function rewriteMarkdownLinkSitesInLine(
       keepUntil(walk, opaqueEnd);
       continue;
     }
-    const construct = readDocumentLinkConstruct(line, idx, sites, markdownLinkAt);
-    if (construct) {
-      applyConstruct(walk, construct.end, construct.rewrite());
+    const wikiLink = line[idx] === '[' ? readWikiLinkAt(line, idx) : null;
+    if (wikiLink) {
+      keepUntil(walk, wikiLink.end);
+      continue;
+    }
+    const match = linkOrImageAt(idx);
+    if (match) {
+      rewriteLinkOrImage(walk, match, sites, (words) =>
+        rewriteMarkdownLinkSitesInLine(words, { ...sites, referenceUses: undefined }),
+      );
       continue;
     }
     keepUntil(walk, idx + 1);
@@ -304,7 +326,7 @@ export function rewriteMarkdownLinkSitesInLine(
   return finishLineWalk(walk);
 }
 
-interface SourceMoveFileSites extends MarkdownLinkSites {
+interface SourceMoveFileSites extends LinkDestinationSites {
   readonly tag: (tag: string) => RenameRewriteResult;
 }
 
@@ -316,7 +338,7 @@ export function rewriteSourceMoveFileSitesInLine(
   let tagsFrom = 0;
   const tagEndAt = tagEndScanner(line);
   const jsxSrcRefTagAt = jsxSrcRefTagScanner(line);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses: sites.referenceUses });
+  const linkOrImageAt = linkOrImageScanner(line, sites.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
 
   while (walk.idx < line.length) {
@@ -355,17 +377,10 @@ export function rewriteSourceMoveFileSitesInLine(
       }
     }
 
-    const construct =
-      line[idx] === '!' && line[idx + 1] === '['
-        ? readImageRef(markdownLinkAt, idx)
-        : line[idx] === '['
-          ? markdownLinkAt(idx)
-          : null;
-    if (construct) {
-      applyConstruct(
-        walk,
-        construct.end,
-        construct.image ? sites.image(construct) : sites.link(construct),
+    const match = linkOrImageAt(idx);
+    if (match) {
+      rewriteLinkOrImage(walk, match, sites, (words) =>
+        rewriteSourceMoveFileSitesInLine(words, { ...sites, referenceUses: undefined }),
       );
       continue;
     }
@@ -376,12 +391,9 @@ export function rewriteSourceMoveFileSitesInLine(
   return finishLineWalk(walk);
 }
 
-interface AssetReferenceSites {
-  readonly referenceUses?: ReferenceUses;
+interface AssetReferenceSites extends LinkDestinationSites {
   readonly wiki: SiteRewrite<WikiLinkMatch>;
   readonly tag: (tag: string) => RenameRewriteResult;
-  readonly image: SiteRewrite<MarkdownLinkMatch>;
-  readonly link: SiteRewrite<MarkdownLinkMatch>;
 }
 
 type AssetSite =
@@ -395,7 +407,7 @@ function assetSiteAt(
   idx: number,
   tagsFrom: number,
   tagEndAt: (start: number) => number | null,
-  markdownLinkAt: (start: number) => MarkdownLinkMatch | null,
+  linkOrImageAt: (idx: number) => MarkdownLinkMatch | null,
   opaqueSpanEndAt: (idx: number) => number | null,
   referenceUses?: ReferenceUses,
 ): AssetSite | null {
@@ -409,15 +421,8 @@ function assetSiteAt(
     const tagEnd = tagEndAt(idx);
     if (tagEnd !== null) return { kind: 'tag', end: tagEnd };
   }
-  if (line[idx] === '!' && line[idx + 1] === '[') {
-    const imageRef = readImageRef(markdownLinkAt, idx);
-    if (imageRef) return { kind: 'image', match: imageRef };
-  }
-  if (line[idx] === '[') {
-    const markdownLink = markdownLinkAt(idx);
-    if (markdownLink) return { kind: 'link', match: markdownLink };
-  }
-  return null;
+  const match = linkOrImageAt(idx);
+  return match && { kind: match.image ? 'image' : 'link', match };
 }
 
 export function rewriteAssetReferenceSitesInLine(
@@ -427,7 +432,7 @@ export function rewriteAssetReferenceSitesInLine(
   const walk = startLineWalk(line, leadingMarkdownPrefixLength(line));
   let tagsFrom = 0;
   const tagEndAt = tagEndScanner(line);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses: sites.referenceUses });
+  const linkOrImageAt = linkOrImageScanner(line, sites.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
 
   while (walk.idx < line.length) {
@@ -437,7 +442,7 @@ export function rewriteAssetReferenceSitesInLine(
       idx,
       tagsFrom,
       tagEndAt,
-      markdownLinkAt,
+      linkOrImageAt,
       opaqueSpanEndAt,
       sites.referenceUses,
     );
@@ -455,8 +460,13 @@ export function rewriteAssetReferenceSitesInLine(
       }
       continue;
     }
-    const rewrite = site.kind === 'wiki' ? sites.wiki(site.match) : sites[site.kind](site.match);
-    applyConstruct(walk, site.match.end, rewrite);
+    if (site.kind === 'wiki') {
+      applyConstruct(walk, site.match.end, sites.wiki(site.match));
+      continue;
+    }
+    rewriteLinkOrImage(walk, site.match, sites, (words) =>
+      rewriteAssetReferenceSitesInLine(words, { ...sites, referenceUses: undefined }),
+    );
   }
 
   return finishLineWalk(walk);
@@ -472,12 +482,13 @@ interface AssetReferenceVisitor {
 
 function visitAssetReferenceSitesInLine(line: string, visit: AssetReferenceVisitor): void {
   const tagEndAt = tagEndScanner(line);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses: visit.referenceUses });
+  const linkOrImageAt = linkOrImageScanner(line, visit.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
   const span = line.length + 1;
   const reachedWithTags = new Uint8Array(line.length);
   let firstTagWindowReached: Int32Array | undefined;
   const otherTagWindowsReached = new Set<number>();
+  const linksReached = new Set<number>();
   const firstReach = (idx: number, tagsFrom: number): boolean => {
     if (tagsFrom <= idx) {
       if (reachedWithTags[idx] === 1) return false;
@@ -507,7 +518,7 @@ function visitAssetReferenceSitesInLine(line: string, visit: AssetReferenceVisit
         idx,
         tagsFrom,
         tagEndAt,
-        markdownLinkAt,
+        linkOrImageAt,
         opaqueSpanEndAt,
         visit.referenceUses,
       );
@@ -521,6 +532,10 @@ function visitAssetReferenceSitesInLine(line: string, visit: AssetReferenceVisit
       } else {
         if (site.kind === 'wiki') visit.wiki(site.match);
         else visit[site.kind](site.match);
+        if (site.kind === 'link' && !linksReached.has(idx)) {
+          linksReached.add(idx);
+          visitAssetReferenceSitesInLine(site.match.label, { ...visit, referenceUses: undefined });
+        }
         idx = site.match.end;
       }
     }

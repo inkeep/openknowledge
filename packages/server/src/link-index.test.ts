@@ -110,6 +110,16 @@ const REFERENCES: readonly Case[] = [
     rename: renamePage,
   },
   {
+    form: 'a picture that leads to the page',
+    markdown: '[![l](/guides/img/logo.png)](/guides/cafe-notes.md)',
+    rename: renamePage,
+  },
+  {
+    form: 'words and a picture that lead to the page',
+    markdown: '[Notes ![l](/guides/img/logo.png)](/guides/cafe-notes.md)',
+    rename: renamePage,
+  },
+  {
     form: 'a definition of a picture',
     markdown: '![l][r]\n\n[r]: /guides/img/logo.png',
     rename: moveAsset(ASSETS.logo),
@@ -162,6 +172,11 @@ const REFERENCES: readonly Case[] = [
   {
     form: 'an html img',
     markdown: '<img src="/guides/img/logo.png" />',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'an html img inside a link',
+    markdown: '[<img src="/guides/img/logo.png" width="200" />](https://example.com)',
     rename: moveAsset(ASSETS.logo),
   },
   {

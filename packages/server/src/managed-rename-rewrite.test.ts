@@ -933,6 +933,21 @@ describe('rewriteAssetReferencesForRename', () => {
       '<img src=“./assets/hero.png” />',
     ],
     ['the src is unquoted', '<img src=./media/diagram.png />', '<img src=./assets/hero.png />'],
+    [
+      'a picture leads to it',
+      '[![Small](small.png "Small")](./media/diagram.png "Full size")',
+      '[![Small](small.png "Small")](./assets/hero.png "Full size")',
+    ],
+    [
+      'it is a sized picture inside a link',
+      '[<img src="./media/diagram.png" width="200" />](https://example.com)',
+      '[<img src="./assets/hero.png" width="200" />](https://example.com)',
+    ],
+    [
+      'its description holds brackets',
+      '![Plan [old]](./media/diagram.png)',
+      '![Plan [old]](./assets/hero.png)',
+    ],
   ])('rewrites the moved asset when %s', ([, before, after]) => {
     expect(
       rewriteAssetReferencesForRename(
@@ -1664,6 +1679,9 @@ describe('removeAssetReferences', () => {
     ['a markdown link', '[shot.png](shot.png)'],
     ['a wiki embed', '![[shot.png]]'],
     ['a wiki embed with an alias', '![[shot.png|Hero]]'],
+    ['a picture that is a link', '[![shot](shot.png)](/guide.md)'],
+    ['a sized picture that is a link', '[<img src="/notes/shot.png" width="200" />](/guide.md)'],
+    ['an embedded picture that is a link', '[![[shot.png]]](/guide.md)'],
   ])('removes %s on a line of its own, with its line', ([, construct]) => {
     expect(
       removeAssetReferences(`# Page\n\n${construct}\n\nAfter\n`, 'notes/page', ['notes/shot.png']),
@@ -1689,6 +1707,29 @@ describe('removeAssetReferences', () => {
         'notes/shot.png',
       ]),
     ).toEqual({ markdown: 'See    here, [doc](/x.pdf).\r\n', rewrites: 1 });
+  });
+
+  test.for([
+    [
+      'the words of a link beside a removed picture',
+      'See [![](shot.png)the guide](/guide.md).\n',
+      'See [the guide](/guide.md).\n',
+    ],
+    [
+      'a picture that leads to the removed file',
+      'See [![Small](small.png)](shot.png).\n',
+      'See ![Small](small.png).\n',
+    ],
+    [
+      'the square brackets around a removed picture',
+      'See [![](shot.png)] here.\n',
+      'See [] here.\n',
+    ],
+  ])('keeps %s', ([, before, after]) => {
+    expect(removeAssetReferences(before, 'notes/page', ['notes/shot.png'])).toEqual({
+      markdown: after,
+      rewrites: 1,
+    });
   });
 
   test.for([

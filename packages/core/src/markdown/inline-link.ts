@@ -277,7 +277,9 @@ function scanBalancedLabelLink(
       break;
     } else if (allowImages && char === '!' && line[i + 1] === '[') {
       const imageEnd =
-        referenceUses?.get(i)?.end ?? readWithLabel(line, i, STRICT_LABEL_RE, memo)?.end;
+        referenceUses?.get(i)?.end ??
+        readWithLabel(line, i, STRICT_LABEL_RE, memo)?.end ??
+        readWikiLinkAt(line, i)?.end;
       if (imageEnd === undefined) break;
       i = imageEnd - 1;
     } else if (char === '[') {
@@ -306,7 +308,7 @@ function readLinkAt(
   const plain = readWithLabel(line, start, STRICT_LABEL_RE, memo);
   if (plain) return plain;
   const balanced = scanBalancedLabelLink(line, start, options, memo);
-  if (balanced) return balanced;
+  if (balanced || options?.nestedBracketLabels) return balanced;
   return line.startsWith('[![', start) ? readWithLabel(line, start, BADGE_INNER_RE, memo) : null;
 }
 

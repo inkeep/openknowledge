@@ -24,8 +24,6 @@ import {
 import {
   encodeHrefPath,
   encodeMediaSrcPathSegment,
-  formatAngleDestination,
-  formatRawDestination,
   isExternalHref,
   type JsxSrcRefTagSpec,
   prependFrontmatter,
@@ -55,8 +53,6 @@ import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
 import { resolveJsxSrcRefTarget, URL_SUFFIX } from './jsx-src-ref-tags.ts';
 import {
-  type MarkdownLinkMatch,
-  markdownLinkScanner,
   type ReferenceUses,
   readMarkdownLinkAt,
   readWikiLinkAt,
@@ -69,6 +65,7 @@ import {
   coverBrainPath,
   coverValuePath,
   finishLineWalk,
+  formatDestination,
   frontmatterRowCount,
   HTML_TAG_READING,
   htmlCommentEnd,
@@ -76,6 +73,7 @@ import {
   JSX_TAG_READING,
   keepUntil,
   leadingMarkdownPrefixLength,
+  linkOrImageScanner,
   opaqueSpanScanner,
   PAGE_COVER_KEYS,
   type PageFrontmatter,
@@ -84,11 +82,11 @@ import {
   propertyLinks,
   type RenameRewriteResult,
   readFrontmatterMap,
-  readImageRef,
   readPageFrontmatter,
   readPageProperties,
   replaceFileEmbedTargetAttrs,
   replaceUntil,
+  replaceWords,
   rewriteAssetReferenceSitesInLine,
   rewriteJsxSrcRefSitesInLine,
   rewriteLinesOutsideFences,
@@ -104,17 +102,6 @@ import { foldCatalogName } from './storage/asset-naming-policy.ts';
 import { doubleQuotedYamlScalar, singleQuotedYamlScalar } from './yaml-scalar-quoting.ts';
 
 export type { RenameRewriteResult } from './rename-reference-sites.ts';
-
-function formatDestination(hrefRaw: string, nextHref: string): string {
-  return hrefRaw.startsWith('<') && hrefRaw.endsWith('>')
-    ? formatAngleDestination(nextHref)
-    : formatRawDestination(nextHref);
-}
-
-function renderMarkdownLink(link: MarkdownLinkMatch, nextHref: string): string {
-  const href = formatDestination(link.hrefRaw, nextHref);
-  return `${link.image ? '!' : ''}[${link.label}](${href}${link.titleSuffix})`;
-}
 
 interface PageSyntax {
   readonly tableRows: ReadonlySet<number>;
@@ -550,15 +537,13 @@ function rewritePageLinkDestinations(
   imageHref: HrefRewrite,
 ): RenameRewriteResult {
   const references = markdownReferences(markdown);
-  const render = (link: MarkdownLinkMatch, next: string | null) =>
-    next === null ? null : renderMarkdownLink(link, next);
   return rewriteLinesOutsideFences(markdown, (line, row) => {
     if (references?.definitionLines.has(row))
       return rewriteDefinitionLine(line, references.destinations.get(row), linkHref, imageHref);
     return rewriteMarkdownLinkSitesInLine(line, {
       referenceUses: references?.uses.get(row),
-      link: (link) => render(link, linkHref(link.href)),
-      image: (image) => render(image, imageHref(image.href)),
+      link: ({ href }) => linkHref(href),
+      image: ({ href }) => imageHref(href),
     });
   });
 }
@@ -714,10 +699,7 @@ function rewriteAssetReferencesInLine(
     startsPropertyLink = () => false,
   }: AssetLineReading,
 ): RenameRewriteResult {
-  const markdownHref = (link: MarkdownLinkMatch) => {
-    const nextHref = rewriteAssetHrefForRename(link.href, rewrite, { literal: false });
-    return nextHref === null ? null : renderMarkdownLink(link, nextHref);
-  };
+  const nextHref = (href: string) => rewriteAssetHrefForRename(href, rewrite, { literal: false });
   return rewriteAssetReferenceSitesInLine(line, {
     referenceUses,
     wiki: (link) => {
@@ -736,8 +718,8 @@ function rewriteAssetReferencesInLine(
       return rendered;
     },
     tag: (tag) => rewriteHtmlAssetAttrsInTag(tag, rewrite),
-    image: markdownHref,
-    link: (link) => (startsPropertyLink(link.start) ? null : markdownHref(link)),
+    image: ({ href }) => nextHref(href),
+    link: ({ start, href }) => (startsPropertyLink(start) ? null : nextHref(href)),
   });
 }
 
@@ -1491,7 +1473,7 @@ function removeAssetReferencesInLine(
   const tagEndAt = tagEndScanner(line);
   const jsxTagEndAt = tagEndScanner(line, JSX_TAG_READING);
   const htmlTagEndAt = tagEndScanner(line, HTML_TAG_READING);
-  const markdownLinkAt = markdownLinkScanner(line, { referenceUses });
+  const linkOrImageAt = linkOrImageScanner(line, referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
 
   while (walk.idx < line.length) {
@@ -1541,16 +1523,25 @@ function removeAssetReferencesInLine(
       }
     }
 
-    const construct =
-      line[idx] === '!' && line[idx + 1] === '['
-        ? readImageRef(markdownLinkAt, idx)
-        : line[idx] === '['
-          ? markdownLinkAt(idx)
-          : null;
-    if (construct) {
-      if (linksToAnyAsset(construct.href, sourceDocumentPath, assetPaths, false))
-        replaceUntil(walk, construct.end, '', 1);
-      else keepUntil(walk, construct.end);
+    const match = linkOrImageAt(idx);
+    if (match) {
+      const words = match.image
+        ? { markdown: '', rewrites: 0 }
+        : removeAssetReferencesInLine(
+            match.label,
+            sourceDocumentPath,
+            assetPaths,
+            embedsRemovedFile,
+            undefined,
+          );
+      const removed = linksToAnyAsset(match.href, sourceDocumentPath, assetPaths, false);
+      if (removed || (words.rewrites > 0 && words.markdown.trim() === '')) {
+        const keptPicture = /!\[|<img\b/i.test(words.markdown) ? words.markdown : '';
+        replaceUntil(walk, match.end, keptPicture, words.rewrites + Number(removed));
+      } else {
+        replaceWords(walk, match, words);
+        keepUntil(walk, match.end);
+      }
       continue;
     }
 
@@ -1968,13 +1959,11 @@ function rebaseFileReferencesInLine(
   imageHref: HrefRewrite,
   tag: (tag: string) => RenameRewriteResult,
 ): RenameRewriteResult {
-  const render = (link: MarkdownLinkMatch, next: string | null) =>
-    next === null ? null : renderMarkdownLink(link, next);
   return rewriteSourceMoveFileSitesInLine(line, {
     referenceUses,
     tag,
-    image: (image) => render(image, imageHref(image.href)),
-    link: (link) => render(link, linkHref(link.href)),
+    image: ({ href }) => imageHref(href),
+    link: ({ href }) => linkHref(href),
   });
 }
 
