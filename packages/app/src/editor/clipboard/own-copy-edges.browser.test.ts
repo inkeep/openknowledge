@@ -549,7 +549,7 @@ describe('a block selected by its handle', () => {
   });
 
   test.each([
-    ['a checked task goes into each of them', '- one\n- [x] two', '| - two | - two |'],
+    ['a checked task goes into each of them', '- one\n- [x] two', '| - [x] two | - [x] two |'],
     [
       'an item with one below it goes into one of them',
       '- one\n- two\n  - child',

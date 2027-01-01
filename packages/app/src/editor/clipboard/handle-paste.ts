@@ -47,6 +47,7 @@ import { inOneStep, marksWholeLines, withoutNextBlock } from '../selection/marke
 import { placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
+import { sliceForCell } from './blocks-for-cell.ts';
 import {
   copiedMarkdownWithoutNotes,
   OK_COPY_NAME_MIME,
@@ -299,8 +300,9 @@ function handleDropOrPaste(
         (!copy &&
           copiedSlice &&
           isNamedCopy(html) &&
-          !startsInTable(view.state) &&
-          namesMoreBlocks(plain, copiedSlice, deps)))
+          (startsInTable(view.state)
+            ? isMoreThanCellHolds(plain, view, deps)
+            : namesMoreBlocks(plain, copiedSlice, deps))))
     : isFromMarkdownView ||
       isMarkdown(
         plain,
@@ -418,10 +420,13 @@ function handleDropOrPaste(
       if (intoNote) view.dispatch(intoNote);
       return !!intoNote || !!ownCells;
     }
-    const copied =
+    const rebased =
       payload && content && content !== payload.content
         ? new Slice(content, payload.openStart, payload.openEnd)
         : copy?.slice;
+    const inCell = startsInTable(view.state) ? (rebased ?? slice) : undefined;
+    const forCell = inCell && sliceForCell(inCell);
+    const copied = forCell === inCell ? rebased : forCell;
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
     if (surface === 'drop' && copiedSlice && isPutApart(view.state, copiedSlice))
       return pasteSlice(view, event as ClipboardEvent, copiedSlice);
@@ -1181,9 +1186,13 @@ function tryBranchMarkdown(
   rebase?: Rebase,
   from?: Slice | 'markdown-view' | 'plain-text',
 ): boolean {
+  const keepsLoneSigns = from === 'markdown-view';
   let json: JSONContent;
   try {
-    json = deps.mdManager.parse(markdown);
+    json =
+      keepsLoneSigns && startsInTable(view.state)
+        ? deps.mdManager.parseWithFallback(markdown)
+        : deps.mdManager.parse(markdown);
     if ((branchLabel === 'E' || from === 'plain-text') && markdown.includes('\\')) {
       keepWindowsPaths(json);
     }
@@ -1199,12 +1208,10 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  const keepsLoneSigns = from === 'markdown-view';
   const mayLeaveToText = copied !== '' && branchLabel !== 'internal' && !keepsLoneSigns;
   if (mayLeaveToText && showsNothing(json) && !hasClosedFence(json)) return false;
   const signs = keepsLoneSigns ? copied.trim() : '';
-  const isUnseen = () => !signs.includes('\n') && showsNothing(json);
-  if (signs && (isUnseen() || (isInTable(view.state) && isLostInCell(json)))) {
+  if (signs && !signs.includes('\n') && showsNothing(json)) {
     insertPlainText(view, copied.replace(/^\n+|\n+$/g, ''));
     return true;
   }
@@ -1247,9 +1254,14 @@ function hasClosedFence({ attrs, content = [] }: JSONContent): boolean {
   return attrs?.sourceUnclosedFence === false || content.some(hasClosedFence);
 }
 
-function isLostInCell({ type, content = [] }: JSONContent): boolean {
-  if (type === 'linkRefDef' || type === 'footnoteDefinition') return true;
-  return (type === 'codeBlock' && content.length === 0) || content.some(isLostInCell);
+function isMoreThanCellHolds(
+  markdown: string,
+  { state: { schema } }: EditorView,
+  { mdManager }: PasteDispatcherDeps,
+): boolean {
+  const { content } = schema.nodeFromJSON(mdManager.parseWithFallback(markdown));
+  const copied = new Slice(content, 0, 0);
+  return sliceForCell(copied) !== copied;
 }
 
 type ReadHtml =
@@ -1973,7 +1985,10 @@ function applyJsonSlice(
 ): boolean {
   try {
     const doc = view.state.schema.nodeFromJSON(json);
-    const node = rebase ? doc.copy(rebase(doc.content)) : doc;
+    const pasted = rebase ? doc.copy(rebase(doc.content)) : doc;
+    const node = startsInTable(view.state)
+      ? pasted.copy(sliceForCell(new Slice(pasted.content, 0, 0)).content)
+      : pasted;
     if (isInHiddenNote(view.state)) {
       const only = onlyChildOf(node);
       const words = only?.type.name === 'paragraph' && withSpacesAround(view.state, only, copied);
@@ -2002,7 +2017,8 @@ function applyJsonSlice(
     const tr = cells ?? inOneStep(view.state, state, onMarkedLines());
     endHighlight(state, tr);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
-    if (inlineParagraph ? isOneLineOfText(inlineParagraph) : cells) view.dispatch(tr);
+    const isValue = inlineParagraph ? isOneLineOfText(inlineParagraph) : cells;
+    if (isValue && node === pasted) view.dispatch(tr);
     else dispatchAsOwnUndoStep(view, tr);
     return true;
   } catch (err) {

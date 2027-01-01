@@ -40,6 +40,8 @@ Type `/` and choose **Table**. Drag row or column handles to reorder them. Large
 
 Cells copied from a spreadsheet or another table fill the cells from the cursor or the first selected cell on, and replace what stands there. If all of them fit into the cells you selected, they repeat until those are full. A single cell copied from another app goes in at the cursor. Plain text pasted over selected cells fills them the same way: tabs separate columns, line breaks separate rows, and a single value goes into every cell. So does one line with formatting, such as a bold price or a link. Text whose lines don’t form a table, such as a list, indented code or a few notes, never replaces cells you didn’t select: it goes on only into empty cells below or into new rows, and otherwise all of it goes into one of the selected cells. With only the cursor in a cell, two or more rows with the same number of tabs fill the cells from there on if all of those are empty, and otherwise go into that one cell as text. Outside a table, such rows become one, for example those of ChatGPT’s **Copy table**. Indented code and lists stay text, and [Paste without formatting](#underline-and-text-documents) keeps any rows as text at the cursor.
 
+Pasted into a cell, a callout, tabs or a folded section become their titles and words, a diagram its source lines, an embedded file such as `![[plan.pdf]]` a link, and a task keeps `[x]` or `[ ]` as text in front of its words. Pictures and formulas stay what they are.
+
 Inside a table cell, escape the alias separator in wiki links and embeds as `\|` (for example, `[[Page\|alias]]` or `![[image.png\|alt]]`) so the pipe doesn't end the cell.
 
 ### Underline and text documents

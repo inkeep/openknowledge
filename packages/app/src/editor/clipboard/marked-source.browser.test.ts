@@ -205,7 +205,7 @@ test.each([
     'brings its words into a table cell',
     '| a |\n| --- |\n| Eat |',
     'Eat',
-    /Eat ?Before\..*Buy bread\..*After\./,
+    /Eat(?: |<br \/>)?Before\..*Buy bread\..*After\./,
   ],
 ])(
   'a callout with the lines around it, copied in another browser, %s',

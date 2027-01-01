@@ -33,7 +33,7 @@ function fakeDT(data: Record<string, string>): ClipboardEvent {
 
 function fakeView() {
   const captured: CapturedDispatch = { branch: 'none' };
-  const parent = { type: { name: 'paragraph' }, isTextblock: true };
+  const parent = { type: { name: 'paragraph', spec: {} }, isTextblock: true };
   const $from = {
     depth: 1,
     parent,

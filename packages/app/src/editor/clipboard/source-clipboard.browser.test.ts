@@ -1296,7 +1296,7 @@ describe('text copied in the Markdown view', () => {
       'a whole page with an address below it, in a table cell, without its properties',
       '‸---\ntitle: Garden\n---\n\nSee [map].\n\n[map]: /map.md‸',
       '| a |\n| --- |\n| @ |',
-      '| a |\n| --- |\n| See [map].<br /><br />[map]: /map.md |',
+      '| a |\n| --- |\n| See [map].<br />[map]: /map.md |',
     ],
     [
       'a setting between two rules inside a page',
@@ -1385,25 +1385,91 @@ describe('text copied in the Markdown view', () => {
 
   test.each([
     ['the definition of a link', '[ref]: beans.md', '[ref]: beans.md'],
-    ['two definitions', '[a]: beans.md\n[b]: peas.md', '[a]: beans.md<br />[b]: peas.md'],
     ['the definition of a footnote', '[^1]: Early.', '[^1]: Early.'],
-    ['a text with a definition', 'Beans.\n\n[ref]: beans.md', 'Beans.<br /><br />[ref]: beans.md'],
+    ['the first line of a code block', '~~~js', '\\~\\~\\~js'],
+    ['a picture on its own line', '![Seal](seal.png)', '![Seal](seal.png)'],
+    ['a formula on its own lines', '$$\nx^2\n$$', '$x^2$'],
+    ['a done task', '- [x] Pack', '[x] Pack'],
+    [
+      'a list with tasks',
+      '- [x] Pack\n  - [ ] Socks\n- Go',
+      '<br />- [x] Pack<br />- [ ] Socks<br />- Go<br />',
+    ],
+    [
+      'a text with two definitions',
+      'Beans.\n\n[a]: beans.md\n[b]: peas.md',
+      '<br />Beans.<br />[a]: beans.md<br />[b]: peas.md<br />',
+    ],
     [
       'a definition in a list',
       '- Beans\n\n  [ref]: beans.md',
-      '- Beans<br /><br />  [ref]: beans.md',
+      '<br />- Beans<br />[ref]: beans.md<br />',
     ],
-    ['the first line of a code block', '~~~js', '\\~\\~\\~js'],
-    ['an empty code block', '~~~js\n~~~', '\\~\\~\\~js<br />\\~\\~\\~'],
+    ['an empty code block', '~~~js\n~~~', '<br />\\~\\~\\~js<br />\\~\\~\\~<br />'],
     [
-      'a text with an empty code block',
-      'Beans.\n\n~~~js\n~~~',
-      'Beans.<br /><br />\\~\\~\\~js<br />\\~\\~\\~',
+      'a text with a picture and a PDF',
+      'Soak.\n\n![Seal](seal.png)\n\n![[plan.pdf]]\n\nRinse.',
+      '<br />Soak.<br />![Seal](seal.png)<br />![[plan.pdf]]<br />Rinse.<br />',
     ],
-  ])('%s keeps its characters in a table cell', async (_what, copied, kept) => {
-    const pasted = await pasteInto('| a |\n| --- |\n| Eat @ now |', copyFrom(`‸${copied}‸\n`));
+    [
+      'a callout with a title',
+      '<Callout type="tip" title="Mind">\n\n- Soak\n- Rinse\n\n</Callout>',
+      '<br />**Mind**<br />- Soak<br />- Rinse<br />',
+    ],
+    [
+      'two tabs',
+      '<Tabs>\n\n<Tab label="Oven">\n\nBake it.\n\n</Tab>\n\n<Tab label="Pan">\n\nFry it.\n\n</Tab>\n\n</Tabs>',
+      '<br />**Oven**<br />Bake it.<br />**Pan**<br />Fry it.<br />',
+    ],
+    ['a diagram', '```mermaid\ngraph TD\n  A --> B\n```', '<br />graph TD<br />  A --> B<br />'],
+    ['a line in braces', 'Dear\n\n{name}', '<br />Dear<br />{name}<br />'],
+    ['a formula with bars', '$$\n\\|x\\| \\le 1\n$$', '$$\\|x\\| \\le 1$$'],
+    [
+      'a footnote with a bar and a note over two lines',
+      '[^1]: P(A \\| B) holds. <!-- ask Ana\nbefore Friday --> See below.',
+      '[^1]: P(A \\| B) holds. <!-- ask Ana before Friday --> See below.',
+    ],
+    [
+      'a component the app does not know, with notes and a table',
+      '<Recipe title="a > b %%draft%%">\n\nSoak %%two days%%.\n\n| k |\n| - |\n| v |\n\n</Recipe>',
+      '<br /><Recipe title="a > b "><br />Soak %%two days%%.<br />k<br />v<br />\\</Recipe><br />',
+    ],
+    [
+      'a text with a tag that is closed wrongly and a note',
+      'Soak.\n\n<Callout>\n\nfoo %%ask Ana%%\n\n</Calout>\n\nRinse.',
+      '<br />Soak.<br /><Callout><br />foo %%ask Ana%%<br />\\</Calout><br />Rinse.<br />',
+    ],
+    [
+      'a title with a note and a line break',
+      '<Accordion title={"Before %%ask Bo%%\\n\\nAfter"}>\n\nSoak.\n\n</Accordion>',
+      '<br />Before %%ask Bo%% After<br />Soak.<br />',
+    ],
+    [
+      'a title with a tag that is never opened, without its note',
+      '<Accordion title="Before </Foo> %%ask Bo%%">\n\nSoak.\n\n</Accordion>',
+      '<br />Before \\</Foo><br />Soak.<br />',
+    ],
+    [
+      'a note beside a picture and in a title',
+      '%%ask Ana%%\n\n![Seal](seal.png)\n\n<Accordion title="More %%ask Bo%%">\n\nSoak.\n\n</Accordion>',
+      '<br />%%ask Ana%%<br />![Seal](seal.png)<br />More %%ask Bo%%<br />Soak.<br />',
+    ],
+  ])('%s goes into a table cell', async (_what, copied, kept) => {
+    const pasted = await pasteInto(
+      '| a | b |\n| --- | --- |\n| Eat @ now | c |',
+      copyFrom(`‸${copied}‸\n`),
+    );
 
-    expect(pasted).toBe(`| a |\n| --- |\n| Eat ${kept} now |\n`);
+    expect(pasted).toBe(`| a | b |\n| --- | --- |\n| Eat ${kept} now | c |\n`);
+  });
+
+  test('the definition of a footnote keeps its label in a private note inside a cell', async () => {
+    const pasted = await pasteInto(
+      '| a |\n| --- |\n| Eat %%ask @ now%% |',
+      copyFrom('‸[^1]: Early.‸\n'),
+    );
+
+    expect(pasted).toBe('| a |\n| --- |\n| Eat %%ask [^1]: Early. now%% |\n');
   });
 
   test('a code block with text goes into a table cell as its lines', async () => {

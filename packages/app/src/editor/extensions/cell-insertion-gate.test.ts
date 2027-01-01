@@ -188,60 +188,52 @@ describe('cell-insertion gate — permitted transactions', () => {
   });
 });
 
-describe('cell-insertion gate — paste route refuses component-into-cell', () => {
+describe('a component pasted into a cell', () => {
   const COMPONENT_CLIPBOARD = {
     'text/plain': '<Callout>\n\nnote\n\n</Callout>\n',
     'text/html':
       '<div data-pm-slice="0 0 paragraph"><p>&lt;Callout&gt;note&lt;/Callout&gt;</p></div>',
   };
+  const UNKNOWN = '<UnknownWidget>\n\nnote\n\n</UnknownWidget>';
 
-  test('pasting a block component with the caret in a cell claims the event and leaves the doc unchanged', () => {
+  test.each([
+    ['alone', COMPONENT_CLIPBOARD, ['note']],
+    [
+      'between other blocks',
+      {
+        'text/plain': '# heading before\n\n<Callout>\n\nnote\n\n</Callout>\n\n- item after\n',
+        'text/html': '<div data-pm-slice="0 0 paragraph"><p>mixed</p></div>',
+      },
+      ['heading before', 'note', 'item after'],
+    ],
+    ['that the app does not know', { 'text/plain': UNKNOWN }, UNKNOWN.split('\n\n')],
+  ])('%s leaves its words there, and no component', (_what, clipboard, words) => {
     const editor = editorWithTable();
-    editor.commands.setTextSelection(firstDataCellCaret(editor));
-    const before = editor.state.doc;
+    const caret = firstDataCellCaret(editor);
+    editor.commands.setTextSelection(caret);
 
-    const handled = pasteInto(editor, COMPONENT_CLIPBOARD);
+    expect(pasteInto(editor, clipboard)).toBe(true);
 
-    expect(handled).toBe(true);
-    expect(editor.state.doc.eq(before)).toBe(true);
-    expect(countJsxComponents(editor.state.doc)).toBe(0);
+    const { doc } = editor.state;
+    const shown = doc
+      .resolve(caret)
+      .node(-1)
+      .textBetween(0, doc.resolve(caret).node(-1).content.size, ' ');
+    for (const each of words) expect(shown).toContain(each);
+    expect(countJsxComponents(doc)).toBe(0);
+    expect(mdManager.serialize(editor.getJSON())).toMatch(/\| d \|\n$/);
   });
 
-  test('an unknown component stays out of a cell and arrives as one source block beside the table', () => {
-    const block = '<UnknownWidget>\n\nnote\n\n</UnknownWidget>';
+  test('that the app does not know arrives as one source block beside the table', () => {
     const editor = gatedEditor(mdManager.parse(`Before the table.\n\n${TABLE_MD}`));
-    const before = editor.state.doc;
-    editor.commands.setTextSelection(firstDataCellCaret(editor));
-
-    expect(pasteInto(editor, { 'text/plain': block })).toBe(true);
-    expect(editor.state.doc.eq(before)).toBe(true);
-
     editor.commands.setTextSelection(1 + 'Before the table.'.length);
-    expect(pasteInto(editor, { 'text/plain': block })).toBe(true);
-    const sourceBlocks: string[] = [];
-    editor.state.doc.descendants((node) => {
-      if (node.type.name === 'rawMdxFallback') sourceBlocks.push(node.textContent);
-    });
-    expect(sourceBlocks).toEqual([block]);
+
+    expect(pasteInto(editor, { 'text/plain': UNKNOWN })).toBe(true);
+
+    expect(editor.state.doc.child(1).type.name).toBe('rawMdxFallback');
     expect(mdManager.serialize(editor.getJSON())).toBe(
-      `Before the table.\n\n${block}\n\n${TABLE_MD}`,
+      `Before the table.\n\n${UNKNOWN}\n\n${TABLE_MD}`,
     );
-  });
-
-  test('a mixed paste (component plus surrounding markdown) at a cell caret is refused whole', () => {
-    const editor = editorWithTable();
-    editor.commands.setTextSelection(firstDataCellCaret(editor));
-    const before = editor.state.doc;
-
-    const handled = pasteInto(editor, {
-      'text/plain': '# heading before\n\n<Callout>\n\nnote\n\n</Callout>\n\n- item after\n',
-      'text/html': '<div data-pm-slice="0 0 paragraph"><p>mixed</p></div>',
-    });
-
-    expect(handled).toBe(true);
-    expect(editor.state.doc.eq(before)).toBe(true);
-    expect(editor.state.doc.textContent).not.toContain('heading before');
-    expect(editor.state.doc.textContent).not.toContain('item after');
   });
 
   test('the same component paste at a top-level caret inserts normally (control)', () => {

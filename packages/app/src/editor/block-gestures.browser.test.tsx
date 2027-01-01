@@ -1213,12 +1213,11 @@ const openCellWithThreeLines = async () => {
   expect(linesOfCell()).toEqual(['Old', 'Gone', 'Inside']);
 };
 
-test('a callout pasted over whole lines of a table cell, where it can’t go, leaves the cell alone', async () => {
+test('a callout pasted over whole lines of a table cell brings its words and leaves the next line alone', async () => {
   await openCellWithThreeLines();
-  const before = editor.state.doc;
   markUpTo('Inside');
-  await pasteWords(CALLOUT);
-  expect(editor.state.doc.eq(before)).toBe(true);
+  await pasteWords(CALLOUT.replace('Inside', 'New'));
+  expect(linesOfCell()).toEqual(['New', 'Inside']);
 });
 
 test('one value of a spreadsheet pasted over whole lines of a table cell leaves the next line alone', async () => {

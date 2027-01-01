@@ -703,21 +703,6 @@ test('words dragged to another place in the page move there with their formattin
   expect(markdown.serialize(editor.getJSON())).toBe('Take  away.\n\n**this**Last.\n');
 });
 
-test('a component pasted into a table cell is refused, and the table keeps its words', async () => {
-  const source = '| a | b |\n| - | - |\n| c | d |\n';
-  const callout = await mountClipboardEditor('<Callout type="note">\n\nnote\n\n</Callout>');
-  callout.commands.selectAll();
-  const clipboard = take(callout);
-  const table = await mountClipboardEditor(source);
-  table.commands.setTextSelection(textPosition(table, 'c'));
-  const before = table.getJSON();
-
-  dispatchClipboardEvent(table, 'paste', clipboard);
-
-  expect(table.getJSON()).toEqual(before);
-  expect(markdown.serialize(table.getJSON())).toBe(source);
-});
-
 test('a component the app does not know is pasted as one box with its source, and what one types next stands below it', async () => {
   const widget = '<UnknownWidget>\n\nnote\n\n</UnknownWidget>';
   const clipboard = new DataTransfer();

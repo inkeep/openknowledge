@@ -3,7 +3,7 @@ import { Fragment, type Node, DOMParser as PmDOMParser, Slice } from '@tiptap/pm
 import type { EditorView } from '@tiptap/pm/view';
 import { componentTexts } from '../component-texts.ts';
 
-function titleParagraphs(component: Node): Node[] {
+export function titleParagraphs(component: Node): Node[] {
   const { schema } = component.type;
   const { componentName, props } = component.attrs;
   const titles = componentTexts(component).map(({ text }) => text);
