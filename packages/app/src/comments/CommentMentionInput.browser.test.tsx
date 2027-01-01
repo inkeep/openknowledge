@@ -362,6 +362,12 @@ test.each<[string, string, () => unknown, string]>([
     },
     '[our site](https://example.com)',
   ],
+  [
+    'typed between backticks stay one piece of code with an address in them',
+    '',
+    () => userEvent.keyboard('`curl https://example.com/map -o map.pdf`'),
+    '`curl https://example.com/map -o map.pdf`',
+  ],
 ])('words %s', async (_what, initialBody, enter, sent) => {
   const onBody = vi.fn<(body: string) => void>();
   renderWithI18n(<UnsharedComment initialBody={initialBody} onBody={onBody} />);

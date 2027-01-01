@@ -1064,6 +1064,103 @@ describe('what stays as it was typed', () => {
     expect(shown(editor)).toEqual(['see ', `x ${typed} y`, ' ok']);
   });
 
+  test('a command with an address in it, between two typed backticks', async () => {
+    const { editor } = openPage();
+
+    await type('`curl https://example.com/map -o map.pdf` ok');
+
+    expect(saved(editor)).toBe('`curl https://example.com/map -o map.pdf` ok\n');
+    expect(shown(editor)).toEqual(['curl https://example.com/map -o map.pdf', ' ok']);
+  });
+
+  test('Backspace behind the closing backtick gives the signs and the link in them back', async () => {
+    const { editor } = openPage();
+    await type('`curl https://example.com/map -o map.pdf`');
+
+    await userEvent.keyboard('{Backspace}');
+
+    expect(shown(editor)).toEqual(['`curl ', address('https://example.com/map'), ' -o map.pdf`']);
+  });
+
+  test('the address of a link with words of its own, when backticks are typed around it', async () => {
+    const { editor } = openPage('see [the map](https://example.com/map) now');
+
+    editor.commands.setTextSelection(1);
+    await type('`');
+    putCaretAtEnd(editor);
+    await type('`');
+
+    expect(saved(editor)).toBe('`see `[`the map`](https://example.com/map)` now`\n');
+  });
+
+  test.each([
+    ['a bare address', 'https://example.com/map'],
+    ['an address in angle brackets', '<https://example.com/map>'],
+  ])(
+    'where %s leads, when its words were typed over before the backticks',
+    async (_what, source) => {
+      const { editor } = openPage(`see ${source} now`);
+      const from = textPosition(editor, 'https://example.com/map');
+      editor.commands.setTextSelection({ from, to: from + 'https://example.com/map'.length });
+      await type('the map');
+
+      editor.commands.setTextSelection(1);
+      await type('`');
+      putCaretAtEnd(editor);
+      await type('`');
+
+      expect(saved(editor)).toBe('`see `[`the map`](https://example.com/map)` now`\n');
+    },
+  );
+
+  test.each([
+    [
+      'a named link beside the bare address it leads to',
+      '[https://a.example](https://a.example) and [the guide](https://a.example)',
+      '`see https://a.example and `[`the guide`](https://a.example)` now`',
+    ],
+    [
+      'an address with a title',
+      '[https://a.example](https://a.example "Docs")',
+      '`see `[`https://a.example`](https://a.example "Docs")` now`',
+    ],
+    ['a link named like its file', '[guide.md](guide.md)', '`see `[`guide.md`](guide.md)` now`'],
+    ['an embed', '![[Release Plan]]', '`see `![[Release Plan]]` now`'],
+  ])('the destination of %s, when backticks are typed around it', async (_what, source, kept) => {
+    const { editor } = openPage(`see ${source} now`);
+
+    editor.commands.setTextSelection(1);
+    await type('`');
+    putCaretAtEnd(editor);
+    await type('`');
+
+    expect(saved(editor)).toBe(`${kept}\n`);
+  });
+
+  test.each([
+    [
+      'two addresses',
+      '`cp https://a.example/map team@b.example -v`',
+      '`cp https://a.example/map team@b.example -v`',
+    ],
+    [
+      'an address without its http://',
+      '`curl www.example.com/map -o map.pdf`',
+      '`curl www.example.com/map -o map.pdf`',
+    ],
+    [
+      'an address that an edit left with an underscore at its end',
+      '`curl https://example.com/a {ArrowLeft}_{ArrowRight}-o map.pdf`',
+      '`curl https://example.com/a_ -o map.pdf`',
+    ],
+  ])('a command with %s, between two typed backticks', async (_what, keys, command) => {
+    const { editor } = openPage();
+
+    await userEvent.keyboard(keys);
+
+    expect(saved(editor)).toBe(`${command}\n`);
+  });
+
   test.each([
     ['an image', '![Sketch](<./Sketch (draft).png>)', '![Sketch](<./Sketch (draft).png>)'],
     [
