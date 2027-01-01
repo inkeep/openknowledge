@@ -464,6 +464,38 @@ test('a staged write to a page with no observers or to a text file is left to th
   expect(publisher(residentOf(stagedDoc('plain\n'), 'notes.txt'), 'notes.txt')).toBeUndefined();
 });
 
+function writeInShell(resident: Y.Doc, from: string, to: string): void {
+  if (!settlePendingFragmentForPublication(resident)) throw new Error('the page is not ready');
+  const publish = pairedStagedWritePublisher(undefined)(resident, 'notes', {
+    origin: WRITER_ORIGIN,
+  });
+  if (publish === undefined) throw new Error('expected the settled page to publish paired');
+  publish(
+    stageSourceEdit(resident, (source) => {
+      const at = source.toString().indexOf(from);
+      source.delete(at, from.length);
+      source.insert(at, to);
+    }),
+  );
+}
+
+test('an agent in the shell can write to an open page with a coloured highlight, again and again', () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('OK_BRIDGE_THROW_ON_VIOLATION', undefined);
+  cleanups.push(() => vi.unstubAllEnvs());
+  const line = 'Go to the <mark style="background: #fc0">red</mark> door.';
+  const page = residentOf(stagedDoc(`${line}\n\nOpen\n`), 'notes');
+  const source = page.getText('source');
+
+  writeInShell(page, 'Open', 'Closed');
+  writeInShell(page, 'Closed', 'Painted');
+  source.insert(source.length, '\nAna was here.\n');
+  writeInShell(page, 'Painted', 'Done');
+
+  expect(source.toString()).toBe(`${line}\n\nDone\n\nAna was here.\n`);
+  expect(fragmentMarkdown(page)).toBe('Go to the ==red== door.\n\nDone\n\nAna was here.\n');
+});
+
 describe('a staged write over a pending keystroke', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -826,6 +858,25 @@ describe('a staged write over a pending keystroke', () => {
 
       expect(rig.serializeFragment()).toContain('Shared line moss');
     });
+  });
+
+  test('letters in a coloured highlight that could not be saved are saved before an agent writes in the shell', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('OK_BRIDGE_THROW_ON_VIOLATION', undefined);
+    const rig = createBridgeRaceRig({ documentPath: 'pending' });
+    cleanups.push(rig.cleanup, () => vi.unstubAllEnvs());
+    const line = 'Go to the <mark style="background: #fc0">red</mark> door.';
+    rig.seedSource(`${line}\n\nOpen\n`);
+    rig.whileSerializerFails('page', () => {
+      const text = xmlTextContaining(rig.xmlFragment, 'red');
+      text.insert(plainText(text).indexOf('red') + 'red'.length, 'dish');
+    });
+    expect(rig.ytext.toString()).toBe(`${line}\n\nOpen\n`);
+
+    writeInShell(rig.doc, 'Open', 'Closed');
+
+    expect(rig.ytext.toString()).toBe(`${line.replace('red<', 'reddish<')}\n\nClosed\n`);
+    expect(rig.serializeFragment()).toBe('Go to the ==reddish== door.\n\nClosed\n');
   });
 
   test('a saved trailing space on a paragraph leaves the page ready for a shell write', ({

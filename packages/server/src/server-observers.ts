@@ -1040,6 +1040,30 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     settlesSplitBrain(settledText, md, normMdPre, normSettledPre) &&
     !isSettledSpelling(settledText, md);
 
+  const parsePage = (body: string, listBreaksFrom?: string): PMNode =>
+    withPreservedFragmentOnlyState(
+      xmlFragment,
+      schema,
+      withSourceBlocksBeingTypedIn(
+        xmlFragment,
+        schema,
+        schema.nodeFromJSON(mdManager.parseWithFallback(body, observerParseOpts)),
+        body,
+        observerParseOpts,
+      ),
+      listBreaksFrom,
+    );
+  const isPageInText = (): boolean => {
+    const text = ytext.toString();
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    const body = mdManager.serialize(page.toJSON());
+    const print = composeDerivedBodyMd(readCurrentFm(), body).md;
+    if (!settlesSplitBrain(text, print) || wasReadAsPage(text, print)) return true;
+    if (!readsBackAsPage(parsePage(parsedBodyOf(text)), page, () => parsePage(body)))
+      return isRestingParseEquivalent(text, print);
+    lastReadAsPage = { text, print };
+    return true;
+  };
   const readsBackAsFragment = (canonicalMd: string, fragment = xmlFragment): boolean => {
     const body = parsedBodyOf(canonicalMd);
     const read = schema.nodeFromJSON(mdManager.parseWithFallback(body, observerParseOpts));
@@ -1599,19 +1623,6 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       };
 
       const spliceComputeStart = performance.now();
-      const parsePage = (body: string, listBreaksFrom?: string): PMNode =>
-        withPreservedFragmentOnlyState(
-          xmlFragment,
-          schema,
-          withSourceBlocksBeingTypedIn(
-            xmlFragment,
-            schema,
-            schema.nodeFromJSON(mdManager.parseWithFallback(body, observerParseOpts)),
-            body,
-            observerParseOpts,
-          ),
-          listBreaksFrom,
-        );
       const readsAsPage = (body: string): boolean =>
         readsBackAsPage(parsePage(body), page, () => parsePage(serializedNewPm.body));
       const holdsThePage = (text: string, normText?: string): boolean => {
@@ -2386,13 +2397,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const publicationReady = (): boolean => {
     if (escapedFailure || xmlDirty || textDirty || fragmentMutatedSinceConverge) return false;
     if (awaitsSpelling(doc)) return true;
-    const current = ytext.toString();
-    if (current !== lastSyncedYTextBytes) return false;
     try {
-      const body = mdManager.serialize(
-        yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON(),
-      );
-      return !settlesSplitBrainChecked(current, composeDerivedBodyMd(readCurrentFm(), body).md);
+      return isPageInText();
     } catch (err) {
       telemetry.effect(() =>
         log.warn(
@@ -2406,6 +2412,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   bridgeSettlementProbes.set(doc, {
     settlePendingFragment: () => {
       if (escapedFailure) return false;
+      if (publicationReady()) return true;
       deriveUnchangedFragment();
       if (
         (xmlDirty ||
