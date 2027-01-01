@@ -34,6 +34,20 @@ export async function settleFolderPass(
   const quietMs = options.quietMs ?? DETECTOR_POLICY.quietMs;
   const { deadline, signal } = options;
   const over = () => now() >= deadline || signal.aborted;
+  const rescan = async (): Promise<boolean | undefined> => {
+    if (signal.aborted) return undefined;
+    const pending = manager.rescan(brainUrl);
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    const finish = () => resolve(undefined);
+    const timer = setTimeout(finish, Math.max(0, deadline - now()));
+    signal.addEventListener('abort', finish, { once: true });
+    try {
+      return await Promise.race([pending, promise]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+    }
+  };
   const nextState = () =>
     new Promise<void>((done) => {
       const finish = () => {
@@ -58,10 +72,12 @@ export async function settleFolderPass(
   let quietChecked = false;
   for (;;) {
     const before = manager.syncPassState(brainUrl);
-    const scanned = await manager.rescan(brainUrl);
+    const scanned = await rescan();
     let state = manager.syncPassState(brainUrl);
     let outcome: FolderSyncOutcome =
       state === null ? { kind: 'progressing' } : classifyFolderState(state);
+    if (scanned === undefined)
+      return { outcome: outcome.kind === 'blocked' ? outcome : { kind: 'progressing' }, state };
     let waited = false;
     while (outcome.kind === 'progressing' || (outcome.kind === 'blocked' && outcome.retryable)) {
       if (over()) return { outcome, state };

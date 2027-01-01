@@ -110,6 +110,16 @@ describe('createAssetHandoffQueue', () => {
     expect(queue.pending(BRAIN, SYNCED)).toEqual([DROP]);
   });
 
+  test('acknowledging the old page leaves the same file queued for its replacement', () => {
+    const replacement = { ...DROP, pageId: 'doc-2' };
+    queue.hold(BRAIN, STAGED, DROP);
+    queue.hold(BRAIN, STAGED, replacement);
+    queue.delivered(BRAIN, STAGED, DROP);
+    expect(relaunch().pending(BRAIN, STAGED)).toEqual([replacement]);
+    queue.delivered(BRAIN, STAGED, replacement);
+    expect(relaunch().pending(BRAIN, STAGED)).toEqual([]);
+  });
+
   test('the last hand-off of a brain leaves nothing stored for it', () => {
     queue.hold(BRAIN, STAGED, DROP);
     queue.hold(OTHER_BRAIN, STAGED, DROP);

@@ -46,8 +46,8 @@ export function persistBindingReenabled(
       (stored.principalId !== null && stored.principalId !== target.principalId)
     )
       return 'not-owned';
-    store.deleteHold('binding-disabled');
     store.writeGeneration(stored.generation + 1);
+    store.deleteHold('binding-disabled');
     return 'reenabled';
   } finally {
     custody.close();

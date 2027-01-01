@@ -11137,6 +11137,42 @@ describe('durable safety holds the daemon reports', () => {
     expect(h.retired).toHaveLength(1);
   });
 
+  test.each([
+    {
+      when: 'its link cannot be saved',
+      fail: (deps: FolderBindingManagerDeps) =>
+        vi.spyOn(deps, 'persistBinding').mockImplementation(() => {
+          throw new Error('disk full');
+        }),
+      links: 0,
+    },
+    {
+      when: 'its link is saved but its turn-off record cannot be removed',
+      fail: (deps: FolderBindingManagerDeps) =>
+        vi.spyOn(deps.retiredBindings, 'forget').mockImplementation(() => {
+          throw new Error('disk full');
+        }),
+      links: 1,
+    },
+  ])(
+    'adding a turned-off folder again records it as off again when $when',
+    async ({ fail, links }) => {
+      const h = makeHarness();
+      await bindAndSettle(h);
+      await h.manager.unbind(URL_A);
+      fail(h.deps);
+
+      await expect(h.manager.bind(URL_A, 'My Project')).rejects.toThrow('disk full');
+
+      expect(h.reenabledCustody).toHaveLength(1);
+      expect(h.disabledCustody).toHaveLength(2);
+      expect(h.disabledCustody[1]).toEqual(h.disabledCustody[0]);
+      expect(h.hosts).toHaveLength(1);
+      expect(h.bindings).toHaveLength(links);
+      expect(h.retired).toHaveLength(1);
+    },
+  );
+
   test('changing back to a folder that cannot be turned back on keeps the linked folder syncing', async () => {
     const h = makeHarness();
     await bindAndSettle(h);

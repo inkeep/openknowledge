@@ -68,13 +68,14 @@ function place(
   target: GitWatchTarget,
   rootPath: string,
   worktreeRoots: readonly string[],
+  directories: ReadonlyMap<string, ReadonlySet<string>>,
 ): Placement {
   const path = resolve(target.path);
   if (target.role === 'reftable' && isDirectory(path))
     return { kind: 'directory', dir: path, name: ANY_ENTRY };
   let child = path;
   let parent = dirname(path);
-  while (!isDirectory(parent)) {
+  while (!directories.has(parent) && !isDirectory(parent)) {
     const next = dirname(parent);
     if (next === parent) return { kind: 'poll', path };
     child = parent;
@@ -192,8 +193,9 @@ export class GitMetadataWatch {
     if (this.#closed) return null;
     const wantedDirectories = new Map<string, Set<string>>();
     const wantedPolls = new Set<string>(polledPaths.map((path) => resolve(path)));
+    const resolvedRoot = resolve(rootPath);
     for (const target of targets) {
-      const placement = place(target, resolve(rootPath), worktreeRoots);
+      const placement = place(target, resolvedRoot, worktreeRoots, wantedDirectories);
       if (placement.kind === 'poll') {
         wantedPolls.add(placement.path);
         continue;

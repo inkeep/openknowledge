@@ -133,4 +133,31 @@ describe('GitMetadataWatch', () => {
       limited.close();
     }
   });
+
+  test('re-arms watches cleanly when a shared Git directory is removed and recreated across updates', async () => {
+    const gitDir = join(root, '.git');
+    const targets = [
+      { path: join(gitDir, 'HEAD'), role: 'head' as const },
+      { path: join(gitDir, 'index'), role: 'index' as const },
+      { path: join(gitDir, 'config'), role: 'config' as const },
+      { path: join(gitDir, 'worktrees', 'wt1', 'HEAD'), role: 'worktree-link' as const },
+    ];
+    expect(watch.update(root, targets, [root])).toBeNull();
+    expect(watch.watchedDirectoryCount).toBe(1);
+
+    rmSync(gitDir, { recursive: true, force: true });
+    expect(watch.update(root, targets, [root])).toBeNull();
+    expect(watch.watchedDirectoryCount).toBe(1);
+
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/recreated\n');
+    expect(watch.update(root, targets, [root])).toBeNull();
+    expect(watch.watchedDirectoryCount).toBe(1);
+    signals.length = 0;
+
+    await vi.waitFor(() => {
+      writeFileSync(join(gitDir, 'HEAD'), `ref: refs/heads/next-${Date.now()}\n`);
+      expect(signals).toContain('metadata');
+    }, WAIT);
+  });
 });

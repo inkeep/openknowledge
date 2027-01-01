@@ -4264,7 +4264,14 @@ export function createFolderBindingManager(
         return changed;
       }
     }
-    const runtime = adoptBinding({ projectUrl: brainUrl, folder, principalId: principal });
+    let runtime: BindingRuntime;
+    try {
+      runtime = adoptBinding({ projectUrl: brainUrl, folder, principalId: principal });
+    } catch (error) {
+      if (retired !== null && !(await holdRetiredCustody(retired)))
+        unverifiedRetirements.add(retired.stateDir);
+      throw error;
+    }
     await startBinding(runtime);
     return linkedAnswer(runtime);
   }
