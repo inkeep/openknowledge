@@ -655,6 +655,7 @@ test.each(['clicking another line', 'following the outline'])(
     });
     await userEvent.keyboard(' one');
     const reopened = anotherEditorTakesFocus(surface(editor).element());
+    holdSafetyCopies();
     renameElsewhere(opened, editor);
     await reopened;
     if (action === 'following the outline') {
