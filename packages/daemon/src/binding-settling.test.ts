@@ -129,6 +129,7 @@ function fakeHost(): FakeHost {
     },
     stopping: () => false,
     statusChanged: () => {},
+    publishing: () => {},
   };
   return host;
 }
@@ -304,11 +305,16 @@ describe('BindingSettling over a real gate and custody', () => {
   test('an ordinary plan publishes after a quiet second and only then runs the after-settle work', async () => {
     host.baseline = [doc('a')];
     host.local = [present('a', 'edited')];
+    const counted: string[] = [];
+    host.publishing = () => {
+      counted.push(gate.phase);
+    };
     settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
     time.advance(999);
     expect(host.published).toEqual([]);
     expect(gate.phase).toBe('settling');
     await quiet();
+    expect(counted).toEqual(['settling']);
     expect(host.observed).toEqual([{ kind: 'hints', hints: [{ relPath: 'a.md', scope: 'path' }] }]);
     expect(host.published).toHaveLength(1);
     expect(gate.phase).toBe('ready');

@@ -210,6 +210,7 @@ export interface SettlingHost {
   afterSettled(): void;
   stopping(): boolean;
   statusChanged(): void;
+  publishing(plan: SettledPlan['plan']): void;
   reviewCloud?(): ReviewCloudPort | null;
   retireDeletionsDoneInCloud?(operations: readonly ReviewOperation[]): Promise<boolean>;
   stagedReview?(): Promise<StagedReviewContent>;
@@ -1468,6 +1469,7 @@ export class BindingSettling {
     if (pass.dirty.kind === 'rescan') this.#countedUnsent = changed;
     const lastActivityAt = this.#settler.status().lastRelevantAtMs;
     this.#publishing = true;
+    this.#host.publishing(planned.plan);
     this.#gate.finishSettling();
     this.#endWait('published');
     this.#host.statusChanged();

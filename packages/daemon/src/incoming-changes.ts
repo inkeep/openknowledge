@@ -1,5 +1,13 @@
+import type { DocMapping } from './custody-store.ts';
+
 export type IncomingChange =
-  | { readonly kind: 'move'; readonly docId: string; readonly from: string }
+  | {
+      readonly kind: 'edit';
+      readonly docId: string;
+      readonly from: string;
+      readonly revision: string;
+    }
+  | { readonly kind: 'move' | 'outgoing'; readonly docId: string; readonly from: string }
   | {
       readonly kind: 'leave';
       readonly docId: string;
@@ -11,10 +19,13 @@ export type IncomingChange =
 export type IncomingRef = { readonly docId: string } | { readonly documentPath: string };
 
 export interface IncomingCustody {
-  readonly localPath: (docId: string) => string | null;
+  readonly mapping: (docId: string) => DocMapping | null;
   readonly heldAt: (relPath: string) => boolean;
+  readonly current: (docId: string, contentHash: DocMapping['contentHash']) => boolean;
+  readonly pushing: (docId: string) => boolean;
   readonly stuck: (docId: string) => boolean;
   readonly stuckName: (documentPath: string) => boolean;
+  readonly unreadable: (error: unknown) => void;
 }
 
 type ChangeState = 'waiting' | 'stuck' | 'landed';
@@ -27,20 +38,30 @@ function keyOf(ref: IncomingRef): string {
 
 export class IncomingChanges {
   readonly #custody: IncomingCustody;
-  #estimate: number | null;
+  #estimate = 0;
   readonly #changes = new Map<string, IncomingChange>();
   readonly #stuck = new Set<string>();
 
-  constructor(custody: IncomingCustody, estimate: number) {
+  constructor(custody: IncomingCustody) {
     this.#custody = custody;
+  }
+
+  startListing(estimate: number): void {
+    for (const change of this.#changes.values())
+      if (change.kind !== 'outgoing' && change.kind !== 'edit') this.drop(change);
     this.#estimate = estimate;
   }
 
+  clearOutgoing(): void {
+    for (const change of this.#changes.values()) if (change.kind === 'outgoing') this.drop(change);
+  }
+
   track(changes: Iterable<IncomingChange>): void {
-    this.#estimate = null;
+    this.#estimate = 0;
     const holders: HolderVerdicts = new Map();
     for (const change of changes) {
       const key = keyOf(change);
+      if (change.kind === 'edit' && this.#changes.get(key)?.kind === 'outgoing') continue;
       this.#changes.set(key, change);
       this.#check(key, holders);
     }
@@ -62,15 +83,15 @@ export class IncomingChanges {
   }
 
   get remaining(): number {
-    if (this.#estimate !== null) return this.#estimate;
-    let moving = 0;
+    let moving = this.#estimate;
     let arriving = 0;
     let leaving = 0;
     for (const [key, change] of this.#changes) {
-      if (this.#stuck.has(key)) continue;
-      if (change.kind === 'move') moving += 1;
-      else if (change.kind === 'arrive') arriving += 1;
-      else leaving += 1;
+      if (this.#stuck.has(key) || ('docId' in change && this.#custody.pushing(change.docId)))
+        continue;
+      if (change.kind === 'arrive') arriving += 1;
+      else if (change.kind === 'leave') leaving += 1;
+      else moving += 1;
     }
     return moving + Math.max(arriving, leaving);
   }
@@ -78,10 +99,19 @@ export class IncomingChanges {
   #check(key: string, holders: HolderVerdicts): void {
     const change = this.#changes.get(key);
     if (change === undefined) return;
-    const state = this.#stateOf(change, holders);
+    const state = this.#readState(change, holders);
     if (state === 'landed') this.drop(change);
     else if (state === 'stuck') this.#stuck.add(key);
     else this.#stuck.delete(key);
+  }
+
+  #readState(change: IncomingChange, holders: HolderVerdicts): ChangeState {
+    try {
+      return this.#stateOf(change, holders);
+    } catch (error) {
+      this.#custody.unreadable(error);
+      return 'waiting';
+    }
   }
 
   #stateOf(change: IncomingChange, holders: HolderVerdicts): ChangeState {
@@ -89,7 +119,14 @@ export class IncomingChanges {
       if (this.#custody.heldAt(change.at)) return 'landed';
       return this.#custody.stuckName(change.documentPath) ? 'stuck' : 'waiting';
     }
-    if (this.#custody.localPath(change.docId) !== change.from) return 'landed';
+    const mapping = this.#custody.mapping(change.docId);
+    if (mapping?.relPath !== change.from) return 'landed';
+    if (
+      change.kind === 'edit' &&
+      (mapping.remoteRevision !== change.revision ||
+        this.#custody.current(change.docId, mapping.contentHash))
+    )
+      return 'landed';
     if (this.#custody.stuck(change.docId)) return 'stuck';
     if (change.kind === 'leave' && this.#heldOnlyByStuck(change.heldBy, holders)) return 'stuck';
     return 'waiting';

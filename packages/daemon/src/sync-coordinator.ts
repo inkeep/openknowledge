@@ -1824,7 +1824,7 @@ export class SyncCoordinator {
   #limitsRefreshOwed = false;
   #movingListingSkips = 0;
   #movedDiscoveryFollowUps = 0;
-  #incoming: IncomingChanges | null = null;
+  readonly #incoming = new IncomingChanges(this.#incomingCustody());
   #incomingCountedByPass = false;
   #incomingRemaining = 0;
   #localListingFailure: string | null = null;
@@ -2340,6 +2340,14 @@ export class SyncCoordinator {
         inventory: () => this.#inventoryCount(),
         cloud: () => NO_CLOUD_SNAPSHOT,
         refreshCloud: (onlyIfUnknown) => this.#refreshCloudListing(onlyIfUnknown),
+        publishing: (plan) => {
+          for (const op of plan) {
+            if (op.kind !== 'rename' || op.lane !== 'document') continue;
+            const docId = op.entity.slice('doc:'.length);
+            this.#incoming.track([{ kind: 'outgoing', docId, from: op.fromPath }]);
+          }
+          this.#reportIncoming();
+        },
         publish: (observation) => this.#publishSettled(observation),
         afterSettled: () => this.#afterSettled(),
         stopping: () => this.#stopRequested(),
@@ -4488,6 +4496,10 @@ export class SyncCoordinator {
   #onSafetyChange(status: SafetyStatus, previous: SafetyStatus): void {
     recordHoldTransitions(previous.holds, status.holds);
     this.#emitSafety(status);
+    if (status.holds.length > 0) {
+      this.#incoming.clearOutgoing();
+      this.#reportIncoming();
+    }
     this.#settling.notifyIdle();
     const before = new Set(previous.holds.map((hold) => hold.kind));
     if (before.has('outcome-checking') && !this.#gate.has('outcome-checking'))
@@ -6882,6 +6894,10 @@ export class SyncCoordinator {
     );
     return promise.then((completed) => {
       this.#queuedFeeds.delete(read);
+      if (completed) {
+        this.#incoming.clearOutgoing();
+        this.#reportIncoming();
+      }
       if (!completed && !this.#stopRequested()) this.#carry([...assetPresent, ...assetGone]);
       return completed;
     });
@@ -7542,6 +7558,10 @@ export class SyncCoordinator {
         const ops = (await this.#classify(nonEcho)).filter(
           (op) => op.kind !== 'delete' || !held.has(pathFold(op.fromPath)),
         );
+        for (const op of ops)
+          if (op.kind === 'rename')
+            this.#incoming.track([{ kind: 'outgoing', docId: op.docId, from: op.fromPath }]);
+        this.#reportIncoming();
         span.setAttributes({ 'batch.ops': ops.length });
         const pending = new Map<string, InitialPage>();
         for (const [index, op] of ops.entries()) {
@@ -7616,6 +7636,12 @@ export class SyncCoordinator {
               this.#refusedContentHashes.set(target.relPath, contentHash(opContent));
             }
             await this.#recordOriginalFailure(target, err, 'batch-op', { content: opContent });
+          } finally {
+            if (op.kind === 'rename') {
+              if (this.#settlingOnly()) this.#incoming.settle(op);
+              else this.#incoming.drop(op);
+              this.#reportIncoming();
+            }
           }
         }
         if (pending.size > 0) await this.#publishInitialPages(pending);
@@ -9001,7 +9027,11 @@ export class SyncCoordinator {
   #runServerChange(docId: string): void {
     context.with(ROOT_CONTEXT, () => {
       void this.#enqueue(async () => {
-        if (this.#bindings.has(docId)) return this.#onServerChange(docId);
+        if (this.#bindings.has(docId)) {
+          const converged = await this.#onServerChange(docId);
+          this.#settleIncoming(docId);
+          return converged;
+        }
         this.#oweServerChange(docId);
         return false;
       }).catch((err) => {
@@ -9898,6 +9928,21 @@ export class SyncCoordinator {
       const previous = this.#serverDocRevision.get(documentPath);
       if (previous !== undefined && previous !== revision) this.#signalledDocs.add(documentPath);
     }
+    for (const [from, previous] of this.#serverDocRevision) {
+      const revision = listing.revisions.get(from);
+      if (revision === previous || !this.#docFilter(from)) continue;
+      const mapping = this.#custody.findMappingByPath(this.#workspaceId, from);
+      if (mapping === null || mapping.remoteRevision !== previous) continue;
+      const { docId, relPath } = mapping;
+      if (revision === undefined) {
+        if (documentRowsComplete && !this.#serverDocPaths.has(from))
+          this.#incoming.track([{ kind: 'move', docId, from: relPath }]);
+        continue;
+      }
+      if (this.#hints(relPath).inode !== null)
+        this.#incoming.track([{ kind: 'edit', docId, from: relPath, revision: previous }]);
+    }
+    this.#reportIncoming();
     this.#serverDocRevision = new Map(listing.revisions);
     this.#serverExecutables = listing.executables;
     this.#listedCloud = true;
@@ -10433,6 +10478,7 @@ export class SyncCoordinator {
           surveyed?.kind === 'admitted'
             ? surveyed
             : await this.#admitDocument(mapping.relPath, routing);
+        if (admission.kind !== 'admitted') this.#incoming.drop(mapping);
         if (admission.kind === 'excluded' && serverNames.has(name)) {
           excludedDownload = true;
           needsExcludedDownload =
@@ -10539,6 +10585,7 @@ export class SyncCoordinator {
       }
     }
 
+    this.#incoming.settleAll();
     for (const { cloudPath } of bound) this.#documentAvailable(cloudPath);
     const appearedNames = [...serverByFold]
       .filter(([fold, name]) => !boundFolds.has(fold) && this.#docFilter(name))
@@ -10560,7 +10607,7 @@ export class SyncCoordinator {
     });
     if (vanished.length === 0 && appearedNames.length === 0) {
       this.#movedDiscoveryFollowUps = 0;
-      this.#incoming = null;
+      this.#incoming.startListing(0);
       this.#reportIncoming();
       return;
     }
@@ -10615,11 +10662,8 @@ export class SyncCoordinator {
             unread.set(name, asError(error));
           }
         }
-        const incoming = new IncomingChanges(
-          this.#incomingCustody(),
-          Math.max(vanished.length, fetches.length + unread.size),
-        );
-        this.#incoming = incoming;
+        const incoming = this.#incoming;
+        incoming.startListing(Math.max(vanished.length, fetches.length + unread.size));
         this.#incomingCountedByPass = true;
         this.#reportIncoming();
         const identities = new Map<string, BoundCloudDocument[]>();
@@ -10988,16 +11032,30 @@ export class SyncCoordinator {
     if (!this.#incomingCountedByPass) this.#recheckIncoming();
   }
 
+  #settleIncoming(docId: string): void {
+    this.#incoming.settle({ docId });
+    this.#reportIncoming();
+  }
+
   #recheckIncoming(): void {
-    this.#incoming?.settleAll();
+    this.#incoming.settleAll();
     this.#reportIncoming();
   }
 
   #incomingCustody(): IncomingCustody {
     return {
-      localPath: (docId) =>
-        this.#custody.readMapping({ workspaceId: this.#workspaceId, docId })?.relPath ?? null,
+      mapping: (docId) => this.#custody.readMapping({ workspaceId: this.#workspaceId, docId }),
       heldAt: (relPath) => this.#custody.findMappingByPath(this.#workspaceId, relPath) !== null,
+      current: (docId, saved) => {
+        const conn = this.#bindings.get(docId)?.conn;
+        return conn?.isSynced === true && contentHash(conn.readSource()) === saved;
+      },
+      pushing: (docId) => this.#outstandingPush.has(docId),
+      unreadable: (error) =>
+        this.#log.warn(
+          { err: asError(error) },
+          'the count of changes on their way could not read a page, which stays counted until the next look',
+        ),
       stuck: (docId) => this.#stuck.get(docId) !== null,
       stuckName: (documentPath) => {
         const entry = this.#stuck.byPath(documentPath);
@@ -11007,7 +11065,7 @@ export class SyncCoordinator {
   }
 
   #reportIncoming(): void {
-    const remaining = this.#incoming?.remaining ?? 0;
+    const remaining = this.#incoming.remaining;
     if (remaining === this.#incomingRemaining) return;
     this.#incomingRemaining = remaining;
     this.#emit({ kind: 'incoming', remaining });
@@ -13435,10 +13493,11 @@ export class SyncCoordinator {
     const ackFromConnection = () => {
       try {
         this.#ackOutstanding(docId, documentPath, relPath, conn);
+        this.#settleIncoming(docId);
       } catch (err) {
         this.#log.warn(
           { documentPath, err: asError(err) },
-          'a settled page could not advance its local baseline or clear its unconfirmed-push record; both stay as they were',
+          'a settled page could not finish updating its local baseline, its unconfirmed-push record or the incoming count',
         );
       }
     };
@@ -13579,6 +13638,7 @@ export class SyncCoordinator {
     log.moved(event.kind, from.kind, next.kind);
     if (next.kind === 'none') this.#outstandingPush.delete(docId);
     else this.#outstandingPush.set(docId, { ...next, announced, log });
+    this.#reportIncoming();
   }
 
   #reannounceOutstanding(docId: string, announced: AnnouncedPush): void {
