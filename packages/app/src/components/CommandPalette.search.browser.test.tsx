@@ -59,6 +59,7 @@ let listing = pageListDouble();
 const openTargetTransition = vi.fn();
 
 vi.mock(import('@/lib/page-polling'), { spy: true });
+vi.mock(import('./command-palette-search'), { spy: true });
 
 const searchConnections = vi.hoisted(() => ({
   held: undefined as PromiseWithResolvers<void>[] | undefined,
@@ -106,8 +107,11 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
 const { HIDDEN_FILES_PALETTE_ROW } = await import('@/lib/command-menu-parity.test-helper');
 const { buildPatternDConstructorOptions } = await import('@/editor/TiptapEditor');
 const { CommandPalette } = await import('./CommandPalette');
-const { COMMAND_PALETTE_SEARCH_TIMEOUT_MS, COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS } =
-  await import('./command-palette-search');
+const {
+  COMMAND_PALETTE_SEARCH_TIMEOUT_MS,
+  COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS,
+  fetchBrainSearchEntries,
+} = await import('./command-palette-search');
 
 beforeEach(() => {
   openTargetTransition.mockClear();
@@ -1275,6 +1279,14 @@ test('a search index still building at the wait the server names shows the prepa
   await expect.element(preparing).not.toBeInTheDocument();
 });
 
+async function advanceWarmingClock() {
+  await act(async () => {
+    await vi.advanceTimersToNextTimerAsync();
+    const searches = vi.mocked(fetchBrainSearchEntries).mock.results;
+    await Promise.allSettled(searches.map(({ value }) => value));
+  });
+}
+
 test('a search index still building at every wait it names stops asking at the warming budget and says search is still being prepared', async () => {
   const waitSeconds = 30;
   const searches = stubBrainSearch(() =>
@@ -1291,7 +1303,7 @@ test('a search index still building at every wait it names stops asking at the w
   await expect
     .poll(
       async () => {
-        await act(() => vi.advanceTimersByTimeAsync(waitSeconds * 1000));
+        await advanceWarmingClock();
         return stillPreparing.query() !== null;
       },
       { timeout: 15_000 },
@@ -1389,7 +1401,7 @@ test('a bare 503 from the relay while the index builds keeps polling and reaches
   await expect
     .poll(
       async () => {
-        await act(() => vi.advanceTimersByTimeAsync(500));
+        await advanceWarmingClock();
         showedTryAgainLater ||= tryAgainLater.query() !== null;
         return result.query() !== null;
       },

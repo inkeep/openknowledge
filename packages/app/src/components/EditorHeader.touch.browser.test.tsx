@@ -272,6 +272,7 @@ test('on a 201px touch window More actions holds Share, Find and the Markdown ed
   const markdown = menu.getByRole('menuitemcheckbox', { name: 'Markdown editor', exact: true });
   const shareDialog = page.getByTestId('share-dialog');
   await expect.element(more).toBeVisible();
+  await expect.element(more).toBeInViewport({ ratio: 1 });
   await tap(more);
   await expect.element(markdown).toBeVisible();
   await tap(markdown);
@@ -459,6 +460,7 @@ test('the phone actions row folds the Studio commands and Find into More actions
   const more = group.getByRole('button', { name: 'More actions' });
   await expect.element(more).toBeVisible();
   await expect.element(move).not.toBeInTheDocument();
+  await expect.element(more).toBeInViewport({ ratio: 1 });
   await tap(more);
   const menu = page.getByRole('menu');
   for (const name of ['Find and replace', 'Add properties']) {

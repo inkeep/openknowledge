@@ -106,7 +106,7 @@ test('an unset environment leaves the SDK default intact', () => {
 });
 
 test('the development server defaults its Sentry environment to local', () => {
-  const configuration = appConfig({ mode: 'development', command: 'serve' });
+  const configuration = browserSentryConfig({ mode: 'development', command: 'serve' });
   expect(configuration.define?.['import.meta.env.VITE_SENTRY_ENVIRONMENT']).toBe('"local"');
 });
 
