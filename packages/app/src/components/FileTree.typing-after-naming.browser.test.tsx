@@ -1,10 +1,12 @@
 import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { configure, getConfig } from '@testing-library/react';
 import { expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { type Locator, page, userEvent } from 'vitest/browser';
 import { getEditorForDoc } from '@/editor/active-editor';
 import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
+import { performEditHistory } from '@/lib/file-op-shortcut';
 import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
@@ -57,6 +59,15 @@ async function nameNewFile(name: string): Promise<void> {
 async function openPage(name: string): Promise<void> {
   await row(name).click();
   await expect.element(page.getByText(BRAIN_NOTE_TEXT, { exact: true })).toBeVisible();
+}
+
+async function dropText(text: string, place: Locator): Promise<void> {
+  const line = place.element();
+  const { left: clientX, top, height } = line.getBoundingClientRect();
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData('text/plain', text);
+  const at = { clientX, clientY: top + height / 2, dataTransfer, bubbles: true, cancelable: true };
+  line.dispatchEvent(new DragEvent('drop', at));
 }
 
 async function nameFromTheAppMenu(path: string, name: string): Promise<void> {
@@ -523,6 +534,146 @@ test.each([
     await eventually(lines).toEqual(['first', 'second line!', 'third']);
   },
 );
+
+const pressUndo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+const chooseUndoInTheAppMenu = async () =>
+  performEditHistory('undo', document.activeElement, () => expect.unreachable('text Undo'));
+
+test.each([
+  { page: 'the page one writes in', writing: true, tooEarly: false, undo: pressUndo },
+  { page: 'the page one reads', writing: false, tooEarly: false, undo: pressUndo },
+  { page: 'a page, by the menu', writing: true, tooEarly: false, undo: chooseUndoInTheAppMenu },
+  { page: 'a page, once it is saved', writing: true, tooEarly: true, undo: pressUndo },
+])(
+  'Undo takes back a new name given to the tab of $page, and no words',
+  async ({ writing, tooEarly, undo }) => {
+    onTestFinished(installTextHistoryGuard());
+    const answer = held();
+    const { paths, sentPaths } = await openFilesWindow({
+      documents: ['source.md'],
+      trashRetentionDays: 30,
+      changes: { rename: answer.answer },
+    });
+    await openPage('source.md');
+    if (writing) {
+      await page.getByText(BRAIN_NOTE_TEXT).click();
+      await userEvent.keyboard('{End} More.');
+    }
+    const text = page.getByText(writing ? `${BRAIN_NOTE_TEXT} More.` : BRAIN_NOTE_TEXT, {
+      exact: true,
+    });
+    await expect.element(text).toBeVisible();
+    await nameInTheTabMenu('source.md', 'plans.md');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('dialog', { name: 'Rename' })).not.toBeInTheDocument();
+    if (tooEarly) await undo();
+    answer.release();
+    await renameHasSettled('plans.md');
+    expect(sentPaths('rename')).toEqual(['plans.md']);
+    await expect.element(text).toBeVisible();
+
+    await undo();
+
+    await eventually(() => sentPaths('rename')).toEqual(['plans.md', 'source.md']);
+    await renameHasSettled('source.md');
+    expect(paths()).toEqual(['source.md']);
+    await expect.element(text).toBeVisible();
+  },
+);
+
+test('Undo outside the text takes back a new name of the tab, also while it is being saved', async () => {
+  onTestFinished(installTextHistoryGuard());
+  const answer = held();
+  const { sentPaths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+    changes: { rename: answer.answer },
+  });
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT).click();
+  await nameInTheTabMenu('source.md', 'plans.md');
+  await userEvent.keyboard('{Enter}');
+  const provider = window.__activeProvider ?? expect.unreachable('no page is connected');
+  emitProviderEvent(provider, 'authenticationFailed', { reason: 'rename-redirect:plans.md' });
+  await eventually(pageWithTheCursor).toBe('plans.md');
+  getEditorForDoc('plans.md')?.view.dom.blur();
+  expect(document.activeElement).toBe(document.body);
+
+  await pressUndo();
+  answer.release();
+
+  await eventually(() => sentPaths('rename')).toEqual(['plans.md', 'source.md']);
+  await renameHasSettled('source.md');
+  await expect.element(page.getByText(BRAIN_NOTE_TEXT, { exact: true })).toBeVisible();
+});
+
+test('a second Undo while the page comes back from a new name of its tab takes nothing else back in Files', async () => {
+  onTestFinished(installTextHistoryGuard());
+  const answer = held();
+  const { sentPaths } = await openFilesWindow({
+    documents: ['source.md', 'trip.md'],
+    trashRetentionDays: 30,
+    changes: {
+      rename: inTurn(
+        (apply) => apply(),
+        (apply) => apply(),
+        answer.answer,
+      ),
+    },
+  });
+  await nameFromTheAppMenu('trip.md', 'travel.md');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(row('travel.md')).toBeVisible();
+  await changesHaveLanded();
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT).click();
+  await userEvent.keyboard('{End} More.');
+  await nameInTheTabMenu('source.md', 'plans.md');
+  await userEvent.keyboard('{Enter}');
+  await renameHasSettled('plans.md');
+  const undoOutsideTheText = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    await pressUndo();
+  };
+
+  await pressUndo();
+  await undoOutsideTheText();
+  answer.release();
+  await renameHasSettled('source.md');
+  await undoOutsideTheText();
+  await changesHaveLanded();
+
+  expect(sentPaths('rename')).toEqual(['travel.md', 'plans.md', 'source.md']);
+});
+
+test.each([
+  { how: 'typed', add: () => userEvent.keyboard('!'), shown: /More\.!$/ },
+  {
+    how: 'dropped',
+    add: () => dropText('Water early.', page.getByText(/More\.$/)),
+    shown: /Water early\./,
+  },
+])('Undo after renaming a tab first takes back what was $how since', async ({ add, shown }) => {
+  onTestFinished(installTextHistoryGuard());
+  const { sentPaths } = await openFilesWindow({
+    documents: ['source.md'],
+    trashRetentionDays: 30,
+  });
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT).click();
+  await userEvent.keyboard('{End} More.');
+  await nameInTheTabMenu('source.md', 'plans.md');
+  await userEvent.keyboard('{Enter}');
+  await renameHasSettled('plans.md');
+  await add();
+  await expect.element(page.getByText(shown)).toBeVisible();
+
+  await pressUndo();
+
+  await expect.element(page.getByText(`${BRAIN_NOTE_TEXT} More.`, { exact: true })).toBeVisible();
+  await expect.element(page.getByText(shown)).not.toBeInTheDocument();
+  expect(sentPaths('rename')).toEqual(['plans.md']);
+});
 
 test('after a rename in the menu of its tab the keys leave a page alone whose cursor is out of sight', async () => {
   const text = Array.from({ length: 200 }, (_, line) => `line ${line}`).join('\n\n');

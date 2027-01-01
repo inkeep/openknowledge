@@ -332,6 +332,7 @@ import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import {
   deleteRefusalSentence,
   deleteStep,
+  type FileOpStep,
   finishBeforeUndo,
   offerFileOpUndo,
   recordFileOp,
@@ -365,7 +366,11 @@ import {
   linkOnlyDeletableMessage,
   mutationRowAction,
 } from '@/lib/file-op-gating';
-import { fileOpShortcutDirection, registerFileOpTreeHost } from '@/lib/file-op-shortcut';
+import {
+  fileOpShortcutDirection,
+  historyShortcutDirection,
+  registerFileOpTreeHost,
+} from '@/lib/file-op-shortcut';
 import {
   fileOpForTarget,
   fileOpsWaitForSetup,
@@ -385,7 +390,7 @@ import {
   lastInputWasPressOnPage,
   trackInputModality,
 } from '@/lib/input-modality';
-import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { primaryModifierKey, shortcutKey } from '@/lib/keyboard-shortcuts';
 import {
   type FileChangeFailure,
   type FileChangeOutcome,
@@ -478,6 +483,13 @@ interface ExternalUpload {
 }
 
 const ENTRIES_LISTED = 3;
+
+interface PageRename {
+  readonly move: TreeMove;
+  readonly step: FileOpStep;
+  awaitsAnswer: boolean;
+  isUndoneOnPage: boolean;
+}
 
 interface FailedFile {
   readonly path: string;
@@ -1677,6 +1689,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     parentDir: string;
   } | null>(null);
   const namingReturnRef = useRef<(() => void) | null>(null);
+  const pageRenameRef = useRef<PageRename | null>(null);
   const rowBeforeSearchRef = useRef<string | null>(null);
   const endNamingRef = useRef<(removedPath?: string) => void>(() => {});
   const pendingCreateTreePaths = () => [
@@ -3661,6 +3674,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     setError(null);
 
     const move = renameTreeMove(event);
+    const step: FileOpStep = {
+      kind: 'rename',
+      label: treePathDisplayName(sourceTreePath),
+      moves: [move],
+    };
+    const pageRename: PageRename | null =
+      move.from === activePathRef.current
+        ? { move, step, awaitsAnswer: true, isUndoneOnPage: false }
+        : null;
+    pageRenameRef.current = pageRename;
     const claim = busyPlaces.claim([move.from, move.to], {
       alsoShown: projectedDestination === undefined ? [] : [projectedDestination],
     });
@@ -3676,11 +3699,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (signal.aborted) return;
 
     if (failure !== null) {
+      if (pageRenameRef.current === pageRename) pageRenameRef.current = null;
       if (!brainLeft) reportNamingFailure(failure);
       return;
     }
 
-    recordFileOp({ kind: 'rename', label: treePathDisplayName(sourceTreePath), moves: [move] });
+    recordFileOp(step);
+    if (pageRename !== null) pageRename.awaitsAnswer = false;
   }
 
   function handleTreeRename(event: FileTreeRenameEvent, projectedDestination?: string) {
@@ -4702,6 +4727,43 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }, [model, busyPlaces]);
 
   useEffect(() => {
+    const handlePageRename = (event: Event) => {
+      const rename = pageRenameRef.current;
+      if (rename === null) return;
+      if (event instanceof KeyboardEvent && event.key === primaryModifierKey()) return;
+      const { target } = event;
+      if (target instanceof Element && target.closest('[role="menubar"], [role="menu"]')) return;
+      const undo =
+        event instanceof KeyboardEvent
+          ? !isNativeImeCompositionKey(event) && historyShortcutDirection(event) === 'undo'
+          : event instanceof InputEvent &&
+            !event.defaultPrevented &&
+            event.inputType === 'historyUndo';
+      const { move, step, awaitsAnswer, isUndoneOnPage } = rename;
+      const isFocusNowhere = target === document.body;
+      const page = isFocusNowhere
+        ? activePathRef.current
+        : target instanceof Element
+          ? target.closest('[data-ok-activity-host]')?.getAttribute('data-ok-activity-host')
+          : null;
+      const isOnPage = page === move.from || page === move.to;
+      const isForTheRest = isFocusNowhere
+        ? awaitsAnswer && !isUndoneOnPage
+        : isUndoneOnPage && !awaitsAnswer;
+      if (!undo || !isOnPage || isForTheRest) {
+        pageRenameRef.current = null;
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (awaitsAnswer || isUndoneOnPage) return;
+      rename.awaitsAnswer = true;
+      rename.isUndoneOnPage = !isFocusNowhere;
+      void undoOrRedoFileOp('undo', step).then(() => {
+        rename.awaitsAnswer = false;
+        if (isFocusNowhere && pageRenameRef.current === rename) pageRenameRef.current = null;
+      });
+    };
     const handleFileOpShortcut = (event: KeyboardEvent) => {
       const host = fileTreeHostRef.current;
       const isFolded = host?.checkVisibility() === false;
@@ -4712,8 +4774,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       event.stopPropagation();
       void undoOrRedoFileOp(direction);
     };
-    document.addEventListener('keydown', handleFileOpShortcut);
-    return () => document.removeEventListener('keydown', handleFileOpShortcut);
+    const listening = new AbortController();
+    const { signal } = listening;
+    for (const type of ['keydown', 'beforeinput', 'pointerdown', 'paste', 'cut', 'drop']) {
+      window.addEventListener(type, handlePageRename, { signal, capture: true });
+    }
+    document.addEventListener('keydown', handleFileOpShortcut, { signal });
+    return () => listening.abort();
   }, []);
 
   useEffect(() => {
