@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { currentHomePath } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { CustodyStore } from '../custody-store.ts';
@@ -32,7 +32,7 @@ export function persistBindingReenabled(
   options: Pick<DisabledBindingOptions, 'logger'> = {},
 ): ReenabledBindingOutcome {
   const path = join(currentHomePath(target.stateDir), 'custody.db');
-  if (!existsSync(path)) return 'no-custody';
+  if (statSync(path, { throwIfNoEntry: false }) === undefined) return 'no-custody';
   const custody = CustodyStore.open(
     path,
     options.logger === undefined ? undefined : { logger: options.logger },
@@ -59,7 +59,7 @@ export function persistBindingDisabled(
   options: DisabledBindingOptions = {},
 ): DisabledBindingOutcome {
   const path = join(currentHomePath(target.stateDir), 'custody.db');
-  if (!existsSync(path)) return 'no-custody';
+  if (statSync(path, { throwIfNoEntry: false }) === undefined) return 'no-custody';
   const custody = CustodyStore.open(
     path,
     options.logger === undefined ? undefined : { logger: options.logger },

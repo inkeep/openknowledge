@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -80,5 +80,33 @@ test.for(['writeGeneration', 'deleteHold'] as const)(
     expect(inspectGate()).toMatchObject({ holds: ['binding-disabled'], admission: 'refused' });
     expect(persistBindingReenabled({ ...identity, stateDir }, { logger })).toBe('reenabled');
     expect(inspectGate()).toMatchObject({ holds: [], admission: 'permit' });
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'an unreadable state directory is an error, not a folder without custody',
+  ({ onTestFinished }) => {
+    const stateDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-retired-custody-')));
+    onTestFinished(() => {
+      chmodSync(stateDir, 0o700);
+      rmSync(stateDir, { recursive: true, force: true });
+    });
+    const logger = createDaemonLogger('retirement', { level: 'silent' });
+    const target = {
+      stateDir,
+      workspaceId: 'ws-1',
+      principalId: 'principal-a',
+      serverUrl: 'https://cloud.example/brains/brn_1',
+      cause: 'turned-off',
+    };
+    CustodyStore.open(join(stateDir, 'custody.db'), { logger }).close();
+
+    chmodSync(stateDir, 0o600);
+    const denied = expect.objectContaining({ code: 'EACCES' });
+    expect(() => persistBindingDisabled(target, { logger })).toThrow(denied);
+    expect(() => persistBindingReenabled(target, { logger })).toThrow(denied);
+
+    chmodSync(stateDir, 0o700);
+    expect(persistBindingDisabled(target, { logger })).toBe('held');
   },
 );

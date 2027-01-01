@@ -36,6 +36,7 @@ type Planned<Outcome> =
 
 interface FolderBatch<Outcome> {
   readonly paths: readonly string[];
+  readonly withAncestors: boolean;
   readonly plan: (entry: FolderSyncSnapshotEntry, path: string) => Planned<Outcome>;
   readonly add: (builder: ManifestBuilder, path: string) => string;
   readonly applied: (receipt: FolderSyncReceipt) => Outcome;
@@ -66,6 +67,7 @@ export class FolderSyncFolders {
   create(parentsFirst: readonly string[]): Promise<ReadonlyMap<string, FolderCreateOutcome>> {
     return this.#run<FolderCreateOutcome>({
       paths: parentsFirst,
+      withAncestors: true,
       plan: (entry) => {
         if (entry.kind === 'folder')
           return { kind: 'settled', outcome: { kind: 'present', folderId: entry.folderId } };
@@ -88,6 +90,7 @@ export class FolderSyncFolders {
     const mirrored = new Map(deepestFirst.map(({ path, folderId }) => [path, folderId]));
     return this.#run<FolderDeleteOutcome>({
       paths: [...mirrored.keys()],
+      withAncestors: false,
       plan: (entry, path) => {
         if (entry.kind === 'absent') return { kind: 'settled', outcome: { kind: 'gone' } };
         if (entry.kind === 'missing' || entry.kind === 'unavailable')
@@ -124,7 +127,10 @@ export class FolderSyncFolders {
     batch: FolderBatch<Outcome>,
     paths: readonly string[],
   ): Promise<ReadonlyMap<string, Outcome>> {
-    const { entries } = await this.#session.api.snapshot(identity, pathSubjects(paths));
+    const { entries } = await this.#session.api.snapshot(
+      identity,
+      pathSubjects(paths, batch.withAncestors),
+    );
     const view = new SnapshotIndex(entries);
     const builder = new ManifestBuilder(view);
     const settled = new Map<string, Outcome>();

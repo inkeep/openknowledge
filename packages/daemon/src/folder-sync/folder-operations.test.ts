@@ -1,6 +1,6 @@
 import type { FolderSyncOperation } from '@inkeep/openknowledge-core/public-api';
 import { expect, test } from 'vitest';
-import type { FolderSyncSnapshotEntry } from './api.ts';
+import type { FolderSyncSnapshotEntry, FolderSyncSnapshotSubject } from './api.ts';
 import { FolderSyncFolders } from './folder-operations.ts';
 import type { FolderSyncSession } from './session.ts';
 
@@ -26,6 +26,7 @@ function foldersOver(
   refuses: (path: string) => boolean = () => false,
 ) {
   const turns: string[][] = [];
+  const requestedSubjects: (readonly FolderSyncSnapshotSubject[])[] = [];
   const session = {
     offers: () => true,
     exclusive: (body: (identity: never) => Promise<unknown>) => {
@@ -33,7 +34,10 @@ function foldersOver(
       return body({} as never);
     },
     api: {
-      snapshot: async () => ({ entries }),
+      snapshot: async (_identity: unknown, subjects: readonly FolderSyncSnapshotSubject[]) => {
+        requestedSubjects.push(subjects);
+        return { entries };
+      },
     },
     gate: { require: () => ({}) },
     runAutomatic: async (
@@ -56,7 +60,11 @@ function foldersOver(
       return { kind: 'applied', receipts };
     },
   };
-  return { turns, folders: new FolderSyncFolders(session as unknown as FolderSyncSession) };
+  return {
+    turns,
+    requestedSubjects,
+    folders: new FolderSyncFolders(session as unknown as FolderSyncSession),
+  };
 }
 
 test('a folder replaced in the cloud after it was listed is not deleted', async () => {
@@ -105,4 +113,29 @@ test('other folder sync work gets a turn after each folder the cloud keeps', asy
   ]);
   expect([...outcomes.values()].map(({ kind }) => kind)).toEqual(['kept', 'kept', 'gone']);
   expect(turns).toEqual([['a'], ['b'], ['c']]);
+});
+
+test('folder deletion requests only the deleted paths while creation still requests ancestors', async () => {
+  const deep = 'project/archive/2026/12/release/drafts';
+  const deleting = foldersOver([folderAt(deep, 'd1')]);
+  expect(await deleting.folders.delete([{ path: deep, folderId: 'd1' }])).toEqual(
+    new Map([[deep, { kind: 'gone' }]]),
+  );
+  expect(deleting.requestedSubjects).toEqual([[{ kind: 'path', path: deep }]]);
+
+  const creating = foldersOver([
+    folderAt('project', 'p1'),
+    folderAt('project/archive', 'p2'),
+    { ...at('project/archive/new'), kind: 'absent' },
+  ]);
+  expect(await creating.folders.create(['project/archive/new'])).toEqual(
+    new Map([['project/archive/new', { kind: 'present', folderId: 'made-project/archive/new' }]]),
+  );
+  expect(creating.requestedSubjects).toEqual([
+    [
+      { kind: 'path', path: 'project' },
+      { kind: 'path', path: 'project/archive' },
+      { kind: 'path', path: 'project/archive/new' },
+    ],
+  ]);
 });

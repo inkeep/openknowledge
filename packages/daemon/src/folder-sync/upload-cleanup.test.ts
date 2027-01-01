@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -13,6 +13,7 @@ import { createDaemonLogger } from '../logger.ts';
 import { createAuthenticatedTransport } from '../transport.ts';
 import { createFolderSyncApi, type FolderSyncApi } from './api.ts';
 import { FolderSyncExecutor } from './executor.ts';
+import { createRetiredBindingRecovery } from './retired-recovery.ts';
 
 const identity = {
   bindingId: '11111111-1111-4111-8111-111111111111',
@@ -263,3 +264,64 @@ test('staged cleanup uses the owned upload endpoint with a deadline and retains 
     expect(request.authorization).toBe('Bearer owner');
   }
 });
+
+const permissionsRefuseReads = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+test.runIf(permissionsRefuseReads)(
+  'inaccessible retired custody reports an error instead of certifying pending uploads as settled',
+  async () => {
+    const f = fixture();
+    const stateDir = roots.at(-1);
+    if (!stateDir) throw new Error('fixture missing');
+    const record = {
+      projectUrl: 'https://cloud.test/projects/project',
+      folder: join(stateDir, 'folder'),
+      stateDir,
+      workspaceId: 'workspace',
+      cause: 'turned-off' as const,
+      retiredAt: Date.now(),
+      principalId: null,
+    };
+    f.journal.markSent(f.batch.batchKey, 0);
+    expect(f.journal.unacknowledged()).toHaveLength(1);
+    f.custody.close();
+    stores.splice(stores.indexOf(f.custody), 1);
+
+    const recovery = createRetiredBindingRecovery({
+      logger,
+      api: () => ({
+        ...f.api,
+        getBatch: async () => ({
+          ...f.compacted,
+          kind: 'detailed',
+          status: 'sealed',
+          reviewId: 'automatic',
+          operations: [{ kind: 'unknown', raw: { kind: 'deferred' } }],
+        }),
+      }),
+    });
+
+    expect(await recovery.recover({ ...record, stateDir: join(stateDir, 'never') }, {})).toEqual({
+      kind: 'settled',
+    });
+    expect(await recovery.recover(record, {})).toEqual({ kind: 'pending' });
+
+    const dbPath = join(stateDir, 'custody.db');
+    const originalMode = statSync(stateDir).mode & 0o777;
+    chmodSync(stateDir, 0o600);
+    try {
+      expect(() => statSync(dbPath)).toThrow(expect.objectContaining({ code: 'EACCES' }));
+      await expect(recovery.recover(record, {})).rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      chmodSync(stateDir, originalMode);
+    }
+
+    expect(await recovery.recover(record, {})).toEqual({ kind: 'pending' });
+    const pending = f.reopen().folderSyncJournalFor('workspace').unacknowledged();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.operations[0]).toMatchObject({
+      uploadId: 'staged-upload',
+      remote: 'sent',
+    });
+  },
+);

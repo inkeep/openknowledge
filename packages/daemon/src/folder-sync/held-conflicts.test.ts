@@ -895,3 +895,39 @@ describe('held conflict recovery after a restart', () => {
     expect(host.resolved).not.toHaveBeenCalled();
   });
 });
+
+test.each([false, true])(
+  'stops before writing local bytes when the live Cloud read disagrees with the approved digest (changed=%s)',
+  async (changed) => {
+    const { held, host, prepare, path, cloud, custody, snapshot } = fixture();
+    const { review, grant } = await prepare('cloud');
+    const newer = '# Changed after approval\n';
+    const doc = new Y.Doc();
+    doc.getText('source').insert(0, newer);
+    const revised = { content: newer, replicaUpdate: Y.encodeStateAsUpdate(doc) };
+    doc.destroy();
+    const fetched = changed ? revised : cloud;
+    const before = snapshot.mock.calls.length;
+    const seen: string[] = [];
+    vi.mocked(host.readCloudDoc).mockImplementationOnce(async () => {
+      if (snapshot.mock.calls.length > before) seen.push(fetched.content);
+      return fetched;
+    });
+    const result = await held.applyLocal(review.reviewId, grant);
+    const disk = readFileSync(path, 'utf8');
+    const staged = held.count();
+    const baseline = custody.readBase({ workspaceId: 'ws', docId: 'notes' }) !== null;
+    expect(seen).toEqual([changed ? newer : '# Cloud\n']);
+    if (changed) {
+      expect(disk).toBe('# Local\n');
+      expect(result).toEqual({ kind: 'stopped', reason: 'cloud-changed', path: 'notes.md' });
+      expect(staged).toBe(1);
+      expect(baseline).toBe(false);
+    } else {
+      expect(result.kind).toBe('completed');
+      expect(disk).toBe('# Cloud\n');
+      expect(staged).toBe(0);
+      expect(baseline).toBe(true);
+    }
+  },
+);

@@ -1284,3 +1284,83 @@ describe('a shared uplink', () => {
     expect(await Promise.all([first, later])).toEqual(['earlier', 'later']);
   });
 });
+
+test.each([false, true])(
+  'discards a multipart upload when a same-size save changes the file after review (changed=%s)',
+  async (changed) => {
+    const directory = mkdtempSync(join(tmpdir(), 'ok-multipart-'));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, 'a.png');
+    const reviewed = Buffer.from('part onepart twolast old');
+    const saved = changed ? Buffer.from('part onepart twolast new') : reviewed;
+    const plan = { mode: 'parts', partSize: 8, partCount: 3 };
+    const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    const original = sha(reviewed);
+    expect(saved.length).toBe(reviewed.length);
+    writeFileSync(path, reviewed);
+    const methods: string[] = [];
+    const sent: {
+      part: number;
+      size: number;
+      validHeader: boolean;
+      matchesSaved: boolean;
+      matchesReviewed: boolean;
+    }[] = [];
+    const run = await uploadAssetBytes({
+      channel: 'desktop_daemon',
+      serverUrl: SERVER_URL,
+      boundFolder: directory,
+      relPath: 'a.png',
+      assertAdmitted: () => {},
+      operation: {
+        ...operation(),
+        content: {
+          digest: `sha256:${original}`,
+          length: reviewed.length,
+          contentType: 'image/png',
+        },
+      },
+      association: { ...IDENTITY, batchId: randomUUID(), operationId: 'op-1' },
+      idempotencyKey: 'staged-rewrite',
+      fetch: async (url, init) => {
+        const method = init?.method ?? 'GET';
+        methods.push(method);
+        if (method === 'POST') {
+          const refused = uploadCreateBodyRefusal(url, init);
+          if (refused !== null) return refused;
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            sha256: original,
+            target: { kind: 'folder_sync' },
+          });
+          if (changed) writeFileSync(path, saved);
+          return Response.json(
+            { ...createdAnswer(STAGED_UPLOAD, reviewed.length), ...plan },
+            { status: 201 },
+          );
+        }
+        if (method === 'PUT' && init?.body instanceof Uint8Array) {
+          const part = Number(url.split('/').at(-1));
+          const start = (part - 1) * plan.partSize;
+          const end = start + plan.partSize;
+          const body = Buffer.from(init.body.buffer, init.body.byteOffset, init.body.byteLength);
+          const validHeader = new Headers(init.headers).get('openknowledge-sha256') === sha(body);
+          sent.push({
+            part,
+            size: body.length,
+            validHeader,
+            matchesSaved: body.equals(saved.subarray(start, end)),
+            matchesReviewed: body.equals(reviewed.subarray(start, end)),
+          });
+          return Response.json({ partNumber: part, size: body.length });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    sent.sort((a, b) => a.part - b.part);
+    expect(sent.map((s) => s.part)).toEqual([1, 2, 3]);
+    expect(sent.every((s) => s.validHeader && s.matchesSaved)).toBe(true);
+    expect(sent.map((s) => s.matchesReviewed)).toEqual([true, true, !changed]);
+    expect(run.kind).toBe(changed ? 'changed' : 'uploaded');
+    expect(methods.filter((m) => m === 'DELETE')).toHaveLength(changed ? 1 : 0);
+  },
+);

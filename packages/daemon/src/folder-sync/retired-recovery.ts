@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { currentHomePath } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import type {
@@ -33,7 +33,7 @@ export function createRetiredBindingRecovery(
       headers: Readonly<Record<string, string>>,
     ): Promise<RetiredRecoveryOutcome> {
       const path = join(currentHomePath(record.stateDir), 'custody.db');
-      if (!existsSync(path)) return { kind: 'settled' };
+      if (statSync(path, { throwIfNoEntry: false }) === undefined) return { kind: 'settled' };
       const custody = CustodyStore.open(path, { logger: log });
       try {
         const journal = custody.folderSyncJournalFor(record.workspaceId);
