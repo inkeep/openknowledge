@@ -452,6 +452,7 @@ export function sqlReadStorageUsage(conn: BrainTransaction, brainId: string): Up
        (SELECT committed_asset_bytes FROM brains WHERE brain_id = $1) AS committed,
        (SELECT coalesce(sum(u.declared_size), 0) FROM uploads u
          WHERE u.brain_id = $1 AND u.state = 'uploading'
+           AND u.state IN ('uploading', 'unfinished')
            AND NOT EXISTS (SELECT 1 FROM stored_objects o
              WHERE o.brain_id = u.brain_id AND o.stored_key = u.stored_key)) AS reserved`,
     [brainId],
@@ -970,7 +971,8 @@ export function sqlDueExpiries(
   return conn
     .query<{ upload_id: string }>(
       `SELECT upload_id FROM uploads
-        WHERE brain_id = $1 AND state = 'uploading' AND min(expires_at, hard_expires_at) <= $2
+        WHERE brain_id = $1 AND state = 'uploading' AND state IN ('uploading', 'unfinished')
+          AND min(expires_at, hard_expires_at) <= $2
         ORDER BY expires_at LIMIT $3`,
       [brainId, now, limit],
     )
@@ -988,7 +990,8 @@ export function sqlDueExpiriesStartedBy(
   return conn
     .query<{ upload_id: string }>(
       `SELECT upload_id FROM uploads
-        WHERE brain_id = $1 AND uploaded_by = $2 AND state = 'uploading'
+        WHERE brain_id = $1 AND uploaded_by = $2 AND +state = 'uploading'
+          AND state IN ('uploading', 'unfinished')
           AND min(expires_at, hard_expires_at) <= $3${byRequest}
         ORDER BY expires_at`,
       params,
@@ -1005,7 +1008,7 @@ export function sqlDueAborts(
   return conn
     .query<UploadRow>(
       `SELECT ${UPLOAD_COLUMNS} FROM uploads
-        WHERE brain_id = $1 AND abort_after IS NOT NULL AND abort_after <= $2
+        WHERE +brain_id = $1 AND abort_after IS NOT NULL AND abort_after <= $2
           AND (r2_upload_id IS NOT NULL OR (sync_operation_id IS NOT NULL AND stored_key IS NOT NULL))
         ORDER BY abort_after LIMIT $3`,
       [brainId, now, limit],
