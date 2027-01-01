@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 
@@ -650,6 +651,75 @@ describe('MermaidView controls', () => {
     drawing().dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
     expect(getComputedStyle(drawing()).touchAction).toBe('auto');
+  });
+
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const fileBinding = { canEdit: true, commitChart: vi.fn() };
+
+  async function drawInPane(editBinding?: typeof fileBinding) {
+    const { default: Panzoom } =
+      await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
+    createPanzoom.mockImplementation(Panzoom);
+    onTestFinished(() => {
+      createPanzoom.mockReset();
+    });
+    const { container } = render(
+      <>
+        <button type="button">Notes</button>
+        <section
+          aria-label="Route"
+          className={DOCUMENT_SCROLL_HOST_CLASS}
+          tabIndex={-1}
+          style={{ width: 320, height: 320, overflow: 'auto' }}
+        >
+          <MermaidView chart="graph TD; A-->B;" editBinding={editBinding} />
+          <div style={{ height: 600 }} />
+        </section>
+      </>,
+    );
+    const camera = () => {
+      const svg = container.querySelector<SVGSVGElement>('.mw-svg-host > svg');
+      if (!svg?.style.transform) throw new Error('Waiting for the diagram camera');
+      const { a, f } = new DOMMatrixReadOnly(svg.style.transform);
+      return { scale: a, y: f };
+    };
+    await expect.poll(camera, { timeout: 10_000 }).toEqual({ scale: 1, y: 0 });
+    const host = container.querySelector('.mw-svg-host');
+    if (!host) throw new Error('No drawing');
+    const drawing = page.elementLocator(host);
+    return { camera, drawing, clickBeside: () => drawing.click({ position: { x: 20, y: 20 } }) };
+  }
+
+  test.each([
+    ['with Pan & zoom on', undefined],
+    ['in a diagram file', fileBinding],
+  ])('a click beside the shapes %s leaves the wheel and 0 to the drawing', async (_, file) => {
+    const { camera, drawing, clickBeside } = await drawInPane(file);
+    const turnWheel = async () => {
+      const { y } = await vi.waitFor(camera);
+      await userEvent.wheel(drawing, { delta: { y: 40 } });
+      await expect.poll(() => camera().y).toBeCloseTo(y - 40, 0);
+    };
+    if (!file) await page.getByRole('button', { name: 'Pan & zoom' }).click();
+    await zoomIn.click();
+    await expect.poll(() => camera().scale).toBeGreaterThan(1);
+    await turnWheel();
+
+    await clickBeside();
+
+    await expect.element(zoomIn).toHaveFocus();
+    await turnWheel();
+    await userEvent.keyboard('0');
+    await expect.poll(camera).toEqual({ scale: 1, y: 0 });
+  });
+
+  test('a click beside the shapes of a diagram file takes the keys from a list to the page', async () => {
+    const { clickBeside } = await drawInPane(fileBinding);
+    await page.getByRole('button', { name: 'Notes' }).click();
+
+    await clickBeside();
+
+    await expect.element(page.getByRole('region', { name: 'Route' })).toHaveFocus();
   });
 
   test('the controls are switched off when pan and zoom cannot start', async () => {

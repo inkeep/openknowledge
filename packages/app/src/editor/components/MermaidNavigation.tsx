@@ -207,7 +207,8 @@ export function MermaidNavigation({
         if (e.altKey || e.target.closest('[data-mw-entity]')) return;
         const { activeElement } = host.ownerDocument;
         const isFieldOpen = activeElement?.matches(':read-write') && !activeElement.contains(host);
-        if (!isFieldOpen && !host.contains(activeElement))
+        const keysStayIn = active ? frame : host;
+        if (!isFieldOpen && !keysStayIn?.contains(activeElement))
           focusPageForReading(host.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR));
         e.preventDefault();
         drag.current = { from: e, moved: false };

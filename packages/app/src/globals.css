@@ -2290,11 +2290,7 @@ body > .excalidraw.excalidraw-modal-container {
   ) {
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--selection-soft) 50%, transparent);
   outline: 2px solid var(--primary);
-  outline-offset: 1px;
-
-  &[data-footnote-ref] {
-    outline-offset: 0;
-  }
+  outline-offset: -1px;
 }
 
 .ProseMirror
