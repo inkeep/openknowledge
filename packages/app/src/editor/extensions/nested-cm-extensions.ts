@@ -3,6 +3,7 @@ import type { Compartment, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
 import type * as Y from 'yjs';
+import { pastedAddressLinksWords } from '../clipboard/address-over-words';
 import { codeLanguages } from '../markdown-code-languages';
 import { createAgentFlashSourceExtension } from '../plugins/agent-flash-source';
 import { createMdLinkSourceExtension } from '../plugins/md-link-source';
@@ -36,7 +37,9 @@ export function createNestedCMExtensions(options: NestedCMOptions): Extension[] 
       extensions: [GFM],
       codeLanguages,
       htmlTagLanguage: htmlInMarkdown,
+      pasteURLAsLink: false,
     }),
+    pastedAddressLinksWords,
     createWikiLinkSourceExtension(options.currentPath ?? null),
     createMdLinkSourceExtension({ opensFileUrlLinks: options.opensFileUrlLinks }),
     ...(ydoc ? [createAgentFlashSourceExtension(ydoc)] : []),

@@ -667,7 +667,9 @@ class TextSourceSync implements PluginValue {
         );
       }
       const write = () => writeEditorChanges(this.#binding, changes);
-      const isolation = transaction.annotation(isolateHistory);
+      const isolation = transaction.isUserEvent('input.paste')
+        ? 'full'
+        : transaction.annotation(isolateHistory);
       if (isolation === 'full') runAsOwnUndoStep(this.#binding.undoManager, write);
       else write();
       if (isolation === 'after') this.#binding.undoManager.stopCapturing();

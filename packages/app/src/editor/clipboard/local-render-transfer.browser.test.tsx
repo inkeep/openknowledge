@@ -33,6 +33,7 @@ vi.mock('../../components/PageListContext', () => ({
 
 const { createEditorClipboard } = await import('./index.ts');
 const { createSourceClipboardExtension } = await import('./source-clipboard.ts');
+const { pastedAddressLinksWords } = await import('./address-over-words.ts');
 const { OK_INTERNAL_CLIPBOARD_MIME } = await import('./comment-scrub.ts');
 const { resetPasteFailureThrottle } = await import('./paste-failure-toast.ts');
 const { sharedExtensions } = await import('../extensions/shared');
@@ -407,7 +408,7 @@ describe('content carrying a local URL arriving in source mode', () => {
   function sourceView(): SourceView {
     const view = new SourceView({
       doc: 'Before',
-      extensions: [createSourceClipboardExtension()],
+      extensions: [pastedAddressLinksWords, createSourceClipboardExtension()],
       parent: document.body.appendChild(document.createElement('div')),
     });
     return view;
@@ -427,6 +428,18 @@ describe('content carrying a local URL arriving in source mode', () => {
     );
 
     expect(event.defaultPrevented).toBe(true);
+    expect(view.state.doc.toString()).toBe('Before');
+    expect(toastErrors.mock.calls.filter(([notice]) => notice.tone === 'error')).toHaveLength(1);
+    view.destroy();
+  });
+
+  test('is refused over marked words, too', () => {
+    const view = sourceView();
+    view.dispatch({ selection: { anchor: 0, head: 6 } });
+
+    const address = new TransferStandIn({ 'text/plain': FOREIGN_URL, Text: FOREIGN_URL });
+    dispatchWith(view.contentDOM, 'paste', 'clipboardData', address);
+
     expect(view.state.doc.toString()).toBe('Before');
     expect(toastErrors.mock.calls.filter(([notice]) => notice.tone === 'error')).toHaveLength(1);
     view.destroy();
