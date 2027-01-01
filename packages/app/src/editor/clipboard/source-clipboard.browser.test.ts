@@ -1021,6 +1021,11 @@ test.each([
     'if a <b then\n rest.',
   ],
   [
+    'a highlighted variable and its value from a web page',
+    { 'text/plain': 'SIZE=10', 'text/html': '<p><mark>SIZE</mark>=10</p>' },
+    '<mark>SIZE</mark>=10\n',
+  ],
+  [
     'code from a web page, as a code block',
     { 'text/plain': 'x', 'text/html': '<pre><code>x</code></pre>' },
     '```\nx\n```\n',

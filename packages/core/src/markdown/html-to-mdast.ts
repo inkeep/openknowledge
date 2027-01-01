@@ -21,6 +21,9 @@ import { type Plugin, unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fragment.ts';
 import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-from-html.ts';
+import { useTagsWhereMisread } from './highlight-writer.ts';
+import type { MarkMdast } from './mdast-augmentation.ts';
+import { parseMarkdownToMdast } from './pipeline.ts';
 import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
 import { countColumnBlanks, projectMarkdownBytes } from './project-markdown-bytes.ts';
 import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
@@ -47,6 +50,7 @@ import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
 import { styleKeyword } from './rehype-plugins/style-value.ts';
 import { rehypeUnlinkAnchors } from './rehype-plugins/unlink-anchors.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
+import { toMarkdownHandlers } from './to-markdown-handlers.ts';
 import { isUserMentionId } from './user-mention-id.ts';
 
 export { formulasInLines } from './formulas-from-html.ts';
@@ -121,7 +125,7 @@ function normalizeListSpread(tree: MdastRoot): void {
   });
 }
 
-const MARK_TYPES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'delete', 'link']);
+const MARK_TYPES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'delete', 'link', 'mark']);
 const LETTER = /[^\s\p{P}\p{S}]/u;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
 
@@ -131,7 +135,8 @@ function moveEdgesOutOfMarks(parent: MdastParents, before = '', after = ''): voi
   const ends = [before, ...nodes.map((node) => edgeOf(node, 'end'))];
   const children = nodes.flatMap((node, index): MdastNodes[] => {
     if (!('children' in node)) return [node];
-    const [left, right] = showsWhenBlank(node) ? ['', ''] : [ends[index], starts[index + 1]];
+    const [left, right] =
+      node.type === 'mark' || showsWhenBlank(node) ? ['', ''] : [ends[index], starts[index + 1]];
     moveEdgesOutOfMarks(node, left, right);
     return MARK_TYPES.has(node.type) ? withEdgesOutside(node, left, right) : [node];
   });
@@ -207,9 +212,24 @@ function skipPunctuation(value: string, from: number, step: 1 | -1, neighbor: st
   return at;
 }
 
+const isHighlight = (node: MdastNodes): boolean =>
+  node.type === 'emphasis' && inlineForm(node) === 'mark';
+
+function withoutHighlights(nodes: readonly MdastNodes[]): MdastNodes[] {
+  return nodes.flatMap((node) => {
+    if (!('children' in node)) return [node];
+    const children = withoutHighlights(node.children);
+    return isHighlight(node) ? children : [{ ...node, children } as MdastNodes];
+  });
+}
+
 function joinNeighbors(nodes: readonly MdastNodes[]): MdastNodes[] {
   const joined: MdastNodes[] = [];
-  for (const node of nodes) {
+  for (const child of nodes) {
+    const node: MdastNodes =
+      child.type === 'emphasis' && isHighlight(child)
+        ? { type: 'mark', children: withoutHighlights(child.children) as Emphasis['children'] }
+        : child;
     const last = node.type === 'emphasis' ? withEmphasisOutside(joined) : joined.at(-1);
     if (last?.type === 'text' && node.type === 'text') last.value += node.value;
     else if (last?.type === node.type && isDelimited(last) && isDelimited(node)) {
@@ -236,9 +256,9 @@ function withEmphasisOutside(joined: MdastNodes[]): MdastNodes | undefined {
   return turned;
 }
 
-function isDelimited(node: MdastNodes): node is Delete | Emphasis | Strong {
+function isDelimited(node: MdastNodes): node is Delete | Emphasis | Strong | MarkMdast {
   if (node.type === 'emphasis') return !showsWhenBlank(node);
-  return node.type === 'strong' || node.type === 'delete';
+  return node.type === 'strong' || node.type === 'delete' || node.type === 'mark';
 }
 
 function canTouch(neighbor: string, piece: MdastNodes, side: 'start' | 'end'): boolean {
@@ -261,8 +281,12 @@ function withMarkInside(piece: MdastNodes, mark: MdastParents): MdastNodes {
   return { ...piece, children } as MdastNodes;
 }
 
+function inlineForm({ data }: MdastNodes): unknown {
+  return data && INLINE_FORM_KEY in data ? data[INLINE_FORM_KEY] : undefined;
+}
+
 function showsWhenBlank(node: MdastParents): boolean {
-  return node.type === 'link' || (node.data !== undefined && UNDERLINE_FORM_KEY in node.data);
+  return node.type === 'link' || inlineForm(node) !== undefined;
 }
 
 type RehypeRemarkHandlers = NonNullable<RehypeRemarkOptions['handlers']>;
@@ -394,19 +418,20 @@ const elementHandlers: RehypeRemarkHandlers = {
   caption: captionHandler,
   p: paragraphHandler,
   math: formulaFromHtml,
-  u: underlineWrapperHandler('u'),
-  ins: underlineWrapperHandler('ins'),
+  mark: inlineWrapperHandler('mark'),
+  u: inlineWrapperHandler('u'),
+  ins: inlineWrapperHandler('ins'),
   span: spanHandler,
 };
 
-const UNDERLINE_FORM_KEY = 'okUnderlineForm';
+const INLINE_FORM_KEY = 'okInlineForm';
 
-function underlineWrapperHandler(tag: 'u' | 'ins'): RehypeRemarkHandler {
+function inlineWrapperHandler(tag: 'u' | 'ins' | 'mark'): RehypeRemarkHandler {
   return (state, node) => {
     const result = {
       type: 'emphasis',
       children: state.all(node as HastElement),
-      data: { [UNDERLINE_FORM_KEY]: tag },
+      data: { [INLINE_FORM_KEY]: tag },
     } as unknown as MdastNodes;
     state.patch(node, result);
     return result;
@@ -419,7 +444,7 @@ function expandUnderlineWrappers(tree: MdastRoot): void {
     for (const child of node.children) walk(child as { children?: MdastNodes[] });
     const next: MdastNodes[] = [];
     for (const child of node.children) {
-      const form = (child as { data?: Record<string, unknown> }).data?.[UNDERLINE_FORM_KEY];
+      const form = inlineForm(child);
       const children = (child as { children?: MdastNodes[] }).children;
       if ((form === 'u' || form === 'ins') && Array.isArray(children)) {
         next.push({ type: 'html', value: `<${form}>` } as MdastNodes);
@@ -534,26 +559,28 @@ const MOST_OUTPUT_BYTES = 1024 ** 3;
 export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BYTES): string {
   flattenTableCellsInTree(tree);
   const fillsColumns = countColumnBlanks(tree) <= MOST_COLUMN_BLANKS;
+  const { text, ...formulas } = formulaHandlers(tree);
+  const writer = unified()
+    .use(remarkGfm, { tablePipeAlign: fillsColumns })
+    .use(remarkStringify, {
+      bullet: '-',
+      rule: '-',
+      fences: true,
+      join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
+      handlers: {
+        ...formulas,
+        text: onOneLineBeforeHtml(text, /(?:\r?\n|\r)$/, ' '),
+        break: onOneLineBeforeHtml(defaultHandlers.break, /\\\n$/, '<br />'),
+        emphasis: starred('*'),
+        strong: starred('**'),
+        mark: toMarkdownHandlers.mark,
+      },
+    })
+    .freeze();
+  const write = (page: MdastRoot) => String(writer.stringify(page));
+  useTagsWhereMisread(tree, { write, read: parseMarkdownToMdast });
   if (projectMarkdownBytes(tree, { fillsColumns }) > maxOutputBytes) {
     throw new HtmlConversionLimitError(`${maxOutputBytes} projected Markdown bytes`);
   }
-  const { text, ...formulas } = formulaHandlers(tree);
-  return String(
-    unified()
-      .use(remarkGfm, { tablePipeAlign: fillsColumns })
-      .use(remarkStringify, {
-        bullet: '-',
-        rule: '-',
-        fences: true,
-        join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
-        handlers: {
-          ...formulas,
-          text: onOneLineBeforeHtml(text, /(?:\r?\n|\r)$/, ' '),
-          break: onOneLineBeforeHtml(defaultHandlers.break, /\\\n$/, '<br />'),
-          emphasis: starred('*'),
-          strong: starred('**'),
-        },
-      })
-      .stringify(tree),
-  );
+  return write(tree);
 }

@@ -1,10 +1,10 @@
 import { createCodeFenceTracker, documentBodyLineEnding } from '@inkeep/openknowledge-core';
 import type * as Y from 'yjs';
-import { linesOf, type NewForm, placesIn } from './line-forms.ts';
+import { carriedOver, inNewSpelling, linesOf, type NewForm, placesIn } from './line-forms.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 import { keepStoredPage } from './server-observer-extension.ts';
 import type { TextAuthorship } from './storage/providers.ts';
-import { letSpellingWait, waitingForms, withWaitingSpelling } from './waiting-spelling.ts';
+import { waitingSteps } from './waiting-spelling.ts';
 
 interface FileVersions {
   readonly base: string;
@@ -36,13 +36,11 @@ export function inTodaysSpelling(
     documentBodyLineEnding(theirs) !== documentBodyLineEnding(base)
   )
     return undefined;
-  const respell = (version: string, forms: readonly NewForm[]): string => {
-    letSpellingWait(page, '', base, forms);
-    return withWaitingSpelling(page, version);
-  };
   keepStoredPage(page, embeds, () => authorship);
-  const waiting = waitingForms(page);
-  const [lines, linesToday] = [base, respell(base, waiting)].map(linesOf);
+  const waiting = waitingSteps(page);
+  if (waiting?.lines.source !== base) return undefined;
+  const { highlights } = waiting;
+  const [lines, linesToday] = [base, highlights.source].map(linesOf);
   const theirLines = linesOf(theirs);
   const oldInOurs = placesIn(linesOf(ours), lines);
   const newInOurs = placesIn(linesOf(ours), linesToday);
@@ -50,14 +48,23 @@ export function inTodaysSpelling(
   const newInTheirs = placesIn(theirLines, linesToday);
   if (!oldInOurs || !newInOurs || !oldInTheirs || !newInTheirs) return undefined;
   let added = 0;
-  const losesNothing = waiting.filter(({ from, to, now }) => {
+  const losesNothing = waiting.lines.forms.filter(({ from, to, now }) => {
     const [start, end] = [from + added, from + added + now.length];
     added += now.length - (to - from);
     const isOldHere = isThere(oldInOurs.slice(from, to)) && !isThere(newInOurs.slice(start, end));
     const isNewThere = isThere(newInTheirs.slice(start, end));
     return !isOldHere && (isNewThere || signsIn(now) === signsIn(lines.slice(from, to)));
   });
-  if (losesNothing.length === 0) return undefined;
+  const inTags = carriedOver(highlights.forms, highlights.source, ours)?.ended;
+  const tags = highlights.forms.filter((form) => inTags?.has(form));
+  if (losesNothing.length === 0 && tags.length === 0) return undefined;
+  const respell = (version: string, forms: readonly NewForm[]): string => {
+    const steps = [
+      { source: base, forms },
+      { ...highlights, forms: tags },
+    ];
+    return inNewSpelling(version, steps)?.text ?? version;
+  };
   const isFenced = createCodeFenceTracker();
   const isCode = theirLines.map((line) => isFenced(line.trimEnd()));
   const inTheirs = losesNothing.filter(({ from }) => !isCode[oldInTheirs[from] ?? -1]);

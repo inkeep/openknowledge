@@ -51,6 +51,11 @@ describe('scanHeadingLine', () => {
     });
   });
 
+  test('reads a highlight written as a tag like one written with signs', () => {
+    expect(scanHeadingLine('# <mark>PORT</mark>=400', counts())?.slug).toBe('port-400');
+    expect(scanHeadingLine('# ==PORT== now', counts())?.slug).toBe('port-now');
+  });
+
   test('makes the slug from the text a reader sees and leaves the returned text as written', () => {
     expect(scanHeadingLine('# [Guide](https://example.test/guide)', counts())).toEqual({
       level: 1,

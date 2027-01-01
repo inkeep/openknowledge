@@ -8,7 +8,7 @@ type MarkTag = (typeof MARK_TAGS)[number];
 
 const TAGS_SHOWING: Readonly<Record<MarkTag, ReadonlySet<string>>> = {
   strong: new Set(['b', 'button', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'th']),
-  em: new Set(['button', 'em', 'i', 'mark']),
+  em: new Set(['button', 'em', 'i']),
   del: new Set(['button', 'del', 's', 'strike']),
   u: new Set(['a', 'button', 'ins', 'u']),
 };

@@ -5,7 +5,7 @@ const MARK_WRAPPERS = new Set(['strong', 'emphasis', 'delete', 'link', 'mark', '
 
 const HTML_BREAK_SPELLING = '<br />';
 
-function isBareTrailingBreak(node: RootContent | undefined): node is Break {
+function isMarkdownBreak(node: RootContent | undefined): node is Break {
   if (node?.type !== 'break') return false;
   const sourceRaw = node.data?.sourceRaw;
   return typeof sourceRaw !== 'string' || sourceRaw.length === 0;
@@ -44,10 +44,46 @@ function hasNonWhitespaceContent(children: RootContent[]): boolean {
   return children.some((child) => !(isPlainText(child) && isSpacesAndTabsOnly(child.value)));
 }
 
+const isFormat = (node: RootContent): node is RootContent & Parent =>
+  node.type !== 'comment' && MARK_WRAPPERS.has(node.type);
+
+function withoutEmptied(children: RootContent[]): RootContent[] {
+  return children.filter((child) => {
+    if (isPlainText(child)) return child.value !== '';
+    if (!isFormat(child) || child.children.length === 0) return true;
+    child.children = withoutEmptied(child.children);
+    return child.children.length > 0;
+  });
+}
+
+function removeEmptyLines(paragraph: Parent): void {
+  let isAtLineStart = true;
+  let lastText: Text | undefined;
+  const removeIn = (children: RootContent[]): void => {
+    for (const child of children) {
+      if (isFormat(child)) {
+        removeIn(child.children);
+      } else if (isPlainText(child)) {
+        const text = child.value.replace(/(\r?\n)(?:[ \t]*\r?\n)+/g, '$1');
+        child.value = isAtLineStart ? text.replace(/^\r?\n/, '') : text;
+        if (child.value === '') continue;
+        isAtLineStart = /\n[ \t]*$/.test(child.value);
+        lastText = child;
+      } else {
+        isAtLineStart = isMarkdownBreak(child);
+        lastText = undefined;
+      }
+    }
+  };
+  removeIn(paragraph.children as RootContent[]);
+  if (lastText) lastText.value = lastText.value.replace(/\r?\n$/, '');
+  paragraph.children = withoutEmptied(paragraph.children);
+}
+
 function stripTrailing(children: RootContent[], isWrapperContent = false): void {
   while (children.length > 0) {
     const last = children[children.length - 1];
-    if (isBareTrailingBreak(last)) {
+    if (isMarkdownBreak(last)) {
       respellAsHtmlBreak(last);
       break;
     }
@@ -83,8 +119,9 @@ function stripTrailing(children: RootContent[], isWrapperContent = false): void 
 
 const BLOCK_CONTAINERS = new Set(['paragraph', 'heading', 'tableCell']);
 
-export function stripTrailingEdge(tree: Nodes): void {
+export function stripTrailingEdge(tree: Nodes, { keepsEmptyLines = false } = {}): void {
   const visit = (node: Nodes): void => {
+    if (node.type === 'paragraph' && !keepsEmptyLines) removeEmptyLines(node);
     if (node.type === 'listItem' && typeof node.checked === 'boolean') {
       const [label, next] = node.children;
       if (label?.type === 'paragraph' && !hasNonWhitespaceContent(label.children)) {

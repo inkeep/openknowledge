@@ -28,11 +28,17 @@ import { type AcceptsLines, newFormsFor, respelledLines } from './changed-lines.
 import { createDocCanonicalizer, createPageCanonicalizer } from './doc-canonicalizer.ts';
 import { identifiedLineageOfLoadedDoc } from './doc-lineage-guard.ts';
 import { seedEmptyFragment } from './empty-fragment-seed.ts';
-import type { NewForm } from './line-forms.ts';
+import { highlightTagsFor } from './highlight-tags.ts';
+import { inNewForm, type NewForm } from './line-forms.ts';
 import { matchWikiLinks } from './link-syntax.ts';
 import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
-import { mdManager, mdManagerOfEarlierVersion, schema } from './md-manager.ts';
+import {
+  mdManager,
+  mdManagerOfEarlierVersion,
+  mdManagerWithoutHighlightTags,
+  schema,
+} from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
 import {
   blocksInLog,
@@ -192,16 +198,13 @@ function lineBreaksBetweenText(body: string): number[] {
   return body.split(/^.*\S.*$/m).map((gap) => gap.split('\n').length - 1);
 }
 
-function lacksWindowsBlankLines(
-  stored: Node,
-  source: string,
-  { mdManager }: FragmentSourceCheck,
-): boolean {
+function lacksWindowsBlankLines(stored: Node, source: string): boolean {
   if (!source.includes('\r')) return false;
   const body = parsedBodyOf(source);
   if (!BLANK_LINES_SHOWN_AS_ROWS.test(body)) return false;
   const written = lineBreaksBetweenText(body);
-  const shown = lineBreaksBetweenText(mdManager.serialize(stored.toJSON()));
+  const printedThen = mdManagerOfEarlierVersion().serialize(stored.toJSON());
+  const shown = lineBreaksBetweenText(printedThen);
   return written.length !== shown.length || written.some((breaks, gap) => breaks > shown[gap]);
 }
 
@@ -435,7 +438,7 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
     pictures <= MAX_STORED_PICTURES ? withStoredPictures(stored, documentName, check) : stored;
   const fillsBlankLines =
     holdsStructuralUnknownComponent(stored, check) ||
-    lacksWindowsBlankLines(stored, source, check) ||
+    lacksWindowsBlankLines(stored, source) ||
     hasOldTask;
   const hasOldNote = hasNoteOfOlderLayout(stored, source);
   if (fillsBlankLines || hasHeadingLink || hasOldNote || hasMisreadLine) {
@@ -566,7 +569,27 @@ function weighStoredPage(
   const storedPage = stored.toJSON();
   const printedPage = written(fragmentBody);
   const printedThen = written(mdManagerOfEarlierVersion().serialize(storedPage));
-  const respelled = respelledLines(textInStep, printedThen, printedPage);
+  const writer = fragmentBody.includes('<mark>') ? mdManagerWithoutHighlightTags() : mdManager;
+  const printedWithSigns =
+    writer === mdManager ? printedPage : written(writer.serialize(storedPage));
+  const needsTags = printedWithSigns !== printedPage;
+  const letWait = (lines: readonly NewForm[]): void => {
+    const tags = needsTags
+      ? highlightTagsFor(inNewForm(textInStep, lines), printedWithSigns, printedPage)
+      : [];
+    letSpellingWait(doc, documentName, textInStep, lines, tags);
+  };
+  const waitFor = (lines: readonly NewForm[]): FragmentSourceComparison | undefined => {
+    letWait(lines);
+    if (!awaitsSpelling(doc)) return undefined;
+    const attach = { memo, fragment: stored, fragmentBody };
+    const comparison = compareFragmentToSource(doc, documentName, check, attach);
+    return comparison.matches ? comparison : undefined;
+  };
+  const isTextInStep = doc.getText('source').toString() === textInStep;
+  const withTagsAlone = needsTags && isTextInStep ? waitFor([]) : undefined;
+  if (withTagsAlone) return withTagsAlone;
+  const respelled = respelledLines(textInStep, printedThen, printedWithSigns);
   if (!authorship && respelled.length === 0) return undefined;
   const { frontmatter, body } = stripFrontmatter(textInStep);
   const read = (text: string) =>
@@ -575,21 +598,21 @@ function weighStoredPage(
       resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
     );
   const readBody =
-    canonicalSource?.body === body
+    canonicalSource?.body === body && !needsTags
       ? splitFmBoundarySlot(frontmatter, canonicalSource.canonical).body
-      : mdManager.serialize(read(textInStep));
+      : writer.serialize(read(textInStep));
   const accepts: AcceptsLines = authorship
     ? takesFromPage(
         mdManager,
         authorship,
         storedPage,
-        printedPage,
+        printedWithSigns,
         blocksInLog(
           authorship,
           doc.getXmlFragment('default'),
           schema,
-          printedPage,
-          (page) => written(mdManager.serialize(page)),
+          printedWithSigns,
+          (page) => written(writer.serialize(page)),
           read,
         ),
       )
@@ -597,7 +620,7 @@ function weighStoredPage(
   const mended = newFormsFor(
     textInStep,
     written(splitDocumentHeadBom(readBody).source),
-    printedPage,
+    printedWithSigns,
     accepts,
     respelled,
   );
@@ -606,21 +629,13 @@ function weighStoredPage(
     return undefined;
   }
   const { forms, holdsAll } = mended;
-  const waitFor = (lines: readonly NewForm[]): FragmentSourceComparison | undefined => {
-    letSpellingWait(doc, documentName, textInStep, lines);
-    if (lines.length === 0) return undefined;
-    const attach = { memo, fragment: stored, fragmentBody };
-    const comparison = compareFragmentToSource(doc, documentName, check, attach);
-    return comparison.matches ? comparison : undefined;
-  };
-  const isWeighed = holdsAll || !authorship;
-  if (isWeighed && doc.getText('source').toString() === textInStep) {
+  if (isTextInStep && (holdsAll || !authorship)) {
     const others = forms.filter((form) => !respelled.some((lines) => overlap(form, lines)));
     const all = [...others, ...respelled].sort((a, b) => a.from - b.from);
     const comparison = waitFor(forms) ?? waitFor(all);
     if (comparison) return comparison;
   }
-  letSpellingWait(doc, documentName, textInStep, forms);
+  letWait(forms);
   return undefined;
 }
 

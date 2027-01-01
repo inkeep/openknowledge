@@ -445,6 +445,27 @@ describe('a paste into an empty paragraph', () => {
       '<details><summary>Q</summary>A</details>',
     ],
     [
+      'HTML highlights keep their words and any emphasis inside them',
+      {
+        'text/plain': 'Turn left by the oak.',
+        'text/html': '<p>Turn <mark>left </mark>by the <mark><i>oak</i></mark>.</p>',
+      },
+      'Turn ==left== by the ==*oak*==.',
+    ],
+    [
+      'a leading dash does not hide a highlight and bold text in HTML',
+      {
+        'text/plain': '- Pack lunch',
+        'text/html': '<p>- <mark>Pack</mark> <strong>lunch</strong></p>',
+      },
+      '\\- ==Pack== **lunch**',
+    ],
+    [
+      'a highlighted variable stays separate from its value',
+      { 'text/plain': 'PORT=400', 'text/html': '<p><mark>PORT</mark>=400</p>' },
+      '<mark>PORT</mark>=400',
+    ],
+    [
       'underlined words stay underlined',
       { 'text/plain': 'before <u>underlined</u> after' },
       'before <u>underlined</u> after',
@@ -2327,7 +2348,7 @@ test.each([
     '| H |\n| - |\n| red roses<br /><br />We saw roses |',
   ],
   ['a line behind a break', 'Look\\\n@We saw roses', 'Look<br />\n\nred roses\n\n\nWe saw roses'],
-  ['a line below another', 'Look\n@We saw roses', 'Look\n\n\nred roses\n\n\nWe saw roses'],
+  ['a line below another', 'Look\n@We saw roses', 'Look\n\nred roses\n\n\nWe saw roses'],
 ])('a triple-clicked line stays apart from the first word of %s', (_where, page, markdown) => {
   const editor = editorWith('');
   placeCaret(editor, page);

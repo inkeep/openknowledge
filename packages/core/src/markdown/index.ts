@@ -134,6 +134,7 @@ interface MarkdownManagerOptions {
   deriveStructuralFreshness?: boolean;
   unknownComponents?: 'structure' | 'source';
   asVersion?: 'earlier';
+  highlightTags?: false;
 }
 
 interface UnknownComponentParse {
@@ -214,6 +215,7 @@ export class MarkdownManager {
   private unknownComponentParse: UnknownComponentParse = { asSource: false };
   private respelledMarkupReads: Map<string, RespelledMarkup> | undefined;
   private readonly asVersion: MarkdownManagerOptions['asVersion'];
+  private readonly highlightTags: MarkdownManagerOptions['highlightTags'];
   private authoredJsxSource: AuthoredJsxSourceReader = createAuthoredJsxSourceReader([
     (sourceRaw) => this.schema.nodeFromJSON(this.parseWithFallback(sourceRaw)),
     (sourceRaw) =>
@@ -248,6 +250,7 @@ export class MarkdownManager {
       pmMarkHandlers: this.pmMarkHandlers,
     });
     this.asVersion = options.asVersion;
+    this.highlightTags = options.highlightTags;
     this.serializeProcessor = createSerializeProcessor({
       toMarkdownHandlers,
       asVersion: options.asVersion,
@@ -422,6 +425,7 @@ export class MarkdownManager {
         pmNodeHandlers: this.pmNodeHandlers,
         pmMarkHandlers: this.pmMarkHandlers,
         asVersion: this.asVersion,
+        highlightTags: this.highlightTags,
         ...(opts?.blockMemo
           ? {
               blockMemo: {

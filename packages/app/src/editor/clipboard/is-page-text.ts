@@ -19,6 +19,7 @@ const FORMATTING_TYPES: ReadonlySet<string> = new Set([
   'strong',
   'emphasis',
   'underline',
+  'mark',
   'delete',
   'inlineCode',
   'footnoteDefinition',

@@ -1,4 +1,4 @@
-import type { Heading, Nodes, Paragraph, Root, TableCell } from 'mdast';
+import type { Heading, Nodes, Paragraph, Root, RootContent, TableCell } from 'mdast';
 import type { InlineMath } from 'mdast-util-math';
 import { VFileMessage } from 'vfile-message';
 import { SKIP, visitMdast, visitMdastNodes } from './mdast-visit.ts';
@@ -59,7 +59,7 @@ function mayBeMisread(block: TextBlock, formulas: readonly InlineMath[]): boolea
   return PAIRED_MARKUP.test(letters);
 }
 
-function pageOf(block: TextBlock): Root {
+export function pageOf(block: RootContent): Root {
   if (block.type !== 'tableCell') return { type: 'root', children: [block] };
   return {
     type: 'root',

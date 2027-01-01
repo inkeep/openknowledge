@@ -12,6 +12,8 @@ import {
   literalLines,
   type NewForm,
   placesIn,
+  rowByRow,
+  rowsOf,
 } from './line-forms.ts';
 
 const WORD = /\p{Lo}|(?:(?!\p{Lo})[\p{L}\p{M}\p{N}])+/gu;
@@ -56,7 +58,7 @@ const comparable = (lines: readonly string[]): string[] =>
   lines
     .join('')
     .replace(/\]\((?:\\[\s\S]?|[^\\)])*(\)|$)/g, (target, end) => (end === '' ? target : ''))
-    .replace(/&(?:#x?[0-9a-f]+|[a-z]+);|\\vert\b/gi, '')
+    .replace(/&(?:#x?[0-9a-f]+|[a-z]+);|\\vert\b|<\/?mark>/gi, '')
     .split(/\r?\n|<br \/>/)
     .map(withOneNameForType);
 
@@ -154,14 +156,6 @@ function keysOf(lines: readonly string[]): string[] {
   const keys = lines.map((line) => signsOf([line]));
   return lines.map((line, at) => keys[at] || `${line.trim()}\n${keys[at + 1] ?? ''}`);
 }
-
-const rowsOf = ({ from, to, nowFrom }: ChangedLines): ChangedLines[] =>
-  Array.from({ length: to - from }, (_, row) => ({
-    from: from + row,
-    to: from + row + 1,
-    nowFrom: nowFrom + row,
-    nowTo: nowFrom + row + 1,
-  }));
 
 function rangesOf(before: readonly string[], now: readonly string[]): ChangedLines[] | undefined {
   const hunks = changedLines(keysOf(before), keysOf(now))?.flatMap((hunk) =>
@@ -284,18 +278,9 @@ function withoutLikeLines(text: readonly string[], forms: readonly NewForm[]): N
   );
 }
 
-const rowsOfForm = (form: NewForm): readonly NewForm[] =>
-  form.now.length === form.to - form.from
-    ? form.now.map((line, row) => ({
-        from: form.from + row,
-        to: form.from + row + 1,
-        now: [line],
-      }))
-    : [form];
-
 const withoutLastBreak = (lines: string): string => lines.replace(/\r?\n$/, '');
 
-const withOpenEnd = (forms: readonly NewForm[], text: readonly string[]): NewForm[] =>
+export const withOpenEnd = (forms: readonly NewForm[], text: readonly string[]): NewForm[] =>
   forms.map((form) =>
     form.to === text.length ? { ...form, now: linesOf(withoutLastBreak(form.now.join(''))) } : form,
   );
@@ -303,9 +288,9 @@ const withOpenEnd = (forms: readonly NewForm[], text: readonly string[]): NewFor
 function formsBetween(before: string, now: string): readonly NewForm[] {
   const inNow = linesOf(now);
   const hunks = changedLines(linesOf(before), inNow) ?? [];
-  return hunks.flatMap(({ from, to, nowFrom, nowTo }) =>
-    rowsOfForm({ from, to, now: inNow.slice(nowFrom, nowTo) }),
-  );
+  return hunks
+    .flatMap(rowByRow)
+    .map(({ from, to, nowFrom, nowTo }) => ({ from, to, now: inNow.slice(nowFrom, nowTo) }));
 }
 
 export function respelledLines(text: string, then: string, now: string): readonly NewForm[] {

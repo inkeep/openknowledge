@@ -400,13 +400,22 @@ function indexAngleDestinations(source: string): AngleDestinationIndex {
   return { opens, closes };
 }
 
-function lastLiveCloser(source: string, tag: string, destinations: AngleDestinationIndex): number {
-  const needle = `</${tag}>`;
-  let last = -1;
-  for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
-    if (!destinations.opens.has(at)) last = at;
+function openersWithCloser(
+  source: string,
+  tag: string,
+  openers: readonly number[],
+  destinations: AngleDestinationIndex,
+): ReadonlySet<number> {
+  const closed = new Set<number>();
+  const open: number[] = [];
+  let next = 0;
+  for (const { index: at } of source.matchAll(new RegExp(`</${tag}\\s*>`, 'g'))) {
+    if (destinations.opens.has(at)) continue;
+    for (; openers[next] < at; next += 1) open.push(openers[next]);
+    const opener = open.pop();
+    if (opener !== undefined) closed.add(opener);
   }
-  return last;
+  return closed;
 }
 
 const GUARDED_COMPONENT_RE = new RegExp(`${GUARD_OPEN}[A-Z]`);
@@ -731,7 +740,7 @@ export function protectFromMdx(source: string): string {
   const pairedOpeners = indexPairedOpeners(result, angleDestinations, isInCode, tagCloseAt);
   result = result.replace(HTML_CLOSE_TAG_RE, (match, tag: string, offset: number) => {
     if (angleDestinations.opens.has(offset)) return match;
-    if (LOWERCASE_PAIRED_JSX_TAGS.has(tag)) {
+    if (LOWERCASE_PAIRED_JSX_TAGS.has(tag) && !isInCode(offset)) {
       const used = exemptedClosers.get(tag) ?? 0;
       if (used < lowerBound(pairedOpeners.get(tag) ?? [], offset)) {
         exemptedClosers.set(tag, used + 1);
@@ -770,7 +779,7 @@ export function protectFromMdx(source: string): string {
   greaterThanOffsets = indexGreaterThan(result);
   const uppercaseTagSpans = indexUppercaseTagSpans(result, greaterThanOffsets);
   let uppercaseSelfClosingTagEnds: Int32Array | undefined;
-  const lastLiveClosers = new Map<string, number>();
+  const closedOpeners = new Map<string, ReadonlySet<number>>();
 
   result = result.replace(/</g, (match, offset) => {
     if (angleDestinations.opens.has(offset)) return match;
@@ -799,14 +808,12 @@ export function protectFromMdx(source: string): string {
       if (lookahead.startsWith(`<${pairedTagName}/>`)) {
         return match;
       }
-      const lastLive =
-        lastLiveClosers.get(pairedTagName) ??
-        lastLiveCloser(result, pairedTagName, angleDestinations);
-      lastLiveClosers.set(pairedTagName, lastLive);
-      if (lastLive >= offset && tagCloseAt(offset) !== -1) {
-        return match;
-      }
-      return GUARD_OPEN;
+      const openers = pairedOpeners.get(pairedTagName) ?? [];
+      const closed =
+        closedOpeners.get(pairedTagName) ??
+        openersWithCloser(result, pairedTagName, openers, angleDestinations);
+      closedOpeners.set(pairedTagName, closed);
+      return closed.has(offset) ? match : GUARD_OPEN;
     }
 
     const tagMatch = /^<([A-Z][a-zA-Z0-9.]*)[\s/>]/.exec(lookahead);

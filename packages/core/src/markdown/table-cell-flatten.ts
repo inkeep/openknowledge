@@ -11,6 +11,7 @@ import type {
   TableCell,
 } from 'mdast';
 import { visit } from 'unist-util-visit';
+import type { MarkMdast } from './mdast-augmentation.ts';
 import { escapeDecodedTableCellPipes } from './wiki-escape.ts';
 
 const CELL_PHRASING_TYPES: ReadonlySet<string> = new Set([
@@ -25,11 +26,12 @@ const CELL_PHRASING_TYPES: ReadonlySet<string> = new Set([
   'inlineMath',
   'link',
   'linkReference',
+  'mark',
   'strong',
   'text',
 ]);
 
-const MARK_TYPES: ReadonlySet<string> = new Set(['delete', 'emphasis', 'link', 'strong']);
+const MARK_TYPES: ReadonlySet<string> = new Set(['delete', 'emphasis', 'link', 'mark', 'strong']);
 
 function substituteBreaksWithBrHtml(node: { children?: Nodes[] }): void {
   const children = node.children;
@@ -65,7 +67,7 @@ function isInline(node: Nodes): node is PhrasingContent {
   );
 }
 
-function isMarkAroundBlocks(node: Nodes): node is Delete | Emphasis | Link | Strong {
+function isMarkAroundBlocks(node: Nodes): node is Delete | Emphasis | Link | MarkMdast | Strong {
   return MARK_TYPES.has(node.type) && !isInline(node);
 }
 

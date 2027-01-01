@@ -50,7 +50,7 @@ const HEADING_MARKUP_RE = new RegExp(
     /\[(\^[^[\]]*)\]/,
     /(!?)\[((?:[^[\]]|\[[^[\]]*\])*)\](?:\((<[^<>]*>|(?:[^\s()<]|\([^\s()]*\))*)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)|\[([^[\]]*)\])/,
     /(?<mark>\*{1,3}|~~?|==)(?!\s)((?:(?!\k<mark>)[^`[\\])+)(?<!\s)\k<mark>/,
-    /<(?<tag>u|ins)>((?:(?!<\/?\k<tag>>).)*)<\/\k<tag>>/,
+    /<(?<tag>u|ins|mark)>((?:(?!<\/?\k<tag>>).)*)<\/\k<tag>>/,
     /<(?:br[ \t]*\/?|img\s[^<>]*\/)>/,
     new RegExp(`<@${CONTROL_PLANE_PRINCIPAL_ID_SOURCE}>`),
     new RegExp(`(?<!\\S)#${INLINE_TAG_VALUE_PATTERN_SOURCE}`, 'u'),

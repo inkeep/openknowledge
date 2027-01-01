@@ -41,6 +41,7 @@ import { restoreEntityRefsPlugin } from './entity-ref-guard.ts';
 import { escapeProvenancePlugin } from './escape-provenance.ts';
 import { coalesceEscapedTextRuns } from './escaped-text-runs.ts';
 import { highlightPromoterPlugin } from './highlight-promoter.ts';
+import { useTagsWhereMisread } from './highlight-writer.ts';
 import { imagePromoterPlugin } from './image-promoter.ts';
 import { indentedCodePromoterPlugin } from './indented-code-promoter.ts';
 import { insertInteriorBlankRunParagraphs } from './interior-blank-runs.ts';
@@ -89,6 +90,7 @@ interface SerializeMdOptions {
   pmMarkHandlers: FromProseMirrorOptions<string, string>['markHandlers'];
   blockMemo?: { memo: SerializeBlockMemo; freshnessDerive: boolean };
   asVersion?: 'earlier';
+  highlightTags?: false;
 }
 
 function ensureNonEmptyDoc(tree: MdastRoot): MdastRoot {
@@ -356,16 +358,20 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: Saved
     markHandlers: opts.pmMarkHandlers,
   });
 
+  const isAsEarlier = opts.asVersion === 'earlier';
+  stripTrailingEdge(mdast, { keepsEmptyLines: isAsEarlier });
+
   coalesceEscapedTextRuns(mdast);
 
-  stripTrailingEdge(mdast);
-
-  if (opts.asVersion === 'earlier') moveMarksInsideLinks(mdast);
+  if (isAsEarlier) moveMarksInsideLinks(mdast);
   else normalizeMarkEdges(mdast);
 
   doubleDollarsWhereMisread(mdast, saved);
 
   escapeDollarsThatPairUp(mdast);
+
+  if (!isAsEarlier && opts.highlightTags !== false)
+    for (const block of mdast.children) useTagsWhereMisread(block, saved);
 
   pruneZeroEmissionBlocks(mdast);
 

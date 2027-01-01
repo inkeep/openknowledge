@@ -1,13 +1,16 @@
 import type * as Y from 'yjs';
-import { carriedOver, inNewForm, type NewForm } from './line-forms.ts';
+import { inNewForm, inNewSpelling, type NewForm, type Respelling } from './line-forms.ts';
 import { getLogger } from './runtime-logger.ts';
 
 const log = getLogger('waiting-spelling');
 
-interface WaitingSpelling {
+interface WaitingSteps {
+  readonly lines: Respelling;
+  readonly highlights: Respelling;
+}
+
+interface WaitingSpelling extends WaitingSteps {
   readonly documentPath: string;
-  readonly source: string;
-  readonly forms: readonly NewForm[];
   readonly ended: ReadonlySet<NewForm>;
 }
 
@@ -18,9 +21,18 @@ export function letSpellingWait(
   documentPath: string,
   source: string,
   forms: readonly NewForm[],
+  highlightTags: readonly NewForm[] = [],
 ): void {
-  if (forms.length === 0) waitingSpelling.delete(doc);
-  else waitingSpelling.set(doc, { documentPath, source, forms, ended: new Set() });
+  if (forms.length === 0 && highlightTags.length === 0) {
+    waitingSpelling.delete(doc);
+    return;
+  }
+  waitingSpelling.set(doc, {
+    documentPath,
+    lines: { source, forms },
+    highlights: { source: inNewForm(source, forms), forms: highlightTags },
+    ended: new Set(),
+  });
 }
 
 export function stopSpellingWait(doc: Y.Doc): void {
@@ -41,33 +53,33 @@ export function shareWaitingSpelling(live: Y.Doc, copy: Y.Doc): void {
 
 export const mayAwaitSpelling = (doc: Y.Doc): boolean => waitingSpelling.has(doc);
 
-export const waitingForms = (doc: Y.Doc): readonly NewForm[] =>
-  waitingSpelling.get(doc)?.forms ?? [];
+export const waitingSteps = (doc: Y.Doc): WaitingSteps | undefined => waitingSpelling.get(doc);
 
 export function awaitsSpelling(doc: Y.Doc): boolean {
   const waiting = waitingSpelling.get(doc);
-  return waiting !== undefined && waiting.ended.size < waiting.forms.length;
+  if (waiting === undefined) return false;
+  const { lines, highlights, ended } = waiting;
+  return ended.size < lines.forms.length + highlights.forms.length;
 }
 
-const carriedInto = (text: string, { source, forms, ended }: WaitingSpelling) =>
-  carriedOver(forms, source, text, ended);
+const respelled = (text: string, { lines, highlights, ended }: WaitingSpelling) =>
+  inNewSpelling(text, [lines, highlights], ended);
 
 export function withWaitingSpelling(doc: Y.Doc, text: string): string {
   const waiting = waitingSpelling.get(doc);
-  const carried = waiting && carriedInto(text, waiting);
-  return carried === undefined ? text : inNewForm(text, carried.standing);
+  return (waiting && respelled(text, waiting))?.text ?? text;
 }
 
 export function readSource(doc: Y.Doc): string {
   const text = doc.getText('source').toString();
   const waiting = waitingSpelling.get(doc);
   if (waiting === undefined) return text;
-  const carried = carriedInto(text, waiting);
-  if (carried === undefined) {
+  const read = respelled(text, waiting);
+  if (read === undefined) {
     reportTooManyLines(waiting.documentPath);
     waitingSpelling.delete(doc);
     return text;
   }
-  waitingSpelling.set(doc, { ...waiting, ended: carried.ended });
-  return inNewForm(text, carried.standing);
+  waitingSpelling.set(doc, { ...waiting, ended: read.ended });
+  return read.text;
 }

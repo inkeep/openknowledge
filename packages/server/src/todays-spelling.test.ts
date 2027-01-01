@@ -49,6 +49,11 @@ describe('a line that the server spelled anew since the last sync', () => {
       `<Callout type="note" title={'A'}>\n  abc\n</Callout>`,
       changedCallout(`<Callout type='note' title={'A'}  >\n  abc\n</Callout>`),
     ],
+    [
+      'highlight stands in tags',
+      '==Meet at nine\nat the pier==',
+      mdManager.parse(withBelow('<mark>Meet at nine\nat the pier</mark>')),
+    ],
   ])('has its new form in both versions where only its %s', (_what, line, page) => {
     const base = withBelow(line);
     const now = mdManager.serialize(page);
@@ -115,6 +120,26 @@ describe('a line that the server spelled anew since the last sync', () => {
     expect(
       inTodaysSpelling({ base, ours, theirs }, pageAtSync(base, mdManager.parse(ours)), undefined),
     ).toEqual({ base: base.replace(near, apart), theirs: theirs.replace(near, apart) });
+  });
+
+  describe('that holds a highlight over several lines', () => {
+    const base = withBelow('==Meet at nine\nat the pier==');
+    const now = withBelow('<mark>Meet at nine\nat the pier</mark>');
+    const synced = () => pageAtSync(base, mdManager.parse(now));
+
+    test('stands as the other side left it where that changed one of the lines', () => {
+      const theirs = base.replace('pier', 'station');
+      expect(
+        inTodaysSpelling({ base, ours: `${now}\nMore\n`, theirs }, synced(), undefined),
+      ).toEqual({ base: now, theirs });
+    });
+
+    test('has no new form while the page still writes equals signs there', () => {
+      const theirs = base.replace('Last words', 'Changed outside');
+      expect(
+        inTodaysSpelling({ base, ours: `${base}\nMore\n`, theirs }, synced(), undefined),
+      ).toBeUndefined();
+    });
   });
 
   test('has no new form where the page is of another moment than the file', () => {

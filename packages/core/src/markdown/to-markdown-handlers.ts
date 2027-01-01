@@ -854,23 +854,19 @@ export const toMarkdownHandlers = {
   }),
 
   mark(node, parent, state, info) {
-    return serializeFormat('mark', '==', node as Parents, parent, state, info);
+    const { unsafe } = state;
+    if (state.options.asVersion !== 'earlier' && /==\S[\s\S]*==/.test(mdastToString(node)))
+      state.unsafe = [...unsafe, { character: '=', after: '=', inConstruct: 'mark' }];
+    const written = node.data?.isMisread
+      ? writeInTags('mark', 'mark', node as Parents, state, info)
+      : serializeFormat('mark', '==', node as Parents, parent, state, info);
+    state.unsafe = unsafe;
+    return written;
   },
 
   underline(node, _parent, state, info) {
-    const open = node.data?.sourceForm === 'ins' ? '<ins>' : '<u>';
-    const close = node.data?.sourceForm === 'ins' ? '</ins>' : '</u>';
-    const tracker = state.createTracker(info);
-    const exit = state.enter('underline');
-    let value = tracker.move(open);
-    value += state.containerPhrasing(node as Parents, {
-      before: value,
-      after: close,
-      ...tracker.current(),
-    });
-    value += tracker.move(close);
-    exit();
-    return value;
+    const tag = node.data?.sourceForm ?? 'u';
+    return writeInTags('underline', tag, node as Parents, state, info);
   },
 
   comment(node, parent, state, info) {
@@ -1126,6 +1122,23 @@ function closeContent(
     textBehind: () => marks + textBehind(marks, node, parent, state, info),
   });
   return marks;
+}
+
+function writeInTags(
+  construct: 'mark' | 'underline',
+  tag: string,
+  node: Parents,
+  state: State,
+  info: Info,
+): string {
+  contentEnds.delete(node);
+  const tracker = state.createTracker(info);
+  const exit = state.enter(construct);
+  const before = tracker.move(`<${tag}>`);
+  const after = `</${tag}>`;
+  const content = state.containerPhrasing(node, { before, after, ...tracker.current() });
+  exit();
+  return before + content + after;
 }
 
 function serializeFormat(

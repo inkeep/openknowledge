@@ -30,7 +30,7 @@ import {
 } from './fragment-text.test-helper.ts';
 import { linesOf } from './line-forms.ts';
 import { blockId } from './line-rows.ts';
-import { mdManager, schema, structureMdManager } from './md-manager.ts';
+import { mdManager, mdManagerOfEarlierVersion, schema, structureMdManager } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
 import {
   createParseEquivalenceMemo,
@@ -957,6 +957,25 @@ test.each([
   },
 );
 
+test.each([
+  ['begins', ['First.', '\nSecond.']],
+  ['ends', ['First.\n', 'Second.']],
+])(
+  'a stored Windows page whose paragraph %s with the line end of a deleted line shows no blank line more',
+  async (_where, paragraphs) => {
+    const source = 'First.\r\n\r\n\r\nSecond.\r\n';
+    const { document } = await load(source, source, 'notes', mdManager, {}, (doc) => {
+      const stored = paragraphs.map((words) =>
+        schema.node('paragraph', null, [schema.text(words)]),
+      );
+      writeFragment(doc, schema.node('doc', null, stored));
+    });
+    const shown = yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema);
+    expect(shown.children.map(({ textContent }) => textContent)).toEqual(paragraphs);
+    expect(document.getText('source').toString()).toBe(source);
+  },
+);
+
 test('showing the blank lines of a stored Windows page keeps what its blocks hold and the source does not', async () => {
   const source = 'Intro.\r\n\r\n\r\n\r\n| a | b |\r\n| - | - |\r\n| c | d |\r\n\r\nAfter.\r\n';
   let stored: unknown[] = [];
@@ -1664,6 +1683,18 @@ describe('a page whose file an earlier version wrote from it', () => {
       '**two** you\n',
     ],
     ['a chain of comparisons', paragraph(words('a==b==c')), 'a==b==c\n', 'a==b\\==c\n'],
+    [
+      'a highlight that ends in an equals sign',
+      paragraph(words('port='), words('n=', 'highlight'), words('400')),
+      'port===n===400\n',
+      'port=<mark>n=</mark>400\n',
+    ],
+    [
+      'a highlight over three lines',
+      paragraph(words('Meet at nine\nin the rain\nat the pier', 'highlight')),
+      '==Meet at nine\nin the rain\nat the pier==\n',
+      '<mark>Meet at nine\nin the rain\nat the pier</mark>\n',
+    ],
   ];
 
   function open(
@@ -1882,6 +1913,295 @@ describe('a page whose file an earlier version wrote from it', () => {
     typeBelow(document);
     expect(text.toString()).toBe(fenced.replace('Last words', 'Last words, typed'));
     expect(file).toBe(earlier + BELOW);
+  });
+
+  const logs = {
+    'the file as it stands': (_before: string, file: string) => savedWith(file),
+    'what the server had saved before': (before: string) => savedWith(before, before),
+  };
+
+  test.each(
+    Object.entries(logs).flatMap(([log, authorshipOf]) => [
+      {
+        line: 'last',
+        log,
+        authorshipOf,
+        highlighted: 'Meet at nine\nat the pier',
+        old: 'at the pier',
+        changed: 'at the **station**',
+      },
+      {
+        line: 'first',
+        log,
+        authorshipOf,
+        highlighted: 'Meet at nine\nin the rain\nat the pier',
+        old: 'Meet at nine',
+        changed: 'Meet at **ten**',
+      },
+    ]),
+  )(
+    'leaves both ends of a highlight over several lines as they were when somebody else changes its $line line and the log holds $log',
+    async ({ authorshipOf, highlighted, old, changed }) => {
+      const { content = [] } = mdManager.parse(BELOW);
+      const stored = paragraph(words(highlighted, 'highlight'));
+      const page = schema.nodeFromJSON({ type: 'doc', content: [stored, ...content] });
+      const before = `==${highlighted}==\n${BELOW}`;
+      const file = before.replace(old, changed);
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => authorshipOf(before, file) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      expect(rendered(document)).toBe(shownFor(file));
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        file.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test.each([
+    {
+      next: 'a label',
+      content: [words('Note:', 'strong'), words('this')],
+      standing: '**Note:**this\n',
+      mended: '**Note**:this\n',
+    },
+    {
+      next: 'a highlight whose first line went the same way',
+      content: [words('Bring a coat\nand a hat', 'highlight')],
+      changed: 'Bring **two** coats\n',
+      standing: 'and a hat==\n',
+      mended: 'and a hat==\n',
+    },
+  ])(
+    'a highlight whose last line somebody else changed leaves $next below it as it is due',
+    async ({ content, changed = '', standing, mended }) => {
+      const { content: below = [] } = mdManager.parse(BELOW);
+      const highlight = paragraph(words('Meet at nine\nat the pier', 'highlight'));
+      const page = schema.nodeFromJSON({
+        type: 'doc',
+        content: [highlight, paragraph(...content), ...below],
+      });
+      const first = '==Meet at nine\n';
+      const file = `${first}at the **station**==\n\n${changed}${standing}${BELOW}`;
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file, first, standing) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        file.replace(standing, mended).replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test.each([
+    {
+      place: 'around a line that ends one and begins the next',
+      now: '<mark>Meet at nine\nat the pier</mark> and <mark>bring a coat\nand a hat</mark>\n',
+      changes: [['and a hat', 'and a cap']],
+    },
+    {
+      place: 'in two items of a list',
+      now: '- <mark>Meet at nine\n  at the pier</mark>\n- <mark>bring a coat\n  and a hat</mark>\n',
+      changes: [
+        ['at the pier', 'at the station'],
+        ['bring a coat', 'bring two coats'],
+      ],
+    },
+  ])(
+    'leaves highlights over several lines as they were when somebody else changes lines $place',
+    async ({ now, changes }) => {
+      const page = schema.nodeFromJSON(mdManager.parse(now + BELOW));
+      const before = now.replaceAll(/<\/?mark>/g, '==');
+      const changed = changes.reduce((text, [from, to]) => text.replace(from, to), before);
+      const standing = linesOf(before).filter((line) => changed.includes(line));
+      const file = changed + BELOW;
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file, ...standing) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        file.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test.each([
+    {
+      what: 'a label in the next line of it',
+      highlight: [
+        words('Meet at nine\n', 'highlight'),
+        words('Note:', 'strong', 'highlight'),
+        words('bring a coat', 'highlight'),
+      ],
+      file: '==Meet at **ten**\n**Note:**bring a coat==\n',
+      standing: '**Note:**bring a coat==\n',
+      mended: '==Meet at **ten**\n**Note**:bring a coat==\n',
+    },
+    {
+      what: 'an empty quote line right behind it',
+      highlight: [words('Meet at nine\nat the pier', 'highlight')],
+      file: '==Meet at nine\nat the pier==\n>\n',
+      standing: '==Meet at nine\nat the pier==\n',
+      mended: '<mark>Meet at nine\nat the pier</mark>\n>\n',
+    },
+    {
+      what: 'its tags, and another paragraph as somebody else left it',
+      highlight: [words('Meet at nine\nat the pier', 'highlight')],
+      file: '<mark>Meet at nine\nat the pier</mark>\n\nBring **two** coats\n',
+      standing: '<mark>Meet at nine\nat the pier</mark>\n',
+      mended: '<mark>Meet at nine\nat the pier</mark>\n\nBring **two** coats\n',
+    },
+    {
+      what: 'the number that somebody else gave its list item',
+      highlight: [words('Meet at nine\nat the pier', 'highlight')],
+      inList: '1. x\n',
+      file: '2. ==Meet at nine\n   at the pier==\n',
+      standing: '   at the pier==\n',
+      mended: '2. <mark>Meet at nine\n   at the pier</mark>\n',
+    },
+    {
+      what: 'both ends alike where the file had one tag and equals signs',
+      highlight: [words('Meet at nine\nat the pier', 'highlight')],
+      file: '<mark>Meet at nine\nat the pier==\n',
+      standing: 'at the pier==\n',
+      mended: '<mark>Meet at nine\nat the pier</mark>\n',
+    },
+  ])(
+    'a highlight over several lines keeps $what',
+    async ({ highlight, inList, file, standing, mended }) => {
+      const { content: below = [] } = mdManager.parse(BELOW);
+      const [list] = mdManager.parse(inList ?? '').content ?? [];
+      const [item] = list?.content ?? [];
+      const own = paragraph(...highlight);
+      const block = inList ? { ...list, content: [{ ...item, content: [own] }] } : own;
+      const page = schema.nodeFromJSON({ type: 'doc', content: [block, ...below] });
+      const { document } = await load(
+        file + BELOW,
+        file + BELOW,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file + BELOW, ...linesOf(standing)) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        mended + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test.each(
+    [
+      {
+        repair: 'a label',
+        content: [
+          words('Note:', 'strong'),
+          words('bring a coat. '),
+          words('Meet at nine\nat the pier', 'highlight'),
+        ],
+        before: '**Note:**bring a coat. ==Meet at nine\nat the pier==\n',
+        change: ['pier', 'station'] as const,
+        after: '**Note**:bring a coat. ==Meet at nine\nat the station==\n',
+      },
+      {
+        repair: 'a link that the file had lost',
+        content: [
+          words('Meet at nine\nat our ', 'highlight'),
+          {
+            ...words('site', 'highlight'),
+            marks: [{ type: 'highlight' }, { type: 'link', attrs: { href: 'https://a.example' } }],
+          },
+        ],
+        before: '==Meet at nine\nat our site==\n',
+        change: ['nine', 'ten'] as const,
+        after: '==Meet at ten\nat our [site](https://a.example)==\n',
+      },
+    ].flatMap((row) => [
+      { ...row, when: 'once the page is open' },
+      { ...row, when: 'before that, unknown to the log' },
+    ]),
+  )(
+    'mends $repair in a highlight whose other line another program changes $when',
+    async ({ content, before, change: [from, to], after, when }) => {
+      const { content: below = [] } = mdManager.parse(BELOW);
+      const page = schema.nodeFromJSON({ type: 'doc', content: [paragraph(...content), ...below] });
+      const saved = before + BELOW;
+      const changeFile: Change = (text) => text.replace(from, to);
+      const isOpen = when === 'once the page is open';
+      const file = isOpen ? saved : changeFile(saved);
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(saved, before) },
+        (opened) => writeFragment(opened, page),
+      );
+      if (isOpen) writeAsAgent(document, changeFile);
+
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        after + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('leaves each list item its number when a highlight above it needs one line more', async () => {
+    const items = [
+      '1. <mark>Meet at nine\n   </mark>at the pier\n',
+      '2. Set <mark>x=</mark> here\n',
+      '3. Bring a coat\n',
+    ];
+    const now = `${items.join('')}\nLast words\n`;
+    const page = schema.nodeFromJSON(mdManager.parse(now));
+    const file = mdManagerOfEarlierVersion().serialize(page.toJSON());
+    const { document } = await load(file, file, 'notes', mdManager, {}, (opened) =>
+      writeFragment(opened, page),
+    );
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      now.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test('keeps a link that the file had lost below a tag in code that another program added', async () => {
+    const today = '- our [site](https://example.com/a)\n- next\n\nLast words\n';
+    const page = schema.nodeFromJSON(mdManager.parse(today));
+    const earlier = today.replace('[site](https://example.com/a)', 'site');
+    const file = `Use the \`<mark>\` tag.\n\n${earlier}`;
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file, earlier) },
+      (opened) => writeFragment(opened, page),
+    );
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace(earlier, today).replace('Last words', 'Last words, typed'),
+    );
   });
 
   test('keeps a label when nobody can say who wrote the file', async () => {

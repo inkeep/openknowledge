@@ -40,6 +40,17 @@ export function changedLines(
   return ranges;
 }
 
+export const rowsOf = ({ from, to, nowFrom }: ChangedLines): ChangedLines[] =>
+  Array.from({ length: to - from }, (_, row) => ({
+    from: from + row,
+    to: from + row + 1,
+    nowFrom: nowFrom + row,
+    nowTo: nowFrom + row + 1,
+  }));
+
+export const rowByRow = (change: ChangedLines): ChangedLines[] =>
+  change.to - change.from === change.nowTo - change.nowFrom ? rowsOf(change) : [change];
+
 export function placesIn(
   text: readonly string[],
   before: readonly string[],
@@ -99,7 +110,7 @@ export function carriedOver(
   text: string,
   endedBefore: ReadonlySet<NewForm> = new Set(),
 ): CarriedForms | undefined {
-  if (before === text) return { standing: forms, ended: new Set() };
+  if (before === text || forms.length === 0) return { standing: forms, ended: new Set() };
   const [inBefore, inText] = [linesOf(before), linesOf(text)];
   const placeOf = placesIn(inText, inBefore);
   if (placeOf === undefined) return undefined;
@@ -133,4 +144,30 @@ export function inNewForm(text: string, forms: readonly NewForm[]): string {
   }
   for (let i = written; i < lines.length; i++) parts.push(lines[i]);
   return parts.join('');
+}
+
+export interface Respelling {
+  readonly source: string;
+  readonly forms: readonly NewForm[];
+}
+
+export interface Respelled {
+  readonly text: string;
+  readonly ended: ReadonlySet<NewForm>;
+}
+
+export function inNewSpelling(
+  text: string,
+  steps: readonly Respelling[],
+  endedBefore?: ReadonlySet<NewForm>,
+): Respelled | undefined {
+  const ended = new Set<NewForm>();
+  let respelled = text;
+  for (const { source, forms } of steps) {
+    const carried = carriedOver(forms, source, respelled, endedBefore);
+    if (carried === undefined) return undefined;
+    respelled = inNewForm(respelled, carried.standing);
+    for (const form of carried.ended) ended.add(form);
+  }
+  return { text: respelled, ended };
 }

@@ -20,6 +20,18 @@ export function mdManagerOfEarlierVersion(): MarkdownManager {
   return earlierManager;
 }
 
+let managerWithoutHighlightTags: MarkdownManager | undefined;
+
+export function mdManagerWithoutHighlightTags(): MarkdownManager {
+  managerWithoutHighlightTags ??= new MarkdownManager({
+    extensions: sharedExtensions,
+    deriveStructuralFreshness: true,
+    unknownComponents: 'source',
+    highlightTags: false,
+  });
+  return managerWithoutHighlightTags;
+}
+
 export const structureMdManager = new MarkdownManager({ extensions: sharedExtensions });
 
 export const schema = getSchema(sharedExtensions);

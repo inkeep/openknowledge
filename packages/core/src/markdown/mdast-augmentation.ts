@@ -151,7 +151,7 @@ export interface MarkMdast {
   type: 'mark';
   // biome-ignore lint/suspicious/noExplicitAny: see RootContentMap note above
   children: Array<any>;
-  data?: { sourceRaw?: string; [key: string]: unknown };
+  data?: { isMisread?: boolean; sourceRaw?: string; [key: string]: unknown };
   position?: Position;
 }
 
