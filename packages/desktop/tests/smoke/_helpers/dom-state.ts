@@ -76,14 +76,63 @@ export async function attachDomState(testInfo: TestInfo, page: Page, name: strin
   }
 }
 
+async function animationFramesIn(page: Page, ms: number): Promise<number> {
+  return page.evaluate(
+    (span) =>
+      new Promise<number>((resolve) => {
+        let frames = 0;
+        let pending = requestAnimationFrame(function next() {
+          frames += 1;
+          pending = requestAnimationFrame(next);
+        });
+        setTimeout(() => {
+          cancelAnimationFrame(pending);
+          resolve(frames);
+        }, span);
+      }),
+    ms,
+  );
+}
+
+async function pictureNow(page: Page): Promise<'worked' | 'failed'> {
+  return page.screenshot({ timeout: 1_500 }).then(
+    () => 'worked',
+    () => 'failed',
+  );
+}
+
+async function describeDrawing(app: ElectronApplication, page: Page): Promise<string> {
+  const deadline = AbortSignal.timeout(BOUND_MS);
+  const read = async () => {
+    const frames = await animationFramesIn(page, 500);
+    const window = await app.browserWindow(page);
+    deadline.throwIfAborted();
+    const state = await window.evaluate((win) => {
+      const before = win.isMinimized() ? 'minimized' : win.isVisible() ? 'shown' : 'hidden';
+      const { width, height } = win.getBounds();
+      win.setSize(width, height + 1);
+      return before;
+    });
+    const resized = await pictureNow(page);
+    deadline.throwIfAborted();
+    await window.evaluate((win) => {
+      win.hide();
+      win.show();
+    });
+    const shownAgain = await pictureNow(page);
+    return `it was ${state} and ran ${frames} animation frames in 500 ms, a picture ${resized} after a resize and ${shownAgain} after hiding and showing it`;
+  };
+  try {
+    return await bounded(read(), 'drawing');
+  } catch (error) {
+    return `its drawing is unavailable: ${reasonOf(error)}`;
+  }
+}
+
 async function attachPicture(testInfo: TestInfo, page: Page, name: string): Promise<void> {
   const path = testInfo.outputPath(`${name}.png`);
-  try {
-    await page.screenshot({ path, timeout: BOUND_MS });
-    await testInfo.attach(name, { path, contentType: 'image/png' });
-  } catch (error) {
-    console.warn(`[smoke-test] ${name} could not be captured: ${reasonOf(error)}`);
-  }
+  await page.screenshot({ path, timeout: BOUND_MS });
+  await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
 export async function attachDomStateOnFailure(
@@ -92,12 +141,22 @@ export async function attachDomStateOnFailure(
 ): Promise<void> {
   if (testInfo.status === testInfo.expectedStatus) return;
   let index = 0;
+  const unpictured: { app: ElectronApplication; page: Page; name: string; reason: string }[] = [];
   for (const app of apps) {
     for (const page of app.windows()) {
       if (page.isClosed()) continue;
       index += 1;
+      const name = `window-${index}`;
       await attachDomState(testInfo, page, `dom-state-${index}`);
-      await attachPicture(testInfo, page, `window-${index}`);
+      try {
+        await attachPicture(testInfo, page, name);
+      } catch (error) {
+        unpictured.push({ app, page, name, reason: reasonOf(error) });
+      }
     }
+  }
+  for (const { app, page, name, reason } of unpictured) {
+    const drawing = await describeDrawing(app, page);
+    console.warn(`[smoke-test] ${name} could not be captured, ${drawing}: ${reason}`);
   }
 }

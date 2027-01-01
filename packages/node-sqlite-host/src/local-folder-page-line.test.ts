@@ -50,7 +50,12 @@ const bootFolderHost: BootPageHost = async (folder, root) => {
     url: host.url,
     opening: host.opening,
     hocuspocus: host.runtime.hocuspocus,
-    settled: () => expect.poll(() => searchReady(host.url), POLL).toBe(true),
+    settled: async () => {
+      await expect.poll(() => searchReady(host.url), POLL).toBe(true);
+      const received = await listenForFiles(host);
+      host.runtime.cc1Broadcaster.signal('files', undefined, { dirs: ['sent-by-the-test'] });
+      await expect.poll(() => received, POLL).not.toEqual([]);
+    },
     reconcile: async () => {
       await host.localBrain.files.reconcile();
     },
@@ -91,7 +96,7 @@ async function bootFolder(files: Record<string, string>) {
   return { host, folder };
 }
 
-function collabUrl(host: PageHost): string {
+function collabUrl(host: Pick<PageHost, 'url'>): string {
   return `${host.url.replace('http:', 'ws:')}/collab`;
 }
 
@@ -115,7 +120,7 @@ function openPage(host: PageHost, name: string, window?: HocuspocusProviderWebso
 }
 
 function listenForFiles(
-  host: PageHost,
+  host: Pick<PageHost, 'url'>,
   onFiles: () => void = () => undefined,
 ): Promise<FilesBroadcast[]> {
   const received: FilesBroadcast[] = [];
