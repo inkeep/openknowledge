@@ -139,7 +139,6 @@ interface ExecReportRequest {
   readonly movedDocs: StagedChanges['movedDocs'];
   readonly renamedFolders: StagedChanges['catalog']['renamedFolders'];
   readonly committed: readonly ShownCommit[];
-  readonly createdPaths?: ReadonlyMap<DocumentPath, DocumentPath>;
   readonly relinked?: readonly DocumentPath[];
   readonly adviseReads: boolean;
   readonly runner?: RunnerReport;
@@ -454,7 +453,7 @@ export async function buildExecReport(
     runnerReport && new Map(runnerReport.writes.map((advised) => [advised.path, advised]));
   const relinked = new Set(request.relinked);
   for (const document of request.documents) {
-    const name = request.createdPaths?.get(document.path) ?? document.path;
+    const name = document.path;
     const version = versions.get(name);
     if (!version) continue;
     const landed = landedUnmerged(document, version);

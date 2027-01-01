@@ -245,8 +245,10 @@ describe('DocChangeNotice', () => {
     renderNotice('notes.md');
 
     const notice = await findNotice();
-    expect(notice.textContent).toContain('Both versions were kept in notes.md.');
-    expect(notice.textContent).toContain('the outside version is directly under this one');
+    expect(notice.textContent).toBe(
+      'Both versions were kept in notes.md. It changed here and outside OpenKnowledge at the same time, so the outside version was added to the page.',
+    );
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(notice.textContent));
     expect(
       within(notice)
         .getAllByRole('button')
@@ -513,7 +515,7 @@ describe('DocChangeNotice', () => {
     expect(kept?.textContent).toContain('Both versions were kept in notes.md.');
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(
-        'notes.md was not saved because it could not be read to compare it with outside changes, so the file was not written over. Your edits stay here, and saving is tried again. Both versions were kept in notes.md. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one.',
+        'notes.md was not saved because it could not be read to compare it with outside changes, so the file was not written over. Your edits stay here, and saving is tried again. Both versions were kept in notes.md. It changed here and outside OpenKnowledge at the same time, so the outside version was added to the page.',
       ),
     );
 

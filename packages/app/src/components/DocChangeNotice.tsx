@@ -99,8 +99,8 @@ function NoticeMessage({ notice }: { notice: KnownDocNotice }) {
   if (notice.kept.duplicated > 0) {
     return (
       <Trans>
-        Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as
-        here, so the outside version is directly under this one.
+        Both versions were kept in {fileName}. It changed here and outside OpenKnowledge at the same
+        time, so the outside version was added to the page.
       </Trans>
     );
   }

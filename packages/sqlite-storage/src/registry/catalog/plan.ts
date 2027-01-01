@@ -9,6 +9,7 @@ import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-nam
 import type { DocDeleteEntry } from '@inkeep/openknowledge-server/storage-runtime';
 import {
   type DocId,
+  type DocumentLineage,
   type ExecCatalogMovedDoc,
   type ExecCatalogPlan,
   type ExecCatalogRefusal,
@@ -140,7 +141,7 @@ export function planExecCatalog(
       }),
     );
   };
-  const docIds = new Map<DocumentPath, { readonly id: DocId; readonly epoch: string }>();
+  const docIds = new Map<DocumentPath, DocumentLineage & { readonly requestedTo?: DocumentPath }>();
   const createdPaths = new Map<DocumentPath, DocumentPath>();
   const steps: ((conn: BrainTransaction) => void)[] = [];
   const createdDocNames: string[] = [];
@@ -676,7 +677,7 @@ export function planExecCatalog(
     vacated.add(rename.from);
     moved.set(to, { id, epoch, executable: source.executable });
     vacated.delete(to);
-    docIds.set(to, { id, epoch });
+    docIds.set(to, { id, epoch, ...(to !== rename.to && { requestedTo: rename.to }) });
   }
 
   const existingFolder = (path: string): string | null | undefined => {

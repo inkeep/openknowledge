@@ -3488,8 +3488,8 @@ msgstr "Без всех связей"
 msgid "Both versions of {path} are the same."
 msgstr "Обе версии файла {path} одинаковы."
 
-msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
-msgstr "В файле {fileName} сохранены обе версии. Он был изменён вне OpenKnowledge в том же месте, что и здесь, поэтому внешняя версия находится прямо под этой."
+msgid "Both versions were kept in {fileName}. It changed here and outside OpenKnowledge at the same time, so the outside version was added to the page."
+msgstr "В файле {fileName} сохранили обе версии. Файл изменили одновременно здесь и за пределами OpenKnowledge, поэтому на страницу добавили внешнюю версию."
 
 msgid "Brain"
 msgstr "Мозг"

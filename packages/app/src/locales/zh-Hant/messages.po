@@ -3486,8 +3486,8 @@ msgstr "兩者"
 msgid "Both versions of {path} are the same."
 msgstr "{path} 的兩個版本相同。"
 
-msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
-msgstr "{fileName} 的兩個版本都已保留。它在 OpenKnowledge 之外被修改的位置與這裡相同，因此外部版本緊接在此版本下方。"
+msgid "Both versions were kept in {fileName}. It changed here and outside OpenKnowledge at the same time, so the outside version was added to the page."
+msgstr "{fileName} 保留了兩個版本。這個檔案在這裡和 OpenKnowledge 以外的地方同時有了變更，因此外部版本也一併加入了頁面。"
 
 msgid "Brain"
 msgstr "大腦"

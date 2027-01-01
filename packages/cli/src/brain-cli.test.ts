@@ -462,9 +462,9 @@ test('spawned calls share identity for unchanged and changed duplicates and reru
   ).toBe(0);
   const changed = await exec(['--json'], command);
   expect(changed.code, changed.err).toBe(65);
-  expect(JSON.parse(changed.out).duplicateOf).toMatchObject({
-    committedAt: original.committedAt,
-    changedSince: 1,
+  expect(JSON.parse(changed.out)).toMatchObject({
+    exitCode: 0,
+    duplicateOf: { committedAt: original.committedAt, changedSince: 1 },
   });
   for (let attempt = 0; attempt < 2; attempt++) {
     const read = await inProcess(['--json'], 'cat duplicate.md');

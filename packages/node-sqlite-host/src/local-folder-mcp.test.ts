@@ -355,8 +355,8 @@ const LOCAL_ASSET_BATTERY: ReadonlyArray<readonly [command: string, expected: un
     {
       ...quiet,
       stdout: '',
-      wrote: [{ path: '/brain/logo.png', op: 'create', bytes: 2 }],
-      advisories: [{ path: '/brain/logo.png', brokenLinks: [] }],
+      wrote: [{ path: '/brain/logo.png.md', op: 'create', bytes: 2 }],
+      advisories: [{ path: '/brain/logo.png.md', brokenLinks: [] }],
     },
   ],
   [
@@ -1283,6 +1283,46 @@ test('what somebody edits on disk stays when a tool saves twice without a versio
   });
   expect(await onDisk()).toBe(kept);
 }, 60_000);
+
+test('exec reports the saved page names for copies and moves to backup names', async () => {
+  const contents = '# Initial\n\n[Missing](missing.md)\n';
+  await writeFile(join(folder, 'note.md'), contents);
+  const host = await opened(await boot());
+  const persistence = host.localBrain.storage.collaborationPersistence;
+  const mirrored = await eventually(
+    async () => (await persistence.readMirroredHead?.(storedDocumentPath('note.md')))?.ok,
+    Boolean,
+  );
+  expect(mirrored).toBe(true);
+
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const exec = async (command: string) =>
+    (await client.callTool({ name: 'exec', arguments: { command } })).structuredContent;
+
+  const copy = '/brain/note.md.bak.md';
+  const moved = '/brain/archive.bak.md';
+  const command = 'cp note.md note.md.bak && cp note.md note.md.bak && mv note.md archive.bak';
+  expect(await exec(command)).toMatchObject({
+    exitCode: 0,
+    unchanged: [],
+    wrote: [
+      { op: 'create', path: copy },
+      { op: 'rename', path: moved, from: '/brain/note.md' },
+    ],
+    advisories: [
+      { path: copy, brokenLinks: [{ href: 'missing.md' }] },
+      { path: moved, brokenLinks: [{ href: 'missing.md' }] },
+    ],
+  });
+  for (const path of [copy, moved]) {
+    expect(await exec(`cat ${path}`), path).toMatchObject({ exitCode: 0, stdout: contents });
+  }
+
+  expect(await exec(`mv ${moved} archive.bak`)).toMatchObject({
+    wrote: [{ op: 'rename', path: moved }],
+  });
+});
 
 test('a version from an exec read and one from the versions list name the same page version in both tools', async () => {
   const booted = await boot();

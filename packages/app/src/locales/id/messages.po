@@ -3486,8 +3486,8 @@ msgstr "Keduanya"
 msgid "Both versions of {path} are the same."
 msgstr "Kedua versi {path} sama."
 
-msgid "Both versions were kept in {fileName}. It changed outside OpenKnowledge in the same place as here, so the outside version is directly under this one."
-msgstr "Kedua versi disimpan di {fileName}. File ini diubah di luar OpenKnowledge di tempat yang sama dengan di sini, jadi versi dari luar ada tepat di bawah versi ini."
+msgid "Both versions were kept in {fileName}. It changed here and outside OpenKnowledge at the same time, so the outside version was added to the page."
+msgstr "Kedua versi disimpan di {fileName}. File ini diubah di sini dan di luar OpenKnowledge pada saat yang sama, jadi versi dari luar ditambahkan ke halaman."
 
 msgid "Brain"
 msgstr "Otak"

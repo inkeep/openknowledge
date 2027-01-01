@@ -522,12 +522,23 @@ export async function runExecShellAndSave(
         },
       };
     }
-    const linked = new Set(run.changes.wrote.map((entry) => entry.path));
+    const savedPaths = new Map<string, DocumentPath>(committed.createdPaths);
+    for (const [path, { requestedTo }] of committed.docIds) {
+      if (requestedTo !== undefined) savedPaths.set(requestedTo, path);
+    }
+    const atSavedPath = <T extends { readonly path: string }>(entry: T) => {
+      const path = savedPaths.get(entry.path);
+      return path === undefined ? entry : { ...entry, path };
+    };
+    const wrote = run.changes.wrote.map((entry) =>
+      entry.op === 'delete' ? entry : atSavedPath(entry),
+    );
+    const linked = new Set(wrote.map((entry) => entry.path));
     const relinkedDocs = (committed.links?.rewritten ?? []).map((entry) => entry.documentPath);
     const relinked = relinkedDocs
       .filter((path) => !linked.has(path))
       .map((path) => ({ path, op: 'update' as const }));
-    const ran = { ...run, changes: { ...run.changes, wrote: [...run.changes.wrote, ...relinked] } };
+    const ran = { ...run, changes: { ...run.changes, wrote: [...wrote, ...relinked] } };
     const report = await buildExecReport(
       {
         ledger: deps.store.ledger,
@@ -544,11 +555,13 @@ export async function runExecShellAndSave(
       {
         reads,
         printed: run.stdout !== '' || run.stderr !== '',
-        documents: run.changes.documents,
-        movedDocs: run.changes.movedDocs,
+        documents: run.changes.documents.map(atSavedPath),
+        movedDocs: run.changes.movedDocs.map((move) => ({
+          ...move,
+          to: savedPaths.get(move.to) ?? move.to,
+        })),
         renamedFolders: run.changes.catalog.renamedFolders,
         committed: committed.committed,
-        createdPaths: committed.createdPaths,
         relinked: relinkedDocs,
         adviseReads: request.advise === true,
         ...(runnerReport === undefined ? {} : { runner: runnerReport }),

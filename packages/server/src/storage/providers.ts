@@ -830,7 +830,10 @@ export type ExecCatalogRefusal =
 export type ExecCatalogPlan =
   | {
       readonly ok: true;
-      readonly docIds: ReadonlyMap<DocumentPath, { readonly id: DocId; readonly epoch: string }>;
+      readonly docIds: ReadonlyMap<
+        DocumentPath,
+        DocumentLineage & { readonly requestedTo?: DocumentPath }
+      >;
       readonly createdPaths: ReadonlyMap<DocumentPath, DocumentPath>;
       readonly executableChanges: readonly Pick<ExecDocExecutable, 'name' | 'executable'>[];
       repair?(): Promise<void>;

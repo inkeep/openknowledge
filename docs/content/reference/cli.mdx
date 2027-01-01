@@ -451,6 +451,8 @@ After an expired key, a lost result or `precondition-failed`, read the current c
 
 Once `exec` runs a shell command, it returns that command's status. For other outcomes, read the message and `error.retryable` first.
 
+In `openknowledge exec --json`, a positive `duplicateOf.changedSince` means a file changed after the original write, so the CLI skipped the repeat and exited with `65` even though the shell receipt shows `exitCode: 0`.
+
 | Exit | Meaning |
 | --- | --- |
 | 0 | Success. A safe duplicate can also return 0 without running. |
