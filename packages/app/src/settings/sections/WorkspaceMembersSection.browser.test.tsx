@@ -1260,6 +1260,10 @@ describe('WorkspaceMembersSection: returning members', () => {
   test.each(['', '  GONE@ACME.TEST  ', 'Gone Person'])(
     'shows a returning invitation email once and keeps its dates for name %j',
     async (name) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'], now: NOV_9_3PM });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = mountMembers({
         ...DIRECTORY,
         members: DIRECTORY.members?.map((member) =>
