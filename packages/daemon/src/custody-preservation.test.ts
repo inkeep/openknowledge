@@ -319,12 +319,17 @@ test('a custody.db from a newer build is refused as before, without a backup', a
 function cloudHolding(
   pages: ReadonlyMap<string, string>,
   {
-    movesWhileChecked = 0,
+    editsWhileChecked = 0,
+    catchesUpWhileChecked = false,
     attachments = [],
-  }: { movesWhileChecked?: number; attachments?: readonly CloudAttachment[] } = {},
+  }: {
+    editsWhileChecked?: number;
+    catchesUpWhileChecked?: boolean;
+    attachments?: readonly CloudAttachment[];
+  } = {},
 ): CloudFolderRecords {
   let version = 1;
-  let moves = movesWhileChecked;
+  let edits = 0;
   return {
     snapshot: async () => ({
       kind: 'read',
@@ -334,6 +339,7 @@ function cloudHolding(
         pages: [...pages.keys()].map((relPath) => ({
           relPath,
           docId: `id-${relPath}`,
+          remoteRevision: `revision-${edits}`,
           executable: false,
         })),
         attachments,
@@ -345,10 +351,9 @@ function cloudHolding(
       return text === undefined ? null : new TextEncoder().encode(text);
     },
     unchangedSince: async (seen) => {
-      if (moves > 0) {
-        moves -= 1;
-        version += 1;
-      }
+      const isEdited = edits < editsWhileChecked;
+      if (isEdited) edits += 1;
+      if (isEdited || catchesUpWhileChecked) version += 1;
       return seen === `etag-${version}`;
     },
   };
@@ -478,13 +483,26 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.each([
-  ['moves once while it is compared, the folder is compared again and', 1, 'records-rebuilt'],
-  ['keeps moving while it is compared, nothing is rebuilt and', 2, 'refused'],
-] as const)('when the cloud %s the records are %s', async (_how, movesWhileChecked, expected) => {
+  [
+    'is edited once while it is compared, the folder is compared again and',
+    'records-rebuilt',
+    { editsWhileChecked: 1 },
+  ],
+  [
+    'is edited each time it is compared, nothing is rebuilt and',
+    'refused',
+    { editsWhileChecked: 2 },
+  ],
+  [
+    'gives the same files a new list version each time it is compared,',
+    'records-rebuilt',
+    { catchesUpWhileChecked: true },
+  ],
+] as const)('when the cloud %s the records are %s', async (_how, expected, cloud) => {
   olderBetaCustody();
   const original = readFileSync(custodyPath());
 
-  const outcome = await rebuildAgainst(cloudHolding(theFolder(), { movesWhileChecked }));
+  const outcome = await rebuildAgainst(cloudHolding(theFolder(), cloud));
 
   expect(outcome.kind).toBe(expected);
   if (outcome.kind === 'refused') {
@@ -497,7 +515,7 @@ test.each([
 
 test('a rebuild cut short before it replaced the records is redone on the next start, and what it left behind stays out of the backup', async () => {
   olderBetaCustody();
-  expect((await rebuildAgainst(cloudHolding(theFolder(), { movesWhileChecked: 2 }))).kind).toBe(
+  expect((await rebuildAgainst(cloudHolding(theFolder(), { editsWhileChecked: 2 }))).kind).toBe(
     'refused',
   );
   writeFileSync(join(stateDir, 'custody.rebuilt.db'), Buffer.alloc(4096, 3));

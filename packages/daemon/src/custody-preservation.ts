@@ -2,6 +2,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { renameSyncWithRetries } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { RUNTIME_VERSION } from '@inkeep/openknowledge-server';
 import { tracedMkdir } from '@inkeep/openknowledge-server/fs-traced';
@@ -372,6 +373,18 @@ function folderView(
   };
 }
 
+async function listsTheSameFiles(
+  cloud: CloudFolderRecords,
+  snapshot: CloudFolderSnapshot,
+): Promise<boolean> {
+  if (await cloud.unchangedSince(snapshot.version)) return true;
+  const read = await cloud.snapshot();
+  return (
+    read.kind === 'read' &&
+    isDeepStrictEqual({ ...read.snapshot, version: snapshot.version }, snapshot)
+  );
+}
+
 async function proveOnce(
   source: CustodySource,
   policy: RebuildPolicy,
@@ -424,7 +437,7 @@ async function proveOnce(
   });
   const difference = seedDifference(report, snapshot);
   if (difference !== null) return kept(difference);
-  if (!(await policy.cloud.unchangedSince(snapshot.version))) return kept('cloud-moved');
+  if (!(await listsTheSameFiles(policy.cloud, snapshot))) return kept('cloud-moved');
   return { kind: 'matched', report };
 }
 
