@@ -501,6 +501,7 @@ For `asset-not-ready`, wait if the upload is active. Restart an incomplete uploa
 | Answers from cloud brains in progress | 32 MiB per account and 48 MiB across all accounts on the same server. An answer that goes over fails with `brain-unavailable` or `api-overloaded` and the time to wait. The message says whether your account reached its limit or Cloud is overloaded. |
 | Concurrent Cloud requests | Up to 32 MCP requests per account across brains on the same server. Each message in a batch counts as one request. HTTP API requests have a separate limit. |
 | Buffered request bodies in one cloud brain | Active MCP calls, HTTP requests and JSON imports share 28 MiB per user and 32 MiB across all users. Streamed file data is excluded. |
+| Waiting for a turn in a busy cloud brain | 10 seconds. An MCP request that gets no turn by then fails with `brain-busy` before any tool runs. |
 | Sending the request body to Cloud | 90 seconds. An incomplete request returns HTTP `408` with `request-timeout` before any tool runs. |
 | `exec` working folder or `base` path | 4,096 characters, excluding a leading `/brain/` |
 | `base` | 10,000 entries, 256 characters per version |

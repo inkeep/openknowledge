@@ -17,6 +17,7 @@ export {
 export type OperationPhase =
   | 'mcp.request'
   | 'mcp.admission'
+  | 'mcp.turn'
   | 'mcp.identity'
   | 'mcp.body.read'
   | 'mcp.body.parse'
