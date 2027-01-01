@@ -2,6 +2,7 @@ import { useLingui } from '@lingui/react/macro';
 import { Maximize2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
+import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize';
 import { ImageViewer } from './ImageViewer';
 import { collectPageImages, type PageImages, type PageIntent, pageFrom } from './page-images';
 
@@ -58,6 +59,7 @@ export function ExpandImageButton({
       size="icon-sm"
       aria-label={label}
       data-image-viewer-expand=""
+      {...{ [OPT_OUT_ATTR]: 'true' }}
       onClick={(event) => {
         const image = event.currentTarget.parentElement?.querySelector('img');
         if (image) onExpand(image);

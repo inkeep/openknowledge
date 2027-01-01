@@ -174,13 +174,6 @@ function navigateToInternalHashHref(
   void pushLinkedHashOnceListed(resolved.documentPath, () => toMarkdownTargetHashHref(resolved));
 }
 
-export function openInternalHashHrefInNewTab(
-  resolved: Pick<DocLinkTarget, 'documentPath' | 'anchor'>,
-): void {
-  const href = toInternalHashHref(resolved);
-  if (href !== null) openHashHrefInNewTab(href);
-}
-
 function navigateToAssetPreview(assetPath: string): void {
   pushRoute(hashFromAssetPath(assetPath));
 }

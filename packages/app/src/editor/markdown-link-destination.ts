@@ -22,6 +22,7 @@ import {
 } from './internal-link-helpers';
 import type { PageListCacheSnapshot } from './page-list-cache';
 import { isSafeNavigationUrl } from './safe-navigation-url';
+import { resolveUnresolvedWikiEmbedHref } from './wiki-embed-target';
 
 export type LinkMarkAssetActivation =
   | { kind: 'not-asset' }
@@ -50,7 +51,7 @@ export function resolveLinkMarkAssetActivation(params: {
 
 type AssetLinkActivationTarget = Omit<Parameters<typeof activateAssetLink>[0], 'newTab'>;
 
-function activationTarget(
+export function activationTarget(
   url: string,
   brainRelPath: string,
   ext: string,
@@ -159,6 +160,21 @@ export function resolveMarkdownLink({
     default:
       return assertNeverLinkTarget(target);
   }
+}
+
+export function resolveLinkMark(
+  attrs: Record<string, unknown>,
+  documentPath: string,
+  cache: PageListCacheSnapshot | null,
+): MarkdownLinkDestination | null {
+  const { href, sourceForm } = attrs;
+  if (typeof href !== 'string' || !href) return null;
+  return resolveMarkdownLink({
+    href: resolveUnresolvedWikiEmbedHref(attrs, documentPath, cache) ?? href,
+    sourceForm,
+    documentPath,
+    cache,
+  });
 }
 
 export function openMarkdownLink(

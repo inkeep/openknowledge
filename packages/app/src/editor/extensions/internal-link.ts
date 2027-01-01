@@ -1,19 +1,20 @@
 /** Schema unchanged (precedent #schema-is-add-only add-only). */
 
 import { LinkFidelity, type LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
+import { isRelativeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
 import type { LoneFileLinkRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
-import { type Editor, getMarkRange, mergeAttributes } from '@tiptap/core';
+import { type Attributes, type Editor, getMarkRange, mergeAttributes } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { claimUnopenableLinkClick } from '@/lib/external-link';
+import { OWN_HREF_ATTR } from '../clipboard/clipboard-sanitize';
 import { claimFileUrlLinkClick, isFileUrlHref } from '../file-url-link-click';
-import { openMarkdownLink, resolveMarkdownLink } from '../markdown-link-destination';
+import { openMarkdownLink, resolveLinkMark } from '../markdown-link-destination';
 import { getPageListCache } from '../page-list-cache';
 import { createAssetContextMenuPlugin } from '../plugins/asset-context-menu';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
-import { resolveUnresolvedWikiEmbedHref } from '../wiki-embed-target';
 import { InternalLinkPropPanel } from './InternalLinkPropPanel';
 import { makeLinkResolutionAttrsComputer } from './link-resolution';
 import { linkResolutionDecorationPlugin } from './link-resolution-decoration';
@@ -42,6 +43,30 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
     };
   },
 
+  addAttributes() {
+    const attributes: Attributes = this.parent?.() ?? {};
+    return {
+      ...attributes,
+      href: {
+        ...attributes.href,
+        parseHTML: (element: HTMLElement) => {
+          const own = element.getAttribute(OWN_HREF_ATTR);
+          return own !== null && isRelativeUrl(own) ? own : element.getAttribute('href');
+        },
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      ...(this.parent?.() ?? []),
+      {
+        tag: `span[${OWN_HREF_ATTR}]`,
+        getAttrs: (element) => isRelativeUrl(element.getAttribute(OWN_HREF_ATTR) ?? '') && null,
+      },
+    ];
+  },
+
   renderHTML({ mark, HTMLAttributes }) {
     const [address, title] = [HTMLAttributes.href, HTMLAttributes.title].map((value) =>
       typeof value === 'string' ? escapeNameForDisplay(value) : '',
@@ -50,6 +75,10 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
       'span',
       mergeAttributes(HTMLAttributes, {
         'data-link': '',
+        ...(mark.attrs.sourceForm === 'wikiembed' && {
+          'data-target': mark.attrs.target,
+          'data-anchor': mark.attrs.anchor,
+        }),
         role: 'link',
         tabindex: '0',
         ...(BARE_ADDRESS_STYLES.has(mark.attrs.linkStyle)
@@ -126,15 +155,7 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
         { repeat },
       );
       if (singleFileClick !== null) return singleFileClick;
-      const href =
-        resolveUnresolvedWikiEmbedHref(info?.attrs, documentPath, getPageListCache()) ?? storedHref;
-
-      const destination = resolveMarkdownLink({
-        href,
-        sourceForm: info?.attrs?.sourceForm,
-        documentPath,
-        cache: getPageListCache(),
-      });
+      const destination = resolveLinkMark(info?.attrs ?? {}, documentPath, getPageListCache());
       return (
         destination !== null &&
         openMarkdownLink(destination, { documentPath, newTab, newWindow, repeat })

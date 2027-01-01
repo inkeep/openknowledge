@@ -14,9 +14,9 @@ import { hashFromAssetPath } from '../../lib/doc-hash';
 import { getInteractionLayer } from '../interaction-layer-host';
 import {
   openHashHrefInNewTab,
-  openInternalHashHrefInNewTab,
+  openMarkdownTargetInNewTab,
   pushLinkedHashOnceListed,
-  toInternalHashHref,
+  toMarkdownTargetHashHref,
 } from '../internal-link-helpers';
 import {
   isLinkValidationVisible,
@@ -41,7 +41,7 @@ import {
 import { wikiLinkSuggestionKey } from './suggestion-allow';
 import { WikiLinkPropPanel } from './WikiLinkPropPanel';
 import { resolveWikiLinkAssetTarget } from './wiki-link-helpers';
-import { resolveWikiLinkIntent } from './wiki-link-intent';
+import { resolveWikiLink, resolveWikiLinkIntent } from './wiki-link-intent';
 import { configureWikiLinkSuggestion } from './wiki-link-suggestion';
 
 let __wikiLinkNodeIdCounter = 0;
@@ -229,48 +229,32 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
         },
         cache: PageListCacheSnapshot | null,
       ): boolean => {
-        const classified = resolveWikiLinkTarget(
-          activation.target,
-          activation.anchor,
-          cache ?? new Set<string>(),
-        );
-        if (!classified) return false;
-        if (classified.kind === 'doc') {
-          if (cache === null) return false;
-          const intent = resolveWikiLinkIntent(activation.target, cache);
-          if (intent.kind === 'create') return false;
-          const targetPath = intent.kind === 'navigate' ? intent.hashPath : classified.documentPath;
-          if (activation.newTab) {
-            openInternalHashHrefInNewTab({
-              documentPath: targetPath,
-              anchor: classified.anchor,
-            });
-          } else {
-            void pushLinkedHashOnceListed(targetPath, () =>
-              toInternalHashHref({ documentPath: targetPath, anchor: classified.anchor }),
-            );
+        const { newTab, newWindow, repeat } = activation;
+        const opened = resolveWikiLink(activation, cache);
+        switch (opened?.kind) {
+          case 'page':
+            if (newTab) openMarkdownTargetInNewTab(opened);
+            else
+              void pushLinkedHashOnceListed(opened.documentPath, () =>
+                toMarkdownTargetHashHref(opened),
+              );
+            return true;
+          case 'file':
+          case 'unlisted-file': {
+            const { brainRelPath } = opened.kind === 'file' ? opened.file : opened;
+            const route = hashFromAssetPath(brainRelPath);
+            if (newTab) openHashHrefInNewTab(route);
+            else pushRoute(route);
+            return true;
           }
-          return true;
+          case 'external':
+            if (!isSafeNavigationUrl(opened.url))
+              return claimUnopenableLinkClick(opened.url, newTab);
+            if (!repeat) openExternalUrl(opened.url, { newWindow });
+            return true;
+          default:
+            return false;
         }
-        if (classified.kind === 'asset') {
-          const assetPath =
-            resolveWikiLinkAssetTarget(
-              classified.url,
-              cache?.assetPaths ?? new Set<string>(),
-              cache?.filePaths,
-            ) ?? classified.url.replace(/^\//, '');
-          if (activation.newTab) {
-            openHashHrefInNewTab(hashFromAssetPath(assetPath));
-          } else {
-            pushRoute(hashFromAssetPath(assetPath));
-          }
-          return true;
-        }
-        if (!isSafeNavigationUrl(classified.url))
-          return claimUnopenableLinkClick(classified.url, activation.newTab);
-        if (!activation.repeat)
-          openExternalUrl(classified.url, { newWindow: activation.newWindow });
-        return true;
       };
 
       const replayPendingActivation = (cache: PageListCacheSnapshot): void => {

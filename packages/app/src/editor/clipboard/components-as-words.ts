@@ -2,6 +2,7 @@ import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { Fragment, type Node, DOMParser as PmDOMParser, Slice } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { componentTexts } from '../component-texts.ts';
+import { leadsElsewhere } from './clipboard-sanitize.ts';
 
 export function titleParagraphs(component: Node): Node[] {
   const { schema } = component.type;
@@ -18,6 +19,9 @@ export function titleParagraphs(component: Node): Node[] {
     );
 }
 
+const LINKS_OF_ITS_PAGE =
+  'a[href]:not(.footnote-ref-link, .footnote-backref, .wiki-link:not([data-target=""]))';
+
 function mirroredBlocks(mirror: Node, view: EditorView): readonly Node[] {
   let mirrorAt = -1;
   view.state.doc.descendants((node, pos) => {
@@ -29,6 +33,10 @@ function mirroredBlocks(mirror: Node, view: EditorView): readonly Node[] {
   if (!(shown instanceof Element)) return [];
   for (const source of shown.querySelectorAll('.mdx-component')) {
     source.textContent = withoutMarkdownComments(source.textContent);
+  }
+  for (const link of shown.querySelectorAll(LINKS_OF_ITS_PAGE)) {
+    const href = link.getAttribute('href') ?? '';
+    if (href.startsWith('#') || !leadsElsewhere(href)) link.replaceWith(...link.childNodes);
   }
   return PmDOMParser.fromSchema(view.state.schema).parse(shown).children;
 }

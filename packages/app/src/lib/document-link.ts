@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { BrainAccessClassification } from '@/cloud-web/brain-access';
 import { presentedBrainAccessAt, usePresentedBrainAccessAt } from '@/cloud-web/file-access';
 import { brainAddressOfRoute } from './app-route';
-import { getCloudBrain, getControlPlane } from './brain-capabilities';
+import { getCloudBrain, getControlPlane, isKnownCloudEditor } from './brain-capabilities';
 import { getBrainScope, shownServerOrigin } from './brain-scope';
 import { copyLinkWithToast } from './copy-text-with-toast';
 import { pageBrainReadScope, useBrainReadScope } from './data/brain-read-scope';
@@ -19,6 +19,7 @@ import {
 import {
   loadCloudBrainShareAddress,
   loadShareBrain,
+  shareBrainReadOptions,
   shareWorkspacesReadOptions,
   useShareBrain,
 } from './share/share-reads';
@@ -70,6 +71,18 @@ export function useDocumentLinkAddressPending(): boolean {
   const brain = useShareBrain({ enabled: desktop });
   const workspaces = useShareWorkspaces(desktop);
   return desktop && (brain.isPending || workspaces.isPending);
+}
+
+export function knownDocumentLinkAddress(): BrainAddress | null {
+  if (desktopCloudBrain() === null) return null;
+  const scope = pageBrainReadScope();
+  const brain = shareBrainReadOptions(scope, { includeUsage: isKnownCloudEditor() });
+  const workspaces = shareWorkspacesReadOptions(scope);
+  const listed = queryClient.getQueryData(workspaces.queryKey);
+  return brainAddressOf(
+    queryClient.getQueryData(brain.queryKey),
+    listed && workspaces.select?.(listed),
+  );
 }
 
 export async function loadDocumentLinkAddress(): Promise<BrainAddress | null> {

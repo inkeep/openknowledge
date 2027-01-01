@@ -11,6 +11,7 @@ import {
   isSafeWalkerUrl,
   isSrcsetSafe,
   OPT_OUT_ATTR,
+  OWN_HREF_ATTR,
   sanitizeEmbeddedUrlValue,
   sanitizeStyleAttrValue,
   URL_BEARING_TEXT_ATTRS,
@@ -227,7 +228,9 @@ function cloneAndStyle(live: Element, env: WalkerEnv): Element {
   applyNonPortableInlineAtomReplacement(clone);
   applyUrlClassifierPostPass(live, clone, env);
   unwrapNodeViewContent(clone);
-  restorePortableLinks(clone);
+  unfoldSections(clone);
+  setBoxesBeforeWords(clone);
+  nameTabs(clone);
   replaceLucideIconsWithGlyphs(clone);
   promoteSoftBreaksToBr(clone);
   return clone;
@@ -242,6 +245,48 @@ function unwrapNodeViewContent(root: Element): void {
       continue;
     }
     holder.replaceWith(...holder.childNodes);
+  }
+}
+
+export function redrawAs(element: Element, tag: 'div' | 'span'): Element {
+  const drawn = element.ownerDocument.createElement(tag);
+  for (const { name, value } of element.attributes) drawn.setAttribute(name, value);
+  drawn.append(...element.childNodes);
+  element.replaceWith(drawn);
+  return drawn;
+}
+
+function unfoldSections(root: Element): void {
+  for (const arrow of root.querySelectorAll('.accordion-chevron, .callout-chevron')) arrow.remove();
+  const parts = 'details, summary, .accordion-title, .accordion-description';
+  for (const part of root.querySelectorAll(parts)) redrawAs(part, 'div');
+}
+
+function setBoxesBeforeWords(root: Element): void {
+  for (const box of root.querySelectorAll<HTMLElement>('li > label > input')) {
+    const [words, ...below] = box.parentElement?.nextElementSibling?.children ?? [];
+    if (!words) continue;
+    const isRightToLeft = box.matches(':dir(rtl)');
+    box.parentElement?.remove();
+    box.style.setProperty(isRightToLeft ? 'margin-left' : 'margin-right', '6px');
+    words.prepend(box);
+    for (const list of below) {
+      if (list instanceof HTMLElement && list.matches('ul, ol'))
+        list.style.setProperty(isRightToLeft ? 'margin-right' : 'margin-left', '24px');
+    }
+  }
+}
+
+function nameTabs(root: Element): void {
+  for (const strip of root.querySelectorAll('.tabs-strip')) strip.remove();
+  for (const panel of root.querySelectorAll('[data-tab-label]')) {
+    const name = root.ownerDocument.createElement('p');
+    name.setAttribute(ICON_GLYPH_ATTR, '');
+    name.style.fontWeight = 'bold';
+    name.textContent = panel.getAttribute('data-tab-label');
+    panel.removeAttribute('role');
+    panel.removeAttribute('aria-labelledby');
+    panel.prepend(name);
   }
 }
 
@@ -312,8 +357,6 @@ function buildWikiEmbedMarkdownSource(
 }
 
 const LUCIDE_GLYPH_MAP: Record<string, string> = {
-  'lucide-chevron-right': '›',
-  'lucide-chevron-down': '⌄',
   'lucide-info': 'ℹ',
   'lucide-lightbulb': '\u{1F4A1}',
   'lucide-message-square-warning': '❗',
@@ -338,6 +381,7 @@ function replaceLucideIconsWithGlyphs(root: Element): void {
     const span = svg.ownerDocument.createElement('span');
     span.setAttribute('aria-hidden', 'true');
     span.setAttribute(ICON_GLYPH_ATTR, '');
+    span.style.marginRight = '6px';
     span.textContent = glyph;
     svg.replaceWith(span);
   }
@@ -364,7 +408,8 @@ function reflectCheckbox(live: Element, clone: Element): void {
   if (input.type !== 'checkbox') return;
   if (input.checked) clone.setAttribute('checked', '');
   else clone.removeAttribute('checked');
-  if (live.closest('li')?.querySelector(`[${OPT_OUT_ATTR}]`)) clone.removeAttribute('aria-label');
+  if (live.closest('li')?.querySelector(`[${OPT_OUT_ATTR}]:not(button)`))
+    clone.removeAttribute('aria-label');
 }
 
 function opacityOf(color: string): number {
@@ -465,7 +510,7 @@ function walkPair(
   }
 }
 
-function applyWikiLinkTransform(root: Element): void {
+export function applyWikiLinkTransform(root: ParentNode): void {
   const spans = root.querySelectorAll('span[data-wiki-link]');
   for (const span of Array.from(spans)) {
     const target = span.getAttribute('data-target') ?? '';
@@ -503,7 +548,7 @@ export function restorePortableLinks(root: ParentNode): void {
       continue;
     }
     const link = shown.ownerDocument.createElement('a');
-    for (const name of ['href', 'title', 'style']) {
+    for (const name of ['href', OWN_HREF_ATTR, 'title', 'style']) {
       const value = shown.getAttribute(name);
       if (value !== null) link.setAttribute(name, value);
     }
@@ -692,7 +737,8 @@ function applyUrlClassifierPostPass(live: Element, clone: Element, env: WalkerEn
     if (maybeSwapPicture(env, live, clone)) return;
   }
 
-  if (isUrlLeafTag(tag)) {
+  const isMirroredLink = tag === 'a' && live.closest('.ok-mirror-resolved') !== null;
+  if (isUrlLeafTag(tag) && !isMirroredLink) {
     if (maybeSwapLeaf(env, live, clone, tag)) return;
   }
 

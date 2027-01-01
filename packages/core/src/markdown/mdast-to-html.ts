@@ -26,7 +26,7 @@ import {
   withSharedPositionLookups,
 } from './promoter-position.ts';
 import { remarkMdxAgnostic } from './remark-mdx-agnostic.ts';
-import { isSafeUrl } from './safe-url.ts';
+import { isRelativeUrl, isSafeUrl } from './safe-url.ts';
 import { remarkUserMention } from './user-mention-micromark.ts';
 import { voidBrPromoterPlugin } from './void-br-promoter.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
@@ -107,7 +107,7 @@ const rehypeSanitizeUrls: Plugin<[], HastRoot> = () => {
       if (!props) return;
       if (tag === 'a' || tag === 'area' || tag === 'link' || tag === 'base') {
         const href = props.href;
-        if (typeof href === 'string' && !isSafeUrl(href)) {
+        if (typeof href === 'string' && !isSafeUrl(href) && !isRelativeUrl(href)) {
           delete props.href;
         }
       }

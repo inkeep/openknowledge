@@ -3,7 +3,7 @@ import { unregisteredComponentReason } from '@inkeep/openknowledge-core/registry
 import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page as browserPage, commands, type Locator, userEvent } from 'vitest/browser';
 import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
@@ -23,6 +23,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
+import { CLOUD_BRAIN_ADDRESS, openCloudBrain } from './cloud-brain.test-helper';
 import {
   OK_COPY_NAME_MIME,
   OK_INTERNAL_CLIPBOARD_MIME,
@@ -277,7 +278,8 @@ test('ordinary text in a copied page follows the destination color', async () =>
   expect(mail.querySelector('th p')).toHaveStyle({ color: 'white' });
   expect(mail.querySelector('code')).toHaveStyle({ backgroundColor: 'maroon', color: 'white' });
   expect(mail.querySelector('a')).toHaveStyle({ color: 'teal' });
-  expect(mail.querySelector('[role="tab"]')).toHaveStyle({ color: 'snow' });
+  const [name, text] = mail.querySelectorAll('.tab-panel p');
+  expect(name).toHaveStyle({ color: getComputedStyle(text).color });
 });
 
 test('a title on a ground of its own keeps its color where the text around it has another', async () => {
@@ -374,6 +376,110 @@ test('a ticked task is copied ticked and an open one open', async () => {
   const boxes = pageOf(take(editor)).querySelectorAll('input');
 
   expect(Array.from(boxes, (box) => box.checked)).toEqual([true, false]);
+});
+
+function boxOfWords(mail: ParentNode, words: string): DOMRect {
+  const texts = document.createTreeWalker(mail, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const at = texts.currentNode.textContent?.indexOf(words) ?? -1;
+    if (at < 0) continue;
+    const range = document.createRange();
+    range.setStart(texts.currentNode, at);
+    range.setEnd(texts.currentNode, at + words.length);
+    return range.getBoundingClientRect();
+  }
+  throw new Error(`The mail has no ${words}`);
+}
+
+test('the box of a copied task stands before its words, and a task under another one further in', async () => {
+  const editor = await mountClipboardEditor('- [x] Book\n- [ ] Buy\n  - [ ] Pears\n');
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+
+  const boxes = Array.from(mail.querySelectorAll('input'), (box) => box.getBoundingClientRect());
+  const words = ['Book', 'Buy', 'Pears'].map((task) => boxOfWords(mail, task));
+  expect(boxes).toHaveLength(3);
+  for (const [index, box] of boxes.entries()) {
+    const { left, top, bottom } = words[index];
+    expect(box.right).toBeLessThan(left);
+    expect(box.top).toBeLessThan(bottom);
+    expect(box.bottom).toBeGreaterThan(top);
+  }
+  expect(boxes[2].left).toBeGreaterThan(boxes[1].left);
+});
+
+test('in a Hebrew list they stand on the right, and the task under another one further left', async () => {
+  const editor = await mountClipboardEditor('- [ ] לקנות\n  - [ ] אגסים\n');
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+
+  const [outer, inner] = Array.from(mail.querySelectorAll('input'), (box) =>
+    box.getBoundingClientRect(),
+  );
+  expect(outer.left).toBeGreaterThan(boxOfWords(mail, 'לקנות').right);
+  expect(inner.left).toBeGreaterThan(boxOfWords(mail, 'אגסים').right);
+  expect(inner.right).toBeLessThan(outer.right);
+});
+
+test('copied tabs stand below one another, each under its name', async () => {
+  const source =
+    '<Tabs>\n<Tab label="Bus">\n\nLine 5.\n\n</Tab>\n<Tab label="Boat">\n\nPier two.\n\n</Tab>\n</Tabs>';
+  const editor = await mountClipboardEditor(`Travel\n\n${source}\n`);
+  editor.commands.selectAll();
+
+  const clipboard = take(editor);
+
+  expect(linesWithoutOurStyles(clipboard)).toEqual([
+    'Travel',
+    'Bus',
+    'Line 5.',
+    'Boat',
+    'Pier two.',
+  ]);
+  expect(pageOf(clipboard).querySelector('[role="tabpanel"], [aria-labelledby]')).toBeNull();
+});
+
+test('a closed section of a copied page arrives as its title, its description and its text', async () => {
+  const section =
+    '<Accordion title="Getting there" description="From the city">\n\nTake bus 5.\n\n</Accordion>';
+  const editor = await mountClipboardEditor(`${section}\n`);
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+
+  const shown = mail.firstElementChild;
+  assert(shown instanceof HTMLElement);
+  expect(shown.innerText.split('\n').filter(Boolean)).toEqual([
+    'Getting there',
+    'From the city',
+    'Take bus 5.',
+  ]);
+  expect(mail.querySelector('details')).toBeNull();
+});
+
+test('a copied picture leaves the button that shows it large behind', async () => {
+  const { editor } = await mountWithPicture('![hidden note](./x.svg)');
+  await expect
+    .element(browserPage.getByRole('button', { name: /^Expand image/ }))
+    .toBeInTheDocument();
+  editor.commands.selectAll();
+
+  const page = pageOf(take(editor));
+
+  expect(page.textContent).toBe('![hidden note](./x.svg)');
+  expect(page.querySelector('button, svg')).toBeNull();
+});
+
+test('a tag is copied as its words, since its address opens nothing elsewhere', async () => {
+  const editor = await mountClipboardEditor('Ask in #harbor today.');
+  editor.commands.selectAll();
+
+  const mail = pageOf(take(editor));
+
+  expect(mail.textContent).toBe('Ask in #harbor today.');
+  expect(mail.querySelector('a[href]')).toBeNull();
 });
 
 test('some whole tasks and steps are copied as tasks and steps in the rich format', async () => {
@@ -584,6 +690,149 @@ test('a wiki link is copied with its name and what it points to', async () => {
   expect(links[0]?.getAttributeNames().join()).not.toContain('resolved');
 });
 
+describe('a link in copied text', () => {
+  const LINKS = [
+    '[[Plan#Week%201|goals]]',
+    '[**outline**](Plan.md)',
+    '[details](./Plan.md#Next%20steps)',
+    '[script](./tide.py)',
+    '[times](./times.pdf)',
+    '[[times.pdf|timetable]]',
+    '[below](#Goals)',
+    '[[#Fares%20now|fares]]',
+    '![[Old#Winter|history]]',
+    '![[times.pdf|departures]]',
+    '[[https://example.org/pier|pier]]',
+    '[site](https://example.org)',
+    '[mail](mailto:a@example.org)',
+    '[[http://localhost:3000|preview]]',
+    '[[Missing]]',
+    '[elsewhere](./Old.md)',
+  ].join(' ');
+  const LISTED = {
+    pages: ['notes/From.md', 'notes/Plan.md', 'notes/tide.py', 'archive/Old.md'],
+    files: ['notes/times.pdf'],
+  };
+
+  const linksIn = (clipboard: DataTransfer) =>
+    Object.fromEntries(
+      Array.from(pageOf(clipboard).querySelectorAll('a[href]'), (link) => [
+        link.textContent,
+        link.getAttribute('href'),
+      ]),
+    );
+
+  const copyOtherWords = async () => {
+    const editor = await mountClipboardEditor('other words');
+    editor.commands.selectAll();
+    take(editor);
+  };
+
+  const inTable = (words: string) =>
+    `| A | B |\n| - | - |\n| start ${words.replaceAll('|', '\\|')} | end |\n`;
+
+  const wholePage = (editor: Editor) => editor.commands.selectAll();
+  const part = (editor: Editor) => selectSpan(editor, 'start', 'end');
+  const cells = (editor: Editor) => {
+    const cellOf = (word: string) =>
+      editor.state.doc.resolve(textPosition(editor, word)).before(-1);
+    select(editor, CellSelection.create(editor.state.doc, cellOf('start'), cellOf('end')));
+  };
+
+  test.each([
+    { from: 'a whole page', source: `start ${LINKS} end\n`, mark: wholePage },
+    { from: 'a part of a line', source: `Before start ${LINKS} end after.\n`, mark: part },
+    { from: 'table cells', source: inTable(LINKS), mark: cells },
+  ])(
+    'from $from in a Cloud brain leads where a click leads, and is words when that is nowhere',
+    async ({ source, mark }) => {
+      const editor = await mountClipboardEditor(source, 'notes/From.md');
+      openCloudBrain(LISTED);
+      mark(editor);
+
+      const clipboard = take(editor);
+
+      expect(linksIn(clipboard)).toEqual({
+        goals: `${CLOUD_BRAIN_ADDRESS}/~/notes/Plan.md#Week%25201`,
+        outline: `${CLOUD_BRAIN_ADDRESS}/~/notes/Plan.md`,
+        details: `${CLOUD_BRAIN_ADDRESS}/~/notes/Plan.md#Next%20steps`,
+        script: `${CLOUD_BRAIN_ADDRESS}/~/notes/tide.py`,
+        times: `${CLOUD_BRAIN_ADDRESS}/~/notes/times.pdf`,
+        timetable: `${CLOUD_BRAIN_ADDRESS}/~/notes/times.pdf`,
+        below: `${CLOUD_BRAIN_ADDRESS}/~/notes/From.md#Goals`,
+        fares: `${CLOUD_BRAIN_ADDRESS}/~/notes/From.md#Fares%2520now`,
+        history: `${CLOUD_BRAIN_ADDRESS}/~/archive/Old.md#Winter`,
+        departures: `${CLOUD_BRAIN_ADDRESS}/~/notes/times.pdf`,
+        pier: 'https://example.org/pier',
+        site: 'https://example.org',
+        mail: 'mailto:a@example.org',
+      });
+      expect(pageOf(clipboard).textContent).toContain('mail preview Missing elsewhere');
+    },
+  );
+
+  test('to a website keeps its address while the pages of a Cloud brain are still loading', async () => {
+    const editor = await mountClipboardEditor(
+      '[[https://example.org/pier|pier]] and [[Plan|plan]] and [outline](Plan.md)\n',
+      'notes/From.md',
+    );
+    openCloudBrain({ ...LISTED, confirmed: false });
+    editor.commands.selectAll();
+
+    expect(linksIn(take(editor))).toEqual({ pier: 'https://example.org/pier' });
+  });
+
+  test('to a page on this computer, or to no real address, is words in a part of a line', async () => {
+    const editor = await mountClipboardEditor(
+      'Before start [the **plan**](Plan.md) and [typo](http:) end.\n',
+      'From.md',
+    );
+    part(editor);
+
+    const clipboard = take(editor);
+
+    expect(linksIn(clipboard)).toEqual({});
+    expect(pageOf(clipboard).textContent).toBe('start the plan and typo end');
+    expect(pageOf(clipboard).querySelector('strong')?.textContent).toBe('plan');
+  });
+
+  test.each([
+    { where: 'on this computer', open: () => {} },
+    { where: 'in a Cloud brain', open: () => openCloudBrain(LISTED) },
+  ])(
+    'from table cells $where is read back as it was written, by a page that never heard of the copy',
+    async ({ open }) => {
+      const words = '[outline](Plan.md) [details](./Plan.md#Next%20steps)';
+      const editor = await mountClipboardEditor(inTable(words), 'notes/From.md');
+      open();
+      cells(editor);
+      const clipboard = take(editor);
+      await copyOtherWords();
+
+      const pasted = await pasteInto(inTable('old'), clipboard, (target) =>
+        target.commands.setTextSelection(textPosition(target, 'start')),
+      );
+
+      expect(pasted).toContain(words);
+    },
+  );
+
+  test('pasted with an address in our own mark that could run code keeps the one it shows', async () => {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', 'our site');
+    clipboard.setData(
+      'text/html',
+      '<p data-pm-slice="1 1 []">our <a href="https://example.org" data-ok-href="javascript:alert(1)">site</a></p>',
+    );
+
+    const pasted = await pasteInto('replace me', clipboard, (target) =>
+      target.commands.selectAll(),
+    );
+
+    expect(pasted).toBe('our [site](https://example.org)\n');
+  });
+});
+
 test('an address that could run code or read this computer leaves in no copied HTML', async () => {
   const editor = await mountClipboardEditor(
     '[run](javascript:alert(1)) [data](data:text/html,x) [vb](vbscript:x) [file](file:///etc/passwd) [tip](https://example.com "javascript:alert(1)")',
@@ -612,7 +861,7 @@ test('components are copied as they look, without the tools around them', async 
   const page = pageOf(take(editor));
 
   expect(page.innerText.split(/\s+/).filter(Boolean).join(' ')).toBe(
-    'ℹ Hi ⌄ body 💡 tip ❗ important ⚠ warning ⛔ caution › More rest',
+    'ℹ Hi body 💡 tip ❗ important ⚠ warning ⛔ caution More rest',
   );
   expect(page.querySelector('svg, button')).toBeNull();
   const styles = Array.from(page.querySelectorAll('[style]'), (el) => el.getAttribute('style'));

@@ -14,6 +14,7 @@ import {
   type LinkToOwnPage,
 } from './handle-paste.ts';
 import { takeHiddenWordsInFields } from './hidden-fields.ts';
+import { linksForOtherApps } from './links-for-other-apps.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import { createClipboardMarkdownManager } from './markdown.ts';
 import { sliceAsMarked, withoutStoredWords } from './marked-source.ts';
@@ -141,6 +142,7 @@ export function createEditorClipboard(deps: {
   const html = createClipboardHtmlSerializer({
     mdManager,
     resolveUserMentionName: deps.resolveUserMentionName,
+    prepareLinks: linksForOtherApps,
     getProjectedCopySlice: (view) => (activeCopy?.view === view ? activeCopy.slice : undefined),
   });
   const { takePastedImageFiles, linkToOwnPage } = deps;

@@ -14,7 +14,6 @@ import { detectGfmLinkToken } from '../gfm-link-detector.ts';
 import { isCodeTextblock } from '../literal-text-context.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import {
-  restorePortableLinks,
   type SerializeResult,
   type WalkerEnv,
   walkLiveDomToInlineStyledFragment,
@@ -53,6 +52,7 @@ interface WysiwygSerializerDeps {
 }
 
 interface WysiwygHtmlSerializerDeps extends WysiwygSerializerDeps {
+  prepareLinks?: (copied: ParentNode, view: EditorView | null) => void;
   getProjectedCopySlice?: (view: EditorView) => Slice | undefined;
 }
 
@@ -460,17 +460,20 @@ function withoutPartialMarkers(slice: Slice, stripped: Slice, schema: Schema): S
 class MdastClipboardSerializer extends DOMSerializer {
   private readonly mdManager: MarkdownManager;
   private readonly resolveUserMentionName: UserMentionNameResolver | undefined;
+  private readonly prepareLinks: WysiwygHtmlSerializerDeps['prepareLinks'];
   private readonly getProjectedCopySlice: WysiwygHtmlSerializerDeps['getProjectedCopySlice'];
   private view: EditorView | null = null;
 
   constructor({
     mdManager,
     resolveUserMentionName,
+    prepareLinks,
     getProjectedCopySlice,
   }: WysiwygHtmlSerializerDeps) {
     super({}, {});
     this.mdManager = mdManager;
     this.resolveUserMentionName = resolveUserMentionName;
+    this.prepareLinks = prepareLinks;
     this.getProjectedCopySlice = getProjectedCopySlice;
   }
 
@@ -492,6 +495,7 @@ class MdastClipboardSerializer extends DOMSerializer {
       if (!element.matches(':is(:dir(rtl), [dir="auto"] *)')) element.removeAttribute('dir');
     }
     if (this.resolveUserMentionName) labelUserMentionSpans(serialized, this.resolveUserMentionName);
+    this.prepareLinks?.(serialized, this.view);
     return serialized;
   }
 
@@ -521,7 +525,6 @@ class MdastClipboardSerializer extends DOMSerializer {
           schema,
         );
         const copied = defaultSerializer.serializeFragment(wrapped, { document }, target);
-        restorePortableLinks(copied);
         writeOutFormulas(copied, wrapped);
         const cells = new SliceCtor(wrapAsTableFragment(fragment, schema), 1, 1);
         offerCopiedCells(cells, view.state);

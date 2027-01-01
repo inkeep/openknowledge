@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { Button } from '@/components/ui/base-button';
+import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize.ts';
 import { imageElementProps } from '../extensions/bare-html-image-decoration.tsx';
 import { getEditorPath } from '../extensions/doc-context.ts';
 import { authoredText } from '../utils/authored-text.ts';
@@ -250,6 +251,7 @@ export function Mirror(props: MirrorProps) {
       <div
         className='ok-mirror-badge pointer-events-none absolute -top-2.5 left-2 flex items-center gap-1 rounded-md bg-background px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity [.jsx-component-wrapper:hover_&]:opacity-100 [.jsx-component-wrapper[data-selected="true"]_&]:opacity-100'
         aria-hidden="true"
+        {...{ [OPT_OUT_ATTR]: 'true' }}
       >
         <Copy className="size-3" aria-hidden="true" />
         <span>

@@ -607,14 +607,14 @@ describe('a copy made in another window', () => {
   });
 
   test('holds the links of table cells copied there', async () => {
-    const row = '| Ana | [plan](plan.md) |';
+    const row = '| Ana | <https://plan.example> |';
     const { clipboard, sent } = await copyAndHear(
       `| a | b |\n| - | - |\n${row}`,
-      cells('Ana', 'plan'),
+      cells('Ana', 'https://plan'),
     );
     await tell({ kind: 'copied', markdown: null, copiedAt: sent.copiedAt + 1 });
     expect(saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard))).toContain(
-      '| Ana | plan |',
+      '| Ana | [https://plan.example](https://plan.example) |',
     );
 
     await tell({ ...sent, copiedAt: sent.copiedAt + 2 });
@@ -623,17 +623,17 @@ describe('a copy made in another window', () => {
   });
 
   test('holds those links when a window of an older version answers as well', async () => {
-    const row = '| Ana | [plan](plan.md) |';
+    const row = '| Ana | <https://plan.example> |';
     const { clipboard, sent } = await copyAndHear(
       `| a | b |\n| - | - |\n${row}`,
-      cells('Ana', 'plan'),
+      cells('Ana', 'https://plan'),
     );
     const { name: _unknownThere, ...withoutName } = { ...sent, copiedAt: sent.copiedAt + 1 };
     const pasted = async () =>
       saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard));
 
     await tell(withoutName);
-    expect(await pasted()).toContain('| Ana | plan |');
+    expect(await pasted()).toContain('| Ana | [https://plan.example](https://plan.example) |');
     await tell({ ...sent, copiedAt: withoutName.copiedAt });
     expect(await pasted()).toContain(row);
     await tell(withoutName);

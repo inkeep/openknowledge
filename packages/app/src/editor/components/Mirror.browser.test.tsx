@@ -13,6 +13,7 @@ import { CollaborationSession } from '@/lib/collaboration-session';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
+import { CLOUD_BRAIN_ADDRESS, openCloudBrain } from '../clipboard/cloud-brain.test-helper.ts';
 import { createEditorClipboard } from '../clipboard/editor-clipboard.ts';
 import { openPropertyPage } from '../extensions/property-page.test-helper';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
@@ -108,7 +109,7 @@ test('the words a Mirror shows are copied with the page around it', async () => 
       path: 'status.md',
       markdown: block(
         'release',
-        'Ships **today** %%hidden%% at noon.\n\n- one\n\n<Callout>\n\nBring %%hidden%% it.\n\n</Callout>',
+        'Ships **today** %%hidden%% at noon.\n\n- one, see [the plan](./Plan.md) and [the site](https://example.org)\n\n<Callout>\n\nBring %%hidden%% it.\n\n</Callout>',
       ),
     },
   );
@@ -124,12 +125,58 @@ test('the words a Mirror shows are copied with the page around it', async () => 
   expect(Array.from(dom.children, ({ textContent }) => textContent?.trim())).toEqual([
     'fore.',
     'Ships today at noon.',
-    'one',
+    'one, see the plan and the site',
     expect.stringMatching(/^<Callout>\s+Bring +it\.\s+<\/Callout>$/),
     'Afte',
   ]);
   expect(dom.querySelector('strong')?.textContent).toBe('today');
+  expect(Array.from(dom.querySelectorAll('[href]'), (link) => link.getAttribute('href'))).toEqual([
+    'https://example.org',
+  ]);
 });
+
+test.each([
+  { copied: 'the whole page', from: 0, to: 0 },
+  { copied: 'a part of the page', from: 3, to: 3 },
+])(
+  'in $copied copied from a Cloud brain, a link that a Mirror shows never leads to a page beside the one around it',
+  async ({ from, to }) => {
+    const editor = await openPageWithSource(
+      {
+        path: 'notes/From.md',
+        markdown: 'Before.\n\n<Mirror src="archive/Old" name="release" />\n\nAfter.\n',
+      },
+      {
+        path: 'archive/Old.md',
+        markdown: block(
+          'release',
+          'See [beside](./Plan.md), [below](#Goals), [[#Goals|aims]], [[Plan|plan]] and [site](https://example.org).',
+        ),
+      },
+    );
+    await expect.element(page.getByText('beside')).toBeVisible();
+    openCloudBrain({ pages: ['notes/From.md', 'notes/Plan.md', 'archive/Old.md'] });
+    const clipboard = createEditorClipboard({});
+    clipboard.attach(editor.view);
+    editor.view.setProps(clipboard.editorProps);
+    const { size } = editor.state.doc.content;
+    if (to === 0) editor.commands.selectAll();
+    else editor.commands.setTextSelection({ from, to: size - to });
+
+    const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
+
+    const [mirrored] = Array.from(dom.children).slice(1, -1);
+    expect(mirrored.textContent?.trim()).toBe('See beside, below, aims, plan and site.');
+    const addresses = Array.from(dom.querySelectorAll('a[href]'), (link) => [
+      link.textContent,
+      link.getAttribute('href'),
+    ]);
+    expect(addresses).toEqual([
+      ['plan', `${CLOUD_BRAIN_ADDRESS}/~/notes/Plan.md`],
+      ['site', 'https://example.org'],
+    ]);
+  },
+);
 
 test('a Mirror keeps its media and their settings while its page is hidden and its source loads again, and never shows an old block for a new source', async () => {
   const picture = new URL(realShotUrl, location.href).href;

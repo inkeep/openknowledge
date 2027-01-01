@@ -28,6 +28,7 @@ const MAX_COLOR_VALUE_LEN = 10_000;
 
 export const OPT_OUT_ATTR = 'data-clipboard-omit' as const;
 export const ICON_GLYPH_ATTR = 'data-clipboard-icon-glyph' as const;
+export const OWN_HREF_ATTR = 'data-ok-href' as const;
 
 export function isSafeWalkerUrl(url: string): boolean {
   const trimmed = url.trim();
@@ -236,4 +237,8 @@ export function classifyUrlPortability(rawUrl: string): UrlPortability {
   }
 
   return { portable: true };
+}
+
+export function leadsElsewhere(href: string): boolean {
+  return (href.startsWith('#') || URL.canParse(href)) && classifyUrlPortability(href).portable;
 }
