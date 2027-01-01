@@ -1,5 +1,7 @@
+import { basename, dirname } from 'node:path';
 import { DEFAULT_SERVER_HOST, documentLinkHash } from '@inkeep/openknowledge-core';
-import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { findCloudFolderBinding } from '@inkeep/openknowledge-core/brain-discovery';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   type BrainFileAdmission,
   type BrainFileExclusion,
@@ -53,7 +55,23 @@ export function createRealSingleFileOpenDeps(
   detect: () => DetectResult = () => detectDesktop(createRealDetectDeps()),
 ): SingleFileOpenDeps {
   return {
-    prepare: prepareSingleFileOpen,
+    prepare(filePath, options) {
+      const plan = prepareSingleFileOpen(filePath, options);
+      if (plan.mode !== 'project' || options?.projectRoot !== undefined) return plan;
+      const { canonicalFilePath } = plan;
+      const binding = findCloudFolderBinding(canonicalFilePath);
+      if (!binding || binding.folder.length <= plan.projectRoot.length) return plan;
+      const singleDocRelPath = basename(canonicalFilePath);
+      const path = storedDocumentPath(singleDocRelPath);
+      return {
+        mode: 'ephemeral',
+        canonicalFilePath,
+        contentDir: dirname(canonicalFilePath),
+        singleDocRelPath,
+        documentPath: path,
+        path,
+      };
+    },
     judgeBrainFile,
     detectDesktopApp: () => desktopAppTarget(detect()),
     openTarget: openTargetReal,

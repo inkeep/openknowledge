@@ -57,6 +57,7 @@ import {
   SERVED_SKILL_ROOTS,
   skillCompanionDocumentPaths,
 } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
+import { isInsideFolder } from './brain-content-scope.ts';
 import { isReservedForUserTree } from './cc1-broadcast.ts';
 import { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
 import { isSupportedDocFile } from './doc-extensions.ts';
@@ -576,20 +577,21 @@ function isSingleDocAncestorDir(relativeDir: string, singleDocRelPath: string): 
 function createDescendantBrainGate(
   contentDir: string,
   singleDocRelPath: string | undefined,
-  isContentScopeExcluded?: (absolutePath: string) => boolean,
+  excludedRoots?: ReadonlySet<string>,
 ): {
   isInside: (relativePath: string, regularFile: boolean) => boolean;
   reset: () => void;
 } {
   const enabled = singleDocRelPath === undefined;
   const cache = new Map<string, boolean>();
+  const roots = [...(excludedRoots ?? [])];
 
   function isRoot(absoluteDir: string): boolean {
     const cached = cache.get(absoluteDir);
     if (cached !== undefined) return cached;
     let hit: boolean;
     try {
-      hit = isProjectRoot(absoluteDir);
+      hit = isProjectRoot(absoluteDir) || roots.some((root) => isInsideFolder(root, absoluteDir));
     } catch {
       return false;
     }
@@ -600,13 +602,12 @@ function createDescendantBrainGate(
   return {
     isInside(relativePath: string, regularFile: boolean): boolean {
       if (!enabled || relativePath === '') return false;
-      if (isContentScopeExcluded?.(resolve(contentDir, relativePath))) return true;
       const segments = relativePath.split('/');
       if (regularFile) segments.pop();
       let prefix = contentDir;
       for (const segment of segments) {
         prefix = join(prefix, segment);
-        if (isRoot(prefix)) return true;
+        if (excludedRoots?.has(prefix) || isRoot(prefix)) return true;
       }
       return false;
     },
@@ -957,7 +958,7 @@ export interface ContentFilterOptions {
   retainedIgnoreFile?: (directory: string) => string | undefined;
   projectDir: string;
   contentDir: string;
-  isContentScopeExcluded?: (absolutePath: string) => boolean;
+  excludedRoots?: ReadonlySet<string>;
   singleDocRelPath?: string;
   inPlaceSkillDirs?: ReadonlySet<string>;
   skillRootPaths?: ReadonlySet<string>;
@@ -1055,12 +1056,13 @@ export type ContentDiscoveryFilter = Pick<
 >;
 
 export type ContentDiscoverySnapshot = ContentDiscoveryFilter &
-  Pick<LiveContentFilter, 'isSkillFolderFileAsync'> & {
+  Pick<LiveContentFilter, 'isSkillFolderFileAsync' | 'isNestedBrainPath'> & {
     wasReadAsIgnoreFile(relativePath: string): boolean;
   };
 
 export interface LiveContentFilter extends ContentFilter {
   createDiscoverySnapshot(): ContentDiscoverySnapshot;
+  isNestedBrainPath(relativePath: string, regularFile: boolean): boolean;
   isSkillFolderFileAsync(relativePath: string): Promise<boolean>;
   isPhysicalReadExcluded(relativePath: string, directory: boolean): boolean;
   readPolicyOnce<T>(decide: () => T): T;
@@ -1697,7 +1699,7 @@ function createContentFilterWithReader(
   const descendantBrains = createDescendantBrainGate(
     contentDir,
     singleDocRelPath,
-    opts.isContentScopeExcluded,
+    opts.excludedRoots,
   );
 
   const contentRelPrefix = toContentSeparators(relative(brainDir, contentDir));
@@ -1828,9 +1830,7 @@ function createContentFilterWithReader(
     !descendantBrains.isInside(relativePath, false);
 
   const verdicts: RegularFileVerdicts | undefined =
-    snapshot === undefined && liveIgnore !== null && opts.isContentScopeExcluded === undefined
-      ? { folders: new Map(), size: 0 }
-      : undefined;
+    snapshot === undefined && liveIgnore !== null ? { folders: new Map(), size: 0 } : undefined;
   const checkedFolders = new Map<string, FolderVerdicts | null>();
   let skillDirsInput: string | undefined;
   const folderInputs = (reader: LiveIgnoreReader, folder: string): readonly FolderInput[] => {
@@ -1962,6 +1962,7 @@ function createContentFilterWithReader(
             );
       return isPhysicalReadExcluded(view, relativePath, directory);
     },
+    isNestedBrainPath: descendantBrains.isInside,
     createDiscoverySnapshot() {
       const reader = liveIgnore?.forkSnapshot();
       const view =
@@ -1970,6 +1971,7 @@ function createContentFilterWithReader(
           : createContentFilterWithReader({ ...opts, inPlaceSkillDirs }, reader, { verdicts });
       return {
         wasReadAsIgnoreFile: (path) => reader?.wasReadAsIgnoreFile(path) === true,
+        isNestedBrainPath: view.isNestedBrainPath,
         isExcluded: view.isExcluded,
         isDirExcluded: view.isDirExcluded,
         isPathIgnored: view.isPathIgnored,
@@ -2434,7 +2436,7 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
   const descendantBrains = createDescendantBrainGate(
     contentDir,
     singleDocRelPath,
-    opts.isContentScopeExcluded,
+    opts.excludedRoots,
   );
 
   const contentRelPrefix = toContentSeparators(relative(brainDir, contentDir));

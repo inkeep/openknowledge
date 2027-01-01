@@ -404,7 +404,7 @@ const TAKEN_IN_ALONE: ReadonlySet<ReturnType<typeof lexicalDocClass>> = new Set(
 ]);
 const EDITED_PAGE_BUDGET_MS = 5_000;
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
-const UNPUBLISHED_SEQS_TEXT = `SELECT operation_id FROM local_projection_obligations
+const UNPUBLISHED_SEQS_TEXT = `SELECT operation_id, doc_id, rel_path, deleted FROM local_projection_obligations
   WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL`;
 
 const log = getLogger('local-file-sync');
@@ -1043,6 +1043,7 @@ export class LocalFileSync {
   async #importDiskLinks(
     candidates: readonly string[],
     namespaceBinding: LocalNamespaceBinding,
+    view: WalkFilter,
   ): Promise<void> {
     const { storage, bindingId, root, gitFence } = this.#options;
     const refused = new Map<string, string>();
@@ -1055,7 +1056,7 @@ export class LocalFileSync {
         ...(this.#options.managedCopies !== undefined && {
           managedCopies: this.#options.managedCopies,
         }),
-        skip: () => false,
+        skip: (path) => view.isNestedBrainPath?.(path, false) === true,
         assertLanding: () => gitFence?.assertUnchanged(),
         failed: (relPath, error) => {
           if (error instanceof GitTransitionDuringPass) throw error;
@@ -1574,9 +1575,10 @@ export class LocalFileSync {
         return (
           pageMoves ||
           heldFolders.some(
-            ({ folderId }) =>
+            (held) =>
+              !(held.reason === 'folder-replaced' && held.inAnotherBrain) &&
               tx.query('SELECT 1 FROM folders WHERE folder_id = ? AND deleted_at IS NULL', [
-                folderId,
+                held.folderId,
               ]).rows.length > 0,
           )
         );
@@ -4382,11 +4384,13 @@ export class LocalFileSync {
         (row) => [row.doc_id, row.seq],
       ),
     );
-    const unpublishedSeqs = new Set(
-      (await db.query<{ operation_id: number }>(UNPUBLISHED_SEQS_TEXT, [bindingId])).rows.map(
-        (row) => row.operation_id,
-      ),
-    );
+    const unpublished = (
+      await db.query<{ operation_id: number; doc_id: string; rel_path: string; deleted: number }>(
+        UNPUBLISHED_SEQS_TEXT,
+        [bindingId],
+      )
+    ).rows;
+    const unpublishedSeqs = new Set(unpublished.map((row) => row.operation_id));
     await this.#restoreConfirmed(workspaceId, mappings);
     const reused = this.#reusedOnOpen ?? new Set<ImportedFile>();
     const reuse: InventoryReuse = (relPath, stat) => {
@@ -4614,6 +4618,9 @@ export class LocalFileSync {
       heldAliases.add(docId);
       return true;
     };
+    let view: WalkFilter = filter;
+    const releasing = (path: string, regularFile: boolean) =>
+      this.#lastPass !== undefined && view.isNestedBrainPath?.(path, regularFile) === true;
     const excludedPath = (relPath: string): boolean =>
       !pageInScope(filter, documentPathOfFile(relPath));
     const absentFromDisk = async (relPath: string): Promise<boolean> => {
@@ -4630,7 +4637,9 @@ export class LocalFileSync {
       return atOldName !== undefined && holdsRecordedFolder(directoryIdentities.get(to), atOldName);
     };
     const ignoredButOnDisk = async (relPath: string): Promise<boolean> =>
-      filter.isDirExcluded(relPath) && !(await absentFromDisk(relPath));
+      !releasing(relPath, false) &&
+      filter.isDirExcluded(relPath) &&
+      !(await absentFromDisk(relPath));
     const liveSkillFolders = new Set(
       mappings
         .filter(
@@ -4722,7 +4731,8 @@ export class LocalFileSync {
         unreadableEntries.length = 0;
         unreadableHold = undefined;
         try {
-          for await (const batch of inventoryImportedDocBatches(root, filter, {
+          view = filter.createWalkSnapshot?.() ?? filter;
+          for await (const batch of inventoryImportedDocBatches(root, view, {
             names: this.#names,
             onDirectory: (path) => {
               if (!publicationPaths.includes(path) && !insidePublicationPath(path))
@@ -5261,6 +5271,16 @@ export class LocalFileSync {
       writable.add(relPath);
     }
     const publishing = new Set(publications.map(({ key }) => key.docId));
+    const finalSaves = new Set(
+      unpublished
+        .filter(
+          (row) =>
+            row.deleted === 0 &&
+            byPath.get(row.rel_path)?.doc_id === row.doc_id &&
+            view.isNestedBrainPath?.(row.rel_path, true),
+        )
+        .map((row) => row.doc_id),
+    );
     const confirmedMissing = new Set<string>();
     const trashedThisPass: {
       readonly relPath: string;
@@ -5299,7 +5319,13 @@ export class LocalFileSync {
         const withheldSidecar =
           isAppleDoubleSidecarPath(mapping.rel_path) && excludedPath(mapping.rel_path);
         const excludedPage = !withheldSidecar && excludedPath(mapping.rel_path);
-        if (excludedPage && !(await inVanishedSkillFolder(mapping.rel_path))) {
+        if (finalSaves.has(mapping.doc_id)) continue;
+        const nested = releasing(mapping.rel_path, true);
+        const waitForSave = nested && finalSaves.size > 0 && !this.#excluded.has(mapping.doc_id);
+        if (
+          waitForSave ||
+          (excludedPage && !nested && !(await inVanishedSkillFolder(mapping.rel_path)))
+        ) {
           if (
             this.#pathOf(mapping.doc_id) === mapping.rel_path &&
             !publishing.has(mapping.doc_id) &&
@@ -5335,7 +5361,8 @@ export class LocalFileSync {
               deletes: 'trash',
             });
         if (deletion === 'kept') {
-          if (excludedPage || missed.has(mapping.doc_id)) confirmedMissing.add(mapping.doc_id);
+          if (!nested && (excludedPage || missed.has(mapping.doc_id)))
+            confirmedMissing.add(mapping.doc_id);
         } else if (deletion === false) {
           namespaceChanges.push(mapping.rel_path);
           unplaced.add(mapping.doc_id);
@@ -5404,6 +5431,7 @@ export class LocalFileSync {
         }
       }
       if (descendants.some((folder) => folder.docs.length > 0)) {
+        if (releasing(mapping.rel_path, false)) continue;
         const contained = descendants.flatMap((folder) =>
           folder.docs.map((name) => storage.docRegistry.idForPath(name)),
         );
@@ -5451,18 +5479,18 @@ export class LocalFileSync {
         .filter((mapping) => mapping.path !== mapping.rel_path)
         .map((mapping) => mapping.rel_path),
     );
-    if (renamedFrom.size > 0) {
+    if (renamedFrom.size > 0 || trashedThisPass.some(({ relPath }) => releasing(relPath, true))) {
       const unprojected = (
         await db.query<{ folder_id: string; path: string }>(
           `${LIVE_FOLDER_PATHS} SELECT paths.folder_id, paths.path FROM paths
           WHERE NOT EXISTS (SELECT 1 FROM local_projected_folders m
-            WHERE m.binding_id = ? AND m.generation = ? AND m.binding_epoch = ? AND m.folder_id = paths.folder_id)`,
+            WHERE m.binding_id = ? AND m.generation = ? AND m.binding_epoch = ? AND m.folder_id = paths.folder_id) ORDER BY length(paths.path) DESC`,
           [binding.brain_id, bindingId, binding.generation, binding.binding_epoch],
         )
       ).rows;
       for (const folder of unprojected)
         if (
-          renamedFrom.has(folder.path) &&
+          (renamedFrom.has(folder.path) || releasing(folder.path, false)) &&
           !directories.has(folder.path) &&
           !(await ignoredButOnDisk(folder.path))
         ) {
@@ -5475,6 +5503,7 @@ export class LocalFileSync {
     await this.#importDiskLinks(
       [...diskLinks, ...(await toolRootLinks(root.path))],
       namespaceBinding,
+      view,
     );
     const mappedFolders = new Set(
       (

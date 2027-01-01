@@ -361,8 +361,11 @@ export async function startLocalFolderBrain(
   const closeSteps = createCloseSteps(options.onCloseStep);
   const brainDir = options.brainDir ?? options.contentDir;
   const serverInstanceId = randomUUID();
-  const scope = snapshotServerContentScope(options.contentDir, options.singleDocRelPath);
   const lockDir = getLocalDir(brainDir);
+  const stateRoot =
+    options.stateRoot ??
+    (options.ephemeral === true ? join(lockDir, 'state') : folderStateRoot(options.contentDir));
+  const scope = snapshotServerContentScope(options.contentDir, options.singleDocRelPath, stateRoot);
   const release = acquireFolderAuthority({
     scope,
     brainDir,
@@ -373,13 +376,16 @@ export async function startLocalFolderBrain(
       : { registryPath: options.authorityRegistryPath }),
   });
   try {
-    return await openLocalFolderBrain(options, {
-      brainDir,
-      lockDir,
-      scope,
-      serverInstanceId,
-      release,
-    });
+    return await openLocalFolderBrain(
+      { ...options, stateRoot },
+      {
+        brainDir,
+        lockDir,
+        scope,
+        serverInstanceId,
+        release,
+      },
+    );
   } catch (error) {
     try {
       closeSteps.runSync('local.startup.authority.release', release);
@@ -394,16 +400,14 @@ export async function startLocalFolderBrain(
 }
 
 async function openLocalFolderBrain(
-  options: LocalFolderBrainOptions,
+  options: LocalFolderBrainOptions & { stateRoot: string },
   { brainDir, lockDir, scope, serverInstanceId, release }: FolderAuthority,
 ): Promise<LocalFolderBrain> {
   const closeSteps = createCloseSteps(options.onCloseStep);
   const { contentDir } = options;
   const log = getLogger('local-folder-host');
   await ensureBrainLocalDir(brainDir);
-  const stateRoot =
-    options.stateRoot ??
-    (options.ephemeral === true ? join(lockDir, 'state') : folderStateRoot(contentDir));
+  const { stateRoot } = options;
   if (options.ephemeral !== true)
     await migrateLegacySkillFolders({ home: hostHomeDir(options), log });
   let progressFile: ReturnType<typeof createImportProgressFile> | undefined;
@@ -478,6 +482,7 @@ async function openLocalFolderBrain(
       personName: options.personName,
       attributeChange: (relPath) => agentFileClaims.creditFor(relPath),
       folder: contentDir,
+      scope,
       projectDir: brainDir,
       stateRoot,
       ...(brainDir === contentDir ? {} : { metadataRoot: brainDir }),

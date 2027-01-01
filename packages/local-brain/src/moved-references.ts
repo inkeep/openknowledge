@@ -19,6 +19,7 @@ import type { BrainDb } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { createRenameCandidateReader } from '@inkeep/openknowledge-sqlite-storage/persistence/rename-candidates';
 import type * as Y from 'yjs';
 import { movedFolderPath, pathCovers } from './folder-projector.ts';
+import type { InventoryFilter } from './inventory.ts';
 
 const log = getLogger('local-moved-references');
 
@@ -118,6 +119,7 @@ export function movedReferenceRewriter(options: {
     removal?: ResidentRemoval,
     removed?: DocLifetime,
   ) => Promise<void>;
+  readonly createWalkSnapshot: NonNullable<InventoryFilter['createWalkSnapshot']>;
   readonly holdDocument?: (docId: string) => boolean;
 }): RewriteMovedReferences {
   const { storage, holdDocument } = options;
@@ -134,6 +136,7 @@ export function movedReferenceRewriter(options: {
   return async (moves) => {
     if (!hasMoves(moves)) return;
     const documents = options.residents();
+    const { isNestedBrainPath } = options.createWalkSnapshot();
     const deps = storeRenameReferenceDeps({
       docRegistry: storage.docRegistry,
       persistence: storage.collaborationPersistence,
@@ -144,14 +147,12 @@ export function movedReferenceRewriter(options: {
           { open: async (name) => documents.get(name), unload: options.unloadResident },
           unsettled,
         ),
-      ...(holdDocument === undefined
-        ? {}
-        : {
-            rewritesPage: (path: DocumentPath) => {
-              const docId = storage.docRegistry.idForPath(path);
-              return docId === undefined || !holdDocument(docId);
-            },
-          }),
+      rewritesPage(path) {
+        if (isNestedBrainPath?.(path, true)) return false;
+        if (holdDocument === undefined) return true;
+        const docId = storage.docRegistry.idForPath(path);
+        return docId === undefined || !holdDocument(docId);
+      },
     });
     if (deps === undefined) throw new Error('Local storage cannot rewrite links to moved files');
     const report = await withFileSystemIntake(() =>

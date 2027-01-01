@@ -30,6 +30,7 @@ export interface ClearedFolders {
   readonly folder: string;
   readonly trashDir: string;
   readonly assertLanding: () => void;
+  readonly mayMoveFolder: (path: string) => boolean;
 }
 
 const log = getLogger('local-links');
@@ -170,6 +171,7 @@ export async function layBackClearedFolders(cleared: ClearedFolders): Promise<vo
   for (const move of moves) {
     const { from, to } = move;
     try {
+      if (!cleared.mayMoveFolder(from) || !cleared.mayMoveFolder(to)) continue;
       const { files, withoutCopy } = await layBack(cleared, workspaceId, move, await trashed);
       if (files > 0 || withoutCopy > 0)
         log.info(

@@ -190,6 +190,7 @@ const editErrors = {
   ...causes(
     'RESERVED_DOCUMENT_NAME',
     'PATH_ESCAPE',
+    'OUTSIDE_BRAIN',
     'DOCUMENT_IN_CONFLICT',
     'STORAGE_ERROR',
     'STORAGE_FULL',

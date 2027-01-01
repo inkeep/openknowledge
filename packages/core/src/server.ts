@@ -399,6 +399,7 @@ export {
   folderBindingsRegistryPath,
   type OtherInstallSync,
   otherInstallSyncing,
+  syncedFoldersInside,
   type UnreadableOtherInstall,
 } from './cloud-folder-binding.ts';
 export {

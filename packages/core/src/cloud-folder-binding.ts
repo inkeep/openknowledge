@@ -204,6 +204,16 @@ export type CloudBrainBoundFolders =
   | { readonly kind: 'read'; readonly folders: readonly string[] }
   | { readonly kind: 'unreadable'; readonly registryPath: string; readonly detail: string };
 
+export function syncedFoldersInside(folder: string, stateRoot: string): CloudBrainBoundFolders {
+  const registry = readRegistryEntries(stateRoot);
+  if (registry.kind === 'unreadable') return registry;
+  const root = canonicalPath(folder) ?? folder;
+  const folders = registry.entries
+    .map((entry) => canonicalPath(entry.folder) ?? entry.folder)
+    .filter((path) => relative(root, path) !== '' && contains(root, path));
+  return { kind: 'read', folders };
+}
+
 export function cloudBrainBoundFolders(
   brainUrl: string,
   stateRoot: string,

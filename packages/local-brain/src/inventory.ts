@@ -641,7 +641,10 @@ const REGULAR_FILE = { regularFile: true };
 
 export type WalkFilter = Pick<ContentFilter, 'isExcluded' | 'isDirExcluded'> &
   Partial<
-    Pick<ContentDiscoverySnapshot, 'isSkillFolderFile' | 'isPathIgnored' | 'wasReadAsIgnoreFile'>
+    Pick<
+      ContentDiscoverySnapshot,
+      'isSkillFolderFile' | 'isPathIgnored' | 'wasReadAsIgnoreFile' | 'isNestedBrainPath'
+    >
   >;
 
 export type InventoryFilter = WalkFilter & { readonly createWalkSnapshot?: () => WalkFilter };

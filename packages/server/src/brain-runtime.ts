@@ -391,6 +391,7 @@ export {
 } from './stored-text-file-migration.ts';
 
 import type { UploadLimits } from '@inkeep/openknowledge-core/uploads';
+import { isContentScopeRefusal } from './content-scope-refusal.ts';
 import type { DocumentEditIdempotency } from './public-api/document-edits.ts';
 import { createKeyedChanges, type KeyedChangeLedger } from './public-api/keyed-changes.ts';
 import type { ContentPathAdmission } from './server-content-policy.ts';
@@ -1728,6 +1729,14 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           if (writer.kind === 'refused') {
             setActiveSpanAttributes({ 'auth.reason': 'client-outdated' });
             throw new HocuspocusAuthRejection('client-outdated', writer.detail);
+          }
+          if (!hostOwned && path !== undefined && documentExists(path)) {
+            try {
+              options.admitContentPath?.(path, 'stored-page');
+            } catch (error) {
+              if (!isContentScopeRefusal(error)) throw error;
+              throw new HocuspocusAuthRejection('doc-deleted', error.message);
+            }
           }
           const missing =
             room.kind !== 'system' && !hostOwned && (path === undefined || !documentExists(path));

@@ -16499,6 +16499,9 @@ msgstr "فولڈر اور اس کی فائلیں اپنی جگہ پر رہیں �
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "<0>{folder}</0> پر موجود فولڈر وہ نہیں ہے جس سے یہ دماغ لنک تھا۔ اسے استعمال کرنے سے یہ دماغ اس کے بجائے اس سے لنک ہو جائے گا۔"
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "یہ فولڈر اب کسی دوسرے دماغ کا ہے۔ اس کے بجائے وہ دماغ کھولیں۔"
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "فولڈر پڑھا نہیں جا سکتا۔ اس کی اجازتیں چیک کریں، پھر دوبارہ کوشش کریں۔"
 

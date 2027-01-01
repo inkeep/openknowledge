@@ -316,7 +316,7 @@ export {
   resolveBrainPolicyRoot,
 } from './fs/find-brain-root.ts';
 export { isRelativePathOutsideRoot } from './fs/path-containment.ts';
-export { isClientPathErrno } from './fs-safety.ts';
+export { isClientPathErrno, isContainmentRejection } from './fs-safety.ts';
 export {
   classifyFsPath,
   normalizeFsPath,
@@ -750,6 +750,7 @@ export {
   assertServerContentPath,
   canonicalContentPath,
   contentPathAdmission,
+  excludedRootOf,
   ServerMutationShuttingDownError,
   snapshotServerContentScope,
 } from './server-content-policy.ts';

@@ -107,6 +107,7 @@ import {
   type HeldEntryKind,
   type HeldEntryReason,
   type ImportedFile,
+  type InventoryFilter,
   type LandedFileIdentity,
   LOCAL_DISK_NAME_RULES,
   landedFileIdentity,
@@ -139,6 +140,9 @@ export interface LocalProjectorOptions {
   readonly folder: string;
   readonly fsAdapter?: PublicationFsAdapter;
   readonly outsideWrites?: OutsideWrites;
+  readonly maySaveNestedPage?: (ticket: ProjectionObligation) => boolean;
+  readonly mayMoveFolder?: (path: string) => boolean;
+  readonly createWalkSnapshot?: InventoryFilter['createWalkSnapshot'];
   readonly holdPublication?: (relPath: string) => boolean;
   readonly transactCanonical?: BrainStorageBundle['transactCanonical'];
   readonly onPublished?: (ticket: ProjectionObligation, replicaUpdate: Uint8Array) => Promise<void>;
@@ -506,6 +510,22 @@ function canRebuildRevision(tx: BrainTransaction, docId: string, operationId: nu
   );
 }
 
+export async function lastPendingOperation(db: BrainDb, bindingId: string): Promise<number> {
+  return (
+    (
+      await db.query<{ seq: number | null }>(
+        'SELECT MAX(operation_id) AS seq FROM local_projection_obligations WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL',
+        [bindingId],
+      )
+    ).rows[0]?.seq ?? 0
+  );
+}
+
+function isFileAt(path: string, fileIdentity: string): boolean {
+  const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return entry !== undefined && filesystemIdentity(entry) === fileIdentity;
+}
+
 export class LocalProjector {
   readonly #db: BrainDb;
   readonly #bindingId: string;
@@ -537,6 +557,10 @@ export class LocalProjector {
   );
   readonly #assets: LocalProjectorOptions['assets'];
   readonly #outsideWrites: OutsideWrites | undefined;
+  readonly #maySaveNestedPage: LocalProjectorOptions['maySaveNestedPage'];
+  readonly #mayMoveFolder: LocalProjectorOptions['mayMoveFolder'];
+  readonly #createWalkSnapshot: LocalProjectorOptions['createWalkSnapshot'];
+  #nested: InventoryFilter['isNestedBrainPath'];
   readonly #holdPublication: LocalProjectorOptions['holdPublication'];
   readonly #gitFence: LocalProjectorOptions['gitFence'];
   readonly #keepsBaseline: LocalProjectorOptions['keepsBaseline'];
@@ -560,6 +584,9 @@ export class LocalProjector {
     this.#log = options.logger ?? getLogger('local-projector');
     this.#assets = options.assets;
     this.#outsideWrites = options.outsideWrites;
+    this.#maySaveNestedPage = options.maySaveNestedPage;
+    this.#mayMoveFolder = options.mayMoveFolder;
+    this.#createWalkSnapshot = options.createWalkSnapshot;
     this.#holdPublication = options.holdPublication;
     this.#transact = options.transactCanonical ?? ((body) => options.db.transaction(body));
     this.#bindingId = options.bindingId;
@@ -675,6 +702,7 @@ export class LocalProjector {
         kind === 'drain' ? this.drain(options) : this.recoverOwnedPublications(options),
       );
     }
+    this.#nested = this.#createWalkSnapshot?.().isNestedBrainPath;
     const heldNames = new Map<string, HeldName>();
     const heldByName = (relPath: string, kind: HeldEntryKind): boolean => {
       const held = localDiskNameHold(relPath, this.#nameRules);
@@ -1519,6 +1547,7 @@ export class LocalProjector {
     const ownWrite =
       pageLeft &&
       destination !== null &&
+      !this.#nested?.(publication.relPath, true) &&
       equalPublicationBytes(destination.bytes, publication.incomingBytes) &&
       !(await this.#ownedByAnotherPage(key, publication.relPath)) &&
       (await this.#anotherPagesFileAt(key, publication.relPath)) === undefined
@@ -1634,7 +1663,9 @@ export class LocalProjector {
   }
 
   #moveLeavesUntouched(relPath: string): boolean {
-    return this.#linkAt(relPath) || this.#underFile(relPath);
+    return (
+      this.#nested?.(relPath, true) === true || this.#linkAt(relPath) || this.#underFile(relPath)
+    );
   }
 
   #ownedByAnotherPage(key: DocKey, relPath: string): Promise<boolean> {
@@ -1786,9 +1817,17 @@ export class LocalProjector {
     }
     const moved = await readPublicationFile(aside);
     if (moved === null) return false;
-    if ((await decide(moved)) === 'keep') {
-      const target = this.#unheldTarget(relPath, pair);
+    const nested = this.#nested?.(relPath, true) === true;
+    if ((await decide(moved)) === 'keep' || nested) {
+      const target = nested ? this.#target(relPath, pair) : this.#unheldTarget(relPath, pair);
       if (target !== null) await this.#putBack(aside, target);
+      if (target !== null && nested && !isFileAt(target, pair.fileIdentity)) {
+        this.#log.warn(
+          { relPath, movedAside: asidePath },
+          'another file took the name of a file moved aside in another brain’s folder, so that file stays under its moved-aside name',
+        );
+        return true;
+      }
     }
     await this.#unlinkIfPresent(aside);
     return true;
@@ -2037,11 +2076,12 @@ export class LocalProjector {
   async #finishSourceRemoval(
     key: DocKey,
     publication: PublicationRecord,
-    outcome: 'published' | 'withdrawn',
+    destination: 'published' | 'withdrawn',
     ticket?: ProjectionObligation,
   ): Promise<'completed' | 'conflict'> {
     const duty = publication.sourceRemoval;
     if (duty === null || duty.completed) return 'completed';
+    const outcome = this.#nested?.(duty.relPath, true) ? 'withdrawn' : destination;
     const recovered = await this.#settleMovedSource(key, publication, duty, outcome);
     if (recovered === 'conflict') return 'conflict';
     if (
@@ -2177,7 +2217,11 @@ export class LocalProjector {
     const stopped = await this.#transact((tx) =>
       CustodyStore.fromTransaction(tx).readPublication(key),
     );
-    if (stopped !== null) await this.#settleStoppedPublicationFile(key, stopped);
+    if (stopped !== null) {
+      if (stopped.sourceRemoval !== null && this.#nested?.(stopped.sourceRemoval.relPath, true))
+        await this.#finishSourceRemoval(key, stopped, 'withdrawn');
+      await this.#settleStoppedPublicationFile(key, stopped);
+    }
     if (
       stopped?.phase === 'held' &&
       lstatSync(this.#target(stopped.relPath), { throwIfNoEntry: false }) === undefined &&
@@ -2414,6 +2458,24 @@ export class LocalProjector {
         covered.add(mapping.folder_id);
         continue;
       }
+      if (
+        current !== mapping.rel_path &&
+        (this.#mayMoveFolder?.(mapping.rel_path) === false ||
+          this.#mayMoveFolder?.(current) === false)
+      ) {
+        covered.add(mapping.folder_id);
+        for (const relPath of [mapping.rel_path, current]) {
+          const entry: FolderHold = {
+            folderId: mapping.folder_id,
+            relPath,
+            reason: 'folder-replaced',
+            inAnotherBrain: true,
+          };
+          found.push(entry);
+          reported.add(entry);
+        }
+        continue;
+      }
       if (!replacedFolder(this.#folder, mapping.rel_path, mapping)) continue;
       if (
         belongsToAnotherFolder(mapping.rel_path, mapping.folder_id, state.live, state.mappings) &&
@@ -2553,6 +2615,7 @@ export class LocalProjector {
         let releaseFailure: { readonly code: string; readonly error?: unknown } | undefined;
         if (
           heldDestination !== undefined &&
+          !this.#nested?.(record.relPath, true) &&
           heldDestination.hazard !== 'outside-file' &&
           (heldDestination.relPath === record.relPath || heldDestination.hazard === 'file-type')
         ) {
@@ -2789,13 +2852,7 @@ export class LocalProjector {
     });
     const waitingForWriter = new Set(recovery.waitingForWriter);
     const outsideFileHolds = await this.#releaseOutsideFileHolds(heldSkip);
-    const through =
-      (
-        await this.#db.query<{ seq: number | null }>(
-          'SELECT MAX(operation_id) AS seq FROM local_projection_obligations WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL',
-          [this.#bindingId],
-        )
-      ).rows[0]?.seq ?? 0;
+    const through = await lastPendingOperation(this.#db, this.#bindingId);
     let settled = 0;
     let fenced = false;
     const heldPaths = new Set<string>();
@@ -3005,7 +3062,8 @@ export class LocalProjector {
     if (fenced) return { ...settledPass(), fenced };
     if (this.#closed) return { ...settledPass(), stopped: true };
     const reportedLinks = new Map<string, string>();
-    await retireLocalLinks(this.#linkProjection(skip, reportedLinks));
+    const skipEntry = (path: string) => skip(path) || this.#nested?.(path, false) === true;
+    await retireLocalLinks(this.#linkProjection(skipEntry, reportedLinks));
     const finishFolders = await new LocalFolderProjector(
       this.#bindingId,
       this.#folder,
@@ -3015,7 +3073,7 @@ export class LocalProjector {
       },
       this.#transact,
       (relPath) =>
-        skip(relPath) ||
+        skipEntry(relPath) ||
         heldByName(relPath, 'folder') ||
         [...heldPaths].some((held) => held === relPath || held.startsWith(`${relPath}/`)),
       (relPath, clashesWith) =>
@@ -3045,7 +3103,7 @@ export class LocalProjector {
         whileAttachmentsAreRead && (() => this.#withQueueFree(whileAttachmentsAreRead)),
       );
     if (conflicts.size === 0 && failed.size === 0 && heldIds.size === 0) await finishFolders();
-    await projectLocalLinks(this.#linkProjection(skip, reportedLinks));
+    await projectLocalLinks(this.#linkProjection(skipEntry, reportedLinks));
     this.#reportedLinks = reportedLinks;
     this.#pageFailures.forgetUnless((docId, { relPath }) => failed.has(docId) || skip(relPath));
     return settledPass();
@@ -3260,6 +3318,17 @@ export class LocalProjector {
         published: custody.readAcknowledgedFile(key),
       };
     });
+    const nested = this.#nested?.(ticket.relPath, true);
+    if (nested) {
+      if (ticket.deleted)
+        return this.#settleDeletionKeepingFile(ticket, base, snapshot.bytes, ticket.relPath);
+      if (
+        mapping?.relPath !== ticket.relPath ||
+        base === null ||
+        this.#maySaveNestedPage?.(ticket) === false
+      )
+        return 'deferred';
+    }
     const heldTarget =
       localDiskNameHold(ticket.relPath, this.#nameRules) !== null ||
       (ticket.deleted &&
@@ -3360,7 +3429,7 @@ export class LocalProjector {
     }
     if (!moving && disk === null && base !== null) {
       if (!(await this.#editedSince(ticket, base))) return 'deferred';
-      if (!confirmedMissing) return 'missing';
+      if (nested || !confirmedMissing) return 'missing';
     }
 
     const keepsDisk =

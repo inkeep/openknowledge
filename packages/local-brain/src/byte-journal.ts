@@ -473,13 +473,12 @@ export class LocalByteJournal {
     return this.#exclusive(entry.assetId, async () => {
       const state = await this.#records.removedState(entry.assetId, this.#now());
       if (state.kind === 'live') return 'left';
-      const source = this.#contentPath(entry.relPath);
       const deletedAt = state.kind === 'deleted' ? state.deletedAt : null;
       const found =
         deletedAt === null ? undefined : await this.#records.entry(entry.assetId, deletedAt);
       const existing = found?.stage === 'moving' ? await this.#recoverMove(found) : found;
       if (existing !== undefined && (await this.#stillStored(existing))) {
-        await this.#clearCopied(source, this.#storedPath(existing));
+        await this.#clearCopied(entry.relPath, this.#storedPath(existing));
         return 'taken';
       }
       const held = await this.#moveInAsset(entry.assetId, deletedAt, entry.relPath);
@@ -659,7 +658,7 @@ export class LocalByteJournal {
     if (relocation === 'copied') {
       try {
         await this.#fileOps.flush(stored, this.#stateDirectory);
-        if (!(await this.#clearCopied(source, stored)))
+        if (!(await this.#clearCopied(record.originPath, stored)))
           log.warn(
             {},
             'A cross-volume move left the file in place because it changed after the copy',
@@ -732,10 +731,12 @@ export class LocalByteJournal {
       : undefined;
   }
 
-  async #clearCopied(source: string, stored: string): Promise<boolean> {
+  async #clearCopied(relPath: string, stored: string): Promise<boolean> {
+    const source = this.#contentPath(relPath);
     const held = await this.#safelyHeldAt(source, stored, this.#stateDirectory);
     if (held === undefined || !(await pathsStillLeadTo(held, source, stored)))
       return !(await exists(source));
+    this.#options.assertDeleteSourceAtMove(relPath);
     try {
       await this.#fileOps.unlink(source);
     } catch (error) {
@@ -746,10 +747,10 @@ export class LocalByteJournal {
 
   async #clearInterruptedSource(record: MovingJournalRecord, stored: string): Promise<void> {
     if (record.sourceIdentity === null) return;
-    const source = this.#contentPath(record.originPath);
     try {
-      if ((await identityOf(source)) !== record.sourceIdentity) return;
-      const cleared = await this.#clearCopied(source, stored);
+      if ((await identityOf(this.#contentPath(record.originPath))) !== record.sourceIdentity)
+        return;
+      const cleared = await this.#clearCopied(record.originPath, stored);
       log.warn(
         { cleared },
         'Removed the copied original file of a cross-volume move that stopped before removing it',

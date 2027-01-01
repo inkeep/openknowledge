@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { currentDesktopProduct } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { BrainFileAdmission } from '@inkeep/openknowledge-local-brain/brain-file-admission';
 import {
@@ -11,6 +12,7 @@ import {
   type SingleFileOpenPlan,
 } from '@inkeep/openknowledge-server';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { writeSyncedFolderRegistry } from '../brain/synced-folder-registry.test-helper.ts';
 import { type OpenTargetOptions, openTarget } from '../utils/open-target.ts';
 import { type DesktopAppTarget, detectDesktop } from './desktop-dispatch.ts';
 import {
@@ -374,6 +376,21 @@ describe.skipIf(process.platform === 'win32')(
       };
       return { deps, projectOpens: brainOpens, errors };
     }
+
+    test('a file in a nearer synced folder goes to the app instead of the parent brain', async () => {
+      const brain = scratchBrain();
+      const path = brain.file('Team/notes/idea.md');
+      writeSyncedFolderRegistry(
+        join(dirname(brain.folder), currentDesktopProduct().userHomeDirName),
+        [{ folder: join(brain.folder, 'Team'), projectUrl: 'https://cloud.test/brains/team' }],
+      );
+      const { deps, rec } = makeDeps({ detectDesktopApp: () => STABLE_APP });
+      await expect(
+        runSingleFileOpen(path, { ...deps, prepare: createRealSingleFileOpenDeps().prepare }),
+      ).resolves.toBe(0);
+      expect(rec.projectOpens).toEqual([]);
+      expect(rec.openTargets).toEqual([`openknowledge://open?file=${encodeURIComponent(path)}`]);
+    });
 
     test('a file the brain serves opens the brain at that file', async () => {
       const brain = scratchBrain();

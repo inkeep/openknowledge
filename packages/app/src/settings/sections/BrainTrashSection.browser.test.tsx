@@ -955,6 +955,25 @@ describe('restoring an entry', () => {
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
   });
 
+  test('a restore into another brain tells the reader where to open the folder', async () => {
+    const h = mountTrash({ entries: [EXPLAINERS] }, { brain: FOLDER });
+    await rowNames();
+    h.fake.failNext('brains.trash.restore', { status: 403, code: 'OUTSIDE_BRAIN' });
+
+    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
+
+    await vi.waitFor(() =>
+      expect(shownToasts()).toEqual([
+        {
+          type: 'error',
+          title: "Couldn't restore explainers",
+          description: 'The folder belongs to another brain now. Open that brain instead.',
+        },
+      ]),
+    );
+    expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']);
+  });
+
   test('a restore refused because the reader may no longer change the trash says so and keeps the entry listed', async () => {
     const h = mountTrash({ entries: [EXPLAINERS] });
     await rowNames();

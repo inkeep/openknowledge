@@ -60,6 +60,7 @@ import {
   isPublicationArtifactOf,
   publicationArtifactPrefix,
 } from '../../daemon/src/publication-artifact.test-helper.ts';
+import { createBrainContentFilter } from './brain-file-admission.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { KEPT_VERSION_NOTICE_REASON } from './document-notices.ts';
 import { changeAfterBirth, writeBornAfter } from './file-birth.test-helper.ts';
@@ -835,6 +836,245 @@ test('file sync recovers an interrupted displacement before classifying the miss
     disk: earlier,
     settled: true,
   });
+});
+
+async function stopWhenMovedAside(
+  f: Awaited<ReturnType<typeof fixture>>,
+  file: string,
+  step: 'moved' | 'about to move' = 'moved',
+): Promise<string> {
+  const reached = Promise.withResolvers<string>();
+  const stopped = f.projector({
+    ...daemonFsAdapter,
+    rename: async (from, to) => {
+      if (from !== file || step === 'moved') await daemonFsAdapter.rename(from, to);
+      if (from !== file) return;
+      reached.resolve(to);
+      await new Promise<never>(() => undefined);
+    },
+  });
+  return Promise.race([
+    reached.promise,
+    stopped.drain().then(() => {
+      throw new Error('The original file was not moved aside');
+    }),
+  ]);
+}
+
+const publications = (f: Awaited<ReturnType<typeof fixture>>) =>
+  f.storage.transactCanonical((tx) =>
+    CustodyStore.fromTransaction(tx).listPublications(f.key.workspaceId),
+  );
+
+async function projectorBesideNested(
+  f: Awaited<ReturnType<typeof fixture>>,
+  folder: string,
+  fsAdapter: PublicationFsAdapter = daemonFsAdapter,
+) {
+  const filter = await createBrainContentFilter({
+    projectDir: f.folder,
+    contentDir: f.folder,
+    excludedRoots: [folder],
+  });
+  expect(filter.isDirExcluded('team')).toBe(true);
+  return new LocalProjector({
+    db: f.db,
+    bindingId: f.bindingId,
+    folder: f.folder,
+    fsAdapter,
+    transactCanonical: f.storage.transactCanonical,
+    createWalkSnapshot: () => filter.createDiscoverySnapshot(),
+  });
+}
+
+test.each([
+  ['two-step save', earlier],
+  ['deletion', base],
+])(
+  'a %s interrupted before its folder became nested recovers the page at its own name',
+  async (operation, expected) => {
+    const f = await fixture([{ name: 'team/page.md', content: base }]);
+    const folder = join(f.folder, 'team');
+    const file = join(folder, 'page.md');
+    if (operation === 'deletion')
+      await f.db.query('UPDATE docs SET deleted_at = ? WHERE name = ?', [Date.now(), 'page.md']);
+    else await f.edit(earlier, 'page');
+    const [ticket] = await LocalProjectionJournal.pending(f.db, f.bindingId);
+    if (!ticket) throw new Error('Missing publication');
+    expect(ticket.deleted).toBe(operation === 'deletion');
+    const capture = await stopWhenMovedAside(f, file);
+    expect(await readFile(capture, 'utf8')).toBe(base);
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const projector = await projectorBesideNested(f, folder);
+    await projector.drain();
+    expect(await readFile(file, 'utf8')).toBe(expected);
+    expect(await LocalProjectionJournal.isSettled(f.db, ticket)).toBe(true);
+  },
+);
+
+test.each([
+  ['page.md', 'about to move', base],
+  ['page.md', 'moved', base],
+  ['team/renamed.md', 'moved', 'Words another app saved.\n'],
+] as const)(
+  'a move to %s that stopped with its original %s aside keeps that file once its folder is nested',
+  async (to, step, text) => {
+    const f = await fixture([{ name: 'team/page.md', content: base }]);
+    const folder = join(f.folder, 'team');
+    const file = join(folder, 'page.md');
+    const before = lstatSync(file, { bigint: true });
+    expect(
+      await f.storage.docRegistry.rename({
+        scope: 'doc',
+        from: storedDocumentPath('team/page.md'),
+        to: storedDocumentPath(to),
+        attribution: { actor: 'user', session: 'editor', summary: undefined },
+      }),
+    ).toMatchObject({ ok: true });
+    const aside = await stopWhenMovedAside(f, file, step);
+    expect(await readFile(join(f.folder, to), 'utf8')).toBe(base);
+    if (text !== base) await writeFile(aside, text);
+
+    const projector = await projectorBesideNested(f, folder);
+    await projector.drain();
+    await projector.drain();
+    expect(await readFile(file, 'utf8')).toBe(text);
+    expect(lstatSync(file, { bigint: true }).ino).toBe(before.ino);
+    expect(await readFile(join(f.folder, to), 'utf8')).toBe(base);
+    expect(await publications(f)).toEqual([]);
+  },
+);
+
+test.each(['deleted', 'moved'])(
+  'a stuck move whose page was then %s leaves the file it had placed in a nested brain',
+  async (left) => {
+    const f = await fixture([
+      { name: 'page.md', content: base },
+      { name: 'team/other.md', content: base },
+    ]);
+    const folder = join(f.folder, 'team');
+    const placed = join(folder, 'page.md');
+    const move = async (from: string, to: string) =>
+      expect(
+        await f.storage.docRegistry.rename({
+          scope: 'doc',
+          from: storedDocumentPath(from),
+          to: storedDocumentPath(to),
+          attribution: { actor: 'user', session: 'editor', summary: undefined },
+        }),
+      ).toMatchObject({ ok: true });
+    await move('page.md', 'team/page.md');
+    const stopped = f.projector({
+      ...daemonFsAdapter,
+      publish: async (from, to) => {
+        await link(from, to);
+        await rm(from);
+        if (to === placed) throw new Error('Interrupted after the moved page landed');
+      },
+    });
+    await expect(stopped.drain()).rejects.toThrow('Interrupted');
+    await writeFile(join(f.folder, 'page.md'), 'Words another app saved.\n');
+    expect((await f.projector().drain()).conflicts).toHaveLength(1);
+    const before = lstatSync(placed, { bigint: true });
+    if (left === 'moved') await move('team/page.md', 'free.md');
+    else await f.db.query('UPDATE docs SET deleted_at = ? WHERE name = ?', [Date.now(), 'page.md']);
+
+    const taken: string[] = [];
+    const projector = await projectorBesideNested(f, folder, {
+      ...daemonFsAdapter,
+      rename: async (from, to) => {
+        if (from === placed) taken.push(to);
+        await daemonFsAdapter.rename(from, to);
+      },
+    });
+    await projector.drain();
+    await projector.drain();
+    expect.soft(taken).toEqual([]);
+    expect(await publications(f)).toEqual([]);
+    expect(await readFile(placed, 'utf8')).toBe(base);
+    expect(lstatSync(placed, { bigint: true }).ino).toBe(before.ino);
+  },
+);
+
+test.each([
+  ['team/renamed.md', 'words its new owner wrote'],
+  ['team/renamed.md', 'a folder'],
+  ['renamed.md', 'a folder, while the page has moved on'],
+] as const)(
+  'a stopped move to %s gives its original back to a nested brain when the new name holds %s',
+  async (to, obstacle) => {
+    const f = await fixture([{ name: 'team/page.md', content: base }]);
+    const folder = join(f.folder, 'team');
+    const file = join(folder, 'page.md');
+    const destination = join(f.folder, to);
+    const before = lstatSync(file, { bigint: true });
+    const move = async (from: string, target: string) =>
+      expect(
+        await f.storage.docRegistry.rename({
+          scope: 'doc',
+          from: storedDocumentPath(from),
+          to: storedDocumentPath(target),
+          attribution: { actor: 'user', session: 'editor', summary: undefined },
+        }),
+      ).toMatchObject({ ok: true });
+    await move('team/page.md', to);
+    await stopWhenMovedAside(f, file);
+    if (obstacle === 'words its new owner wrote') await writeFile(destination, 'Their words.\n');
+    else {
+      await rm(destination);
+      await mkdir(destination);
+    }
+    if (obstacle === 'a folder, while the page has moved on') await move(to, 'free.md');
+
+    const projector = await projectorBesideNested(f, folder);
+    await projector.drain();
+    expect(await readFile(file, 'utf8')).toBe(base);
+    expect(lstatSync(file, { bigint: true }).ino).toBe(before.ino);
+    if (obstacle === 'words its new owner wrote')
+      expect(await readFile(destination, 'utf8')).toBe('Their words.\n');
+  },
+);
+
+test.each(['another file', 'its own second name'])(
+  'a file set aside for a deletion is not lost when a nested brain has %s at its name',
+  async (occupant) => {
+    const f = await fixture([{ name: 'team/page.md', content: base }]);
+    const folder = join(f.folder, 'team');
+    const file = join(folder, 'page.md');
+    const before = lstatSync(file, { bigint: true });
+    await f.db.query('UPDATE docs SET deleted_at = ? WHERE name = ?', [Date.now(), 'page.md']);
+    const capture = await stopWhenMovedAside(f, file);
+    if (occupant === 'another file') await writeFile(file, 'Their newer page.\n');
+    else await link(capture, file);
+
+    const projector = await projectorBesideNested(f, folder);
+    await projector.drain();
+    if (occupant === 'another file') {
+      expect(await readFile(file, 'utf8')).toBe('Their newer page.\n');
+      expect(lstatSync(capture, { bigint: true }).ino).toBe(before.ino);
+    } else {
+      expect(lstatSync(file, { bigint: true })).toMatchObject({ ino: before.ino, nlink: 1n });
+      expect(lstatSync(capture, { throwIfNoEntry: false })).toBeUndefined();
+    }
+    expect(await publications(f)).toEqual([]);
+  },
+);
+
+test('a file set aside for a deletion waits under its hidden name while a folder stands at its own name in a nested brain', async () => {
+  const f = await fixture([{ name: 'team/page.md', content: base }]);
+  const folder = join(f.folder, 'team');
+  const file = join(folder, 'page.md');
+  await f.db.query('UPDATE docs SET deleted_at = ? WHERE name = ?', [Date.now(), 'page.md']);
+  const capture = await stopWhenMovedAside(f, file);
+  await mkdir(file);
+
+  const projector = await projectorBesideNested(f, folder);
+  await projector.drain();
+  expect(await readFile(capture, 'utf8')).toBe(base);
+  await rm(file, { recursive: true });
+  await projector.drain();
+  expect(await readFile(file, 'utf8')).toBe(base);
 });
 
 test.each(['consumer', 'projector'] as const)(

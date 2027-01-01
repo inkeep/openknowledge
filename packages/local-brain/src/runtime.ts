@@ -7,11 +7,15 @@ import { isDatalessFile } from '@inkeep/openknowledge-native-config';
 import {
   applyCommittedPublication,
   type BrainAssetInventory,
+  contentPathAdmission,
   createBrainAssetInventory,
+  excludedRootOf,
   type FileIntakeDeriveLossObserver,
   type FolderBranchCheck,
   getLogger,
+  isContainmentRejection,
   loadPrincipal,
+  NestedBrainScopeError,
   OBSERVER_SYNC_ORIGIN,
   type Principal,
   pairedStagedWritePublisher,
@@ -72,8 +76,9 @@ import { type OpenLocalBrain, type OpenLocalBrainOptions, openLocalBrain } from 
 import type { OsTrash } from './os-trash.ts';
 import { OutsideWrites, type OutsideWriteWaits } from './outside-writes.ts';
 import { pendingProjectionDocs } from './projection-namespace.ts';
-import { LocalProjector, type LocalProjectorOptions } from './projector.ts';
+import { LocalProjector, type LocalProjectorOptions, lastPendingOperation } from './projector.ts';
 import { watcherReportsSavedFolders } from './saved-folder-reports.ts';
+import { folderStateRoot } from './state-root.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly loadPrincipal?: never;
@@ -197,7 +202,14 @@ export async function openLocalBrainRuntime(
     principalLoad ??= loadPrincipal(options.projectDir);
     return principalLoad;
   };
-  const brain = await openLocalBrain({ ...options, loadPrincipal: loadLocalPrincipal });
+  const scope =
+    options.scope ??
+    snapshotServerContentScope(
+      options.folder,
+      options.singleDocRelPath,
+      options.stateRoot ?? folderStateRoot(options.folder),
+    );
+  const brain = await openLocalBrain({ ...options, scope, loadPrincipal: loadLocalPrincipal });
   let storage: BrainStorageBundle | undefined;
   let lease: Awaited<ReturnType<BrainStorageBundle['lease']['acquire']>> | undefined;
   let files: LocalFileSync | undefined;
@@ -253,6 +265,10 @@ export async function openLocalBrainRuntime(
     });
     lease = await storage.lease.acquire();
     const activeStorage = storage;
+    const openingOperation =
+      scope.kind === 'tree' && scope.excluded.length > 0
+        ? await lastPendingOperation(brain.db, brain.bindingId)
+        : 0;
     await loadManagedCopies(
       { transact: storage.transactCanonical, bindingId: brain.bindingId },
       managedCopies,
@@ -301,6 +317,7 @@ export async function openLocalBrainRuntime(
       if (gitFence.observe().kind !== 'busy') refreshBrainSettings();
     };
     const rewriteReferences = movedReferenceRewriter({
+      createWalkSnapshot: intakeFilter.createWalkSnapshot,
       db: brain.db,
       storage,
       bindingId: brain.bindingId,
@@ -355,6 +372,15 @@ export async function openLocalBrainRuntime(
         await options.onFailedWrites?.(pages);
       } catch (error) {
         log.warn({ err: error }, 'The pages that could not be written were not reported');
+      }
+    };
+    const admit = contentPathAdmission(scope, brain.folder);
+    const mayMoveFolder = (path: string): boolean => {
+      try {
+        admit(path, 'subtree-source');
+        return true;
+      } catch (error) {
+        return !(error instanceof NestedBrainScopeError || isContainmentRejection(error));
       }
     };
     files = new LocalFileSync({
@@ -428,6 +454,11 @@ export async function openLocalBrainRuntime(
         ? {}
         : { onUntrackedFileChange: options.onUntrackedFileChange }),
       projector: new LocalProjector({
+        maySaveNestedPage: ({ operationId, relPath }) =>
+          operationId <= openingOperation ||
+          excludedRootOf(scope, join(scope.path, relPath)) === undefined,
+        mayMoveFolder,
+        createWalkSnapshot: intakeFilter.createWalkSnapshot,
         outsideWrites,
         transactCanonical: storage.transactCanonical,
         nameRules: LOCAL_DISK_NAME_RULES,
@@ -500,7 +531,6 @@ export async function openLocalBrainRuntime(
     });
     const activeFiles = files;
     const activeLease = lease;
-    const scope = snapshotServerContentScope(brain.folder, options.singleDocRelPath);
     const { pauseAfterCatalogRestore, ...eraseHooks } = options.eraseHooks ?? {};
     byteJournal = new LocalByteJournal({
       db: brain.db,
@@ -531,6 +561,7 @@ export async function openLocalBrainRuntime(
       if (git.kind !== 'busy') {
         gitFence.accept(git);
         await layBackClearedFolders({
+          mayMoveFolder,
           transact: activeStorage.transactCanonical,
           bindingId: brain.bindingId,
           folder: brain.folder,

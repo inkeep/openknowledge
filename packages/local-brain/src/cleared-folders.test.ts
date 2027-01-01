@@ -317,3 +317,15 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0).for([
     expect(await realpath(join(folder, FROM))).toBe(await realpath(join(folder, TO)));
   },
 );
+
+test('files cleared for a link stay out of a newly nested folder', async () => {
+  const { folder, open, close } = await brainWithClearedSkill('an empty folder');
+  const child = join(folder, FROM, '.openknowledge');
+  await mkdir(child);
+  await writeFile(join(child, 'config.yml'), '');
+  const before = await filesUnder(join(folder, FROM));
+  const runtime = await open();
+  await runtime.files.reconcile();
+  await close(runtime);
+  expect(await filesUnder(join(folder, FROM))).toEqual(before);
+});

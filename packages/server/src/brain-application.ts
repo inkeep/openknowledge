@@ -37,6 +37,7 @@ import type { ImportedFileUpload } from './brain-pages/import.ts';
 import { type BrainUndoRequest, undoBrainDocument } from './brain-undo.ts';
 import type { BrainWorkBudget } from './brain-work-budget.ts';
 import type { BrainDerivedViewChannel, CC1SignalScope } from './cc1-broadcast.ts';
+import { isContentScopeRefusal } from './content-scope-refusal.ts';
 import {
   type AdmissionKey,
   type AdmissionOwner,
@@ -218,8 +219,9 @@ export function createBrainApplication(options: BrainApplicationOptions) {
   const residentAdmission = options.admission === undefined ? undefined : options;
   const admitResident =
     residentAdmission &&
-    ((name: DocumentPath, document: Document, owner?: AdmissionOwner) =>
-      admitResidentDocument(
+    (async (name: DocumentPath, document: Document, owner?: AdmissionOwner) => {
+      options.admitContentPath?.(name, 'stored-page');
+      return admitResidentDocument(
         residentAdmission.admission,
         hocuspocus,
         name,
@@ -227,7 +229,8 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         residentAdmission.retireStaleResident,
         owner,
         ended,
-      ));
+      );
+    });
   const admitEdit =
     admitResident &&
     (async (name: DocumentPath, document: Document, owner?: AdmissionOwner) => {
@@ -251,7 +254,17 @@ export function createBrainApplication(options: BrainApplicationOptions) {
     pages: linkCandidateCap,
     bytes: RENAME_CANDIDATE_BYTE_BUDGET,
   };
+  const rewritesPage = (name: DocumentPath): boolean => {
+    try {
+      options.admitContentPath?.(name, 'stored-page');
+      return true;
+    } catch (error) {
+      if (isContentScopeRefusal(error)) return false;
+      throw error;
+    }
+  };
   const renameReferenceDeps = storeRenameReferenceDeps({
+    rewritesPage,
     docRegistry,
     persistence,
     documents: hocuspocus.documents,
@@ -423,6 +436,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
     linkRenameWindows: persistence.linkRenameWindows,
     linkCandidateCap,
     renameCandidateBudget,
+    rewritesPage,
     workBudget: options.workBudget,
     residentCapacity: options.residentCapacity,
     recordAgentEffects: options.recordAgentEffects === true,

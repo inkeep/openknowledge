@@ -18,6 +18,7 @@ import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-co
 import {
   type ContentDiscoverySnapshot,
   type ContentFilter,
+  type ContentScope,
   type FolderSyncHold,
   FolderSyncPausedError,
   getLogger,
@@ -138,6 +139,7 @@ interface OpenLocalBrainBaseOptions {
   readonly initialName?: string;
   readonly folder: string;
   readonly stateRoot?: string;
+  readonly scope?: ContentScope;
   readonly nativeBinding?: string;
   readonly nativeBindingRoot?: string;
   readonly reimportMissingDatabase?: boolean;
@@ -190,7 +192,7 @@ type WalkSnapshot = Pick<
   ContentDiscoverySnapshot,
   'isExcluded' | 'isDirExcluded' | 'isPathIgnored' | 'isSkillFolderFile' | 'isSkillFolderFileAsync'
 > &
-  Partial<Pick<ContentDiscoverySnapshot, 'wasReadAsIgnoreFile'>>;
+  Partial<Pick<ContentDiscoverySnapshot, 'wasReadAsIgnoreFile' | 'isNestedBrainPath'>>;
 
 interface IntakeFilter {
   createWalkSnapshot(): WalkSnapshot;
@@ -621,6 +623,7 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
       const live = await createBrainContentFilter({
         projectDir: options.projectDir,
         contentDir: root.path,
+        excludedRoots: options.scope?.kind === 'tree' ? options.scope.excluded : [],
         ...(options.singleDocRelPath === undefined
           ? {}
           : { singleDocRelPath: options.singleDocRelPath }),

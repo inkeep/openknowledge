@@ -136,6 +136,7 @@ interface AssetReferenceCandidateSources {
   readonly documentCorpusReadService: Pick<DocumentCorpusReadService, 'readStoredHeadsMentioning'>;
   readonly hocuspocus: Pick<Hocuspocus, 'documents'>;
   readonly docRegistry: FileCatalog;
+  readonly rewritesPage?: (name: DocumentPath) => boolean;
 }
 
 export function assetRenameMappings(
@@ -153,6 +154,8 @@ export async function collectAssetReferenceRewrites(
   if (renamedAssets.length === 0) return [];
   const fromPaths = renamedAssets.map(({ fromPath }) => fromPath);
   const mentions = mentionMatcher(assetReferenceNeedles(fromPaths));
+  const leftAlone = (name: DocumentPath) =>
+    isLinkSourceExcludedDoc(name) || application.rewritesPage?.(name) === false;
   const mention = await mentionAssetReferences(application.documentCorpusReadService, fromPaths, {
     cap,
   });
@@ -162,13 +165,11 @@ export async function collectAssetReferenceRewrites(
       cap,
     );
   const candidates = new Map(
-    mention.heads
-      .filter((head) => !isLinkSourceExcludedDoc(head.name))
-      .map((head) => [head.name, head.content]),
+    mention.heads.filter((head) => !leftAlone(head.name)).map((head) => [head.name, head.content]),
   );
   for (const [roomName, document] of application.hocuspocus.documents) {
     const name = documentPathOfRoom(roomName);
-    if (name === undefined || isLinkSourceExcludedDoc(name)) continue;
+    if (name === undefined || leftAlone(name)) continue;
     const live = document.getText('source').toString();
     if (mentions(live)) candidates.set(name, live);
     else candidates.delete(name);

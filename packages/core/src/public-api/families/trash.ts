@@ -135,6 +135,7 @@ export const restoreTrashEntry = procedure(
     ...causes(
       'RESERVED_DOCUMENT_NAME',
       'PATH_ESCAPE',
+      'OUTSIDE_BRAIN',
       'DOCUMENT_ALREADY_EXISTS',
       'TRASH_ENTRY_STALE',
       'DOCUMENT_IN_CONFLICT',

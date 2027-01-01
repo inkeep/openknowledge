@@ -16499,6 +16499,9 @@ msgstr "Le dossier et ses fichiers restent à leur emplacement actuel."
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "Le dossier situé à <0>{folder}</0> n'est pas celui auquel ce cerveau était lié. L'utiliser lie ce cerveau à ce dossier à la place."
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "Ce dossier appartient maintenant à un autre cerveau. Ouvrez plutôt ce cerveau."
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "Le dossier ne peut pas être lu. Vérifiez ses autorisations, puis réessayez."
 

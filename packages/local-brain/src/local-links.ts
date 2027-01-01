@@ -127,6 +127,7 @@ export function importLocalLinks(
     ])
       paths.set(pathFold(relPath), relPath);
     for (const relPath of [...paths.values()].sort()) {
+      if (projection.skip(relPath)) continue;
       const entry = classifyDiskEntry(root, relPath);
       if (entry.kind === 'outside' || entry.kind === 'loop' || entry.kind === 'unreadable') {
         linkImport.refused(relPath, entry.kind);

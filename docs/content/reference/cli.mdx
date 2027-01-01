@@ -141,7 +141,7 @@ Keep the connection open and open the printed address in your own browser. The e
 
 ### Overlapping brains and previews
 
-Only one server can control a set of files. Close any [single-file preview](/docs/features/editor#open-a-single-file) before making its folder a brain. A nested brain with its own records or `.openknowledge/config.yml` runs separately, and its parent can't open those files. Restart the parent after adding or removing a nested brain.
+Only one server can control a set of files. Close any [single-file preview](/docs/features/editor#open-a-single-file) before making its folder a brain. A local brain leaves out any subfolder that has its own brain records or `.openknowledge/config.yml`, or that syncs with a cloud brain. Open those files in the brain that owns them. Restart the parent after adding or removing a nested brain, stopping folder sync or moving a synced folder. If another installed OpenKnowledge edition syncs a subfolder, stop syncing it there before you open the parent.
 
 ### Open a file
 

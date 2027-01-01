@@ -227,7 +227,7 @@ export const undoDocumentEdit = procedure(
     NOT_FOUND: notFoundError,
     ...keyedChangeErrors,
     ...operationTooLarge,
-    ...causes('NO_ACTIVE_SESSION', 'STORAGE_ERROR', 'STORAGE_FULL', 'BRAIN_BUSY'),
+    ...causes('OUTSIDE_BRAIN', 'NO_ACTIVE_SESSION', 'STORAGE_ERROR', 'STORAGE_FULL', 'BRAIN_BUSY'),
   })
   .input(
     z.strictObject({
@@ -292,6 +292,7 @@ export const restoreDocumentVersion = procedure(
   .errors({
     ...operationTooLarge,
     ...causes(
+      'OUTSIDE_BRAIN',
       'VERSION_UNREADABLE',
       'HISTORY_UNAVAILABLE',
       'STORAGE_ERROR',

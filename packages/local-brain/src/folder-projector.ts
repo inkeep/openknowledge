@@ -25,7 +25,12 @@ import {
 } from './publication-failure.ts';
 
 export type FolderHold =
-  | { readonly folderId: string; readonly relPath: string; readonly reason: 'folder-replaced' }
+  | {
+      readonly folderId: string;
+      readonly relPath: string;
+      readonly reason: 'folder-replaced';
+      readonly inAnotherBrain?: true;
+    }
   | {
       readonly folderId: string;
       readonly relPath: string;

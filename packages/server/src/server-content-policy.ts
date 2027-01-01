@@ -1,8 +1,10 @@
 import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { syncedFoldersInside } from '@inkeep/openknowledge-core/server';
 import {
   assertBrainContentScope,
   assertBrainContentSubtree,
+  isInsideFolder,
   NestedBrainScopeError,
 } from './brain-content-scope.ts';
 import { OnlineFileConflict } from './brain-operation-error.ts';
@@ -51,12 +53,22 @@ export function canonicalContentPath(path: string): string {
 export function snapshotServerContentScope(
   contentDir: string,
   singleDocRelPath?: string,
+  stateRoot?: string,
 ): ContentScope {
   return withSpanSync(
     'ok.boot.content-scope',
     { attributes: { 'content.scope.kind': singleDocRelPath === undefined ? 'tree' : 'file' } },
     (span) => {
-      const scope = scanServerContentScope(contentDir, singleDocRelPath);
+      let folders: readonly string[] = [];
+      if (singleDocRelPath === undefined && stateRoot !== undefined) {
+        const sync = syncedFoldersInside(contentDir, stateRoot);
+        if (sync.kind === 'unreadable')
+          throw new Error(
+            `Folder sync's list at ${sync.registryPath} cannot be read: ${sync.detail}`,
+          );
+        folders = sync.folders;
+      }
+      const scope = scanServerContentScope(contentDir, singleDocRelPath, folders);
       span.setAttribute(
         'content.scope.exclusions',
         scope.kind === 'tree' ? scope.excluded.length : 0,
@@ -66,12 +78,16 @@ export function snapshotServerContentScope(
   );
 }
 
-function scanServerContentScope(contentDir: string, singleDocRelPath?: string): ContentScope {
+function scanServerContentScope(
+  contentDir: string,
+  singleDocRelPath: string | undefined,
+  syncedFolders: readonly string[],
+): ContentScope {
   const root = canonicalContentPath(contentDir);
   if (singleDocRelPath !== undefined) {
     return { kind: 'file', path: canonicalContentPath(resolve(contentDir, singleDocRelPath)) };
   }
-  const excluded: string[] = [];
+  const excluded = [...syncedFolders];
   const pending = [root];
   while (pending.length > 0) {
     const directory = pending.pop();
@@ -80,6 +96,7 @@ function scanServerContentScope(contentDir: string, singleDocRelPath?: string): 
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
         const child = join(directory, entry.name);
+        if (syncedFolders.includes(child)) continue;
         try {
           if (isProjectRoot(child)) {
             excluded.push(canonicalContentPath(child));
@@ -111,14 +128,14 @@ function scanServerContentScope(contentDir: string, singleDocRelPath?: string): 
   return { kind: 'tree', path: root, excluded };
 }
 
+export function excludedRootOf(scope: ContentScope, path: string): string | undefined {
+  return scope.kind === 'file'
+    ? undefined
+    : scope.excluded.find((root) => isInsideFolder(root, path));
+}
+
 function assertCanonicalInScope(scope: ContentScope, canonical: string): void {
-  if (scope.kind === 'file') {
-    if (!contentScopeContainsPath(scope, canonical)) throw new ContentScopeAdmissionError();
-    return;
-  }
-  const excluded = scope.excluded.find((root) =>
-    contentScopeContainsPath({ kind: 'tree', path: root, excluded: [] }, canonical),
-  );
+  const excluded = excludedRootOf(scope, canonical);
   if (excluded !== undefined) throw new NestedBrainScopeError(excluded);
   if (!contentScopeContainsPath(scope, canonical)) throw new ContentScopeAdmissionError();
 }
@@ -138,9 +155,7 @@ export function assertServerContentSubtree(scope: ContentScope, path: string): v
   assertServerContentPath(scope, path);
   if (scope.kind === 'file') throw new ContentScopeAdmissionError();
   const canonical = canonicalContentPath(path);
-  const excluded = scope.excluded.find((root) =>
-    contentScopeContainsPath({ kind: 'tree', path: canonical, excluded: [] }, root),
-  );
+  const excluded = scope.excluded.find((root) => isInsideFolder(canonical, root));
   if (excluded !== undefined) throw new NestedBrainScopeError(excluded);
 }
 
@@ -157,7 +172,7 @@ export function assertServerContentFolder(
 
 export type ContentPathAdmission = (
   contentRelativePath: string,
-  extent: 'entry' | 'subtree' | 'source' | 'subtree-source' | 'target',
+  extent: 'entry' | 'subtree' | 'source' | 'subtree-source' | 'target' | 'stored-page',
 ) => void;
 
 function fileInTheWay(path: string): string | undefined {
@@ -241,6 +256,13 @@ export function contentPathAdmission(
   return (contentRelativePath, extent) => {
     try {
       switch (extent) {
+        case 'stored-page': {
+          if (scope.kind === 'file') return;
+          const path = resolve(scope.path, contentRelativePath);
+          assertCanonicalInScope(scope, path);
+          assertBrainContentScope(path, scope.path);
+          return;
+        }
         case 'source':
           admitSource(scope, contentDir, contentRelativePath);
           return;
@@ -270,9 +292,11 @@ export function contentPathAdmission(
           throw new Error(`Unhandled content path extent: ${String(extent satisfies never)}`);
       }
     } catch (error) {
-      if (!(error instanceof NestedBrainScopeError))
-        throw deniedContentRefusal(error, contentRelativePath, roots) ?? error;
-      throw new NestedBrainScopeError(error.projectRoot, contentPathOf(roots, error.projectRoot));
+      if (error instanceof NestedBrainScopeError)
+        throw new NestedBrainScopeError(error.projectRoot, contentPathOf(roots, error.projectRoot));
+      const denied = deniedContentRefusal(error, contentRelativePath, roots);
+      if (denied !== undefined && extent === 'stored-page') return;
+      throw denied ?? error;
     }
   };
 }

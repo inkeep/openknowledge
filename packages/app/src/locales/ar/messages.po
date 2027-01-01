@@ -16499,6 +16499,9 @@ msgstr "يبقى المجلد وملفاته في مكانها."
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "المجلد الموجود في <0>{folder}</0> ليس المجلد الذي كان هذا الدماغ مرتبطًا به. استخدامه يربط هذا الدماغ به بدلًا من ذلك."
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "ينتمي هذا المجلد الآن إلى دماغ آخر. افتح ذلك الدماغ بدلًا من ذلك."
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "تتعذّر قراءة المجلد. تحقّق من أذوناته، ثم أعد المحاولة."
 

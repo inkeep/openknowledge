@@ -86,7 +86,7 @@ async function syncWithFolderChecks(
     createWalkSnapshot: {
       value: () => {
         walks++;
-        return filter;
+        return Object.create(filter, { createWalkSnapshot: { value: undefined } });
       },
     },
   });

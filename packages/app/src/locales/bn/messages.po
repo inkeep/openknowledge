@@ -16499,6 +16499,9 @@ msgstr "ফোল্ডার ও এর ফাইলগুলো যেখা�
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "<0>{folder}</0>-এর ফোল্ডারটি সেই ফোল্ডার নয় যার সঙ্গে এই ব্রেইন লিংক করা ছিল। এটি ব্যবহার করলে এই ব্রেইন তার বদলে এটির সঙ্গে লিংক হবে।"
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "এই ফোল্ডারটি এখন অন্য একটি ব্রেইনের অংশ। এর পরিবর্তে সেই ব্রেইনটি খুলুন।"
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "ফোল্ডারটি পড়া যাচ্ছে না। এর অনুমতি পরীক্ষা করুন, তারপর আবার চেষ্টা করুন।"
 

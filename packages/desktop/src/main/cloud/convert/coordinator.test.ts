@@ -1493,6 +1493,18 @@ describe('cloud convert coordinator', () => {
     });
   });
 
+  test('Move to Cloud names a synced folder inside the brain before copying anything', async () => {
+    const inner = '/work/notes/OpenKnowledge/Team';
+    const rig = createRig({ bound: ['/work/notes-old', inner] });
+    const preview = await rig.coordinator.preview(rig.event, false);
+    expect(preview.ok && preview.blockers).toEqual([
+      { reason: 'folder-already-synced', items: [inner] },
+    ]);
+    expect(await rig.coordinator.start(rig.event, INPUT)).toEqual({ ok: false, reason: 'blocked' });
+    expect(rig.cloud.log.filter((line) => line.startsWith('POST'))).toEqual([]);
+    expect(rig.hostRequests.some((request) => request.kind === 'export')).toBe(false);
+  });
+
   test('a brain in a folder that folder sync refuses is blocked at preview, naming the folder, and start makes no cloud brain', async () => {
     const home = await mkdtemp(join(tmpdir(), 'ok-convert-home-'));
     onTestFinished(() => rm(home, { recursive: true, force: true }));

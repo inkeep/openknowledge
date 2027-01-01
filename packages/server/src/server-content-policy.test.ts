@@ -73,6 +73,16 @@ test('removing a nested marker never expands a captured epoch', () => {
   expect(() => assertServerContentPath(scope, join(root, 'own.md'))).not.toThrow();
 });
 
+test('a stored page under an older letter case of an excluded folder is refused', () => {
+  const child = join(root, 'Team');
+  mkdirSync(child);
+  if (!fs.existsSync(join(root, 'team'))) symlinkSync('Team', join(root, 'team'));
+  const admit = contentPathAdmission({ kind: 'tree', path: root, excluded: [child] }, root);
+  for (const page of ['Team/note.md', 'team/note.md'])
+    expect(() => admit(page, 'stored-page'), page).toThrow(/nested brain/i);
+  expect(() => admit('own.md', 'stored-page')).not.toThrow();
+});
+
 test.each(['build', 'vendor', 'node_modules', '.cache'])(
   'marked brains inside %s are excluded even when ingestion skips that directory',
   (directory) => {

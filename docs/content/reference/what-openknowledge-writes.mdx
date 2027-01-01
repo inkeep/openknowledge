@@ -243,6 +243,7 @@ Use **Move to Trash** to keep a local copy for 30 days. This also applies to `rm
 - Pages stay in the database with their history. Restore them from OpenKnowledge's **Trash** to keep that history.
 - Attachments move to `~/.openknowledge/brains/<brainId>/trash/`. If some attachments stay in their folder when you move it to Trash, OpenKnowledge keeps trying to move them. Deleting attachments outside the app can bypass Trash.
 - Ignored files stay on disk when you delete their folder in the app.
+- A folder that now belongs to another brain can't be restored. Its files stay in place, so open them in that brain. The parent's copies, comments and history still expire after 30 days.
 
 If a name is taken, OpenKnowledge adds a number such as `plan-1.md`. It restores files to the nearest surviving folder without updating links. A skill folder keeps its name, so first move or delete the skill or link now at its path. If a move, Git operation or conflict blocks a restore, resolve it and try again.
 

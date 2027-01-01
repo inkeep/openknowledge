@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { isAbsolute, relative, sep } from 'node:path';
 import { currentCloudBrainUrl, parseCloudBrainUrl } from '@inkeep/openknowledge-core';
 import {
   CLOUD_IMPORT_MAX_CONCURRENT_UPLOADS,
@@ -812,14 +813,16 @@ export function createCloudConvertCoordinator(
     }
     if (deps.unsafeLocation(resolved) !== null)
       return { reason: 'folder-location-refused', items: [folder] };
-    const bound = deps.boundFolders().some((candidate) => {
+    const bound = deps.boundFolders().find((candidate) => {
+      let path: string;
       try {
-        return deps.realpath(candidate) === resolved;
+        path = relative(resolved, deps.realpath(candidate));
       } catch {
-        return candidate === folder;
+        path = relative(folder, candidate);
       }
+      return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
     });
-    if (bound) return { reason: 'folder-already-synced', items: [folder] };
+    if (bound !== undefined) return { reason: 'folder-already-synced', items: [bound] };
     const other = deps.otherAppSyncing(resolved);
     return other === undefined
       ? null

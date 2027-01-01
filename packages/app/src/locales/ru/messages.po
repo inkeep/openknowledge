@@ -16501,6 +16501,9 @@ msgstr "Папка и её файлы останутся на месте."
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "Папка <0>{folder}</0> — не та, с которой был связан этот мозг. Если использовать её, мозг будет связан с ней."
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "Теперь эта папка принадлежит другому мозгу. Откройте его вместо этого."
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "Не удаётся прочитать папку. Проверьте разрешения на неё и повторите попытку."
 

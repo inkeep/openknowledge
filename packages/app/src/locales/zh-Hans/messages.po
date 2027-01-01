@@ -16499,6 +16499,9 @@ msgstr "文件夹及其文件将保留在原位置。"
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "<0>{folder}</0> 处的文件夹不是此大脑之前链接的文件夹。使用它会改为将此大脑链接到该文件夹。"
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "此文件夹现已属于另一个大脑。请改为打开那个大脑。"
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "无法读取该文件夹。请检查其权限，然后重试。"
 

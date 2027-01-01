@@ -152,13 +152,16 @@ function restoreRefusal(error: unknown): TrashRestoreRefusal {
 }
 
 const REFUSAL_SENTENCES = {
+  out_of_scope: () => t`The folder belongs to another brain now. Open that brain instead.`,
   folder_access_denied: () => t`The folder can't be read. Check its permissions, then try again.`,
   git_operation: () => t`Git is working in this brain's folder. Try again once Git finishes.`,
   in_conflict: () =>
     t`A file in this brain has a conflict waiting to be resolved. Try again once it's resolved.`,
   busy: () => t`This brain is busy with other work. Try again shortly.`,
   reserved_name: () => t`This path is reserved for the brain's own files or for credentials files.`,
-} satisfies Partial<Record<OperationRefusalReason | 'folder_access_denied', () => string>>;
+} satisfies Partial<
+  Record<OperationRefusalReason | 'folder_access_denied' | 'out_of_scope', () => string>
+>;
 
 export type ExplainedRefusalReason = keyof typeof REFUSAL_SENTENCES;
 

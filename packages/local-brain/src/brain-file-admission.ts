@@ -23,6 +23,7 @@ export async function createBrainContentFilter(options: {
   readonly contentDir: string;
   readonly singleDocRelPath?: string;
   readonly includeIgnoreRules?: boolean;
+  readonly excludedRoots?: readonly string[];
 }): Promise<LiveContentFilter> {
   const { contentDir } = options;
   return createContentFilter({
@@ -34,6 +35,7 @@ export async function createBrainContentFilter(options: {
     ...(options.singleDocRelPath === undefined
       ? {}
       : { singleDocRelPath: options.singleDocRelPath }),
+    excludedRoots: new Set(options.excludedRoots),
     includeAssets: false,
     liveIgnoreFiles: true,
     skipUnreadableIgnoreFiles: true,

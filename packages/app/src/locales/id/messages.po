@@ -16499,6 +16499,9 @@ msgstr "Folder dan file di dalamnya tetap di tempat semula."
 msgid "The folder at <0>{folder}</0> isn't the one this brain was linked to. Using it links this brain to it instead."
 msgstr "Folder di <0>{folder}</0> bukan folder yang pernah ditautkan ke otak ini. Menggunakannya akan menautkan otak ini ke folder itu sebagai gantinya."
 
+msgid "The folder belongs to another brain now. Open that brain instead."
+msgstr "Folder ini sekarang milik otak lain. Buka otak tersebut sebagai gantinya."
+
 msgid "The folder can't be read. Check its permissions, then try again."
 msgstr "Folder tidak dapat dibaca. Periksa izinnya, lalu coba lagi."
 

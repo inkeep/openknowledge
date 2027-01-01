@@ -24957,68 +24957,6 @@
           }
         }
       },
-      "CommentsAndDocumentsForbiddenResponse": {
-        "description": "Forbidden",
-        "content": {
-          "application/json": {
-            "schema": {
-              "anyOf": [
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "enum": ["FORBIDDEN"],
-                          "x-enumDescriptions": {
-                            "FORBIDDEN": "You don’t have permission to perform this operation."
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
-                },
-                {
-                  "$ref": "#/components/schemas/BrainActionSuperseded"
-                },
-                {
-                  "$ref": "#/components/schemas/DocumentShareOnly"
-                },
-                {
-                  "$ref": "#/components/schemas/InsufficientRole"
-                },
-                {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorBody"
-                    },
-                    {
-                      "not": {
-                        "required": ["code"],
-                        "properties": {
-                          "code": {
-                            "enum": [
-                              "FORBIDDEN",
-                              "BRAIN_ACTION_SUPERSEDED",
-                              "DOCUMENT_SHARE_ONLY",
-                              "INSUFFICIENT_ROLE"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ],
-                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
-                }
-              ]
-            }
-          }
-        }
-      },
       "CommentsCreateConflictResponse": {
         "description": "Conflict",
         "content": {
@@ -25099,7 +25037,7 @@
           }
         }
       },
-      "CommentsForbiddenResponse": {
+      "CommentsDeleteAndUpdateForbiddenResponse": {
         "description": "Forbidden",
         "content": {
           "application/json": {
@@ -25150,6 +25088,68 @@
                               "DOCUMENT_SHARE_ONLY",
                               "INSUFFICIENT_ROLE",
                               "NOT_AUTHOR"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "CommentsForbiddenResponse": {
+        "description": "Forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "enum": ["FORBIDDEN"],
+                          "x-enumDescriptions": {
+                            "FORBIDDEN": "You don’t have permission to perform this operation."
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                },
+                {
+                  "$ref": "#/components/schemas/BrainActionSuperseded"
+                },
+                {
+                  "$ref": "#/components/schemas/DocumentShareOnly"
+                },
+                {
+                  "$ref": "#/components/schemas/InsufficientRole"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "FORBIDDEN",
+                              "BRAIN_ACTION_SUPERSEDED",
+                              "DOCUMENT_SHARE_ONLY",
+                              "INSUFFICIENT_ROLE"
                             ]
                           }
                         }
@@ -26551,6 +26551,70 @@
           },
           "openknowledge-auth-error": {
             "$ref": "#/components/headers/OpenknowledgeAuthError"
+          }
+        }
+      },
+      "DocumentsContentForbiddenResponse": {
+        "description": "Forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "enum": ["FORBIDDEN", "OUTSIDE_BRAIN"],
+                          "x-enumDescriptions": {
+                            "FORBIDDEN": "You don’t have permission to perform this operation.",
+                            "OUTSIDE_BRAIN": "The path is outside this server’s scope, for example in a nested brain. No changes were applied. Retrying the same request does not help."
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation lists whose `data` has no fields of its own. `code` is one of the values below."
+                },
+                {
+                  "$ref": "#/components/schemas/BrainActionSuperseded"
+                },
+                {
+                  "$ref": "#/components/schemas/DocumentShareOnly"
+                },
+                {
+                  "$ref": "#/components/schemas/InsufficientRole"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    },
+                    {
+                      "not": {
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "FORBIDDEN",
+                              "BRAIN_ACTION_SUPERSEDED",
+                              "DOCUMENT_SHARE_ONLY",
+                              "INSUFFICIENT_ROLE",
+                              "OUTSIDE_BRAIN"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "description": "An error this operation does not list, such as a code a later release added. A code the operation lists always matches its own schema."
+                }
+              ]
+            }
           }
         }
       },
@@ -46691,7 +46755,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47006,7 +47070,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47181,7 +47245,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47288,7 +47352,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47423,7 +47487,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsDeleteAndUpdateForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47613,7 +47677,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47763,7 +47827,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -47873,7 +47937,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsDeleteAndUpdateForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -48019,7 +48083,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsForbiddenResponse"
+            "$ref": "#/components/responses/CommentsDeleteAndUpdateForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/CommentsNotFound"
@@ -49641,7 +49705,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/DocumentsContentForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -49980,7 +50044,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/DocumentsContentForbiddenResponse"
           },
           "404": {
             "description": "Not Found",
@@ -50394,7 +50458,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/CommentsAndDocumentsForbiddenResponse"
+            "$ref": "#/components/responses/DocumentsContentForbiddenResponse"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"
@@ -51140,7 +51204,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
+            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
           },
           "404": {
             "description": "Not Found",
@@ -52191,7 +52255,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
+            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
           },
           "404": {
             "description": "Not Found",
@@ -63822,7 +63886,7 @@
             "$ref": "#/components/responses/BrainUnauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/ForbiddenOrBrainActionSupersededOrInsufficientRole"
+            "$ref": "#/components/responses/ForbiddenResponseWithOutsideBrain"
           },
           "404": {
             "$ref": "#/components/responses/DocumentOrBrainOrAssetNotFound"

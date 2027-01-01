@@ -1,5 +1,9 @@
 import type { DesktopProductName } from '@inkeep/openknowledge-core';
-import { type BackgroundHostPaths, otherInstallSyncing } from '@inkeep/openknowledge-core/server';
+import {
+  type BackgroundHostPaths,
+  otherInstallSyncing,
+  syncedFoldersInside,
+} from '@inkeep/openknowledge-core/server';
 
 export function localFolderSyncRefusal(
   folder: string,
@@ -7,6 +11,9 @@ export function localFolderSyncRefusal(
   paths: BackgroundHostPaths,
   warn: (message: string) => void,
 ): string | undefined {
+  const sync = syncedFoldersInside(folder, paths.stateRoot);
+  if (sync.kind === 'unreadable')
+    return `Folder sync's list at ${sync.registryPath} cannot be read: ${sync.detail}`;
   try {
     const other = otherInstallSyncing(
       folder,

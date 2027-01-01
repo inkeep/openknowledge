@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { context, metrics, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
@@ -243,7 +243,7 @@ describe('ContentFilter', () => {
       const filter = await create({
         projectDir: brainDir,
         contentDir: brainDir,
-        isContentScopeExcluded: (path) => path === child || path.startsWith(`${child}${sep}`),
+        excludedRoots: new Set([child]),
       });
       unlinkSync(join(child, '.openknowledge', 'config.yml'));
       await filter.rebuildIgnorePatterns();
@@ -253,6 +253,37 @@ describe('ContentFilter', () => {
       expect(filter.isExcluded('own.md')).toBe(false);
     },
   );
+
+  test('an excluded folder stays excluded under an older letter case of its name', () => {
+    const root = realpathSync.native(brainDir);
+    mkdirSync(join(root, 'Team'));
+    if (!existsSync(join(root, 'team'))) symlinkSync('Team', join(root, 'team'));
+    const filter = createContentFilter({
+      projectDir: root,
+      contentDir: root,
+      liveIgnoreFiles: true,
+      includeAssets: false,
+      excludedRoots: new Set([join(root, 'Team')]),
+    });
+    expect(filter.isNestedBrainPath('team/note.md', true)).toBe(true);
+    expect(filter.isNestedBrainPath('team', false)).toBe(true);
+  });
+
+  test('a folder beside an excluded one that differs only in letter case stays in the brain', (ctx) => {
+    const root = realpathSync.native(brainDir);
+    mkdirSync(join(root, 'Team'));
+    if (existsSync(join(root, 'team'))) ctx.skip('This disk ignores letter case');
+    mkdirSync(join(root, 'team'));
+    const filter = createContentFilter({
+      projectDir: root,
+      contentDir: root,
+      liveIgnoreFiles: true,
+      includeAssets: false,
+      excludedRoots: new Set([join(root, 'Team')]),
+    });
+    expect(filter.isNestedBrainPath('Team/note.md', true)).toBe(true);
+    expect(filter.isNestedBrainPath('team/note.md', true)).toBe(false);
+  });
 
   test.each([
     ['sync', createContentFilter],

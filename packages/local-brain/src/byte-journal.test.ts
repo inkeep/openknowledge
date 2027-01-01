@@ -1685,6 +1685,38 @@ describe('LocalByteJournal', () => {
       expect(await mediaFiles()).toEqual(original);
     });
 
+    test.each(['before', 'after'])(
+      'a crash after the copy and %s the catalog delete leaves the original alone once its folder belongs to another brain',
+      async (moment) => {
+        const copied = Promise.withResolvers<void>();
+        void deleteAttachment(
+          crashingJournal({ fileOps: { rename: copiedThenStops(copied) } }),
+          'media/clip.png',
+        );
+        await copied.promise;
+        if (moment === 'after')
+          await registry.deleteAssetRecord({ path: 'media/clip.png', attribution });
+        const before = await lstat(join(content, 'media/clip.png'));
+        await mkdir(join(content, 'media/.openknowledge'));
+        await writeFile(join(content, 'media/.openknowledge/config.yml'), '');
+        const scope = snapshotServerContentScope(content);
+
+        const journal = journalWith({
+          assertRestoreTarget: scopedRestoreTarget(scope, content),
+          assertDeleteSourceAtMove: scopedDeleteSourceAtMove(scope, content),
+        });
+        await journal.start();
+        const taken = journal.takeRemoved({
+          assetId: assetIds['media/clip.png'] ?? '',
+          relPath: 'media/clip.png',
+        });
+        if (moment === 'after') await expect(taken).rejects.toThrow(/nested brain/);
+        else expect(await taken).toBe('left');
+        expect(await read('media/clip.png')).toBe('movie');
+        expect((await lstat(join(content, 'media/clip.png'))).ino).toBe(before.ino);
+      },
+    );
+
     test('a crash after the move and before the catalog delete puts the attachment back at start', async () => {
       const reached = Promise.withResolvers<void>();
       void crashingJournal().deleteAsset('media/clip.png', assetIds['media/clip.png'] ?? '', () => {

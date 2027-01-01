@@ -28,6 +28,7 @@ import { FenceTokenChangedError } from '@inkeep/openknowledge-sqlite-storage/lea
 import { readBinaryPayload } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { useEarlierFolderLocator } from './in-folder-locator.test-helper.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
 
@@ -765,6 +766,47 @@ async function writeThroughApp(
     document.destroy();
   }
 }
+
+const CASE_INSENSITIVE_TMP = probeCaseInsensitiveTmp();
+
+test.for(['team', 'Team'])(
+  'a page edit stored after opening cannot reach a folder already owned by another brain, now named %s',
+  async (owned, { skip }) => {
+    skip(owned !== 'team' && !CASE_INSENSITIVE_TMP, 'This disk tells letter case apart');
+    const name = storedDocumentPath('team/note.md');
+    const file = join(folder, name);
+    await mkdir(join(folder, 'team'));
+    await writeFile(file, 'Original');
+    const options = {
+      folder,
+      projectDir: folder,
+      stateRoot,
+      resident: async () => undefined,
+      invalidateResident: async () => undefined,
+      onError: (error: unknown) => {
+        throw error;
+      },
+    };
+    runtime = await openLocalBrainRuntime(options);
+    await runtime.close();
+    await rename(join(folder, 'team'), join(folder, 'between'));
+    await rename(join(folder, 'between'), join(folder, owned));
+    expect(await readdir(folder)).toEqual([owned]);
+    await mkdir(join(folder, owned, '.openknowledge'));
+    await writeFile(join(folder, owned, '.openknowledge', 'config.yml'), '');
+    let holding = true;
+    runtime = await openLocalBrainRuntime({ ...options, holdDocument: () => holding });
+    const before = await stat(file, { bigint: true });
+    await writeThroughApp(runtime, name, 'Stored after opening');
+    holding = false;
+    await runtime.files.reconcile();
+    expect.soft(await readFile(file, 'utf8')).toBe('Original');
+    expect
+      .soft(await stat(file, { bigint: true }))
+      .toMatchObject({ ino: before.ino, mtimeNs: before.mtimeNs });
+    expect(await readThroughApp(runtime, name)).toBe('Stored after opening');
+  },
+);
 
 test('a same-stem markdown and mdx pair both live as separate documents without holding back projection', async () => {
   await writeFile(join(folder, 'note.md'), 'markdown sibling');

@@ -46,7 +46,7 @@ type AssetScanFilter = FileNameFilter &
 
 export type AssetLaneFilter = AssetScanFilter & {
   refresh?(): void;
-  createWalkSnapshot?(): AssetScanFilter;
+  createWalkSnapshot?(): AssetScanFilter & Partial<Pick<LiveContentFilter, 'isNestedBrainPath'>>;
 };
 
 export type AssetReconcileScope = 'commits' | 'folder';
@@ -570,6 +570,7 @@ async function readOutsideTheServer(
 
 export class LocalAssetLane {
   readonly #options: LocalAssetLaneOptions;
+  #nested: LiveContentFilter['isNestedBrainPath'] | undefined;
   readonly #hashes = new Map<string, { readonly fingerprint: string; readonly hash: Hash }>();
   readonly #reported = new Map<string, string>();
   readonly #recurring = new Set<string>();
@@ -655,6 +656,7 @@ export class LocalAssetLane {
     if (!binding) return;
     if (scope === 'commits' && (await this.#pending(binding)).length === 0) return;
     this.#options.filter.refresh?.();
+    this.#nested = this.#options.filter.createWalkSnapshot?.().isNestedBrainPath;
     this.#recurring.clear();
     this.#hashBudget = ASSET_HASH_BYTES_PER_PASS;
     this.#hashedThisPass = false;
@@ -993,6 +995,14 @@ export class LocalAssetLane {
         projected.kept.add(entry.rel_path);
         continue;
       }
+      const forget = () =>
+        this.#attempt('asset-custody-release', entry.rel_path, () =>
+          storage.transactCanonical((tx) => deleteCustody(tx, binding.workspaceId, entry.asset_id)),
+        );
+      if (path === undefined && this.#nested?.(entry.rel_path, true)) {
+        await forget();
+        continue;
+      }
       if (
         previous === undefined &&
         (path === undefined ||
@@ -1016,9 +1026,7 @@ export class LocalAssetLane {
           continue;
         }
         if (previous === undefined && underAny(inventory.unread, entry.rel_path)) continue;
-        await this.#attempt('asset-custody-release', entry.rel_path, () =>
-          storage.transactCanonical((tx) => deleteCustody(tx, binding.workspaceId, entry.asset_id)),
-        );
+        await forget();
         continue;
       }
       if (path === entry.rel_path) {
@@ -1048,6 +1056,10 @@ export class LocalAssetLane {
         continue;
       }
       if (previous !== undefined && carried === undefined) {
+        if (this.#nested?.(path, true)) {
+          projected.pending.push(entry);
+          continue;
+        }
         if (await this.#standsInAnotherForm(entry.rel_path, path)) {
           projected.pending.push(entry);
           if (sameFile(previous, entry)) addSource(projected.sources, entry.sha256, entry.rel_path);
@@ -1122,6 +1134,7 @@ export class LocalAssetLane {
 
   async #move(from: string, to: string): Promise<boolean> {
     const { root } = this.#options;
+    if (this.#nested?.(from, true) || this.#nested?.(to, true)) return false;
     const moved = await this.#attempt('asset-move', to, async () => {
       if (!(await this.#folderOnDisk(to))) return false;
       if (!(await this.#vacant(to)) && !(await sameInode(join(root, from), join(root, to)))) {
@@ -1243,7 +1256,7 @@ export class LocalAssetLane {
       );
       const source =
         sources.find((candidate) => !isDatalessFile(join(root, candidate))) ?? sources[0];
-      if (source === undefined) continue;
+      if (source === undefined || this.#nested?.(path, true)) continue;
       const copied = await this.#attempt('asset-copy', path, async () => {
         if (!(await this.#folderOnDisk(path))) return undefined;
         if (!(await this.#vacant(path))) {
