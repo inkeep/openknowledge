@@ -180,3 +180,32 @@ test('an unanswered server releases the next recording change for another server
     await delivery.close();
   }
 });
+
+test('closing gives up on a server that does not answer instead of waiting for its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const asked = Promise.withResolvers<void>();
+  const delivery = deliverServerSettings({
+    findServers: async () => ['frozen'],
+    read: async () => true,
+    send: (_server, _value, signal) =>
+      new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+        asked.resolve();
+      }),
+    onFailure: () => expect.unreachable('the delivery pass failed'),
+  });
+  const settled: string[] = [];
+  const delivering = delivery.changed()?.then(() => settled.push('delivery'));
+  await asked.promise;
+  const closing = delivery.close().then(() => settled.push('close'));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toEqual(['delivery', 'close']);
+  } finally {
+    await vi.advanceTimersByTimeAsync(5_000);
+    await Promise.all([delivering, closing]);
+  }
+});

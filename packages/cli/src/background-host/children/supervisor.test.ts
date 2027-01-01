@@ -2880,6 +2880,70 @@ describe('brain child supervisor', () => {
     }
   }, 60_000);
 
+  test('holding a brain for deletion is refused when the server at its earlier folder turns out, while the hold is waited for, to have stopped without saving everything', async () => {
+    const brain = await folderBrain('notes');
+    const later = await folderBrain('notes-later');
+    let closing: Promise<void> | undefined;
+    let running: Awaited<ReturnType<typeof startExternalHost>> | undefined;
+    running = await startExternalHost(brain, {
+      onRetireRequested: () => {
+        closing = running?.close();
+      },
+    });
+    const { promise: answered, resolve: retireAnswered } = Promise.withResolvers<void>();
+    const { promise: held, resolve: resumeRetire } = Promise.withResolvers<void>();
+    const { supervisor: host } = supervisor({
+      fetch: async (input, init) => {
+        if (!String(input).endsWith('/v1/local/server/retire')) return fetch(input, init);
+        const response = await fetch(input, init);
+        retireAnswered();
+        await held;
+        return response;
+      },
+    });
+    try {
+      expect(await host.startFolder(brain)).toBe(running.url);
+      const movedTo = { ...folderTarget(later), brainId: brain.projectId };
+      const gone = new AbortController();
+      gone.abort();
+      await host.startBrain({ target: movedTo }, gone.signal);
+      mkdirSync(join(brain.lockDir, 'removed-docs.json.tmp'));
+      const stopping = host.stop(brain.lockDir);
+      let stopSettled = false;
+      void stopping.finally(() => {
+        stopSettled = true;
+      });
+      await answered;
+      await expect(closing).rejects.toThrow('SQLite shutdown failed');
+      const reservation = host.holdOff(brain.projectId);
+      let asked = 0;
+      let released = 0;
+      const holding = host.stopAndHold(brain.projectId, movedTo, () => {
+        asked += 1;
+        if (asked === 1) resumeRetire();
+        return stopSettled
+          ? {
+              release: () => {
+                released += 1;
+              },
+            }
+          : { heldBy: process.pid };
+      });
+      expect(await stopping).toMatchObject({ kind: 'retired', clean: false });
+      expect(await holding).toEqual({
+        kind: 'not-stopped',
+        cause: null,
+        message: expect.stringContaining('removed-docs.json.tmp'),
+      });
+      expect(asked).toBeGreaterThanOrEqual(2);
+      expect(released).toBe(1);
+      reservation?.release();
+    } finally {
+      resumeRetire();
+      host.close();
+    }
+  }, 60_000);
+
   describe('a delete with the folder kept', () => {
     const recordId = (brain: ImportedLocalBrain) => LocalBrainRecordIdSchema.parse(brain.projectId);
 

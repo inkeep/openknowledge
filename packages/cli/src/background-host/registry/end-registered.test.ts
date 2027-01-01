@@ -1321,6 +1321,39 @@ describe('a leftover that gives the retire request no answer', () => {
   });
 });
 
+test('a leftover signalled with SIGTERM is left alone when a git operation starts in its folder during the grace wait', async () => {
+  const pid = 900_013;
+  registerServer(pid, {
+    projectRoot: join(home, 'notes'),
+    osStartedAt: 42,
+  });
+  const signals: NodeJS.Signals[] = [];
+  const result = await endRegisteredProcesses(
+    paths(),
+    {
+      isAlive: () => {
+        if (signals.includes('SIGTERM')) brainMidRebase();
+        return true;
+      },
+      readStart: () => 42,
+      termGraceMs: 20,
+      pollMs: 5,
+      signal: (_target, sig) => signals.push(sig),
+    },
+    new Set(),
+  );
+  expect(signals).toEqual(['SIGTERM']);
+  expect(result.ended).toEqual([]);
+  expect(result.signalled).toEqual([]);
+  expect(result.left).toEqual([
+    expect.objectContaining({
+      entry: expect.objectContaining({ pid }),
+      wait: 'git',
+      endManually: false,
+    }),
+  ]);
+});
+
 test('a held entry whose wait kind this build does not know keeps the entry and reads the kind as absent', () => {
   ensurePrivateRunDir(paths());
   writeFileSync(

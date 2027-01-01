@@ -348,7 +348,7 @@ export async function endRegisteredProcesses(
   const killAt = async (
     entry: VerifiedRegistered,
     deadline: number,
-    holdNow?: () => RegisteredHold | null,
+    holdNow: () => RegisteredHold | null,
   ) => {
     if (await goneBy(entry, deadline)) return end(entry);
     if (!send(entry, 'SIGKILL', holdNow)) return;
@@ -356,7 +356,8 @@ export async function endRegisteredProcesses(
     else leave(entry, SURVIVOR_REASON);
   };
   const signalOne = async (entry: VerifiedRegistered) => {
-    if (send(entry, 'SIGTERM')) await killAt(entry, Date.now() + termGraceMs);
+    if (send(entry, 'SIGTERM'))
+      await killAt(entry, Date.now() + termGraceMs, () => brainHold(entry));
   };
   await Promise.all([...retiring.map(retireOne), ...signalling.map(signalOne)]);
   return {
