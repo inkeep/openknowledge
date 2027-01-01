@@ -43,7 +43,7 @@ import { FolderOverview } from '@/components/FolderOverview';
 import { LargeFileView } from '@/components/LargeFileEditorState';
 import { LazyPanel } from '@/components/LazySurface';
 import { MountStalledAffordance } from '@/components/MountStalledAffordance';
-import type { ResolvedNavigationTarget, SkillFileView } from '@/components/navigation-targets';
+import type { SkillFileView } from '@/components/navigation-targets';
 import { PageAddressAwaitingListing } from '@/components/PageAddressAwaitingListing';
 import { PageAddressNotFound } from '@/components/PageAddressNotFound';
 import { PropertyProvider } from '@/components/PropertyContext';
@@ -60,7 +60,6 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useAgentChatsAvailable } from '@/components/use-agent-chats-available';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import {
-  DocumentContextBridge,
   isBlobRunnerNewTabId,
   useDocumentContext,
   useDocumentTransition,
@@ -620,95 +619,6 @@ function useNavigateBackToDoc() {
   };
 }
 
-type PaneTarget = Extract<
-  ResolvedNavigationTarget,
-  { kind: 'asset' | 'folder' | 'large-file' | 'skill-preview' }
->;
-
-function isPaneTarget(target: ResolvedNavigationTarget | null): target is PaneTarget {
-  switch (target?.kind) {
-    case 'asset':
-    case 'folder':
-    case 'large-file':
-    case 'skill-preview':
-      return true;
-    default:
-      return false;
-  }
-}
-
-function PaneTargetView({
-  target,
-  active,
-}: {
-  target: PaneTarget;
-  active: { previousPath: string | null; composerAllowed: boolean; editorVisible: boolean } | null;
-}) {
-  const navigateBackToDoc = useNavigateBackToDoc();
-  switch (target.kind) {
-    case 'large-file': {
-      const previousPath = active?.previousPath;
-      return (
-        <LargeFileView
-          key={target.documentPath}
-          documentPath={target.documentPath}
-          size={target.size}
-          limit={target.limit}
-          opensInActivePane={active !== null}
-          backNav={previousPath ? { previousPath, onNavigateBack: navigateBackToDoc } : undefined}
-        />
-      );
-    }
-    case 'folder':
-      return (
-        <div className="relative flex h-full min-h-0 flex-col">
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <FolderOverview folderPath={target.folderPath} />
-            {active?.composerAllowed ? (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t from-background to-transparent"
-              />
-            ) : null}
-          </div>
-          {active?.composerAllowed ? (
-            <BottomComposer folderPath={target.folderPath} editorVisible={active.editorVisible} />
-          ) : null}
-        </div>
-      );
-    case 'asset': {
-      const assetPreview = (
-        <AssetPreview
-          key={target.assetPath}
-          assetPath={target.assetPath}
-          mediaKind={target.mediaKind}
-        />
-      );
-      return isCloudHost() ? (
-        <FileVersionPreviewHost key={target.assetPath} path={active ? target.assetPath : null}>
-          {assetPreview}
-        </FileVersionPreviewHost>
-      ) : (
-        assetPreview
-      );
-    }
-    case 'skill-preview':
-      return (
-        <LazyPanel>
-          <SkillPreviewTab
-            key={`${target.flavor}:${target.source}:${target.name}:${target.level ?? ''}`}
-            flavor={target.flavor}
-            source={target.source}
-            name={target.name}
-            subtitle={target.subtitle}
-            level={target.level}
-            path={target.path}
-          />
-        </LazyPanel>
-      );
-  }
-}
-
 function EditorAreaInner({
   ref,
   onPaneExtentChange,
@@ -743,7 +653,6 @@ function EditorAreaInner({
   const initialSelectionPending = use(InitialDocumentSelectionPendingContext);
   const route = useCurrentRoute();
   const deletedPath = useNoteWindowDeletedDoc();
-  const documentContext = useDocumentContext();
   const {
     activePath,
     activeProvider,
@@ -751,7 +660,7 @@ function EditorAreaInner({
     activeNewTabId,
     focusedPaneId,
     recycleDocument,
-  } = documentContext;
+  } = useDocumentContext();
   const navigateBackToDoc = useNavigateBackToDoc();
   const stats = useDocumentStats(activeProvider, activePath);
   const editingSurface = useEditingSurface(activePath, activeProvider, editorMode);
@@ -1591,7 +1500,10 @@ function EditorAreaInner({
   }, [activeDocumentHistoryName]);
 
   function renderSkillFile(
-    target: Extract<ResolvedNavigationTarget, { kind: 'skill-file' }>,
+    target: Extract<
+      NonNullable<EditorWorkspacePaneRenderContext['pane']['activeTarget']>,
+      { kind: 'skill-file' }
+    >,
     paneId: string,
   ): ReactNode {
     const draftKey = JSON.stringify([target.scope, target.name, target.host ?? '', target.path]);
@@ -1639,7 +1551,7 @@ function EditorAreaInner({
   let fileHistoryShown = false;
   const renderFileHistorySlot = (path: string) => (
     <FilePanel
-      key={JSON.stringify([focusedPaneId, path])}
+      key={path}
       path={path}
       isCollapsed={isCollapsed && !docPanelCover}
       onDestinationComplete={completeDocPanelDestination}
@@ -1657,19 +1569,67 @@ function EditorAreaInner({
     viewContent = <PageAddressNotFound />;
   } else if (unresolvedAddress === 'awaiting-listing') {
     viewContent = <PageAddressAwaitingListing onLeaveFailure={setFocusPageAfterAddressWait} />;
-  } else if (activeTarget?.kind === 'skill-file') {
-    viewContent = renderSkillFile(activeTarget, focusedPaneId);
-  } else if (isPaneTarget(activeTarget)) {
+  } else if (activeTarget?.kind === 'large-file') {
     viewContent = (
-      <PaneTargetView
-        target={activeTarget}
-        active={{ previousPath, composerAllowed, editorVisible }}
+      <LargeFileView
+        documentPath={activeTarget.documentPath}
+        size={activeTarget.size}
+        limit={activeTarget.limit}
+        backNav={previousPath ? { previousPath, onNavigateBack: navigateBackToDoc } : undefined}
       />
     );
-    if (fileHistoryServed && activeTarget.kind === 'asset') {
+  } else if (activeTarget?.kind === 'folder') {
+    viewContent = (
+      <div className="relative flex h-full min-h-0 flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <FolderOverview folderPath={activeTarget.folderPath} />
+          {composerAllowed ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t from-background to-transparent"
+            />
+          ) : null}
+        </div>
+        {composerAllowed ? (
+          <BottomComposer folderPath={activeTarget.folderPath} editorVisible={editorVisible} />
+        ) : null}
+      </div>
+    );
+  } else if (activeTarget?.kind === 'asset') {
+    const assetPreview = (
+      <AssetPreview
+        key={activeTarget.assetPath}
+        assetPath={activeTarget.assetPath}
+        mediaKind={activeTarget.mediaKind}
+      />
+    );
+    viewContent = fileHistoryServed ? (
+      <FileVersionPreviewHost key={activeTarget.assetPath} path={activeTarget.assetPath}>
+        {assetPreview}
+      </FileVersionPreviewHost>
+    ) : (
+      assetPreview
+    );
+    if (fileHistoryServed) {
       docSlotContent = renderFileHistorySlot(activeTarget.assetPath);
       fileHistoryShown = true;
     }
+  } else if (activeTarget?.kind === 'skill-file') {
+    viewContent = renderSkillFile(activeTarget, focusedPaneId);
+  } else if (activeTarget?.kind === 'skill-preview') {
+    viewContent = (
+      <LazyPanel>
+        <SkillPreviewTab
+          key={`${activeTarget.flavor}:${activeTarget.source}:${activeTarget.name}:${activeTarget.level ?? ''}`}
+          flavor={activeTarget.flavor}
+          source={activeTarget.source}
+          name={activeTarget.name}
+          subtitle={activeTarget.subtitle}
+          level={activeTarget.level}
+          path={activeTarget.path}
+        />
+      </LazyPanel>
+    );
   } else if (shareReceiveMiss) {
     viewContent = <ShareReceiveMissPanel key={shareReceiveMiss.path} nav={shareReceiveMiss} />;
   } else if (!activeProvider || !activePath) {
@@ -1828,16 +1788,8 @@ function EditorAreaInner({
     !noteWindow &&
     (renderFocusedDocument != null || fileHistoryShown) &&
     activeDocConflict === null;
-  const activeDocPanel = docSlotContent && (
-    <DocumentContextBridge value={documentContext}>{docSlotContent}</DocumentContextBridge>
-  );
-  const { begin: beginPageAction, held: heldLayout } = usePageActionLayout(
-    activeDocPanel,
-    eligiblePanelToggle,
-  );
-  const activePanePressed = heldLayout?.holders.has(focusedPaneId) ?? false;
-  const docPanel = activeDocPanel ?? (activePanePressed ? heldLayout?.panel : null);
-  const docSlotPresent = docPanel != null && (heldLayout === null || heldLayout.panel != null);
+  const actionLayout = usePageActionLayout(docSlotContent != null, eligiblePanelToggle);
+  const docSlotPresent = docSlotContent != null && (actionLayout.held?.panelPresent ?? true);
   const sidebarFit = resolveCurrentEditorSidebarFit(sidebarFitContext, docSlotPresent);
   const docPanelCanDock = sidebarFit.informationDocked;
   const docPanelDockReady = docPanelDockReadyFor(innerWidthPx, preferredDocPanelWidthPx);
@@ -1862,8 +1814,7 @@ function EditorAreaInner({
   useLayoutEffect(() => {
     if (sidebarFit.mode === 'both' && preferredSidebar != null) setPreferredSidebar(null);
   }, [sidebarFit.mode, preferredSidebar]);
-  const showDocPanelToggle =
-    (eligiblePanelToggle || activePanePressed) && (heldLayout?.togglePresent ?? true);
+  const showDocPanelToggle = eligiblePanelToggle && (actionLayout.held?.togglePresent ?? true);
   const docPanelToggle = showDocPanelToggle ? (
     <DocPanelToggle
       isPanelCollapsed={!docPanelOnScreen}
@@ -2147,18 +2098,53 @@ function EditorAreaInner({
   });
   useEffect(() => () => cancelRailLayoutRetry(presenceRepinRetryRef), []);
 
-  function renderWorkspacePane(context: EditorWorkspacePaneRenderContext): ReactNode {
-    const { activityMount, isFocused, pane } = context;
-    if (isFocused && !activePanePressed)
-      return renderFocusedDocument ? renderFocusedDocument(context) : viewContent;
-    if (activityMount) return <DocumentFrame activityMount={activityMount} />;
+  function renderUnfocusedPane({
+    activityMount,
+    pane,
+  }: EditorWorkspacePaneRenderContext): ReactNode {
     const target = pane.activeTarget;
-    if (target?.kind === 'skill-file') return renderSkillFile(target, pane.id);
-    return isPaneTarget(target) ? (
-      <PaneTargetView target={target} active={null} />
-    ) : (
-      <EmptyEditorState />
-    );
+    if (activityMount) return <DocumentFrame activityMount={activityMount} />;
+    if (target?.kind === 'large-file') {
+      return (
+        <LargeFileView documentPath={target.documentPath} size={target.size} limit={target.limit} />
+      );
+    }
+    if (target?.kind === 'folder') {
+      return <FolderOverview folderPath={target.folderPath} />;
+    }
+    if (target?.kind === 'asset') {
+      return (
+        <AssetPreview
+          key={target.assetPath}
+          assetPath={target.assetPath}
+          mediaKind={target.mediaKind}
+        />
+      );
+    }
+    if (target?.kind === 'skill-file') {
+      return renderSkillFile(target, pane.id);
+    }
+    if (target?.kind === 'skill-preview') {
+      return (
+        <LazyPanel>
+          <SkillPreviewTab
+            key={`${target.flavor}:${target.source}:${target.name}:${target.level ?? ''}`}
+            flavor={target.flavor}
+            source={target.source}
+            name={target.name}
+            subtitle={target.subtitle}
+            level={target.level}
+            path={target.path}
+          />
+        </LazyPanel>
+      );
+    }
+    return <EmptyEditorState />;
+  }
+
+  function renderWorkspacePane(context: EditorWorkspacePaneRenderContext): ReactNode {
+    if (!context.isFocused) return renderUnfocusedPane(context);
+    return renderFocusedDocument ? renderFocusedDocument(context) : viewContent;
   }
 
   function renderWorkspaceActivityPool({
@@ -2205,7 +2191,7 @@ function EditorAreaInner({
                   isSourceMode={isSourceMode}
                   onModeChange={onModeChange}
                   host={host}
-                  held={heldLayout?.holders.has(host.element) ?? false}
+                  held={actionLayout.held?.hosts.has(host.element) ?? false}
                   onFind={() => findRef.current?.openFind(documentPath)}
                   phone={phoneActions}
                   panelToggle={phoneActions ? docPanelToggle : null}
@@ -2235,7 +2221,7 @@ function EditorAreaInner({
         viewContent
       ) : (
         <EditorContentOnScreenContext value={!docPanelCoversEditor && !filesCover}>
-          <BeginPageActionContext value={beginPageAction}>
+          <BeginPageActionContext value={actionLayout.begin}>
             <EditorWorkspace
               deletedStateRef={deletedStateRef}
               stackedPanel={
@@ -2520,7 +2506,7 @@ function EditorAreaInner({
           redockable={!noteWindow}
         />
       </div>
-      {createPortal(docPanel, docPanelHost)}
+      {createPortal(docSlotContent, docPanelHost)}
     </div>
   );
 }

@@ -37,13 +37,7 @@ registerBrainScopeReset(() => {
   notify();
 });
 
-export function FileVersionPreviewHost({
-  path,
-  children,
-}: {
-  path: string | null;
-  children: ReactNode;
-}) {
+export function FileVersionPreviewHost({ path, children }: { path: string; children: ReactNode }) {
   const covered = useFileVersionPreviewOpen(path);
   const viewer = useRef<HTMLDivElement>(null);
   const wasCovered = useRef(covered);
@@ -51,10 +45,10 @@ export function FileVersionPreviewHost({
     const uncovered = wasCovered.current && !covered;
     wasCovered.current = covered;
     const active = document.activeElement;
-    if (!uncovered || path === null || (active !== null && active !== document.body)) return;
+    if (!uncovered || (active !== null && active !== document.body)) return;
     const named = viewer.current?.querySelector<HTMLElement>(FILE_VIEWER_REGION_SELECTOR);
     (named ?? viewer.current)?.focus();
-  }, [covered, path]);
+  }, [covered]);
   return (
     <div className="relative h-full min-h-0">
       <div
@@ -70,7 +64,7 @@ export function FileVersionPreviewHost({
         data-file-version-preview-host=""
         className="absolute inset-0 z-20 empty:hidden"
         ref={(element) => {
-          if (element === null || path === null) return;
+          if (element === null) return;
           publish({ path, element });
           return () => {
             if (host?.element === element) publish(null);
@@ -81,10 +75,10 @@ export function FileVersionPreviewHost({
   );
 }
 
-function useFileVersionPreviewOpen(path: string | null): boolean {
+function useFileVersionPreviewOpen(path: string): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => path !== null && previewOpenFor === path,
+    () => previewOpenFor === path,
     () => false,
   );
 }

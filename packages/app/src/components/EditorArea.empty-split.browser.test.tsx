@@ -1,12 +1,14 @@
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
-import { commands, type Locator, userEvent } from 'vitest/browser';
+import { commands, type Locator, page, userEvent } from 'vitest/browser';
 import { forgetAgentOffersForTests } from '@/lib/acp/agent-offers';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import { openEmptySplit, panelOpen as panel, readyToType } from './EditorArea.split.test-helper';
+import { openEmptySplit, readyToType } from './EditorArea.empty-split.test-helper';
 import { twoFrames } from './file-tree-window.test-helper';
 import { paneButton } from './pane-window.test-helper';
 
 beforeEach(() => localStorage.clear());
+
+const panel = page.getByRole('button', { name: /^Hide panel/ });
 
 async function pressBesidePanel(control: Locator) {
   await expect.element(panel).toBeVisible();

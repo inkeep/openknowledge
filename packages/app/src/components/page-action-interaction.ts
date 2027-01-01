@@ -1,57 +1,39 @@
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useEffectEvent,
-  useInsertionEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import type { EditorPaneId } from '@/editor/editor-panes';
-
-type LayoutHolder = HTMLElement | EditorPaneId;
+import { createContext, use, useEffectEvent, useLayoutEffect, useState } from 'react';
 
 interface HeldLayout {
-  holders: ReadonlyMap<LayoutHolder, number>;
-  panel: ReactNode;
+  hosts: ReadonlyMap<HTMLElement, number>;
+  panelPresent: boolean;
   togglePresent: boolean;
 }
 
-export const BeginPageActionContext = createContext<((holder: LayoutHolder) => () => void) | null>(
+export const BeginPageActionContext = createContext<((host: HTMLElement) => () => void) | null>(
   null,
 );
 export const PageActionPopupContext = createContext<(() => (() => void) | undefined) | null>(null);
 
-function useShownLayout(layout: Omit<HeldLayout, 'holders'>) {
-  const shown = useRef(layout);
-  useInsertionEffect(() => {
-    shown.current = layout;
-  });
-  return shown;
-}
-
-export function usePageActionLayout(panel: ReactNode, togglePresent: boolean) {
+export function usePageActionLayout(panelPresent: boolean, togglePresent: boolean) {
   const [held, setHeld] = useState<HeldLayout | null>(null);
-  const shown = useShownLayout({ panel, togglePresent });
-  const [begin] = useState(() => (holder: LayoutHolder) => {
-    const layout = shown.current;
+  function begin(host: HTMLElement) {
     setHeld((previous) => {
-      const holders = new Map(previous?.holders);
-      holders.set(holder, (holders.get(holder) ?? 0) + 1);
-      return { ...layout, ...previous, holders };
+      const hosts = new Map(previous?.hosts);
+      hosts.set(host, (hosts.get(host) ?? 0) + 1);
+      return {
+        hosts,
+        panelPresent: previous?.panelPresent ?? panelPresent,
+        togglePresent: previous?.togglePresent ?? togglePresent,
+      };
     });
     return () =>
       setHeld((previous) => {
         if (!previous) return null;
-        const holders = new Map(previous.holders);
-        const count = holders.get(holder);
+        const hosts = new Map(previous.hosts);
+        const count = hosts.get(host);
         if (count === undefined) return previous;
-        if (count === 1) holders.delete(holder);
-        else holders.set(holder, count - 1);
-        return holders.size ? { ...previous, holders } : null;
+        if (count === 1) hosts.delete(host);
+        else hosts.set(host, count - 1);
+        return hosts.size ? { ...previous, hosts } : null;
       });
-  });
+  }
   return { begin, held };
 }
 
