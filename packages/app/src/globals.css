@@ -2174,6 +2174,10 @@ body > .excalidraw.excalidraw-modal-container {
   @apply font-medium;
 }
 
+.ProseMirror strong :is([data-link], [data-wiki-link]) {
+  font-weight: inherit;
+}
+
 .ProseMirror [data-link]:hover,
 .ProseMirror [data-wiki-link]:hover {
   text-decoration-thickness: 2px;
