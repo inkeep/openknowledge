@@ -49,22 +49,16 @@ function collapseToMath(view: EditorView, from: number, match: MatchedMath): voi
   const to = from + match.literalLength;
   if (from < 0 || to > state.doc.content.size) return;
   const literal = `${match.delimiter}${match.formula}${match.delimiter}`;
-  if (state.doc.textBetween(from, to) !== literal) return;
+  const typed = state.doc.resolve(from).nodeAfter;
+  if (!typed?.text?.startsWith(literal)) return;
+  const isInEmbedLabel = typed.marks.some(({ attrs }) => attrs.sourceForm === 'wikiembed');
+  if (isInEmbedLabel) return;
   const next = state.doc.resolve(to).nodeAfter?.text ?? '';
   if (isNextAmount(match.delimiter, match.formula, next)) return;
   if (isNextVariable(match.delimiter, match.formula, next)) return;
 
-  let hasNonText = false;
-  state.doc.nodesBetween(from, to, (node) => {
-    if (node.isInline && !node.isText) hasNonText = true;
-    return !hasNonText;
-  });
-  if (hasNonText) return;
-
-  const atom = nodeType.create({
-    formula: match.formula,
-    sourceDelimiter: match.delimiter,
-  });
+  const attrs = { formula: match.formula, sourceDelimiter: match.delimiter };
+  const atom = nodeType.create(attrs, null, typed.marks);
 
   try {
     const tr = state.tr.replaceRangeWith(from, to, atom).setMeta(justMadeKey, from);
@@ -99,12 +93,16 @@ function restoreLiteralDollars(view: EditorView, from: number, to: number, typed
   const math = view.state.doc.resolve(from).nodeBefore;
   if (from !== to || math?.type.name !== MATH_INLINE) return false;
   const { formula, sourceDelimiter } = math.attrs;
-  const wasJustMade = justMadeKey.getState(view.state) === from - math.nodeSize;
+  const start = from - math.nodeSize;
+  const wasJustMade = justMadeKey.getState(view.state) === start;
   const startsAnother =
     isNextAmount(sourceDelimiter, formula, typed) ||
     (wasJustMade && isNextVariable(sourceDelimiter, formula, typed));
   if (!startsAnother) return false;
-  view.dispatch(view.state.tr.insertText(`$${formula}$${typed}`, from - math.nodeSize, to));
+  const { schema, storedMarks, tr } = view.state;
+  const words = schema.text(`$${formula}`, math.marks);
+  const next = schema.text(`$${typed}`, storedMarks ?? math.marks);
+  view.dispatch(tr.replaceWith(start, to, [words, next]));
   return true;
 }
 

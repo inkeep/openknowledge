@@ -391,6 +391,21 @@ describe('typing into a page', () => {
     expect(formatted(openPage(saved(editor)).editor)).toEqual(shows);
   });
 
+  test.each([
+    ['the link of a price', 'From [$5](https://a.example)', ' to **$12** now'],
+    ['the link of the price before', 'Take [$6](https://a.example) or', ' [$9'],
+    ['a crossed-out price', 'Was ~~$20~~,', ' **$12** each'],
+    ['a bold word between two prices', 'It is $5 **daily**,', ' ($7 on Sunday)'],
+  ])('%s stays when one types a second price behind it', async (_what, source, typed) => {
+    const meant = formatted(openPage(`${source}${typed}`).editor);
+    const { editor } = openPage(source);
+
+    await type(typed);
+
+    expect(formatted(editor)).toEqual(meant);
+    expect(formatted(openPage(saved(editor)).editor)).toEqual(meant);
+  });
+
   test('comparisons of names in Chinese stay as they are typed', async () => {
     const { editor } = openPage();
 
@@ -917,6 +932,63 @@ test('a Markdown link typed in bold text stays bold, and so does what follows', 
   await type('see [docs](https://a.example) now');
 
   expect(saved(editor)).toBe('**see [docs](https://a.example) now**\n');
+});
+
+test.each([
+  ['a formula', 'Assume $k=2$ for steel.', 'Assume <mathInline> for steel.'],
+  ['a formula in double dollars', 'Assume $$k=2$$ for steel.', 'Assume <mathInline> for steel.'],
+  ['a range of prices', 'Tickets cost $5-$10 each.', 'Tickets cost $5-$10 each.'],
+])('%s typed in bold text stays bold, and Ctrl+B behind it ends the bold', async (...row) => {
+  const [_what, typed, shows] = row;
+  const { editor } = openPage();
+
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type(typed);
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type(' Next.');
+
+  expect(saved(editor)).toBe(`**${typed}** Next.\n`);
+  expect(formatted(editor)).toEqual([
+    [shows, ['strong']],
+    [' Next.', []],
+  ]);
+});
+
+test('bold switched on behind the second dollar sign is for that price alone', async () => {
+  const { editor } = openPage();
+
+  await type('From $5-$');
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type('10');
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type(' each');
+
+  const shows = [
+    ['From $5-', []],
+    ['$10', ['strong']],
+    [' each', []],
+  ];
+  expect(formatted(editor)).toEqual(shows);
+  expect(formatted(openPage(saved(editor)).editor)).toEqual(shows);
+});
+
+test('a formula typed into the label of an embedded file stays as it is typed', async () => {
+  const { editor } = openPage('See ![[manual.pdf|see here]] now');
+  editor.commands.setTextSelection(8);
+
+  await type(' $x$');
+
+  expect(saved(editor)).toBe('See ![[manual.pdf|see $x$ here]] now\n');
+});
+
+test('a formula typed into the words of a link stays in the link', async () => {
+  const { editor } = openPage('[see here](https://a.example)');
+  editor.commands.setTextSelection(4);
+
+  await type(' $x$');
+
+  expect(formatted(editor)).toEqual([['see <mathInline> here', ['link']]]);
+  expect(saved(editor)).toBe('[see $x$ here](https://a.example)\n');
 });
 
 test.each([
@@ -2165,6 +2237,7 @@ describe('the end of a link is closed', () => {
   describe('until its words are changed', () => {
     test.each<[string, string, (editor: Editor) => unknown]>([
       ['typed over them', 'new plan', () => type('new plan')],
+      ['with two prices typed over them', '$5-$10', () => type('$5-$10')],
       ['that goes on from its address typed over them', `${GUIDE}/x`, () => type(`${GUIDE}/x`)],
       ['composed over them', '日本', () => compose('に', 'にほ', '日本')],
       [
