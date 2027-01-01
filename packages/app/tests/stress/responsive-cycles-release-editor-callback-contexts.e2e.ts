@@ -128,32 +128,29 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
     }
   }
   expect(editorAreaPanels).toHaveLength(1);
-  const editorAreaDestinationCallbacks = editorAreaPanels.flatMap((panel) =>
+  const editorAreaFibers = editorAreaPanels.flatMap((panel) =>
     outgoing(panel)
       .filter((edge) => edge.type === 'property' && edge.name?.startsWith('__reactFiber$'))
-      .flatMap((edge) =>
-        outgoing(edge.target)
-          .filter((candidate) => candidate.type === 'property' && candidate.name === 'sibling')
-          .flatMap((candidate) =>
-            outgoing(candidate.target)
-              .filter((props) => props.type === 'property' && props.name === 'memoizedProps')
-              .flatMap((props) =>
-                outgoing(props.target)
-                  .filter((nested) => nested.type === 'property' && nested.name === 'props')
-                  .flatMap((nested) =>
-                    outgoing(nested.target)
-                      .filter(
-                        (callback) =>
-                          callback.type === 'property' &&
-                          callback.name === 'onDestinationRequested',
-                      )
-                      .map((callback) => callback.target)
-                      .filter((target) => nodeType(target) === 'closure'),
-                  ),
-              ),
-          ),
-      ),
+      .map((edge) => edge.target),
   );
+  const editorAreaDestinationCallbacks = [
+    'sibling',
+    'memoizedProps',
+    'props',
+    'children',
+    'props',
+    'onDestinationRequested',
+  ]
+    .reduce(
+      (found, name) =>
+        found.flatMap((index) =>
+          outgoing(index)
+            .filter((edge) => edge.type === 'property' && edge.name === name)
+            .map((edge) => edge.target),
+        ),
+      editorAreaFibers,
+    )
+    .filter((target) => nodeType(target) === 'closure');
   expect(editorAreaDestinationCallbacks).toHaveLength(1);
 
   const appMainNodes: number[] = [];

@@ -3,7 +3,9 @@ import {
   type ReactNode,
   use,
   useEffectEvent,
+  useInsertionEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 import type { EditorPaneId } from '@/editor/editor-panes';
@@ -21,13 +23,23 @@ export const BeginPageActionContext = createContext<((holder: LayoutHolder) => (
 );
 export const PageActionPopupContext = createContext<(() => (() => void) | undefined) | null>(null);
 
+function useShownLayout(layout: Omit<HeldLayout, 'holders'>) {
+  const shown = useRef(layout);
+  useInsertionEffect(() => {
+    shown.current = layout;
+  });
+  return shown;
+}
+
 export function usePageActionLayout(panel: ReactNode, togglePresent: boolean) {
   const [held, setHeld] = useState<HeldLayout | null>(null);
-  function begin(holder: LayoutHolder) {
+  const shown = useShownLayout({ panel, togglePresent });
+  const [begin] = useState(() => (holder: LayoutHolder) => {
+    const layout = shown.current;
     setHeld((previous) => {
       const holders = new Map(previous?.holders);
       holders.set(holder, (holders.get(holder) ?? 0) + 1);
-      return { panel, togglePresent, ...previous, holders };
+      return { ...layout, ...previous, holders };
     });
     return () =>
       setHeld((previous) => {
@@ -39,7 +51,7 @@ export function usePageActionLayout(panel: ReactNode, togglePresent: boolean) {
         else holders.set(holder, count - 1);
         return holders.size ? { ...previous, holders } : null;
       });
-  }
+  });
   return { begin, held };
 }
 

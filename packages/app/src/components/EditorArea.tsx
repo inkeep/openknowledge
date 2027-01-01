@@ -620,6 +620,95 @@ function useNavigateBackToDoc() {
   };
 }
 
+type PaneTarget = Extract<
+  ResolvedNavigationTarget,
+  { kind: 'asset' | 'folder' | 'large-file' | 'skill-preview' }
+>;
+
+function isPaneTarget(target: ResolvedNavigationTarget | null): target is PaneTarget {
+  switch (target?.kind) {
+    case 'asset':
+    case 'folder':
+    case 'large-file':
+    case 'skill-preview':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function PaneTargetView({
+  target,
+  active,
+}: {
+  target: PaneTarget;
+  active: { previousPath: string | null; composerAllowed: boolean; editorVisible: boolean } | null;
+}) {
+  const navigateBackToDoc = useNavigateBackToDoc();
+  switch (target.kind) {
+    case 'large-file': {
+      const previousPath = active?.previousPath;
+      return (
+        <LargeFileView
+          key={target.documentPath}
+          documentPath={target.documentPath}
+          size={target.size}
+          limit={target.limit}
+          opensInActivePane={active !== null}
+          backNav={previousPath ? { previousPath, onNavigateBack: navigateBackToDoc } : undefined}
+        />
+      );
+    }
+    case 'folder':
+      return (
+        <div className="relative flex h-full min-h-0 flex-col">
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <FolderOverview folderPath={target.folderPath} />
+            {active?.composerAllowed ? (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t from-background to-transparent"
+              />
+            ) : null}
+          </div>
+          {active?.composerAllowed ? (
+            <BottomComposer folderPath={target.folderPath} editorVisible={active.editorVisible} />
+          ) : null}
+        </div>
+      );
+    case 'asset': {
+      const assetPreview = (
+        <AssetPreview
+          key={target.assetPath}
+          assetPath={target.assetPath}
+          mediaKind={target.mediaKind}
+        />
+      );
+      return isCloudHost() ? (
+        <FileVersionPreviewHost key={target.assetPath} path={active ? target.assetPath : null}>
+          {assetPreview}
+        </FileVersionPreviewHost>
+      ) : (
+        assetPreview
+      );
+    }
+    case 'skill-preview':
+      return (
+        <LazyPanel>
+          <SkillPreviewTab
+            key={`${target.flavor}:${target.source}:${target.name}:${target.level ?? ''}`}
+            flavor={target.flavor}
+            source={target.source}
+            name={target.name}
+            subtitle={target.subtitle}
+            level={target.level}
+            path={target.path}
+          />
+        </LazyPanel>
+      );
+  }
+}
+
 function EditorAreaInner({
   ref,
   onPaneExtentChange,
@@ -1556,82 +1645,6 @@ function EditorAreaInner({
       onDestinationComplete={completeDocPanelDestination}
     />
   );
-  function renderPaneTarget(
-    target: ResolvedNavigationTarget | null,
-    paneId: string,
-    active: boolean,
-  ) {
-    if (target?.kind === 'large-file') {
-      return (
-        <LargeFileView
-          key={target.documentPath}
-          documentPath={target.documentPath}
-          size={target.size}
-          limit={target.limit}
-          opensInActivePane={active}
-          backNav={
-            active && previousPath ? { previousPath, onNavigateBack: navigateBackToDoc } : undefined
-          }
-        />
-      );
-    }
-    if (target?.kind === 'folder') {
-      const showComposer = active && composerAllowed;
-      return (
-        <div className="relative flex h-full min-h-0 flex-col">
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <FolderOverview folderPath={target.folderPath} />
-            {showComposer ? (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t from-background to-transparent"
-              />
-            ) : null}
-          </div>
-          {showComposer ? (
-            <BottomComposer folderPath={target.folderPath} editorVisible={editorVisible} />
-          ) : null}
-        </div>
-      );
-    }
-    if (target?.kind === 'asset') {
-      const assetPreview = (
-        <AssetPreview
-          key={target.assetPath}
-          assetPath={target.assetPath}
-          mediaKind={target.mediaKind}
-        />
-      );
-      return fileHistoryServed ? (
-        <FileVersionPreviewHost key={target.assetPath} path={active ? target.assetPath : null}>
-          {assetPreview}
-        </FileVersionPreviewHost>
-      ) : (
-        assetPreview
-      );
-    }
-    if (target?.kind === 'skill-file') {
-      return renderSkillFile(target, paneId);
-    }
-    if (target?.kind === 'skill-preview') {
-      return (
-        <LazyPanel>
-          <SkillPreviewTab
-            key={`${target.flavor}:${target.source}:${target.name}:${target.level ?? ''}`}
-            flavor={target.flavor}
-            source={target.source}
-            name={target.name}
-            subtitle={target.subtitle}
-            level={target.level}
-            path={target.path}
-          />
-        </LazyPanel>
-      );
-    }
-    return null;
-  }
-
-  const targetView = renderPaneTarget(activeTarget, focusedPaneId, true);
   let viewContent: ReactNode;
   let docSlotContent: ReactNode = null;
   let renderFocusedDocument: ((context: EditorWorkspacePaneRenderContext) => ReactNode) | null =
@@ -1644,9 +1657,16 @@ function EditorAreaInner({
     viewContent = <PageAddressNotFound />;
   } else if (unresolvedAddress === 'awaiting-listing') {
     viewContent = <PageAddressAwaitingListing onLeaveFailure={setFocusPageAfterAddressWait} />;
-  } else if (targetView !== null) {
-    viewContent = targetView;
-    if (fileHistoryServed && activeTarget?.kind === 'asset') {
+  } else if (activeTarget?.kind === 'skill-file') {
+    viewContent = renderSkillFile(activeTarget, focusedPaneId);
+  } else if (isPaneTarget(activeTarget)) {
+    viewContent = (
+      <PaneTargetView
+        target={activeTarget}
+        active={{ previousPath, composerAllowed, editorVisible }}
+      />
+    );
+    if (fileHistoryServed && activeTarget.kind === 'asset') {
       docSlotContent = renderFileHistorySlot(activeTarget.assetPath);
       fileHistoryShown = true;
     }
@@ -2132,7 +2152,13 @@ function EditorAreaInner({
     if (isFocused && !activePanePressed)
       return renderFocusedDocument ? renderFocusedDocument(context) : viewContent;
     if (activityMount) return <DocumentFrame activityMount={activityMount} />;
-    return renderPaneTarget(pane.activeTarget, pane.id, false) ?? <EmptyEditorState />;
+    const target = pane.activeTarget;
+    if (target?.kind === 'skill-file') return renderSkillFile(target, pane.id);
+    return isPaneTarget(target) ? (
+      <PaneTargetView target={target} active={null} />
+    ) : (
+      <EmptyEditorState />
+    );
   }
 
   function renderWorkspaceActivityPool({
