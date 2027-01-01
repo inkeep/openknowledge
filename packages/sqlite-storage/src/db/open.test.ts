@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -971,4 +980,40 @@ test('keeps the failing caller stack on each query after close', async () => {
   const secondStack = secondFields.stack ?? '';
   expect.soft(firstStack).toContain('firstPostCloseCaller');
   expect.soft(secondStack).toContain('secondPostCloseCaller');
+});
+
+test('closes the SQLite handle when setup fails after opening the file', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-open-fail-')));
+  dirs.push(dir);
+
+  const openFdCount = (targetPath: string): number =>
+    readdirSync('/proc/self/fd').filter((entry) => {
+      try {
+        return readlinkSync(join('/proc/self/fd', entry)) === targetPath;
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
+        throw error;
+      }
+    }).length;
+
+  if (process.platform === 'linux') {
+    const valid = join(dir, 'valid.sqlite');
+    const db = openNodeSqliteDb(valid);
+    try {
+      expect(openFdCount(valid)).toBe(1);
+    } finally {
+      db.close();
+    }
+    expect(openFdCount(valid)).toBe(0);
+  }
+
+  const damaged = join(dir, 'damaged.sqlite');
+  writeFileSync(damaged, Buffer.alloc(4096, 65));
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    expect(() => openNodeSqliteDb(damaged, { fileMustExist: true })).toThrow(
+      expect.objectContaining({ code: 'SQLITE_NOTADB' }),
+    );
+    if (process.platform === 'linux') expect(openFdCount(damaged)).toBe(0);
+  }
+  unlinkSync(damaged);
 });

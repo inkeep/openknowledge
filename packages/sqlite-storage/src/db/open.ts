@@ -152,13 +152,18 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
   const now = options.now ?? Date.now;
   const onBusyRetry = options.onBusyRetry ?? (() => incrementDbBusyRetry());
 
-  if (file !== '' && file !== ':memory:') chmodSync(file, 0o600);
-
-  const journaledInWal = conn.pragma('journal_mode = WAL', { simple: true }) === 'wal';
-  conn.pragma('synchronous = FULL');
-  conn.pragma('checkpoint_fullfsync = ON');
-  conn.pragma('foreign_keys = ON');
-  conn.pragma('busy_timeout = 0');
+  let journaledInWal: boolean;
+  try {
+    if (file !== '' && file !== ':memory:') chmodSync(file, 0o600);
+    journaledInWal = conn.pragma('journal_mode = WAL', { simple: true }) === 'wal';
+    conn.pragma('synchronous = FULL');
+    conn.pragma('checkpoint_fullfsync = ON');
+    conn.pragma('foreign_keys = ON');
+    conn.pragma('busy_timeout = 0');
+  } catch (error) {
+    conn.close();
+    throw error;
+  }
 
   let closed = false;
   const closeController = new AbortController();

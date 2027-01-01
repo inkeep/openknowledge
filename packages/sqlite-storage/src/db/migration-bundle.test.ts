@@ -193,4 +193,46 @@ describe('migration compatibility', () => {
       (await db.query('SELECT hash FROM __drizzle_migrations ORDER BY created_at')).rows,
     ).toEqual([{ hash: 'first' }, { hash: 'second' }]);
   });
+
+  test('rolls back a migration that leaves even one foreign-key violation', async () => {
+    const db = database();
+    const schema: BrainMigration = {
+      folderMillis: 100,
+      hash: 'schema',
+      sql: [
+        'CREATE TABLE parent (id TEXT PRIMARY KEY)',
+        'CREATE TABLE child (id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parent(id))',
+      ],
+    };
+    const broken: BrainMigration = {
+      folderMillis: 200,
+      hash: 'broken',
+      sql: ["INSERT INTO child (id, parent_id) VALUES ('c1', 'missing')"],
+    };
+    await applyMigrationBundle(db, [schema]);
+
+    await expect(applyMigrationBundle(db, [schema, broken])).rejects.toThrow(
+      /migrations left 1 row\(s\) violating a foreign key \(first offender: table child\); rolling back/,
+    );
+    expect(
+      (await db.query('SELECT hash FROM __drizzle_migrations ORDER BY created_at')).rows,
+    ).toEqual([{ hash: 'schema' }]);
+    expect((await db.query('SELECT * FROM child')).rows).toEqual([]);
+    expect((await db.query('PRAGMA foreign_keys')).rows).toEqual([{ foreign_keys: 1 }]);
+    expect(db.inTransaction).toBe(false);
+
+    const fixed: BrainMigration = {
+      folderMillis: 200,
+      hash: 'fixed',
+      sql: [
+        "INSERT INTO parent (id) VALUES ('p1')",
+        "INSERT INTO child (id, parent_id) VALUES ('c1', 'p1')",
+      ],
+    };
+    await applyMigrationBundle(db, [schema, fixed]);
+    expect(
+      (await db.query('SELECT hash FROM __drizzle_migrations ORDER BY created_at')).rows,
+    ).toEqual([{ hash: 'schema' }, { hash: 'fixed' }]);
+    expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
+  });
 });
