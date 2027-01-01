@@ -714,7 +714,7 @@ export class CustodyStore {
       if (
         typeof proof !== 'string' &&
         (receipt.outcome !== 'failed' ||
-          episode.lifecycle !== 'blocked' ||
+          (episode.lifecycle !== 'blocked' && this.readDocStatus(receipt)?.reason !== 'conflict') ||
           !proof(relPath, receipt.startedAtMs))
       )
         return false;
@@ -723,7 +723,7 @@ export class CustodyStore {
         outcome: null,
         evidence: {
           ...episode.evidence,
-          cloudIdentity: typeof proof === 'string' ? proof : null,
+          cloudIdentity: typeof proof === 'string' ? proof : episode.evidence.cloudIdentity,
         },
       });
       return true;

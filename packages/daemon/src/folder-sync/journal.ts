@@ -427,7 +427,7 @@ export class FolderSyncJournal {
       .filter((batch): batch is JournalBatch => batch !== null);
   }
 
-  #automaticCreations(): AutomaticCreations | 'unknown' {
+  #automaticCreations(startedAtMs = 0): AutomaticCreations | 'unknown' {
     if (this.readBinding()?.identity == null) return 'unknown';
     const batches = this.#db
       .prepare(
@@ -440,6 +440,7 @@ export class FolderSyncJournal {
       .map((row) => count(row.created_at, 'created_at'));
     const operations: JournalOperation[] = [];
     for (const row of batches) {
+      if (count(row.created_at, 'created_at') < startedAtMs) continue;
       const batch = this.readBatch(text(row.batch_key, 'batch_key'));
       if (batch === null) return 'unknown';
       operations.push(...batch.operations.filter(({ kind }) => kind === 'document_create'));
@@ -457,7 +458,7 @@ export class FolderSyncJournal {
     path: string,
     startedAtMs: number,
   ): 'not-applied' | 'unknown' | { itemId: string } {
-    const creations = this.#automaticCreations();
+    const creations = this.#automaticCreations(startedAtMs);
     if (creations === 'unknown' || startedAtMs <= creations.prunedThroughMs) return 'unknown';
     let applied: { itemId: string } | undefined;
     for (const { operation, remote, receipt } of creations.operations) {

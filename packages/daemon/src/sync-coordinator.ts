@@ -5189,6 +5189,7 @@ export class SyncCoordinator {
         trigger: receipt.origin,
       });
     }
+    for (const entry of this.#stuck.all()) this.#settleConflictCreation(entry);
     await this.#servicePublicationAbsences((key) => !this.#stuck.hasEntryNotDue(key.docId));
     if (pass !== 'all') {
       if (pass === 'before-inventory') this.#recoveryOwed = true;
@@ -5294,6 +5295,31 @@ export class SyncCoordinator {
     } finally {
       this.#fencing = false;
     }
+  }
+
+  #settleConflictCreation({ incidentId, reason, recovery, relPath }: StuckEntry): boolean {
+    if (reason !== 'conflict' || recovery.outcome !== 'identity-uncertain') return true;
+    const [receipt] = this.#custody.recoveryOperationsNewestFirst(incidentId);
+    if (
+      receipt?.outcome !== 'failed' ||
+      receipt.accountId !== this.#accountId() ||
+      receipt.bindingId !== this.#config.stateDir
+    )
+      return false;
+    const { operationId, startedAtMs } = receipt;
+    const createdAt = this.#custody.originalCreationPath(operationId);
+    if (createdAt === null) return false;
+    const result = this.folderSync.journal.automaticCreation(createdAt, startedAtMs);
+    if (typeof result === 'string')
+      return this.#custody.confirmInterruptedCreation(
+        operationId,
+        createdAt,
+        () => result === 'not-applied',
+      );
+    return this.#custody.atomically(() => {
+      this.#commitCreatedPage(receipt, relPath);
+      return this.#custody.confirmInterruptedCreation(operationId, createdAt, result.itemId);
+    });
   }
 
   #releaseUncreatedPages(): void {
@@ -8567,6 +8593,8 @@ export class SyncCoordinator {
     const key: DocKey = { workspaceId: this.#workspaceId, docId };
     if (this.#custody.readPublication(key) !== null && !(await this.#settlePendingPublication(key)))
       return;
+    const question = this.#stuck.get(docId);
+    if (question !== null) this.#settleConflictCreation(question);
     if (
       this.#holdMovesWithPage(key) &&
       isCaseVariant(fromPath, toPath) &&
@@ -9188,6 +9216,7 @@ export class SyncCoordinator {
       }
       return;
     }
+    for (const entry of this.#stuck.all()) this.#settleConflictCreation(entry);
     const excludedDownloads = this.#stuck
       .all()
       .map((entry) => this.#excludedDownloadIncident(entry))
@@ -11752,7 +11781,10 @@ export class SyncCoordinator {
   }
 
   #commitCreatedPage(key: DocKey, relPath: string, storedSource?: string): void {
-    const { inode, fileBirth } = this.#hints(relPath);
+    if (this.#bindings.has(key.docId)) this.#dropBinding(key.docId);
+    const found = this.#hints(relPath);
+    const { inode, fileBirth } =
+      found.inode === null ? (this.#custody.readMapping(key) ?? found) : found;
     this.#custody.updateRemoteRevision(key, null);
     this.#custody.commit({
       key,
@@ -12019,13 +12051,15 @@ export class SyncCoordinator {
     if (receipt === undefined) return;
     if (this.#originalOperations.get(key.docId)?.receipt.operationId === receipt.operationId)
       this.#originalOperations.delete(key.docId);
-    if (receipt.completedAtMs === null) {
+    if (receipt.completedAtMs === null && this.#custody.readDocStatus(key) === null) {
       this.#custody.completeBoundCreation(receipt.operationId, cloudIdentity, Date.now());
       return;
     }
     this.#custody.confirmInterruptedCreation(receipt.operationId, relPath, cloudIdentity);
     this.#markedThisTurn.delete(key.docId);
     this.#clearIfSettled(key.docId, settledHow(receipt.origin));
+    if (receipt.completedAtMs === null)
+      this.#custody.completeOriginalOperation(receipt.operationId, 'succeeded', Date.now());
   }
 
   async #adoptCloudDoc(
@@ -16882,6 +16916,14 @@ export class SyncCoordinator {
         });
       const occupant = here instanceof DocRedirectedError ? null : here;
       const key: DocKey = { workspaceId: this.#workspaceId, docId };
+      const entry = this.#stuck.get(docId);
+      if (entry !== null && !this.#settleConflictCreation(entry)) {
+        this.#log.warn(
+          { documentPath },
+          'the journal cannot tell what became of a page whose making was interrupted; the command was refused',
+        );
+        return { kind: 'failed' };
+      }
       const pageId = await this.#pageForChange(key);
       if (
         occupant !== null &&

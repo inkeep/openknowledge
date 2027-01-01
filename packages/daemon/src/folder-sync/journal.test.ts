@@ -530,6 +530,7 @@ describe('the folder sync journal in custody', () => {
       },
     });
     expect(store.automaticCreation('held.md', 0)).toEqual({ itemId });
+    expect(store.automaticCreation('held.md', unsent.createdMs + 1)).toBe('not-applied');
     expect(store.automaticCreation('other.md', 0)).toBe('not-applied');
   });
 
