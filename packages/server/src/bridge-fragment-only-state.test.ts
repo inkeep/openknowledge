@@ -1653,6 +1653,66 @@ describe('through the real observers a written Callout keeps its bytes while a t
   );
 });
 
+describe('through the real observers, while somebody else ends a word with a space in the Markdown', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const CALLOUT = '<Callout type="info">\n  Rope\n\n  Maps\n</Callout>';
+  const TAB = '<Tabs>\n  <Tab title="Bags">\n    Rope\n\n    Maps\n  </Tab>\n</Tabs>';
+  const holdersOf = (node: Y.XmlText | Y.XmlElement): Y.XmlElement[] =>
+    node.parent instanceof Y.XmlElement ? [node.parent, ...holdersOf(node.parent)] : [];
+  const openLineBelow = (words: Y.XmlText): Y.XmlText => {
+    const [block, holder] = holdersOf(words);
+    const line = new Y.XmlElement('paragraph');
+    const letters = new Y.XmlText();
+    line.insert(0, [letters]);
+    holder.insertAfter(block, [line]);
+    return letters;
+  };
+  const endWithSpace = (words: Y.XmlText): Y.XmlText => {
+    words.insert(words.length, ' ');
+    return words;
+  };
+
+  test.each([
+    ['a line opened in a callout stays open', CALLOUT, openLineBelow, 'Rope\n\n  Pegs', '\n'],
+    ['a line opened in a tab stays open', TAB, openLineBelow, 'Rope\n\n    Pegs', '\n'],
+    ['a space typed in a callout stays', CALLOUT, endWithSpace, 'Rope Pegs', '\n'],
+    ['a space typed in a tab stays', TAB, endWithSpace, 'Rope Pegs', '\n'],
+    ['a space typed beside Windows line ends stays', CALLOUT, endWithSpace, 'Rope Pegs', '\r\n'],
+  ])('%s', (_what, block, act, written, eol) => {
+    const seed = `Start\n\n${block}\n\nEnd\n`.replaceAll('\n', eol);
+    const observed = observedServer(seed);
+    onTestFinished(observed.dispose);
+    const [typist, writer] = [new Y.Doc(), new Y.Doc()];
+    const send = (from: Y.Doc) =>
+      Y.applyUpdate(observed.server, Y.encodeStateAsUpdate(from), { source: 'connection' });
+    Y.applyUpdate(typist, Y.encodeStateAsUpdate(observed.server));
+    const rope = findXmlTextContaining(typist.getXmlFragment('default'), 'Rope');
+    if (!rope) throw new Error('the page lacks its first line');
+    const place = typist.transact(() => {
+      for (const holder of holdersOf(rope).slice(1))
+        (holder as Y.XmlElement<{ sourceDirty: boolean }>).setAttribute('sourceDirty', true);
+      return act(rope);
+    });
+    send(typist);
+    Y.applyUpdate(writer, Y.encodeStateAsUpdate(observed.server));
+    const source = writer.getText('source');
+    source.insert(source.toString().indexOf('Maps') + 'Maps'.length, ' too ');
+    send(writer);
+
+    place.insert(place.length, 'Pegs');
+    send(typist);
+
+    expect(observed.source()).toBe(seed.replace('Rope', written).replace('Maps', 'Maps too '));
+  });
+});
+
 describe('through the real observers a source block someone types in', () => {
   const TAG = '</CustomWidget>';
   const BLOCK = `<CustomWidget>\n\nAAA\n\n${TAG}`;

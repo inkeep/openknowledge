@@ -7,7 +7,7 @@ import { getSchema, type JSONContent } from '@tiptap/core';
 import { splitBlock } from '@tiptap/pm/commands';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
-import { type Command, EditorState, TextSelection } from '@tiptap/pm/state';
+import { type Command, EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -1180,6 +1180,209 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
 
     expect(ytext.toString()).toBe(kept);
+  });
+
+  function afterPageEdits(
+    seed: string,
+    peerTypes: {
+      behind: string;
+      words: string;
+      later?: string;
+      takesOut?: string;
+      pause?: number;
+      undoes?: true;
+    },
+    ...edits: ((tr: Transaction, placeBehind: (words: string) => number) => Transaction)[]
+  ): string {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { doc, xmlFragment, ytext, cleanup } = observed(seed);
+    onTestFinished(cleanup);
+    const peer = createTestDoc();
+    Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc));
+    const { behind, words, later = '', takesOut = '', pause = 0, undoes } = peerTypes;
+    const history = new Y.UndoManager(peer.ytext);
+    onTestFinished(() => history.destroy());
+    const end = seed.indexOf(behind) + behind.length;
+    peer.ytext.insert(end, words);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+    vi.advanceTimersByTime(pause);
+    peer.ytext.insert(end + words.length, later);
+    peer.ytext.delete(peer.ytext.toString().indexOf(takesOut), takesOut.length);
+
+    for (const edit of edits) {
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+      const placeBehind = (text: string): number => {
+        let place = -1;
+        page.descendants((node, pos) => {
+          if (place < 0 && node.text?.includes(text))
+            place = pos + node.text.indexOf(text) + text.length;
+        });
+        if (place < 0) throw new Error(`The page lacks "${text}"`);
+        return place;
+      };
+      inItsCallout((state, dispatch) => {
+        dispatch?.(edit(state.tr, placeBehind));
+        return true;
+      })(EditorState.create({ doc: page }), (tr) =>
+        doc.transact(() => {
+          updateYFragment(doc, xmlFragment, tr.doc, { mapping: new Map(), isOMark: new Map() });
+        }, 'page'),
+      );
+    }
+    if (undoes) {
+      Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc), TYPING);
+      history.undo();
+    }
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+    return ytext.toString();
+  }
+
+  const CALLOUT = 'Care\n\n<Callout type="info">\n  Water\n\n  Feed\n</Callout>\n\nDone\n';
+  const CODE = 'Care\n\n```js\nfeed()\n```\n';
+
+  test.each([
+    ['a callout', CALLOUT, 0],
+    ['a callout after a pause', CALLOUT, 30_000],
+    ['a callout of a file with Windows line ends', CALLOUT.replaceAll('\n', '\r\n'), 0],
+    ['a note', 'Care\n\n> [!NOTE]\n> Water\n>\n> Feed\n', 0],
+  ])(
+    'the space a peer has typed last stays between their words when somebody types above it in %s',
+    (_where, seed, pause) => {
+      const peerTypes = { behind: 'Feed', words: ' the ', later: 'hens', pause };
+
+      const source = afterPageEdits(seed, peerTypes, (tr, placeBehind) =>
+        tr.insertText('!', placeBehind('Water')),
+      );
+
+      expect(source).toBe(seed.replace('Water', 'Water!').replace('Feed', 'Feed the hens'));
+    },
+  );
+
+  const openALine = (tr: Transaction, placeBehind: (words: string) => number) =>
+    tr.insert(placeBehind('Water') + 1, schema.nodes.paragraph.create(null, schema.text('S')));
+  const typeOnThere = (tr: Transaction, placeBehind: (words: string) => number) =>
+    tr.insertText('eed', placeBehind('S'));
+
+  test.each([
+    ['their words go on behind the space', { later: 'hens' }, 'Feed the hens'],
+    ['their Undo takes their words back', { undoes: true as const }, 'Feed'],
+  ])(
+    'when somebody opens a line above the one a peer has paused in and types there, %s',
+    (_what, goesOn, line) => {
+      const peerTypes = { behind: 'Feed', words: ' the ', pause: 3_000, ...goesOn };
+
+      const source = afterPageEdits(CALLOUT, peerTypes, openALine, typeOnThere);
+
+      expect(source).toBe(
+        CALLOUT.replace('Water', 'Water\n\n  Seed').replace('Feed\n<', `${line}\n<`),
+      );
+    },
+  );
+
+  test('a digit a peer takes out goes from the number they meant when somebody pastes that number again behind it', () => {
+    const seed = CALLOUT.replace('Water', 'Pack 12');
+    const peerTypes = { behind: 'Feed', words: ' the ', takesOut: '1', pause: 3_000 };
+
+    const source = afterPageEdits(seed, peerTypes, (tr, placeBehind) =>
+      tr.insertText('mm screws and 12 nuts', placeBehind('Pack 12')),
+    );
+
+    expect(source).toBe(
+      seed.replace('Pack 12', 'Pack 2mm screws and 12 nuts').replace('Feed', 'Feed the '),
+    );
+  });
+
+  test('the space a peer has typed last never moves to another line with the same words', () => {
+    const seed = CALLOUT.replace('Water', 'Feed').replace('\n</', '\n\n  Feed now\n</');
+    const peerTypes = { behind: 'Feed', words: ' now ' };
+
+    const source = afterPageEdits(seed, peerTypes, (tr, placeBehind) =>
+      tr.insertText('!', placeBehind('Feed now')),
+    );
+
+    expect(source).toBe(seed.replace('Feed', 'Feed now!'));
+  });
+
+  test.each([
+    [
+      'between two words of a callout',
+      CALLOUT.replace('\n  Water\n\n  Feed', '\nWater\n\nFeedhens'),
+      'Feed',
+      ' ',
+      CALLOUT.replace('Feed', 'Feedhens'),
+    ],
+    ['at the end of a line of code', 'Care\n\n```js\nfeed()\n```\n', 'feed()', ' ', CODE],
+    [
+      'at the end of a line of code, together with the next line,',
+      'Care\n\n```js\nfeed()\nwash()\n```\n',
+      'feed()',
+      ' \nwash()',
+      CODE,
+    ],
+  ])(
+    'the space a peer has typed last %s goes when somebody deletes it on the page',
+    (_where, seed, behind, deleted, written) => {
+      const source = afterPageEdits(seed, { behind, words: ' ' }, (tr, placeBehind) => {
+        const place = placeBehind(behind);
+        return tr.delete(place, place + deleted.length);
+      });
+
+      expect(source).toBe(written);
+    },
+  );
+
+  test.each([
+    [
+      'indented code',
+      'Care\n\n    feed()\n    wash()\n',
+      (tr: Transaction, place: number) => tr.delete(place, place + ' \nwash()'.length),
+      'Care\n\n    feed() now\n',
+    ],
+    [
+      'a line that somebody makes code',
+      'Care\n\nfeed()\n',
+      (tr: Transaction, place: number) => tr.setBlockType(place, place, schema.nodes.codeBlock),
+      'Care\n\n```\nfeed() now\n```\n',
+    ],
+  ])(
+    'the space a peer has typed last stays out of %s when the page shows none there',
+    (_where, seed, edit, written) => {
+      const source = afterPageEdits(seed, { behind: 'feed()', words: ' now ' }, (tr, placeBehind) =>
+        edit(tr, placeBehind('feed() now')),
+      );
+
+      expect(source).toBe(written);
+    },
+  );
+
+  test('the space a peer has typed last stays when somebody types a letter and takes it back at once', () => {
+    const source = afterPageEdits(
+      CALLOUT,
+      { behind: 'Feed', words: ' the ', later: 'hens' },
+      (tr, placeBehind) => {
+        const place = placeBehind('Water');
+        return tr.insertText('!', place).delete(place, place + 1);
+      },
+    );
+
+    expect(source).toBe(CALLOUT.replace('Feed', 'Feed the hens'));
+  });
+
+  test('a space a peer types behind the sign of a line break goes, and the line break stays', () => {
+    const { doc, xmlFragment, ytext, cleanup } = observed('Water\\\nFeed\n');
+    onTestFinished(cleanup);
+    const peer = createTestDoc();
+    Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(doc));
+    peer.ytext.insert('Water\\'.length, ' ');
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer.doc), TYPING);
+
+    const text = xmlTextContaining(xmlFragment, 'Feed');
+    for (const letter of ' it') doc.transact(() => text.insert(text.length, letter), 'page');
+
+    expect(ytext.toString()).toBe('Water\\\nFeed it\n');
   });
 
   test.each([

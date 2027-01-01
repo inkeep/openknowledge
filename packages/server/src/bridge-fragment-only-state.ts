@@ -117,8 +117,22 @@ function serializeBlock(node: PMNode): string {
   return mdManager.serialize({ type: 'doc', content: [node.toJSON()] });
 }
 
+function withoutUnseenBlanks(text: string): string {
+  const outer = /^[ \t]*/.exec(text)?.[0] ?? '';
+  return text
+    .split(/\r?\n/)
+    .map((line) =>
+      trimTrailingSpacesAndTabs(line.startsWith(outer) ? line.slice(outer.length) : line),
+    )
+    .join('\n');
+}
+
+function readAlike(left: PMNode, right: PMNode): boolean {
+  return withoutUnseenBlanks(serializeBlock(left)) === withoutUnseenBlanks(serializeBlock(right));
+}
+
 function sameBytesOrDerived(candidate: PMNode, derived: PMNode): PMNode {
-  if (serializeBlock(candidate) === serializeBlock(derived)) return candidate;
+  if (readAlike(candidate, derived)) return candidate;
   recordWhitespaceDropReason('raw-rejected');
   return derived;
 }
@@ -1048,7 +1062,7 @@ function withOpenedLinesOf(own: PMNode, derived: PMNode): PMNode {
     return place === undefined ? below : below.toSpliced(place, 0, block);
   }, children);
   const opened = derived.copy(Fragment.from(blocks));
-  return serializeBlock(opened) === serializeBlock(read) ? opened : read;
+  return readAlike(opened, read) ? opened : read;
 }
 
 const UNFINISHED_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'rawMdxFallback', 'list']);

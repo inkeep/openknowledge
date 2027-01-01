@@ -149,7 +149,7 @@ import {
 } from './pre-drain-discriminator.ts';
 import { createPrintedTextReader, type PrintedTextReader } from './printed-text.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
-import { noteSourceWriters, recentSourceWriters } from './source-writers.ts';
+import { noteSourceWriters, recentSourceWriters, spacesBeingTyped } from './source-writers.ts';
 import { returnStrandedProperties } from './stranded-properties.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 import {
@@ -490,33 +490,55 @@ function takesOutLineBeingWritten(
   return isSomebodyWritingIn(ytext, spliceStart, spliceEnd, recentSourceWriters(ytext.doc));
 }
 
+function readsTheSame(mdManager: MarkdownManager, text: string, other: string): boolean {
+  return (
+    text === other ||
+    !structuralDivergence(mdManager.parseWithFallback(text), mdManager.parseWithFallback(other))
+  );
+}
+
 function applyMapDrivenSplice(
   ytext: Y.Text,
   currentText: string,
   splice: YTextMapDrivenSplice,
+  mdManager: MarkdownManager,
   keepsWords = false,
 ): void {
   const removed = currentText.slice(splice.spliceStart, splice.spliceEnd);
   const left = currentText.slice(0, splice.spliceStart);
   const right = currentText.slice(splice.spliceEnd);
-  const line = { left, removed, added: splice.newSlice, right };
+  const typed = spacesBeingTyped(ytext, splice.spliceStart, removed, splice.newSlice);
+  const spaced = typed.reduceRight(
+    (text, { to }) => `${text.slice(0, to)} ${text.slice(to)}`,
+    splice.newSlice,
+  );
+  const kept = readsTheSame(mdManager, splice.newSlice, spaced) ? typed : [];
+  const added = kept.length ? spaced : splice.newSlice;
+  const line = { left, removed, added, right };
   const writers = recentSourceWriters(ytext.doc);
   if (tryDeleteLines(ytext, splice.spliceStart, line, writers)) return;
   if (
     splice.spliceEnd === currentText.length &&
     removed.endsWith('\n') &&
-    splice.newSlice.length > removed.length &&
-    splice.newSlice.startsWith(removed) &&
+    added.length > removed.length &&
+    added.startsWith(removed) &&
     /\S/.test(removed)
   ) {
-    ytext.insert(splice.spliceEnd, splice.newSlice.slice(removed.length));
+    ytext.insert(splice.spliceEnd, added.slice(removed.length));
     return;
   }
-  if (keepsWords) {
-    replaceChangedWords(ytext, splice.spliceStart, removed, splice.newSlice, writers);
-    return;
+  const replace: typeof replaceChangedWords = keepsWords
+    ? replaceChangedWords
+    : replaceKeepingCommonEdges;
+  let oldEnd = removed.length;
+  let newEnd = splice.newSlice.length;
+  for (const { from, to } of [{ from: -1, to: 0 }, ...kept].toReversed()) {
+    const before = removed.slice(from + 1, oldEnd);
+    const after = splice.newSlice.slice(to, newEnd);
+    if (before !== after) replace(ytext, splice.spliceStart + from + 1, before, after, writers);
+    oldEnd = from;
+    newEnd = to;
   }
-  replaceKeepingCommonEdges(ytext, splice.spliceStart, removed, splice.newSlice);
 }
 
 const preDrainControllers = new WeakMap<Y.Doc, PreDrainController>();
@@ -1423,7 +1445,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       if (gapSplices?.length) {
         doc.transact(() => {
           for (const splice of gapSplices.toReversed())
-            applyMapDrivenSplice(ytext, currentText, splice);
+            applyMapDrivenSplice(ytext, currentText, splice, mdManager);
           opts.__testApplyLossInjector?.(ytext);
         }, OBSERVER_SYNC_ORIGIN);
         const applied = ytext.toString();
@@ -1689,7 +1711,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                   (type) => type instanceof Y.XmlElement && type.nodeName === 'jsxComponent',
                 ),
               );
-            applyMapDrivenSplice(ytext, currentText, mapDrivenSplice, insideComponent);
+            applyMapDrivenSplice(ytext, currentText, mapDrivenSplice, mdManager, insideComponent);
           }
         } else if (ytextInSync && !residualMergeEligible) {
           const applyPrinted: typeof applyFastDiff = (text, before, after) =>
@@ -2357,11 +2379,16 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         }
 
         doc.transact(() => {
-          applyMapDrivenSplice(ytext, fullMd, {
-            spliceStart: fmPrefixLen + splice.spliceStart,
-            spliceEnd: fmPrefixLen + splice.spliceEnd,
-            newSlice: splice.newSlice,
-          });
+          applyMapDrivenSplice(
+            ytext,
+            fullMd,
+            {
+              spliceStart: fmPrefixLen + splice.spliceStart,
+              spliceEnd: fmPrefixLen + splice.spliceEnd,
+              newSlice: splice.newSlice,
+            },
+            mdManager,
+          );
         }, OBSERVER_SYNC_ORIGIN);
         const canonicalMd = flushComposition.md;
         recordSettledBaselines(canonicalMd);
