@@ -128,6 +128,225 @@ describe('reconcile', () => {
     }
   });
 
+  test.each([
+    {
+      below: 'a point',
+      page: '- Fruit\n\n  - Apples\n\n\t- Pears\n',
+      from: 'Pears',
+      to: 'Ripe pears',
+    },
+    {
+      below: 'a numbered step',
+      page: '1. Install it:\n\n   ```bash\n   npm install\n   ```\n\n2. Start it.\n',
+      from: 'Start it',
+      to: 'Start it twice',
+    },
+    {
+      below: 'a paragraph',
+      page: 'Run this:\n\n    npm test\n    npm run build\n',
+      from: 'build',
+      to: 'check',
+    },
+  ])('merged: what is indented below $below stays indented', ({ page, from, to }) => {
+    const base = `# Log\n\n${page}`;
+    const ours = base.replace(from, to);
+    const theirs = base.replace('Log', 'Journal');
+    expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+      kind: 'merged',
+      newContent: ours.replace('Log', 'Journal'),
+    });
+  });
+
+  test('merged: a byte order mark that one side adds stays out of the page', () => {
+    const base = '# Title\n\nBody.\n';
+    const ours = '\uFEFF# Title\n\nEdited body.\n';
+    const theirs = '# Preface\n\n# Title\n\nBody.\n';
+    expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+      kind: 'merged',
+      newContent: '# Preface\n\n# Title\n\nEdited body.\n',
+    });
+  });
+
+  test.each([
+    {
+      meanwhile: 'changes another line',
+      base: '- Fruit\n\n- Apples\n\nEnd.\n',
+      moved: '- Fruit\n\n  - Apples\n\nEnd.\n',
+      other: '- Fruit\n\n- Apples\n\nThe end.\n',
+      merged: '- Fruit\n\n  - Apples\n\nThe end.\n',
+    },
+    {
+      meanwhile: 'changes the line below the list it leaves',
+      base: '- Fruit\n\n  - Apples\n\nEnd.\n',
+      moved: '- Fruit\n\n- Apples\n\nEnd.\n',
+      other: '- Fruit\n\n  - Apples\n\nThe end.\n',
+      merged: '- Fruit\n\n- Apples\n\nThe end.\n',
+    },
+    {
+      meanwhile: 'changes its words',
+      base: '- Fruit\n\n- Apples\n',
+      moved: '- Fruit\n\n  - Apples\n',
+      other: '- Fruit\n\n- Green apples\n',
+      merged: '- Fruit\n\n  - Green apples\n',
+    },
+    {
+      meanwhile: 'gives it the same new words',
+      base: '- Fruit\n\n- Apples\n',
+      moved: '- Fruit\n\n  - Green apples\n',
+      other: '- Fruit\n\n- Green apples\n',
+      merged: '- Fruit\n\n  - Green apples\n',
+    },
+    {
+      meanwhile: 'takes it out of the list above',
+      base: '- Later\n\n    - Ship\n',
+      moved: '- Later\n\n\t- Ship\n',
+      other: '- Later\n\n- Ship\n',
+      merged: '- Later\n\n- Ship\n',
+    },
+    {
+      meanwhile: 'adds points below it',
+      base: '- Fruit\n\n- Apples\n',
+      moved: '- Fruit\n\n  - Apples\n',
+      other: '- Fruit\n\n- Apples\n  - Red\n',
+      merged: '- Fruit\n\n  - Apples\n    - Red\n',
+    },
+    {
+      meanwhile: 'puts it into a code block',
+      base: '1. Install it:\n\nRun npm ci.\n\n2. Start it.\n',
+      moved: '1. Install it:\n\n   Run npm ci.\n\n2. Start it.\n',
+      other: '1. Install it:\n\n~~~\nnpm ci\n~~~\n\n2. Start it.\n',
+      merged: '1. Install it:\n\n   ~~~\n   npm ci\n   ~~~\n\n2. Start it.\n',
+    },
+    {
+      meanwhile: 'makes the same line code with a fence',
+      base: 'Run:\n\nnpm ci\n\nEnd.\n',
+      moved: 'Run:\n\n    npm ci\n\nEnd.\n',
+      other: 'Run:\n\n~~~\nnpm ci\n~~~\n\nEnd.\n',
+      merged: 'Run:\n\n~~~\nnpm ci\n~~~\n\nEnd.\n',
+    },
+    {
+      meanwhile: 'goes on in it on a second line',
+      base: '- Build\n\n- Deploy\n\n  Ask first.\n',
+      moved: '- Build\n\nAsk first.\n',
+      other: '- Build\n\n- Deploy\n\n  Ask first,\n  then wait.\n',
+      merged: '- Build\n\nAsk first,\nthen wait.\n',
+    },
+    {
+      meanwhile: 'changes the middle of the code in it',
+      base: '- Build\n\n  ~~~\n  npm ci\n\n  npm test\n\n  npm run build\n  ~~~\n',
+      moved: '1. Build\n\n   ~~~\n   npm ci\n\n   npm test\n\n   npm run build\n   ~~~\n',
+      other: '- Build\n\n  ~~~\n  npm ci\n\n  npm run check\n\n  npm run build\n  ~~~\n',
+      merged: '1. Build\n\n   ~~~\n   npm ci\n\n   npm run check\n\n   npm run build\n   ~~~\n',
+    },
+    {
+      meanwhile: 'changes the words of a point below the first',
+      base: '- Apples\n- Pears\n',
+      moved: '  - Apples\n- Pears\n',
+      other: '- Apples\n- Ripe pears\n',
+      merged: '  - Apples\n- Ripe pears\n',
+    },
+    {
+      meanwhile: 'renames it and moves it further in',
+      base: '- Tools\n\n  - Logs\n',
+      moved: '- Tools\n\n- Logs\n',
+      other: '- Tools\n\n    - All logs\n',
+      merged: '- Tools\n\n- All logs\n',
+    },
+    {
+      meanwhile: 'takes it out and renames the next point',
+      base: '- Live\n\n- Health\n\n- Staging\n',
+      moved: '- Live\n\n  - Health\n\n- Staging\n',
+      other: '- Live\n\n- Reset staging\n',
+      merged: '- Live\n\n- Reset staging\n',
+    },
+  ])('merged: one side moves a block in or out while the other $meanwhile', (sides) => {
+    const { base, moved, other, merged } = sides;
+    for (const [ours, theirs] of [
+      [moved, other],
+      [other, moved],
+    ])
+      expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+        kind: 'merged',
+        newContent: merged,
+      });
+  });
+
+  test.each([
+    {
+      change: 'deletes that point',
+      base: '- Live\n\n- Test\n\nEnd.\n',
+      put: '- Live\n\n- Test\n\n  - Debug logs\n\n    - On\n\nEnd.\n',
+      other: '- Live\n\nEnd.\n',
+      merged: '- Live\n\n- Debug logs\n\n  - On\n\nEnd.\n',
+    },
+    {
+      change: 'makes a heading of that point',
+      base: '- Live\n\n\t- Ask\n',
+      put: '- Live\n\n\t- Ask\n\n\t- Wait\n',
+      other: '## Live\n\n- Ask\n',
+      merged: '## Live\n\n- Ask\n\n- Wait\n',
+    },
+    {
+      change: 'numbers that point',
+      base: '- Build\n\nEnd.\n',
+      put: '- Build\n\n  - Test\n\nEnd.\n',
+      other: '1. Build\n\nEnd.\n',
+      merged: '1. Build\n\n   - Test\n\nEnd.\n',
+    },
+    {
+      change: 'numbers that point in a list with wider steps',
+      base: '- Build\n\n    - Lint\n',
+      put: '- Build\n\n    - Lint\n\n    - Test\n',
+      other: '1. Build\n\n    - Lint\n',
+      merged: '1. Build\n\n    - Lint\n\n    - Test\n',
+    },
+    {
+      change: 'numbers the point that now stands above',
+      base: '- Build\n\n- Test\n',
+      put: '- Build\n\n  - Test\n',
+      other: '1. Build\n\n- Test\n',
+      merged: '1. Build\n\n   - Test\n',
+    },
+    {
+      change: 'numbers that point and keeps what was below it',
+      base: '- Build\n\n  - Lint\n\nEnd.\n',
+      put: '- Build\n\n  - Check\n\n  - Test\n\nEnd.\n',
+      other: '1. Build\n\n   - Lint\n\nEnd.\n',
+      merged: '1. Build\n\n   - Check\n\n   - Test\n\nEnd.\n',
+    },
+    {
+      change: 'moves that point in',
+      base: '- Live\n\n- Test\n',
+      put: '- Live\n\n- Test\n\n\t- Debug logs\n',
+      other: '- Live\n\n\t- Test\n',
+      merged: '- Live\n\n\t- Test\n\n\t\t- Debug logs\n',
+    },
+  ])('merged: what one side puts below a point stays there when the other $change', (sides) => {
+    const { base, put, other, merged } = sides;
+    for (const [ours, theirs] of [
+      [put, other],
+      [other, put],
+    ])
+      expect(reconcile({ documentPath, base, ours, theirs })).toMatchObject({
+        kind: 'merged',
+        newContent: merged,
+      });
+  });
+
+  test('merged: a point that both add stands there once when one also indents the next', () => {
+    const base = '- Fruit\n\n- Apples\n';
+    const ours = '- Fruit\n\n- Green\n\n  - Apples\n';
+    const theirs = '- Fruit\n\n- Green\n\n- Apples\n';
+    for (const sides of [
+      { ours, theirs },
+      { ours: theirs, theirs: ours },
+    ])
+      expect(reconcile({ documentPath, base, ...sides })).toMatchObject({
+        kind: 'merged',
+        newContent: ours,
+      });
+  });
+
   test('merged: theirs adds a new block, ours unchanged in that area', () => {
     const base = '# Title\n\nParagraph one.\n';
     const ours = '# Title\n\nParagraph one EDITED.\n';

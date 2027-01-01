@@ -267,8 +267,7 @@ describe('a merged result is normalized rather than byte-faithful', () => {
 
     expect(outcome.kind).toBe('merged');
     if (outcome.kind !== 'merged') return;
-    expect(outcome.newContent).toContain('indented gamma');
-    expect(outcome.newContent).not.toContain('    indented gamma');
+    expect(outcome.newContent).toContain('\n\n    indented gamma');
     expect(outcome.newContent).toContain('alpha EDITED\n\nbeta');
     expect(outcome.newContent.endsWith('\n')).toBe(true);
     expect(decideApply(input(base, ours, theirs), outcome).kind).toBe('apply');
