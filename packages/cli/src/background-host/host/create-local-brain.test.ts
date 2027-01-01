@@ -51,10 +51,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await stopHostAndServers(hostHome.paths, lockDirs);
-  for (const host of hosts) {
-    host.sigkill();
-    await host.exited;
+  try {
+    await stopHostAndServers(hostHome.paths, lockDirs);
+  } finally {
+    for (const host of hosts) {
+      host.sigkill();
+      await host.exited;
+    }
   }
   hostHome.remove();
 }, STOP_HOST_AND_SERVERS_HOOK_MS);

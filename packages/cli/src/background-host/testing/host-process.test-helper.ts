@@ -37,6 +37,7 @@ import {
 import {
   assessLockHolder,
   getMachineId,
+  isLockProcessRunning,
   parseProcessStartToken,
   readBootStartedAtMs,
   readServerLock,
@@ -307,11 +308,16 @@ export async function stopHostAndServers(
     await owner.control.request('stop').catch(() => undefined);
     owner.control.close();
   }
+  let hostLeft: number | undefined;
   if (owner.kind === 'owner' || owner.kind === 'stopping') {
     const deadline = Date.now() + HOST_STOP_WAIT_MS;
     const pid = owner.kind === 'owner' ? owner.discovery.pid : owner.pid;
-    while (Date.now() < deadline && readGatewayDiscovery(paths)?.pid === pid)
+    const runsInThisProcess = pid === process.pid;
+    const ended = () =>
+      runsInThisProcess ? readGatewayDiscovery(paths)?.pid !== pid : !isLockProcessRunning(pid);
+    while (!ended() && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 100));
+    if (!ended()) hostLeft = pid;
   }
   for (const lockDir of lockDirs)
     await retireLocalServer(
@@ -335,6 +341,8 @@ export async function stopHostAndServers(
   );
   if (left.length > 0)
     throw new Error(`Brain servers still running after teardown: ${JSON.stringify(left)}`);
+  if (hostLeft !== undefined)
+    throw new Error(`Background host ${hostLeft} still running after teardown`);
 }
 
 export interface HeldStop {
