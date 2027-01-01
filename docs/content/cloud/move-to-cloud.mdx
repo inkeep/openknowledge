@@ -6,7 +6,7 @@ description: Move a local brain with its history or upload a folder from your co
 
 ## Move a local brain to cloud
 
-1. Open a brain in your local workspace and click <InlineIcon name="CloudUpload" /> **Move to cloud** in the top right.
+1. In the desktop app, open a brain in your local workspace and click <InlineIcon name="CloudUpload" /> **Move to cloud** in the top right.
 2. Choose a workspace, a name and access controls.
 3. Click **Review** to see what will move to cloud and what will stay on your computer.
 4. Click **Move to cloud** to start the import.
@@ -23,6 +23,8 @@ Your choices for **Broken internal links** and **Attachments** move too, and if 
 2. Select the folder. If it already belongs to a brain, OpenKnowledge opens that brain.
 3. Choose a workspace and a name. In a Team workspace, every workspace member can open and edit the brain until you change access in **Brain settings > People and access**.
 4. Review who can see the files, the file count and the size before you click **Upload**.
+
+Without the desktop app, upload and [sync](../app/folder-sync.mdx) a folder from the terminal with [`openknowledge brains create_from_folder`](../reference/cli.mdx#connect-a-folder). Uploading a folder sends its files only; review comments and version history from a local brain stay on your computer.
 
 
 ## If a move stops
