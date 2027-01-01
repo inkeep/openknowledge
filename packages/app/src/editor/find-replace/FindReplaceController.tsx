@@ -1,4 +1,6 @@
 import type { Editor } from '@tiptap/core';
+import type { ResolvedPos } from '@tiptap/pm/model';
+import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import {
   type Dispatch,
@@ -25,7 +27,6 @@ import { useCommentThreads } from '@/comments/v1-store';
 import { forgetViewUsedLast } from '@/components/editor-destination-focus';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { getDiagramFind, getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
-import { caretPlaceIsInSight } from '@/editor/caret-reveal';
 import { focusPageForReading } from '@/editor/document-scrollports';
 import { getEditorPageId, subscribeEditorPageId } from '@/editor/extensions/doc-context';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
@@ -39,7 +40,7 @@ import { editorScrollContainerOf } from '../editor-cache';
 import { headerHeightOverBodyRow } from '../frozen-header-geometry';
 import { revealEditorTarget } from '../reveal-editor-target';
 import { claimScrollerForNavigation, runScrollNavigation } from '../scroll-restore-coordination';
-import { editorVisibleBand } from '../utils/editor-visible-region';
+import { editorVisibleBand, scrollportVisibleBand } from '../utils/editor-visible-region';
 import { getEditorView } from '../utils/get-editor-view';
 import { revealDiagramLabel } from './DiagramFind';
 import { diagramRange } from './diagram-text';
@@ -50,7 +51,7 @@ import {
   type FindMatch,
   findMatchParts,
 } from './find-types';
-import { getFindReplaceState } from './tiptap-find-replace-extension';
+import { getFindReplaceState, isSelectionPlacedByFind } from './tiptap-find-replace-extension';
 
 export interface FindReplaceHandle {
   openFind(documentPath: string): void;
@@ -97,6 +98,7 @@ const EMPTY_MATCH_SUMMARY: MatchSummary = {
 const NO_COMMENTS: readonly FindCommentText[] = [];
 const MAX_SELECTION_PREFILL_LENGTH = 120;
 const FIND_QUERY_DISPATCH_DELAY_MS = 100;
+const LINE_PX = 24;
 
 function useActiveEditor(activePath: string | null): Editor | null {
   return useSyncExternalStore(
@@ -208,31 +210,92 @@ function openFindForEditor(
   });
 }
 
-function hasMarkedOutOfSight(editor: Editor, documentPath: string | null): boolean {
-  if (editor.state.selection.empty || documentPath === null) return false;
-  return !caretPlaceIsInSight(documentPath, 'wysiwyg');
+function isInSourceBlock($pos: ResolvedPos): boolean {
+  return $pos.parent.type.name === 'rawMdxFallback';
+}
+
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+
+function markedByBrowser(): Box[] {
+  const marked = document.getSelection();
+  return marked?.rangeCount ? [...marked.getRangeAt(0).getClientRects()] : [];
+}
+
+function boxesBetween(view: EditorView, from: number, to: number): Box[] {
+  if (isInSourceBlock(view.state.doc.resolve(from))) return markedByBrowser();
+  if (from === to) return [view.coordsAtPos(from)];
+  const range = document.createRange();
+  const [start, end] = [view.domAtPos(from), view.domAtPos(to)];
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return [...range.getClientRects()];
+}
+
+function isPartInSight(element: Element, box: Box, pane: Box): boolean {
+  const left = Math.max(box.left, pane.left);
+  const right = Math.min(box.right, pane.right);
+  const top = Math.max(box.top, pane.top);
+  const bottom = Math.min(box.bottom, pane.bottom);
+  const isEnough = (shown: number, whole: number) => shown >= Math.min(whole, LINE_PX) / 2;
+  if (!isEnough(right - left, box.right - box.left)) return false;
+  if (!isEnough(bottom - top, box.bottom - box.top)) return false;
+  return [left + 1, (left + right) / 2, right - 1].some((x) =>
+    [top + 1, (top + bottom) / 2, bottom - 1].some((y) =>
+      element.contains(document.elementFromPoint(x, y)),
+    ),
+  );
+}
+
+function isSelectionInSight(view: EditorView): boolean {
+  const scroller = editorScrollContainerOf(view.dom);
+  if (scroller === null) return true;
+  const { left, right } = scroller.getBoundingClientRect();
+  const pane = { left, right, ...scrollportVisibleBand(scroller) };
+  const { doc, selection } = view.state;
+  const rim = selection instanceof CellSelection ? 1 : 0;
+  const blocks: { pos: number; isWhole: boolean; start: number; stop: number }[] = [];
+  for (const { $from, $to } of selection.ranges) {
+    const [from, to] = [$from.pos - rim, $to.pos + rim];
+    doc.nodesBetween(from, to, (node, pos) => {
+      const end = pos + node.nodeSize;
+      const isWhole = from <= pos && end <= to;
+      if (!isWhole && !node.isTextblock) return true;
+      blocks.push({ pos, isWhole, start: Math.max(from, pos + 1), stop: Math.min(to, end - 1) });
+      return false;
+    });
+  }
+  const marked = blocks.filter(({ isWhole, start, stop }) => isWhole || start < stop);
+  return (marked.length > 0 ? marked : blocks).some(({ pos, isWhole, start, stop }) => {
+    const element = view.nodeDOM(pos);
+    if (!(element instanceof Element)) return false;
+    const boxes = isWhole ? [element.getBoundingClientRect()] : boxesBetween(view, start, stop);
+    return boxes.some((box) => isPartInSight(element, box, pane));
+  });
 }
 
 function closeFindForEditor(
   editor: Editor | null,
-  documentPath: string | null,
   setFindState: Dispatch<SetStateAction<FindReplaceUiState>>,
   setMatchSummary: Dispatch<SetStateAction<MatchSummary>>,
   cover: FindReplaceCover | null,
 ): void {
   const findHadFocus = document.activeElement?.closest('[data-find-overlay]') != null;
+  flushSync(() => setFindState((prev) => ({ ...prev, open: false })));
+  setMatchSummary(EMPTY_MATCH_SUMMARY);
   if (editor && !editor.isDestroyed) {
     editor.commands.clearFindMatches();
     const view = getEditorView(editor);
-    if (view && hasMarkedOutOfSight(editor, documentPath))
-      focusPageForReading(editorScrollContainerOf(view.dom));
-    else view?.focus();
     const { selection, tr } = editor.state;
-    if (selection.$head.parent.type.name === 'rawMdxFallback')
+    const isInSource = isInSourceBlock(selection.$head);
+    if (isInSource) {
+      view?.focus();
       editor.emit('selectionUpdate', { editor, transaction: tr });
+    }
+    const isOwnCursor = selection.empty && !isSelectionPlacedByFind(editor.state);
+    if (view && !isOwnCursor && !isSelectionInSight(view))
+      focusPageForReading(editorScrollContainerOf(view.dom));
+    else if (!isInSource) view?.focus();
   }
-  setFindState((prev) => ({ ...prev, open: false }));
-  setMatchSummary(EMPTY_MATCH_SUMMARY);
   if (findHadFocus) cover?.onFindClose();
 }
 
@@ -603,9 +666,10 @@ export function FindReplaceController({
   }
 
   const stepFromKeyboard = useEffectEvent(step);
-  const closeFindFromKeyboard = useEffectEvent(() =>
-    closeFindForEditor(editor, activePath, setFindState, setMatchSummary, cover),
-  );
+  function closeFind() {
+    closeFindForEditor(editor, setFindState, setMatchSummary, cover);
+  }
+  const closeFindFromKeyboard = useEffectEvent(closeFind);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -666,10 +730,6 @@ export function FindReplaceController({
       focusAndSelect(findInputRef.current);
     },
   }));
-
-  function closeFind() {
-    closeFindForEditor(editor, activePath, setFindState, setMatchSummary, cover);
-  }
 
   function replaceCurrent() {
     if (!editor || editor.isDestroyed || activePath === null) return;

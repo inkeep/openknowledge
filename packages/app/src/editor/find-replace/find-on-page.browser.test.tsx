@@ -7,6 +7,7 @@ import { page, userEvent } from 'vitest/browser';
 import { FileAccessContext } from '@/cloud-web/file-access';
 import { PageListProvider } from '@/components/PageListContext';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
 import { BubbleMenuBar } from '@/editor/bubble-menu/BubbleMenuBar';
 import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
 import { scheduleInlineMermaid } from '@/editor/components/inline-mermaid-admission';
@@ -45,7 +46,7 @@ import {
   isTinted,
   markedElements,
 } from './highlight-tint.test-helper';
-import { getFindReplaceState } from './tiptap-find-replace-extension';
+import { getFindReplaceState, isSelectionPlacedByFind } from './tiptap-find-replace-extension';
 
 const DOC_NAME = 'notes/find-on-page';
 const FIND = '{ControlOrMeta>}f{/ControlOrMeta}';
@@ -1134,6 +1135,38 @@ test('closing Find leaves the words selected that Undo has just selected again',
   expect(window.getSelection()?.toString()).toBe('Read more');
 });
 
+test.each([
+  [
+    'somebody else has written',
+    ({ ydoc }: ReturnType<typeof mountShared>) =>
+      applyRemoteChange(ydoc, (remote) =>
+        replaceRawBody(remote, 'Ship the release.\n\nFirst [[draft]].\n\nApproved.\n'),
+      ),
+  ],
+  [
+    'Undo and Redo',
+    ({ editor }: ReturnType<typeof mountShared>) => {
+      editor.commands.undo();
+      editor.commands.redo();
+    },
+  ],
+])('the place Replace all has chosen stays its choice after %s', async (_what, change) => {
+  const mounted = mountShared('Ship draft.\n\nFirst [[draft]].\n\nApproved.\n');
+  const { editor, host } = mounted;
+  editor.commands.selectAll();
+  editor.commands.setFindQuery('draft');
+  editor.commands.replaceAllFindMatches('release');
+  editor.commands.clearFindMatches();
+  expect(editor.state.selection.$head.parent.textContent).toBe('Approved.');
+  expect(isSelectionPlacedByFind(editor.state)).toBe(true);
+
+  change(mounted);
+
+  expect(host.textContent).toContain('release.');
+  expect(editor.state.selection.$head.parent.textContent).toBe('Approved.');
+  expect(isSelectionPlacedByFind(editor.state)).toBe(true);
+});
+
 test('Find highlights page links and tags but Replace all changes only editable text across formatting', async () => {
   const protectedText =
     'Visit [[Rose bed]] and [[Map|Rose bed layout]]. See #rose bed.\n\nRose  \nbed.\n';
@@ -1315,6 +1348,415 @@ test.each([
   expect(markdown()).toBe(found);
 });
 
+const DAYS = Array.from({ length: 40 }, (_, day) => `Day ${day + 1}.`).join('\n\n');
+
+async function copyText(): Promise<string | undefined> {
+  const copied = Promise.withResolvers<string | undefined>();
+  const noteCopy = ({ clipboardData }: ClipboardEvent) =>
+    copied.resolve(clipboardData?.getData('text/plain'));
+  document.addEventListener('copy', noteCopy, { once: true });
+  await userEvent.copy();
+  return copied.promise;
+}
+
+async function replaceAll({ bar, replacement }: Awaited<ReturnType<typeof openPage>>, by: string) {
+  await replacement.fill(by);
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+}
+
+test.each([
+  ['a look at its first line', 'Plan', null],
+  ['a look at a line further down', 'Day 20.', null],
+  ['Replace all', 'Plan', 'Plot'],
+])('a whole page marked before can still be copied after %s', async (_what, word, by) => {
+  const opened = await openPage(`Plan approved.\n\n${DAYS}`);
+  const { bar, query, paragraph } = opened;
+  await userEvent.click(paragraph('Plan approved.'));
+  await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${REPLACE}`);
+  await query.fill(word);
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.element(paragraph(word)).toBeInViewport({ ratio: 1 });
+  if (by) {
+    await replaceAll(opened, by);
+    await expect.element(paragraph('Plot approved.')).toBeInTheDocument();
+  }
+  await expect.element(paragraph('Day 40.')).not.toBeInViewport();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+
+  expect(await copyText()).toBe(`${by ?? 'Plan'} approved.\n\n${DAYS}`);
+});
+
+async function openWithMarkedColumn(rows: number, columns: number) {
+  const cells = (text: string) => Array.from({ length: columns }, (_, at) => `${text}${at + 1}`);
+  const row = (texts: string[]) => `| ${texts.join(' | ')} |`;
+  const lines = Array.from({ length: rows }, (_, at) => row(cells(`Row ${at + 1} of `)));
+  const table = [row(cells('Column ')), row(cells('').map(() => '---')), ...lines].join('\n');
+  const opened = await openPage(table);
+  const { editor } = opened;
+  const places: number[] = [];
+  editor.state.doc.descendants(({ type }, pos) => {
+    if (type.name === 'tableCell') places.push(pos);
+  });
+  editor.view.focus();
+  const headCell = places[(rows - 1) * columns + 1];
+  editor.commands.setCellSelection({ anchorCell: places[1], headCell });
+  return { ...opened, cell: (name: string) => page.getByRole('cell', { name, exact: true }) };
+}
+
+test('a column marked before can still be copied after a look at a row in its middle', async () => {
+  const { bar, cell, query } = await openWithMarkedColumn(40, 2);
+  await userEvent.keyboard(FIND);
+  await query.fill('Row 20 of 2');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.element(cell('Row 20 of 2')).toBeInViewport({ ratio: 1 });
+  await expect.element(cell('Row 1 of 2')).not.toBeInViewport();
+  await expect.element(cell('Row 40 of 2')).not.toBeInViewport();
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+
+  const copied = await copyText();
+  expect(copied).toContain('Row 1 of 2');
+  expect(copied).toContain('Row 40 of 2');
+});
+
+test('a marked column keeps its words while the first column stands in front of it', async () => {
+  const { bar, cell, markdown, query, scroller } = await openWithMarkedColumn(40, 30);
+  const written = markdown();
+  await userEvent.keyboard(FIND);
+  await query.fill('Row 20 of 1');
+  await expect.element(bar).toMatchTextContent(/1 \/ 11/);
+  await expect.element(cell('Row 20 of 1')).toBeInViewport();
+  const boxOf = (name: string) => cell(name).element().getBoundingClientRect();
+  const wrapper = cell('Row 20 of 2').element().closest('.tableWrapper');
+  assert(wrapper);
+  wrapper.scrollLeft = boxOf('Row 20 of 2').width + 2;
+  expect(boxOf('Row 20 of 2').left).toBeGreaterThan(
+    scroller.element().getBoundingClientRect().left,
+  );
+  expect(boxOf('Row 20 of 2').right).toBeLessThanOrEqual(boxOf('Row 20 of 1').right);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard('{Delete}');
+
+  expect(markdown()).toBe(written);
+});
+
+test('a line right above the Ask box, marked before, can be typed over once Find is closed', async () => {
+  const { bar, markdown, paragraph, query, scroller } = await openPage(
+    DAYS.replace('Day 20.', 'Rest at [[Camp]].'),
+  );
+  const pane = scroller.element();
+  assert(pane instanceof HTMLElement && pane.parentElement);
+  Object.assign(pane.parentElement.style, {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '400px',
+  });
+  Object.assign(pane.style, { flexShrink: '1', minHeight: '0' });
+  publishAskComposerHeight(60);
+  onTestFinished(() => publishAskComposerHeight(null));
+  const line = paragraph('Rest').element();
+  await userEvent.tripleClick(line);
+  const gapBelow = () => pane.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom;
+  await expect
+    .poll(() => {
+      pane.scrollTop += 64 - gapBelow();
+      return Math.round(gapBelow());
+    })
+    .toBe(64);
+  await userEvent.keyboard(FIND);
+  await query.fill('Day 15.');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  expect(gapBelow()).toBeLessThan(60 - line.getBoundingClientRect().height);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard('Day off.');
+
+  expect(markdown()).toBe(`${DAYS.replace('Day 20.', 'Day off.')}\n`);
+});
+
+test.each([
+  ['from its start to the next', '{Home}{Shift>}{ArrowDown}{/Shift}'],
+  ['back from the next to its start', '{ArrowDown}{Home}{Shift>}{ArrowUp}{/Shift}'],
+])('a line marked %s stays when only the next one is in sight', async (_how, mark) => {
+  const { bar, editor, markdown, paragraph, query, scroller } = await openPage(DAYS);
+  await userEvent.click(paragraph('Day 19.'));
+  await userEvent.keyboard(mark);
+  const { from, to } = editor.state.selection;
+  expect(editor.state.doc.textBetween(from, to, '|')).toBe('Day 19.|');
+  await userEvent.keyboard(FIND);
+  await query.fill('Day 30.');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const pane = scroller.element();
+  const next = paragraph('Day 20.').element();
+  pane.scrollTop += next.getBoundingClientRect().top - pane.getBoundingClientRect().top - 1;
+  await expect.element(next).toBeInViewport({ ratio: 0.9 });
+  await expect.element(paragraph('Day 19.')).not.toBeInViewport();
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard('{Delete}');
+
+  expect(markdown()).toBe(`${DAYS}\n`);
+});
+
+test('words marked in a tab stay when only the line below it, where the marking ends, is in sight', async () => {
+  const tabs = '<Tabs>\n\n<Tab label="Morning">\n\nCollect receipts.\n\n</Tab>\n\n</Tabs>';
+  const { bar, editor, markdown, paragraph, query, scroller } = await openPage(
+    `Plan.\n\n${tabs}\n\nAfter the tabs.\n\n${DAYS}`,
+  );
+  const written = markdown();
+  const below = paragraph('After the tabs.');
+  await userEvent.click(below);
+  await userEvent.keyboard('{Home}{Shift>}{ArrowUp}{/Shift}');
+  const { doc, selection } = editor.state;
+  const parts = selection.ranges.map(({ $from, $to }) => doc.textBetween($from.pos, $to.pos));
+  expect(parts).toEqual(['Collect receipts.', '']);
+  await userEvent.keyboard(FIND);
+  await query.fill('Day 20.');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const pane = scroller.element();
+  pane.scrollTop += below.element().getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  await expect.element(below).toBeInViewport({ ratio: 0.9 });
+  await expect.element(paragraph('Collect receipts.')).not.toBeInViewport();
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard('{Delete}');
+
+  expect(markdown()).toBe(written);
+});
+
+test.each([
+  ['after the first', 'First.', '{End}{Shift>}{ArrowRight}{/Shift}'],
+  ['before the second', 'Second.', '{Home}{Shift>}{ArrowLeft}{/Shift}'],
+])(
+  'Delete joins two lines whose break alone is marked, %s, after a look with Find',
+  async (_where, line, mark) => {
+    const { bar, editor, markdown, paragraph, query } = await openPage(
+      'First.\n\nSecond.\n\nLast.',
+    );
+    await userEvent.click(paragraph(line));
+    await userEvent.keyboard(mark);
+    const { from, to } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from, to, '|')).toBe('|');
+    await userEvent.keyboard(FIND);
+    await query.fill('Last.');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await userEvent.keyboard('{Delete}');
+
+    expect(markdown()).toBe('First.Second.\n\nLast.\n');
+  },
+);
+
+test('a marked column of which a strip still shows beside the first one can be copied', async () => {
+  const { bar, cell, query } = await openWithMarkedColumn(3, 30);
+  await userEvent.keyboard(FIND);
+  await query.fill('Row 2 of 1');
+  await expect.element(bar).toMatchTextContent(/1 \/ 11/);
+  const second = cell('Row 2 of 2').element();
+  const wrapper = second.closest('.tableWrapper');
+  assert(wrapper);
+  wrapper.scrollLeft = second.getBoundingClientRect().width * 0.6;
+  const { left, right, top } = second.getBoundingClientRect();
+  expect(second.contains(document.elementFromPoint((left + right) / 2, top + 5))).toBe(false);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+
+  expect(await copyText()).toContain('Row 3 of 2');
+});
+
+test('words marked in a cell stay when a look at a far column takes them out of sight', async () => {
+  const { bar, cell, editor, markdown, query, scroller } = await openWithMarkedColumn(3, 30);
+  const written = markdown();
+  await userEvent.click(cell('Row 2 of 2'));
+  await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
+  const { from, to } = editor.state.selection;
+  expect(editor.state.doc.textBetween(from, to)).not.toBe('');
+  await userEvent.keyboard(FIND);
+  await query.fill('Row 2 of 13');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.element(cell('Row 2 of 13')).toBeInViewport();
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard('{Delete}');
+
+  expect(markdown()).toBe(written);
+});
+
+test('a cell behind the first column stays as it is when Replace all leaves something', async () => {
+  const opened = await openWithMarkedColumn(3, 30);
+  const { bar, cell, editor, markdown, query, scroller } = opened;
+  const { doc, tr } = editor.state;
+  doc.descendants((node, pos) => {
+    if (/^Row [12] of 12$/.test(node.text ?? ''))
+      tr.insertText('draft', tr.mapping.map(pos), tr.mapping.map(pos + node.nodeSize));
+  });
+  editor.view.dispatch(tr);
+  await userEvent.keyboard(REPLACE);
+  await query.fill('draft');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.element(cell('draft').first()).toBeInViewport();
+  await replaceAll(opened, 'drafted');
+  await expect.element(cell('drafted').first()).toBeInTheDocument();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  const replaced = markdown();
+  const { left, right, top } = cell('Row 3 of 2').element().getBoundingClientRect();
+  const inFront = document.elementFromPoint((left + right) / 2, top + 5);
+  expect(cell('Row 3 of 2').element().contains(inFront)).toBe(false);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+  await userEvent.keyboard('{Backspace}');
+
+  expect(markdown()).toBe(replaced);
+});
+
+test.each([
+  ['goes on reading', null],
+  ['goes on reading, also from another field', 'field'],
+  ['goes on reading, also once a box elsewhere is ticked', 'box'],
+  ['goes on writing where one has clicked meanwhile', 'text'],
+])('a second look after Replace all over a marked page %s', async (_what, clicked) => {
+  const opened = await openPage(
+    `Ship draft.\n\nFirst [[draft]].\n\n[ ] Receipt.\n\n${DAYS}\n\nApproved.`,
+  );
+  const { bar, markdown, paragraph, query, scroller } = opened;
+  await userEvent.click(paragraph('Ship draft.'));
+  await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${REPLACE}`);
+  await query.fill('draft');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await replaceAll(opened, 'release');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(scroller).toHaveFocus();
+
+  if (clicked === 'field') {
+    const field = document.body.appendChild(document.createElement('input'));
+    onTestFinished(() => field.remove());
+    field.focus();
+  }
+  if (clicked === 'box') {
+    await userEvent.click(page.getByRole('checkbox', { name: 'Receipt.' }));
+    await expect.poll(markdown).toContain('[x] Receipt.');
+  }
+  if (clicked === 'text') {
+    await userEvent.click(paragraph('Ship release.'));
+    await userEvent.keyboard('{End}');
+  }
+  const replaced = markdown();
+  await userEvent.keyboard(FIND);
+  await query.fill('Day 20.');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.element(paragraph('Day 20.')).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard('{Backspace}X');
+
+  expect(markdown()).toBe(clicked === 'text' ? replaced.replace('release.', 'releaseX') : replaced);
+});
+
+test('who has typed where Find had stepped to goes on typing there after another look', async () => {
+  const { bar, editor, markdown, paragraph, query } = await openPage(
+    `<Callout type="note" title="Release notes">\n\nAsk Ana.\n\n</Callout>\n\n${DAYS}`,
+  );
+  await userEvent.click(paragraph('Day 1.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('Release');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Enter}{Escape}');
+  await expect.poll(() => editor.state.selection.$head.parent.textContent).toBe('Ask Ana.');
+  await userEvent.keyboard('We ');
+
+  await userEvent.keyboard(FIND);
+  await query.fill('Day 40.');
+  await expect.element(paragraph('Day 40.')).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard('also ');
+
+  expect(markdown()).toContain('We also Ask Ana.');
+});
+
+test.each([
+  ['the whole page', () => userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')],
+  ['a line', () => userEvent.tripleClick(page.getByText('Approved.'))],
+])(
+  'the next letter goes to the end of %s marked before when Replace all leaves a title',
+  async (_what, mark) => {
+    const left = '<Callout type="note" title="draft">\n\nAsk Ana.\n\n</Callout>';
+    const opened = await openPage(`Ship draft tomorrow.\n\n${left}\n\nApproved.`);
+    const { editor, bar, query, paragraph, markdown } = opened;
+    await userEvent.click(paragraph('Approved.'));
+    await mark();
+    await userEvent.keyboard(REPLACE);
+    await query.fill('draft');
+    await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+    await replaceAll(opened, 'release');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+    await userEvent.keyboard('X');
+
+    expect(markdown()).toBe(`Ship release tomorrow.\n\n${left}\n\nApproved.X\n`);
+  },
+);
+
+const PLAN = '<Plan herb="basil" />';
+
+test.for([
+  { block: 'below the page', other: 'Above.', text: PLAN },
+  {
+    block: 'taller than the pane',
+    other: 'line 60.',
+    text: [PLAN, ...Array.from({ length: 60 }, (_, line) => `line ${line + 1}.`)].join('\n'),
+  },
+])(
+  'a word stepped to in a source block $block stays once another look takes it out of sight',
+  async ({ other, text }, { task }) => {
+    const { bar, editor, query, scroller } = await openPage(`Above.\n\n${DAYS}`);
+    const block = { type: 'rawMdxFallback', content: [{ type: 'text', text }] };
+    editor.commands.insertContentAt(editor.state.doc.content.size, block);
+    const written = editor.getJSON();
+    const lineWith = (words: string) => () =>
+      [...scroller.element().querySelectorAll('.cm-line, p')].find((line) =>
+        line.textContent.includes(words),
+      ) ?? null;
+    await expect.poll(lineWith('basil'), { timeout: task.timeout / 2 }).not.toBeNull();
+    await userEvent.keyboard(FIND);
+    await query.fill('basil');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(lineWith('basil')).toBeInViewport({ ratio: 1 });
+    await query.fill(other);
+    await expect.poll(lineWith(other)).toBeInViewport({ ratio: 1 });
+    await expect.poll(lineWith('basil')).not.toBeInViewport();
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(bar).not.toBeInTheDocument();
+    await userEvent.keyboard('x');
+
+    expect(editor.getJSON()).toEqual(written);
+  },
+);
+
 async function openPageWithSource(timeout: number, ...sources: string[]) {
   const opened = await openPage('Plant basil.');
   const { editor, scroller } = opened;
@@ -1335,6 +1777,44 @@ async function openPageWithSource(timeout: number, ...sources: string[]) {
   const saved = () => editor.state.doc.children.map((block) => block.textContent);
   return { ...opened, markedWord, saved };
 }
+
+test.for([
+  {
+    word: 'of which the top of its line is cut off is typed over',
+    line: 'greenhouse',
+    cutOff: 4,
+    after: 'x',
+  },
+  {
+    word: 'beyond the right edge of a line that does not wrap stays',
+    line: `<Title text="${'Recommended reading. '.repeat(12)}greenhouse" />`,
+    cutOff: 0,
+    after: `<Title text="${'Recommended reading. '.repeat(12)}greenhouse" />`,
+  },
+])('a word in a source block $word', async ({ line, cutOff, after }, { task }) => {
+  const rows = (word: string) =>
+    Array.from({ length: 40 }, (_, row) => (row === 20 ? word : `row ${row}`)).join('\n');
+  const { bar, query, saved, scroller } = await openPageWithSource(task.timeout / 2, rows(line));
+  const pane = scroller.element();
+  for (const content of pane.querySelectorAll<HTMLElement>('.cm-lineWrapping'))
+    content.classList.toggle('cm-lineWrapping', cutOff > 0);
+  await userEvent.keyboard(FIND);
+  await query.fill('greenhouse');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Enter}');
+  const row = () =>
+    [...pane.querySelectorAll('.cm-line')].find((each) => each.textContent === line) ?? null;
+  await expect.poll(row).toBeInViewport();
+  if (cutOff > 0)
+    pane.scrollTop +=
+      (row()?.getBoundingClientRect().top ?? 0) - pane.getBoundingClientRect().top + cutOff;
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard('x');
+
+  expect(saved().at(-1)).toBe(rows(after));
+});
 
 test('Enter in Find steps between words inside source without editing them, and Escape leaves the last one selected', async ({
   task,
@@ -1430,6 +1910,11 @@ test('Find in a tall block shown as source brings each line into view, typed or 
   await expect.poll(matchesInView).toEqual(['second needle']);
   await userEvent.keyboard(NEXT_MATCH);
   await expect.poll(matchesInView).toEqual(['first needle']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(matchesInView).toEqual(['second needle']);
+
+  await userEvent.keyboard('{Escape}x');
+  expect(editor.state.doc.lastChild?.textContent).toBe(text.replace('second needle', 'second x'));
 });
 
 test.for([

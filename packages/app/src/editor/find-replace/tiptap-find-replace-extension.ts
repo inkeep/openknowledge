@@ -159,7 +159,7 @@ function recomputeState(
   activeIndex: number,
   comments: readonly FindCommentText[],
   diagrams?: DiagramTexts,
-): Omit<FindReplacePluginState, 'ownedSelection'> {
+): Omit<FindReplacePluginState, 'ownedSelection' | 'placedSelection'> {
   const matches = findMatches(state.doc, query, options, comments, diagrams);
   return {
     query,
@@ -229,6 +229,13 @@ export function createReplaceAllFindMatchesTransaction(
 
   const tr = state.tr.setStoredMarks(null);
   for (const match of textMatches.reverse()) replaceMatch(tr, match, replacement);
+  const { query, options, comments, diagrams } = pluginState;
+  const isLeft = () => findMatches(tr.doc, query, options, comments, diagrams).length > 0;
+  if (!state.selection.empty && isLeft()) {
+    const { $to } = tr.selection;
+    const endOfMarked = Selection.findFrom($to, -1, true) ?? Selection.findFrom($to, 1, true);
+    if (endOfMarked) tr.setSelection(endOfMarked);
+  }
   const meta: FindReplaceMeta = { type: 'setActiveIndex', activeIndex: 0 };
   return tr.setMeta(findReplacePluginKey, meta).scrollIntoView();
 }
@@ -265,6 +272,10 @@ export function findOwnsSelection(state: EditorState): boolean {
   return getFindReplaceState(state).ownedSelection !== null;
 }
 
+export function isSelectionPlacedByFind(state: EditorState): boolean {
+  return getFindReplaceState(state).placedSelection !== null;
+}
+
 function isRemoteDocumentChange(tr: Transaction): boolean {
   const sync = tr.getMeta(ySyncPluginKey) as
     | { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean }
@@ -282,6 +293,27 @@ function ownedSelectionAfter(
   if (!owned) return null;
   if (isRemoteDocumentChange(tr)) return selection;
   const mapped = tr.docChanged ? owned.map(tr.doc, tr.mapping) : owned;
+  return mapped.eq(selection) ? mapped : null;
+}
+
+function isEditedAt({ mapping }: Transaction, { from, to }: Selection): boolean {
+  return [from, to].some((pos) => {
+    const { deletedBefore, deletedAfter } = mapping.mapResult(pos);
+    return deletedBefore || deletedAfter || mapping.map(pos, -1) !== mapping.map(pos, 1);
+  });
+}
+
+function placedSelectionAfter(
+  tr: Transaction,
+  meta: FindReplaceMeta | undefined,
+  placed: Selection | null,
+  selection: Selection,
+): Selection | null {
+  if (meta && tr.selectionSet) return selection;
+  if (!placed) return null;
+  if (tr.getMeta(ySyncPluginKey)?.isChangeOrigin) return selection;
+  if (!meta && isEditedAt(tr, placed)) return null;
+  const mapped = tr.docChanged ? placed.map(tr.doc, tr.mapping) : placed;
   return mapped.eq(selection) ? mapped : null;
 }
 
@@ -309,7 +341,7 @@ function sameFindTarget(a: FindMatch, b: FindMatch, tr: Transaction): boolean {
 
 function keepFindTarget(
   previous: FindReplacePluginState,
-  next: Omit<FindReplacePluginState, 'ownedSelection'>,
+  next: Omit<FindReplacePluginState, 'ownedSelection' | 'placedSelection'>,
   tr: Transaction,
 ) {
   const current = previous.matches[previous.activeIndex];
@@ -380,7 +412,14 @@ export function findReplacePlugin(): Plugin {
       init: () => EMPTY_FIND_STATE,
       apply(tr, previous, _oldState, newState) {
         const meta = tr.getMeta(findReplacePluginKey) as FindReplaceMeta | undefined;
-        if (meta?.type === 'clear') return EMPTY_FIND_STATE;
+        const placedSelection = placedSelectionAfter(
+          tr,
+          meta,
+          previous.placedSelection,
+          newState.selection,
+        );
+        if (meta?.type === 'clear')
+          return placedSelection ? { ...EMPTY_FIND_STATE, placedSelection } : EMPTY_FIND_STATE;
 
         const next = applyFindMeta(previous, meta, tr, newState);
         const ownedSelection = ownedSelectionAfter(
@@ -389,8 +428,13 @@ export function findReplacePlugin(): Plugin {
           previous.ownedSelection,
           newState.selection,
         );
-        if (next === previous && ownedSelection === previous.ownedSelection) return previous;
-        return { ...next, ownedSelection };
+        if (
+          next === previous &&
+          ownedSelection === previous.ownedSelection &&
+          placedSelection === previous.placedSelection
+        )
+          return previous;
+        return { ...next, ownedSelection, placedSelection };
       },
     },
     view(editorView) {

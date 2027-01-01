@@ -68,6 +68,7 @@ export interface FindReplacePluginState {
   diagrams?: DiagramTexts;
   pendingDiagram?: Pick<DiagramLabel, 'caption' | 'occurrence'> & { from: number; start: number };
   ownedSelection: Selection | null;
+  placedSelection: Selection | null;
 }
 
 const DEFAULT_FIND_OPTIONS: FindOptions = {
@@ -82,4 +83,5 @@ export const EMPTY_FIND_STATE: FindReplacePluginState = {
   matches: [],
   comments: [],
   ownedSelection: null,
+  placedSelection: null,
 };
