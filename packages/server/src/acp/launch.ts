@@ -41,7 +41,13 @@ import {
   withAgentCertificates,
   withUvNativeTlsAsSystemCerts,
 } from './agent-certificates.ts';
-import { downloadToFileWithSha, extractArchive, isWithin, sanitizeSegment } from './archive.ts';
+import {
+  downloadToFileWithSha,
+  extractArchive,
+  isProgramFile,
+  isWithin,
+  sanitizeSegment,
+} from './archive.ts';
 import {
   ACQUISITION_DETAIL_MAX_CHARS,
   createDiagnosticStderrCapture,
@@ -58,7 +64,11 @@ import { mergeLoginShellPath, preferLoginShellPath } from './login-shell-path.ts
 import type { ManagedRuntime } from './managed-runtime.ts';
 import { npmLists, readNpmWait } from './npm-release-wait.ts';
 import type { RegistryAgent, RegistryBinaryTarget, TestAgentEntry } from './registry.ts';
-import { STALE_INSTALL_ARTIFACT_AGE_MS, stagedInstall } from './staged-install.ts';
+import {
+  renameWithRetries,
+  STALE_INSTALL_ARTIFACT_AGE_MS,
+  stagedInstall,
+} from './staged-install.ts';
 
 export type DirectNpxStart = {
   bin: string;
@@ -2963,6 +2973,8 @@ async function writeInstallFailureMarker(
   });
 }
 
+const ARCHIVE_NAME_RE = /\.(?:zip|tgz|tbz2|tar(?:\.\w+)?)$/i;
+
 interface InFlightBinaryInstall {
   result: Promise<string>;
   downloading: boolean;
@@ -3085,7 +3097,8 @@ async function installBinary(
         opts.onDownloadStart?.();
         log.info({ id, version, archive: target.archive }, '[acp-launch] downloading agent binary');
         installReason = 'download-failed';
-        const isZip = /\.zip$/i.test(new URL(target.archive).pathname);
+        const address = new URL(target.archive).pathname;
+        const isZip = /\.zip$/i.test(address);
         const archivePath = join(stagingDir, isZip ? 'archive.zip' : 'archive.tar.gz');
         const downloadStartedAt = Date.now();
         const sha = await downloadToFileWithSha(target.archive, archivePath, {
@@ -3117,11 +3130,16 @@ async function installBinary(
 
         installReason = 'archive-unusable';
         const extractDir = join(stagingDir, 'extracted');
-        await tracedMkdir(extractDir, { recursive: true });
-        await extractArchive(archivePath, extractDir, isZip);
         const cmdPath = resolve(extractDir, target.cmd.replace(/\\/g, '/'));
         if (!isWithin(extractDir, cmdPath)) {
           throw new DeterministicInstallError('manifest cmd escapes the extracted archive');
+        }
+        if (!ARCHIVE_NAME_RE.test(address) && (await isProgramFile(archivePath))) {
+          await tracedMkdir(dirname(cmdPath), { recursive: true });
+          await renameWithRetries(archivePath, cmdPath);
+        } else {
+          await tracedMkdir(extractDir, { recursive: true });
+          await extractArchive(archivePath, extractDir, isZip);
         }
         await chmod(cmdPath, 0o755).catch(() => {});
         if (!(await isExecutableFile(cmdPath))) {

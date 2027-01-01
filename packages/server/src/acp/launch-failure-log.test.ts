@@ -34,6 +34,7 @@ function entry(overrides: Partial<AcpLaunchFailureEntry> = {}): AcpLaunchFailure
     agentId: 'codex-acp',
     agentSource: 'registry',
     reason: 'connect',
+    installReason: undefined,
     detail: 'initialize failed: ACP connection closed',
     machineDetail:
       'npm error code ENOENT\nnpm error path /Users/tester/.npm/_npx/0123456789abcdef/package.json',
@@ -72,6 +73,18 @@ test('omits the stderr section when the failure carried no output', async () => 
   const text = readFileSync(acpLaunchFailureLogPath(localDir), 'utf8');
   expect(text).toBe(
     '=== acp launch failure 2026-09-23T12:00:00.000Z thread=thread-1 agent=codex-acp source=registry reason=connect ===\ninitialize failed: ACP connection closed\n\n',
+  );
+});
+
+test('names the step at which an install failed when the details are held back', async () => {
+  const localDir = tmp();
+  await recordAcpLaunchFailure(
+    localDir,
+    entry({ installReason: 'archive-unusable', detail: undefined, machineDetail: undefined }),
+  );
+  const text = readFileSync(acpLaunchFailureLogPath(localDir), 'utf8');
+  expect(text).toBe(
+    '=== acp launch failure 2026-09-23T12:00:00.000Z thread=thread-1 agent=codex-acp source=registry reason=connect install=archive-unusable ===\n\n',
   );
 });
 

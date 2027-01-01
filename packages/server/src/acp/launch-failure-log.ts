@@ -1,7 +1,10 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ACP_LAUNCH_FAILURE_LOG, spawnErrorLogOpenMode } from '@inkeep/openknowledge-core';
-import type { ThreadFailureDetail } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  ThreadFailureDetail,
+  ThreadInstallFailureReason,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { tracedAppendNoFollowSync, tracedRmSync } from '../fs-traced.ts';
 import { redactDiagnostic } from './diagnostics.ts';
 
@@ -22,6 +25,7 @@ export interface AcpLaunchFailureEntry {
   agentId: string;
   agentSource: 'registry' | 'custom';
   reason: AcpLaunchFailureReason;
+  installReason: ThreadInstallFailureReason | undefined;
   detail: string | undefined;
   machineDetail: string | undefined;
 }
@@ -31,8 +35,9 @@ export function acpLaunchFailureLogPath(localDir: string): string {
 }
 
 function formatAcpLaunchFailureEntry(entry: AcpLaunchFailureEntry): string {
+  const step = entry.installReason === undefined ? '' : ` install=${entry.installReason}`;
   const lines = [
-    `=== acp launch failure ${entry.at.toISOString()} thread=${entry.threadId} agent=${entry.agentId} source=${entry.agentSource} reason=${entry.reason} ===`,
+    `=== acp launch failure ${entry.at.toISOString()} thread=${entry.threadId} agent=${entry.agentId} source=${entry.agentSource} reason=${entry.reason}${step} ===`,
   ];
   if (entry.detail !== undefined && entry.detail !== '') lines.push(entry.detail);
   if (entry.machineDetail !== undefined && entry.machineDetail !== '') {

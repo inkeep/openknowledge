@@ -1,7 +1,9 @@
 import { type ChildProcess, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -966,6 +968,58 @@ describe('ensureBinaryInstalled', () => {
     expect(installed).toBe(join(cacheDir, 'test-agent', '1.0.0'));
     expect(existsSync(join(installed, 'package', 'bin', 'agent'))).toBe(true);
     expect(warnMessages.some((message) => message.includes('no sha256'))).toBe(true);
+  });
+
+  test.each([
+    ['Windows', 'MZ\x90\0', 'agent-x64.exe', 'agent.exe'],
+    ['Linux', '\x7fELF\x02', 'agent-linux', 'agent'],
+    ['one kind of Mac', '\xcf\xfa\xed\xfe', 'agent-arm64', 'agent'],
+    ['both kinds of Mac', '\xca\xfe\xba\xbe', 'agent-macos', 'agent'],
+    ['a shell', '#!/bin/sh\n', 'agent.sh', 'bin/agent'],
+  ])(
+    'a download that is itself the program, built for %s, is installed under its command',
+    async (_, start, file, name) => {
+      const cacheDir = tmp();
+      const bytes = Buffer.from(`${start}the rest of the program`, 'latin1');
+      const target = {
+        archive: `https://example.com/download/?version=1.0.0&file=${file}`,
+        cmd: `./${name}`,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      };
+
+      const installed = await ensureBinaryInstalled('test-agent', '1.0.0', target, cacheDir, log, {
+        fetchImpl: binaryFetch(bytes),
+      });
+
+      const command = join(installed, name);
+      expect(readFileSync(command)).toEqual(bytes);
+      accessSync(command, constants.X_OK);
+    },
+  );
+
+  test('an archive that begins with the letters of a program is still unpacked', async () => {
+    const source = tmp();
+    const cacheDir = tmp();
+    mkdirSync(join(source, 'MZTools'));
+    writeFileSync(join(source, 'MZTools', 'agent'), '#!/bin/sh\n', { mode: 0o755 });
+    execFileSync('tar', ['-cf', join(source, 'agent.tar'), '-C', source, 'MZTools']);
+    const bytes = readFileSync(join(source, 'agent.tar'));
+    expect(bytes.toString('latin1', 0, 2)).toBe('MZ');
+
+    const installed = await ensureBinaryInstalled(
+      'test-agent',
+      '1.0.0',
+      {
+        archive: 'https://example.com/agent.tar.gz',
+        cmd: './MZTools/agent',
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+      cacheDir,
+      log,
+      { fetchImpl: binaryFetch(bytes) },
+    );
+
+    expect(readFileSync(join(installed, 'MZTools', 'agent'), 'utf8')).toBe('#!/bin/sh\n');
   });
 
   test('rejects a manifest cmd that escapes the extracted archive', async () => {
@@ -2585,6 +2639,21 @@ describe('install failure reasons', () => {
       (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch,
     );
     expect(failure).toMatchObject({ code: 'install-failed', installReason: 'download-failed' });
+  });
+
+  test('a download that is neither an archive nor a program is named unusable and leaves nothing behind', async () => {
+    const page = Buffer.from('<!doctype html><title>Sign in</title>');
+    const cacheDir = tmp();
+    const target = {
+      archive: 'https://example.com/agent.exe',
+      cmd: './agent.exe',
+      sha256: createHash('sha256').update(page).digest('hex'),
+    };
+    expect(await install(cacheDir, target, binaryFetch(page))).toMatchObject({
+      code: 'install-failed',
+      installReason: 'archive-unusable',
+    });
+    expect(readdirSync(join(cacheDir, 'test-agent'))).toEqual([]);
   });
 
   test('an archive with no usable command is named unusable, and the remembered retry says so', async () => {

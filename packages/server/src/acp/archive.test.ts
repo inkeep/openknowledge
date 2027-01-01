@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { downloadToFileWithSha } from './archive.ts';
+
+vi.mock('node:fs/promises', { spy: true });
 
 const URL_UNDER_TEST = 'https://example.com/agent.zip';
 
@@ -693,5 +696,31 @@ describe('downloadToFileWithSha', () => {
 
     expect(message).toMatch(/could not write/);
     expect(message.match(/ENOENT/g)).toHaveLength(1);
+  });
+
+  test('a disk that reports its error only when the file is closed fails the download', async () => {
+    const { open: openOnDisk } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(open).mockImplementationOnce(async (...args) => {
+      const file = await openOnDisk(...args);
+      const close = file.close;
+      file.close = async () => {
+        await close();
+        throw new Error('ENOSPC: no space left on device, close');
+      };
+      return file;
+    });
+    const payload = payloadOf(100);
+    const { fetchImpl } = scriptedFetch([
+      () =>
+        new Response(streamOf(payload, 100, 'close'), {
+          status: 200,
+          headers: { 'content-length': String(payload.length) },
+        }),
+    ]);
+
+    await expect(
+      downloadToFileWithSha(URL_UNDER_TEST, destination(), { fetchImpl, retryDelayMs: 0 }),
+    ).rejects.toThrow(/could not write .* ENOSPC/);
   });
 });

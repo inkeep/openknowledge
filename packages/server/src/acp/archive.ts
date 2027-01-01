@@ -16,6 +16,19 @@ export function sanitizeSegment(s: string): string {
   return cleaned;
 }
 
+const PROGRAM_SIGNATURES = ['MZ', '\x7fELF', '\xcf\xfa\xed\xfe', '\xca\xfe\xba\xbe', '#!'];
+
+export async function isProgramFile(path: string): Promise<boolean> {
+  const file = await open(path);
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(4), 0, 4, 0);
+    const start = buffer.toString('latin1', 0, bytesRead);
+    return PROGRAM_SIGNATURES.some((signature) => start.startsWith(signature));
+  } finally {
+    await file.close();
+  }
+}
+
 export function extractArchive(
   archivePath: string,
   destDir: string,
@@ -203,9 +216,12 @@ async function downloadAttempt(
     );
   }
 
+  const cannotWrite = (err: Error): never => {
+    throw new FatalDownloadError(`could not write ${destPath}: ${err.message}`, { cause: err });
+  };
   const sink = await open(destPath, resumed ? 'a' : 'w').catch(async (err: Error) => {
     await res.body?.cancel().catch(() => {});
-    throw new FatalDownloadError(`could not write ${destPath}: ${err.message}`, { cause: err });
+    return cannotWrite(err);
   });
   const reader = res.body.getReader();
   try {
@@ -214,11 +230,7 @@ async function downloadAttempt(
       if (done) break;
       transfer.hash.update(value);
       transfer.receivedBytes += value.length;
-      await sink.write(value).catch((err: Error) => {
-        throw new FatalDownloadError(`could not write ${destPath}: ${err.message}`, {
-          cause: err,
-        });
-      });
+      await sink.appendFile(value).catch(cannotWrite);
       opts.onProgress?.({
         receivedBytes: transfer.receivedBytes,
         totalBytes: transfer.totalBytes,
@@ -228,7 +240,7 @@ async function downloadAttempt(
     await reader.cancel().catch(() => {});
     throw err;
   } finally {
-    await sink.close();
+    await sink.close().catch(cannotWrite);
   }
   if (transfer.totalBytes !== null && transfer.receivedBytes < transfer.totalBytes) {
     throw new Error(`download ended early for ${url}`);

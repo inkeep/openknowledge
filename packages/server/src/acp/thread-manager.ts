@@ -7191,6 +7191,7 @@ export class AcpThreadManager {
           detail === undefined ? undefined : redactDiagnostic(detail),
         ),
         reason: failure?.reason,
+        installReason: failure?.installReason,
         machineDetail: sessionDiagnosticForLog(
           t,
           failure?.machineDetail === undefined
@@ -7277,6 +7278,7 @@ export class AcpThreadManager {
           status,
           detail: sessionDiagnosticForLog(t, detail),
           reason: failure?.reason,
+          installReason: failure?.installReason,
           machineDetail: sessionDiagnosticForLog(t, failure?.machineDetail),
         },
         '[acp-threads] thread failure status',
@@ -7289,6 +7291,7 @@ export class AcpThreadManager {
         agentId: t.info.agent.id,
         agentSource: t.info.agent.source,
         reason: failure.reason,
+        installReason: failure.installReason,
         detail: sessionDiagnosticForLog(t, detail),
         machineDetail: sessionDiagnosticForLog(t, failure.machineDetail),
       }).catch((err: unknown) => {
