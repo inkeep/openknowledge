@@ -87,6 +87,12 @@ const mark = (text: string, name: string, attrs?: Record<string, unknown>) => (e
 const unmark = (text: string, name: string) => (editor: Editor) =>
   editor.chain().setTextSelection(rangeOf(editor, text)).unsetMark(name).run();
 
+const erase = (text: string) => (editor: Editor) =>
+  editor.chain().setTextSelection(rangeOf(editor, text)).deleteSelection().run();
+
+const enterBefore = (text: string) => (editor: Editor) =>
+  editor.chain().setTextSelection(rangeOf(editor, text).from).splitListItem('listItem').run();
+
 const replace =
   (text: string, next: string, name?: string, attrs?: Record<string, unknown>) =>
   (editor: Editor) => {
@@ -198,6 +204,36 @@ const EDITS = [
     page: 'Top\n\n```\nuse `x` here\n```\n',
     change: replace('`x`', '**`x`**'),
     saved: 'Top\n\n```\nuse **`x`** here\n```\n',
+  },
+  {
+    edit: 'the first item of a list right below a line is emptied',
+    page: 'You may not:\n- red apple\n- blue plum\n',
+    change: erase('red apple'),
+    saved: 'You may not:\n\n- \n- blue plum\n',
+  },
+  {
+    edit: 'the first item of a numbered list right below a line is emptied',
+    page: 'You may not:\n1. red apple\n2. *blue* plum\n',
+    change: erase('red apple'),
+    saved: 'You may not:\n\n1. \n2. *blue* plum\n',
+  },
+  {
+    edit: 'the first item of a list right below a line in a quote is emptied',
+    page: '> You may not:\n> - red apple\n> - blue plum\n',
+    change: erase('red apple'),
+    saved: '> You may not:\n>\n> - \n> - blue plum\n',
+  },
+  {
+    edit: 'Enter opens an empty item above the first one of a list right below a line',
+    page: 'You may not:\n- red apple\n- blue plum\n',
+    change: enterBefore('red apple'),
+    saved: 'You may not:\n\n- \n- red apple\n- blue plum\n',
+  },
+  {
+    edit: 'the first item of a list right below a heading is emptied',
+    page: '## Bring\n- red apple\n- blue plum\n',
+    change: erase('red apple'),
+    saved: '## Bring\n- \n- blue plum\n',
   },
   {
     edit: 'a sign is pasted with its backslash and another line changes',
@@ -437,6 +473,32 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
     expect(server.getText('source').toString()).toBe(
       'Costs ~5 a day.\n\nOpen at noon on Sundays\n\nSay \\*this\n',
     );
+  });
+
+  test.for([
+    {
+      list: 'a list',
+      page: 'You may not:\n- red apple\n- blue plum\n',
+      saved: 'You may not:\n\n-  pie\n- blue plum\n',
+    },
+    {
+      list: 'a list in a quote',
+      page: '> You may not:\n> - red apple\n> - blue plum\n',
+      saved: '> You may not:\n>\n> -  pie\n> - blue plum\n',
+    },
+  ])('words that arrive late stay in the emptied first item of $list', ({ page, saved }) => {
+    const server = open(page);
+    const colleague = new Y.Doc();
+    colleague.clientID = 1;
+    onTestFinished(() => colleague.destroy());
+    Y.applyUpdate(colleague, Y.encodeStateAsUpdate(server));
+    colleague.getText('source').insert(page.indexOf('apple') + 'apple'.length, ' pie');
+    editIn(server, erase('red apple'));
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(colleague, Y.encodeStateVector(server)), {
+      source: 'connection',
+    });
+
+    expect(server.getText('source').toString()).toBe(saved);
   });
 
   test('a change that the page does not show leaves the file as it was written', () => {

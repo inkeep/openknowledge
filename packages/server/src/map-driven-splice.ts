@@ -518,6 +518,12 @@ function computeLfBodySplice(
       splice: readsAsPage(splice) ? splice : { ...splice, newSlice: printedSlice },
     };
   }
+  if (walked.narrowed && emptiesItemUnderWords(oldBody, walked.splice)) {
+    const { splice } = walked;
+    const spellings = [splice, withLineAbove(oldBody, splice)];
+    const read = spellings.find((spelling) => readsAsPage(spelling));
+    walked = { narrowed: true, splice: read ?? splice };
+  }
 
   if (options.editorHolds && !walked.narrowed) {
     try {
@@ -574,6 +580,28 @@ function spliceHoldsTag(body: string, { spliceStart, spliceEnd }: MapDrivenSplic
 
 function spliced(body: string, { spliceStart, spliceEnd, newSlice }: MapDrivenSplice): string {
   return body.slice(0, spliceStart) + newSlice + body.slice(spliceEnd);
+}
+
+const BARE_LIST_MARKER = /^(?:> ?)*(?:[-+*]|\d{1,9}[.)])[ \t]*$/;
+
+function emptiesItemUnderWords(
+  body: string,
+  { spliceStart, spliceEnd, newSlice }: MapDrivenSplice,
+): boolean {
+  const start = lineStartBefore(body, spliceStart);
+  if (start === 0 || WHITESPACE_LINE.test(body.slice(lineStartBefore(body, start - 1), start - 1)))
+    return false;
+  const end = body.indexOf('\n', spliceEnd);
+  const rest = body.slice(spliceEnd, end < 0 ? body.length : end);
+  const [line] = `${body.slice(start, spliceStart)}${newSlice}${rest}`.split('\n', 1);
+  return BARE_LIST_MARKER.test(line);
+}
+
+function withLineAbove(body: string, splice: MapDrivenSplice): MapDrivenSplice {
+  const start = lineStartBefore(body, splice.spliceStart);
+  const line = `${body.slice(start, splice.spliceStart)}${splice.newSlice}`;
+  const quote = line.slice(0, line.search(/[^> ]/)).trimEnd();
+  return { ...splice, spliceStart: start - 1, newSlice: `\n${quote}\n${line}` };
 }
 
 function readsAs(
