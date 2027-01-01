@@ -12,17 +12,18 @@ import { join } from 'node:path';
 import { expect, type TestContext, test } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import { LocalAssetStore } from './local-asset-store.ts';
+import { type AssetByteRange, AssetReadEndedEarlyError } from './providers.ts';
 
 const originalBytes = Buffer.from('ordinary sample\n'.repeat(64 * 1024));
 const shortenedSize = originalBytes.byteLength / 2;
 
-async function startDownload({ onTestFinished, signal }: TestContext) {
+async function startDownload({ onTestFinished, signal }: TestContext, range?: AssetByteRange) {
   const contentDir = createTempDirFactory(onTestFinished)('ok-local-download-');
   const fileName = 'sample.txt';
   const path = join(contentDir, fileName);
   writeFileSync(path, originalBytes);
   const store = new LocalAssetStore({ contentDir, uploadStagingDir: contentDir });
-  const asset = await store.get(fileName);
+  const asset = await store.get(fileName, range === undefined ? undefined : { range });
   assert(asset.ok);
   const reader = asset.stream.getReader();
   onTestFinished(async () => {
@@ -48,23 +49,63 @@ async function readRemainingBytes(
   return Buffer.concat(chunks);
 }
 
-test('a download delivers only the announced bytes when the file grows', async (context) => {
-  const { path, reader, firstBytes } = await startDownload(context);
-  appendFileSync(path, 'one more line\n');
-  expect(statSync(path).size).toBeGreaterThan(originalBytes.byteLength);
+test.for([
+  { name: 'the whole file', range: undefined },
+  { name: 'a range', range: { start: 4096, end: originalBytes.byteLength - 1 } },
+  { name: 'an oversized range', range: { start: 4096, end: originalBytes.byteLength + 1024 } },
+])(
+  'a download of $name delivers only the announced bytes when the file grows',
+  async ({ range }, context) => {
+    const { path, reader, firstBytes } = await startDownload(context, range);
+    appendFileSync(path, 'one more line\n');
+    expect(statSync(path).size).toBeGreaterThan(originalBytes.byteLength);
 
-  const bytes = Buffer.concat([firstBytes, await readRemainingBytes(reader)]);
-  expect(bytes.byteLength).toBe(originalBytes.byteLength);
-  expect(bytes.equals(originalBytes)).toBe(true);
-});
+    const expectedBytes =
+      range === undefined
+        ? originalBytes
+        : originalBytes.subarray(
+            range.start,
+            Math.min(range.end, originalBytes.byteLength - 1) + 1,
+          );
+    const bytes = Buffer.concat([firstBytes, await readRemainingBytes(reader)]);
+    expect(bytes.byteLength).toBe(expectedBytes.byteLength);
+    expect(bytes.equals(expectedBytes)).toBe(true);
+  },
+);
 
-test('a download reports an incomplete read when the file ends early', async (context) => {
-  const { path, reader } = await startDownload(context);
-  truncateSync(path, shortenedSize);
-  expect(statSync(path).size).toBe(shortenedSize);
+test.for([
+  { name: 'the whole file', range: undefined },
+  { name: 'a range', range: { start: 4096, end: originalBytes.byteLength - 1 } },
+])(
+  'a download of $name reports an incomplete read when the file ends early',
+  async ({ range }, context) => {
+    const { path, reader } = await startDownload(context, range);
+    truncateSync(path, shortenedSize);
+    expect(statSync(path).size).toBe(shortenedSize);
 
-  const remainingByteCount = readRemainingBytes(reader).then((bytes) => bytes.byteLength);
-  await expect(remainingByteCount).rejects.toThrow();
+    const remainingByteCount = readRemainingBytes(reader).then((bytes) => bytes.byteLength);
+    await expect(remainingByteCount).rejects.toThrow(AssetReadEndedEarlyError);
+  },
+);
+
+test('a ranged download reports an incomplete read when truncated before the first byte', async ({
+  onTestFinished,
+}) => {
+  const contentDir = createTempDirFactory(onTestFinished)('ok-ranged-early-eof-');
+  const path = join(contentDir, 'sample.txt');
+  writeFileSync(path, originalBytes);
+  const store = new LocalAssetStore({ contentDir, uploadStagingDir: contentDir });
+
+  const asset = await store.get('sample.txt', { range: { start: 4096, end: 8191 } });
+  assert(asset.ok);
+  const reader = asset.stream.getReader();
+  onTestFinished(async () => {
+    await Promise.allSettled([reader.cancel()]);
+    reader.releaseLock();
+  });
+  truncateSync(path, 0);
+
+  await expect(readRemainingBytes(reader)).rejects.toThrow(AssetReadEndedEarlyError);
 });
 
 test('an empty download stays empty when the file grows', async ({ onTestFinished, signal }) => {
@@ -84,6 +125,30 @@ test('an empty download stays empty when the file grows', async ({ onTestFinishe
   signal.throwIfAborted();
   appendFileSync(path, 'one more line\n');
   expect(statSync(path).size).toBeGreaterThan(0);
+
+  expect((await readRemainingBytes(reader)).byteLength).toBe(0);
+});
+
+test('an out-of-bounds ranged download stays empty when the file grows', async ({
+  onTestFinished,
+  signal,
+}) => {
+  const contentDir = createTempDirFactory(onTestFinished)('ok-oob-range-download-');
+  const path = join(contentDir, 'sample.txt');
+  writeFileSync(path, 'short');
+  const store = new LocalAssetStore({ contentDir, uploadStagingDir: contentDir });
+
+  const asset = await store.get('sample.txt', { range: { start: 100, end: 200 } });
+  assert(asset.ok);
+  const reader = asset.stream.getReader();
+  onTestFinished(async () => {
+    await Promise.allSettled([reader.cancel()]);
+    reader.releaseLock();
+  });
+  expect(asset.byteLength).toBe(5);
+  signal.throwIfAborted();
+  appendFileSync(path, 'x'.repeat(300));
+  expect(statSync(path).size).toBeGreaterThan(200);
 
   expect((await readRemainingBytes(reader)).byteLength).toBe(0);
 });

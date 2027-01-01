@@ -10,15 +10,25 @@ import { TranscriptLimit } from './terminals.ts';
 
 const EVENT_TEXT_CAP = 16_000;
 
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1);
+  const at = text.charCodeAt(offset);
+  return before >= 0xd800 && before <= 0xdbff && at >= 0xdc00 && at <= 0xdfff;
+}
+
 function truncateEventText(text: string): string {
   if (text.length <= EVENT_TEXT_CAP) return text;
-  return `${text.slice(0, EVENT_TEXT_CAP)}\n… [truncated ${text.length - EVENT_TEXT_CAP} chars]`;
+  const end = splitsSurrogatePair(text, EVENT_TEXT_CAP) ? EVENT_TEXT_CAP - 1 : EVENT_TEXT_CAP;
+  return `${text.slice(0, end)}\n… [truncated ${text.length - end} chars]`;
 }
 
 function boundOutput(value: unknown): unknown {
   if (typeof value === 'string') {
     if (value.length <= TERMINAL_RENDER_CHAR_CAP) return value;
-    return `… [truncated ${value.length - TERMINAL_RENDER_CHAR_CAP} chars]\n${value.slice(-TERMINAL_RENDER_CHAR_CAP)}`;
+    const cut = value.length - TERMINAL_RENDER_CHAR_CAP;
+    const start = splitsSurrogatePair(value, cut) ? cut - 1 : cut;
+    if (start === 0) return value;
+    return `… [truncated ${start} chars]\n${value.slice(start)}`;
   }
   if (typeof value !== 'object' || value === null) return value;
   const entries = Object.entries(value);

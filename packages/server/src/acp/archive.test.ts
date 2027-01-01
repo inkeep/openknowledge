@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { downloadToFileWithSha } from './archive.ts';
 
@@ -723,4 +725,63 @@ describe('downloadToFileWithSha', () => {
       downloadToFileWithSha(URL_UNDER_TEST, destination(), { fetchImpl, retryDelayMs: 0 }),
     ).rejects.toThrow(/could not write .* ENOSPC/);
   });
+
+  test.runIf(process.platform === 'linux' && existsSync('/usr/bin/prlimit'))(
+    'a short kernel write fails the download instead of reporting the full hash',
+    async ({ signal }) => {
+      const source = new URL('./archive.ts', import.meta.url);
+      const program = `
+        import { createHash } from 'node:crypto';
+        import { open, stat } from 'node:fs/promises';
+        import { downloadToFileWithSha } from ${JSON.stringify(source.href)};
+        process.on('SIGXFSZ', () => {});
+        const input = Buffer.alloc(131072, 65);
+        const file = process.argv[1];
+        const control = await open(file + '.control', 'w');
+        const write = await control.write(input);
+        await control.close();
+        const result = await downloadToFileWithSha('https://example.invalid/binary', file, {
+          fetchImpl: async () =>
+            new Response(input, { headers: { 'content-length': String(input.length) } }),
+          retryDelayMs: 0,
+        }).then(
+          (hash) => ({
+            ok: true,
+            reportsFullHash: hash === createHash('sha256').update(input).digest('hex'),
+          }),
+          (err) => ({ ok: false, message: err.message }),
+        );
+        console.log(
+          JSON.stringify({
+            singleWrite: write.bytesWritten,
+            saved: (await stat(file)).size,
+            ...result,
+          }),
+        );
+      `;
+      const { stdout } = await promisify(execFile)(
+        '/usr/bin/prlimit',
+        [
+          '--fsize=65536',
+          '--',
+          process.execPath,
+          '--input-type=module',
+          '-e',
+          program,
+          destination(),
+        ],
+        { signal },
+      );
+      const result = JSON.parse(stdout) as {
+        singleWrite: number;
+        saved: number;
+        ok: boolean;
+        message?: string;
+      };
+      expect(result.singleWrite).toBe(65536);
+      expect(result.saved).toBe(65536);
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/could not write .*EFBIG/);
+    },
+  );
 });

@@ -109,6 +109,56 @@ describe('boundSessionUpdateForLog', () => {
     } as unknown as SessionUpdate;
     expect(boundSessionUpdateForLog(update)).toBe(update);
   });
+
+  test('does not split surrogate pairs at the front or tail truncation boundaries', () => {
+    const frontSplit = `${'a'.repeat(15_999)}🌍b`;
+    const tailSplit = `z🌍${'界'.repeat(63_999)}`;
+    const update = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't1',
+      content: [
+        { type: 'diff', path: 'a.md', oldText: frontSplit, newText: frontSplit },
+        { type: 'content', content: { type: 'text', text: frontSplit } },
+      ],
+      rawOutput: { formatted_output: tailSplit },
+      _meta: { terminal_output: { data: tailSplit, terminal_id: 't1' } },
+    } as unknown as SessionUpdate;
+
+    const bounded = boundSessionUpdateForLog(update) as unknown as {
+      content: [{ oldText: string; newText: string }, { content: { text: string } }];
+      rawOutput: { formatted_output: string };
+      _meta: { terminal_output: { data: string } };
+    };
+
+    const expectedFront = `${'a'.repeat(15_999)}\n… [truncated 3 chars]`;
+    const expectedTail = `… [truncated 1 chars]\n🌍${'界'.repeat(63_999)}`;
+    expect(bounded.content[0].oldText).toBe(expectedFront);
+    expect(bounded.content[0].newText).toBe(expectedFront);
+    expect(bounded.content[1].content.text).toBe(expectedFront);
+    expect(bounded.rawOutput.formatted_output).toBe(expectedTail);
+    expect(bounded._meta.terminal_output.data).toBe(expectedTail);
+    for (const value of [
+      bounded.content[0].oldText,
+      bounded.content[0].newText,
+      bounded.content[1].content.text,
+      bounded.rawOutput.formatted_output,
+      bounded._meta.terminal_output.data,
+    ]) {
+      expect(value.isWellFormed()).toBe(true);
+    }
+  });
+
+  test('keeps a tail-boundary surrogate pair intact without a truncation note when the full string fits', () => {
+    const exactBoundary = `🌍${'界'.repeat(63_999)}`;
+    const update = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't1',
+      rawOutput: { formatted_output: exactBoundary },
+      _meta: { terminal_output: { data: exactBoundary, terminal_id: 't1' } },
+    } as unknown as SessionUpdate;
+
+    expect(boundSessionUpdateForLog(update)).toBe(update);
+  });
 });
 
 describe('limitStreamedOutput', () => {
@@ -156,7 +206,11 @@ describe('limitStreamedOutput', () => {
   });
 
   const multibyteTail = '界'.repeat(63_999);
-  test.for([{ parts: [`🌍${multibyteTail}`] }, { parts: ['🌍', multibyteTail] }])(
+  test.for([
+    { parts: [`🌍${multibyteTail}`] },
+    { parts: [`x🌍${multibyteTail}`] },
+    { parts: ['🌍', multibyteTail] },
+  ])(
     'a failed command keeps whole characters across the cutoff in $parts.length deltas',
     ({ parts }) => {
       const limits = new Map();

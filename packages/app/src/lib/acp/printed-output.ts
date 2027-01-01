@@ -1,6 +1,6 @@
 import { asRecord, stringField } from '@inkeep/openknowledge-core/acp/tool-call-input';
 import { t } from '@lingui/core/macro';
-import { renderTerminalText, TERMINAL_RENDER_CHAR_CAP } from './terminal-text';
+import { renderTerminalText, TERMINAL_RENDER_CHAR_CAP, terminalTail } from './terminal-text';
 
 const MIN_RESENT_CHARS = 4_000;
 
@@ -67,7 +67,7 @@ export function printedOutput(
   const text = reported ?? withStreamedText(before?.text ?? '', update._meta);
   if (text === null) return before;
   return {
-    text: text.slice(-TERMINAL_RENDER_CHAR_CAP),
+    text: terminalTail(text),
     truncated:
       text.length > TERMINAL_RENDER_CHAR_CAP || (reported === null && before?.truncated === true),
   };

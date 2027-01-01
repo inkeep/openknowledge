@@ -1823,6 +1823,19 @@ describe('terminal folding', () => {
     expect(terminal.output.endsWith('TAIL')).toBe(true);
   });
 
+  test('capping rendered output never leaves half a character', () => {
+    const tail = '界'.repeat(63_999);
+    const model = buildThreadRenderModel(
+      [
+        created('t1'),
+        ev({ kind: 'terminal_output', terminalId: 't1', chunk: 'z🌍', ts: 2 }),
+        ev({ kind: 'terminal_output', terminalId: 't1', chunk: tail, ts: 3 }),
+      ],
+      null,
+    );
+    expect(model.terminals.t1?.output).toBe(tail);
+  });
+
   test('signal exits carry the signal through', () => {
     const model = buildThreadRenderModel(
       [

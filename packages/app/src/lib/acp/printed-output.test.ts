@@ -123,3 +123,15 @@ test('long output keeps its end and says that the start was trimmed', () => {
   expect(shown).toMatch(/x\nlast line$/);
   expect(shown.length).toBeLessThan(100_000);
 });
+
+const wideTail = '界'.repeat(63_999);
+
+test.for<{ sent: string; updates: Update[] }>([
+  {
+    sent: 'in one report',
+    updates: [{ rawOutput: { formatted_output: `z🌍${wideTail}` } }],
+  },
+  { sent: 'in chunks', updates: [chunk('z🌍'), chunk(wideTail)] },
+])('trimming long output sent $sent never leaves half a character', ({ updates }) => {
+  expect(shownAfter(...updates)).toBe(`… earlier output trimmed\n${wideTail}`);
+});

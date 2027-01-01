@@ -145,13 +145,17 @@ async function statOfVersion(
   }
 }
 
-function readFullAsset(
+function readAsset(
   absolute: string,
   file: FileHandle,
-  byteLength: number,
+  size: number,
+  range: AssetGetOptions['range'],
 ): ReadableStream<Uint8Array> {
+  const start = range?.start ?? 0;
+  const end = Math.min(range?.end ?? size - 1, size - 1);
+  const byteLength = Math.max(0, end - start + 1);
   const stream = toWebReadable(
-    createReadStream(absolute, { fd: file, end: Math.max(0, byteLength - 1) }),
+    createReadStream(absolute, { fd: file, start, end: Math.max(start, end) }),
   );
   let deliveredBytes = 0;
   return stream.pipeThrough(
@@ -440,12 +444,7 @@ export class LocalAssetStore implements AssetStore {
 
     const range = options?.range;
     const byteLength = stats.size;
-    const stream =
-      range === undefined
-        ? readFullAsset(absolute, file, byteLength)
-        : toWebReadable(
-            createReadStream(absolute, { fd: file, start: range.start, end: range.end }),
-          );
+    const stream = readAsset(absolute, file, byteLength, range);
 
     return {
       ok: true,

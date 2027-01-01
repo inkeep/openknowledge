@@ -34,7 +34,7 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { type PrintedOutput, printedOutput } from './printed-output';
-import { TERMINAL_RENDER_CHAR_CAP } from './terminal-text';
+import { TERMINAL_RENDER_CHAR_CAP, terminalTail } from './terminal-text';
 import { isUnfinishedToolStatus } from './tool-call-status';
 
 export const SKIPPED_ATTACHMENT = msg({ message: 'Skipped {path}. Attach the file again.' });
@@ -1129,7 +1129,7 @@ export class ThreadRenderModelBuilder {
         let output = terminal.output + event.chunk;
         let truncated = terminal.truncated;
         if (output.length > TERMINAL_RENDER_CHAR_CAP) {
-          output = output.slice(-TERMINAL_RENDER_CHAR_CAP);
+          output = terminalTail(output);
           truncated = true;
         }
         this.terminals[event.terminalId] = { ...terminal, output, truncated };
