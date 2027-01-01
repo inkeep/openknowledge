@@ -3,6 +3,7 @@ import { Fragment, type Schema, Slice } from '@tiptap/pm/model';
 import { NodeSelection, type Selection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
+import { caretInFirstClearedCell } from '../table-cell-context.ts';
 import {
   OK_INTERNAL_CLIPBOARD_MIME,
   OK_INTERNAL_TEXT_MIME,
@@ -68,7 +69,8 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
         carriesUserMention || isOutOfNote || sliceContainsClipboardOmitted(slice, schema);
       const projected =
         !carriesInternal && view.editable ? deps.serializeComponentSelection?.(view) : undefined;
-      if (!carriesInternal && !projected && !isWholeItem) return false;
+      const cutsCells = isCut && view.editable && selection instanceof CellSelection;
+      if (!carriesInternal && !projected && !isWholeItem && !cutsCells) return false;
 
       const { dom, text: nativeText } = projected ?? view.serializeForClipboard(slice);
       const text = carriesInternal ? serializeText(slice, view) : nativeText;
@@ -97,6 +99,7 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
 
       if (isCut && view.editable) {
         const transaction = view.state.tr.deleteSelection().scrollIntoView();
+        if (cutsCells) transaction.setSelection(caretInFirstClearedCell(selection, transaction, 0));
         if (!carriesInternal) transaction.setMeta('uiEvent', 'cut');
         view.dispatch(transaction);
       }

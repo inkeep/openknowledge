@@ -9,9 +9,11 @@ import {
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import type { Mappable } from '@tiptap/pm/transform';
 import { revealEditorTarget } from '../reveal-editor-target';
 import { gapCursorAt, selectAnew } from '../selection/place-caret';
+import { caretInFirstClearedCell } from '../table-cell-context';
 import { isOwnUndoRedo } from './autonomous-fragment-edit';
 
 interface TabSelectionStorage {
@@ -311,6 +313,8 @@ export const TabSelectionExtension = Extension.create<object, TabSelectionStorag
         const { selection } = tr;
         const start = tr.steps.length;
         const isDeleted = commands.deleteSelection()(props);
+        if (dispatch && isDeleted && selection instanceof CellSelection)
+          tr.setSelection(caretInFirstClearedCell(selection, tr, start));
         if (!(selection instanceof TabSelection)) return isDeleted;
         if (dispatch && isDeleted) selection.goOnAfterDelete(tr, start);
         return true;

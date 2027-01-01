@@ -17,6 +17,7 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import type { RelativePosition, UndoManager } from 'yjs';
 import { pastedCellsKey, rectOfPastedCells } from '../clipboard/pasted-cells';
 import { caretAfterBlock } from '../selection/place-caret';
+import { firstCellOf } from '../table-cell-context';
 import { undoManagerOf } from '../undo-isolation';
 import {
   type SelectionPlace,
@@ -29,11 +30,21 @@ import { coversWholeTable } from './cross-block-native-edit';
 type HistoryStep = UndoManager['undoStack'][number];
 
 interface CellsPlace extends SelectionPlace {
+  readonly size: string;
   readonly wholeTable: RelativePosition | null;
   readonly isByMenu: boolean;
 }
 
 export const MARKED_BY_MENU = 'tableCellsMarkedByMenu';
+
+function sizeOf({ $anchorCell, $headCell }: CellSelection): string {
+  const start = $anchorCell.start(-1);
+  const { left, right, top, bottom } = TableMap.get($anchorCell.node(-1)).rectBetween(
+    $anchorCell.pos - start,
+    $headCell.pos - start,
+  );
+  return `${right - left} x ${bottom - top}`;
+}
 
 function placeOf(
   state: EditorState,
@@ -46,6 +57,7 @@ function placeOf(
   return {
     anchor: toRelativePosition(sync, $anchorCell.pos + 1),
     head: toRelativePosition(sync, $headCell.pos + 1),
+    size: sizeOf(selection),
     wholeTable: coversWholeTable(selection)
       ? toRelativePosition(sync, $anchorCell.start(-1))
       : null,
@@ -82,6 +94,8 @@ function selectionAt(state: EditorState, place: CellsPlace): Selection | null {
   if (place.wholeTable && !(cells && coversWholeTable(cells))) {
     return wholeTableAt(state, toAbsolutePosition(sync, place.wholeTable));
   }
+  if (!place.wholeTable && cells && sizeOf(cells) !== place.size)
+    return TextSelection.near(doc.resolve(firstCellOf(cells)));
   if (cells || (anchorPos !== null && headPos !== null)) return cells;
   const cell = cellAround(selection.$head);
   if (headPos === null && cell) return caretAfterBlock(doc.resolve(cell.after(-1)));
