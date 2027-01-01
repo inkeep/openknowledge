@@ -2086,16 +2086,19 @@ describe('a lone address pasted over a selection', () => {
     expect(mdManager.serialize(editor.getJSON())).toBe(`read the [docs](${href}) today\n`);
   });
 
-  test.each(['README.md', 'build.sh', 'photo@2x.png'])(
-    'the file name %s takes their place',
-    (name) => {
-      const editor = editorWith('read the docs today');
-      selectText(editor, 'docs');
+  test.each([
+    ['the file name', 'README.md'],
+    ['the file name', 'build.sh'],
+    ['the file name', 'photo@2x.png'],
+    ['the number', '1.5'],
+    ['the time', '10.30'],
+  ])('%s %s takes their place', (_what, pasted) => {
+    const editor = editorWith('read the docs today');
+    selectText(editor, 'docs');
 
-      expect(paste(editor, { 'text/plain': name })).toBe(true);
-      expect(blocksOf(editor)).toEqual(asTyped(`read the ${name} today`));
-    },
-  );
+    expect(paste(editor, { 'text/plain': pasted })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped(`read the ${pasted} today`));
+  });
 
   test('re-points words that are already linked', () => {
     const editor = editorWith('[docs](https://old.example) page');

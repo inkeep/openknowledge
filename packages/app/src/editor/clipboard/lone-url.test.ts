@@ -68,6 +68,10 @@ describe('detectLoneTrustedUrl — over-selection policy (trust the gesture)', (
     ['example.com/report.pdf', 'https://example.com/report.pdf'],
     ['example.com/docs?q=1#frag', 'https://example.com/docs?q=1#frag'],
     ['example.com/@user', 'https://example.com/@user'],
+    ['हिन्दी.com', 'https://हिन्दी.com'],
+    ['उदाहरण.भारत/खोज', 'https://उदाहरण.भारत/खोज'],
+    ['example.xn--p1ai', 'https://example.xn--p1ai'],
+    ['192.168.0.1', 'https://192.168.0.1'],
   ])('schemeless dotted host gets https: %s', (raw, expected) => {
     expect(detectLoneTrustedUrl(raw)).toBe(expected);
   });
@@ -89,6 +93,13 @@ describe('detectLoneTrustedUrl — over-selection policy (trust the gesture)', (
   ])('a file name is no address: %s', (raw) => {
     expect(detectLoneTrustedUrl(raw)).toBeNull();
   });
+
+  test.each(['1.5', '10.30', '1.2.4', '1.500,50', '950.50€', '3.5k'])(
+    'a number is no address: %s',
+    (raw) => {
+      expect(detectLoneTrustedUrl(raw)).toBeNull();
+    },
+  );
 
   test('email-shaped token the GFM grammar rejects is refused rather than guessed at', () => {
     expect(detectLoneTrustedUrl('user@host')).toBeNull();

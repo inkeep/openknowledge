@@ -9,6 +9,8 @@ import type { Mark, Slice } from '@tiptap/pm/model';
 import { detectGfmLinkToken, splitUrl } from '../gfm-link-detector.ts';
 
 const EXPLICIT_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const WEBSITE_HOST = /^(?:[\p{L}\p{M}\p{N}-]+\.)+(?:[\p{L}\p{M}]{2,}|xn--[a-z\d-]+)$/iu;
+const NETWORK_ADDRESS = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const COUNTRIES_THAT_SHARE_A_CODE_FILE_ENDING = new Set(['cc', 'mm', 'pl', 'pm', 'py', 'rs', 'sh']);
 
 function loneToken(raw: string): string | null {
@@ -56,8 +58,7 @@ export function detectLoneTrustedUrl(
   }
 
   const host = token.split(/[/?#]/, 1)[0] ?? '';
-  if (host.includes('@')) return null;
-  if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) return null;
+  if (!WEBSITE_HOST.test(host) && !NETWORK_ADDRESS.test(host)) return null;
   const hasPath = token.charAt(host.length) === '/';
   if (!hasPath && endsLikeAFile(host, sharedEndingsMean)) return null;
 

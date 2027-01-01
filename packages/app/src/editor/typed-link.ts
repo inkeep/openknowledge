@@ -20,9 +20,7 @@ export function inferTypedLinkHref(
   if (!href || href === value) return null;
 
   const host = value.split(/[/?#]/, 1)[0] ?? '';
-  const isMail = href.startsWith('mailto:');
   if (endsLikeAFile(host, 'website')) return null;
-  if (!isMail && !/^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u.test(host)) return null;
 
   const current = currentLinkSourcePath();
   const sources = lookup === 'path' || !current.includes('/') ? [current] : ['', current];
