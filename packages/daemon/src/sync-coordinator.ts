@@ -1404,7 +1404,13 @@ function createdPage(outcome: CreatePageOutcome): outcome is CreatedPage {
   return outcome === 'created' || (typeof outcome === 'object' && outcome.kind === 'created');
 }
 
-type ResolutionOutcome = 'applied' | 'self-conflict' | 'stale' | 'chosen-markers' | StoppedWrite;
+type ResolutionOutcome =
+  | 'applied'
+  | 'edited'
+  | 'self-conflict'
+  | 'stale'
+  | 'chosen-markers'
+  | StoppedWrite;
 
 type PresentCloudRead =
   | { readonly kind: 'text'; readonly text: string; readonly moved?: MovedPage }
@@ -3593,14 +3599,17 @@ export class SyncCoordinator {
     if (this.#gate.holds().length > 0) return this.#heldResolutionResult(resolution);
     await this.#awaitSettlingFor(SETTLING_COMMAND_WAIT_MS);
     if (this.#gate.holds().length > 0) return this.#heldResolutionResult(resolution);
-    if (this.#effectsClosed()) return this.#heldResult();
+    if (this.#holdClosed()) return this.#heldResult();
     return this.#enqueue((): Promise<ResolveDocResult> => {
       if (this.#gate.holds().length > 0)
         return Promise.resolve(this.#heldResolutionResult(resolution));
-      if (this.#effectsClosed()) return Promise.resolve(this.#heldResult());
-      if (stuckAtStart && this.#stuck.byPath(documentPath) === null)
+      if (this.#holdClosed()) return Promise.resolve(this.#heldResult());
+      const stuck = this.#stuck.byPath(documentPath);
+      if (stuckAtStart && stuck === null)
         return Promise.resolve(settledOrMovedResult(documentPath));
-      return this.#runResolve(documentPath, resolution, revision);
+      return this.#gate.whileChoosing(stuck?.relPath ?? documentPath, () =>
+        this.#runResolve(documentPath, resolution, revision),
+      );
     });
   }
 
@@ -12239,7 +12248,7 @@ export class SyncCoordinator {
     server: string,
     accountedBytes: Uint8Array | null = this.#custody.readBase(key)?.baseBytes ?? null,
     remoteRevision?: string,
-    cleanIncoming = false,
+    cleanIncoming = this.#gate.isChosen(relPath),
   ): Promise<MaterializeOutcome> {
     if (!(await this.#publicationAdmitted(key))) return 'held';
     if (this.#custody.hasPublicationAbsence(key) && this.#custody.readPublication(key) === null)
@@ -16463,6 +16472,7 @@ export class SyncCoordinator {
         return notCaughtUpResult(documentPath);
       }
       const entry = { ...stored, relPath: admission.path };
+      if (deletesAPage(resolution, entry.shape) && this.#effectsClosed()) return this.#heldResult();
       if (resolution.strategy === 'file') {
         if (entry.reason === 'page-too-large' || entry.reason === 'page-not-utf8')
           return await this.#keepPageAsFile(entry);
@@ -16543,6 +16553,7 @@ export class SyncCoordinator {
         entry,
         resolution,
         checked.shape,
+        checked.snapshot?.theirs ?? null,
         retainedLocal,
         accountedDisk,
       );
@@ -16590,6 +16601,8 @@ export class SyncCoordinator {
         case 'applied':
           this.#custody.clearConflicts({ workspaceId: this.#workspaceId, docId: entry.docId });
           this.#clearIfSettled(entry.docId, 'resolve');
+          return { ok: true };
+        case 'edited':
           return { ok: true };
       }
     } catch (err) {
@@ -16665,7 +16678,7 @@ export class SyncCoordinator {
         destination:
           accountedDisk === null ? null : { ...accountedDisk.file, bytes: accountedDisk.bytes },
       },
-      grant === undefined ? undefined : { grant },
+      grant === undefined ? { cleanIncoming: true } : { grant },
     );
     if (held !== null) this.#holdPublication(key, held);
     return held;
@@ -16991,26 +17004,46 @@ export class SyncCoordinator {
     entry: AdmittedStuckEntry,
     resolution: Exclude<CloudFolderResolution, { readonly strategy: 'file' }>,
     shape: ConflictShape,
+    shownCloud: string | null,
     selectedLocal: string | null,
     accountedDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
     const key: DocKey = { workspaceId: this.#workspaceId, docId: entry.docId };
     switch (resolution.strategy) {
       case 'mine':
-        return this.#resolveWithMine(entry, key, shape, selectedLocal, accountedDisk);
+        return this.#resolveWithMine(entry, key, shape, shownCloud, selectedLocal, accountedDisk);
       case 'cloud':
         return this.#resolveWithCloud(entry, key, shape, accountedDisk);
       case 'both':
         return this.#resolveWithBoth(entry, key, shape, selectedLocal, accountedDisk);
       case 'content':
-        return this.#resolveWithContent(entry, key, shape, resolution.content, accountedDisk);
+        return this.#resolveWithContent(
+          entry,
+          key,
+          shape,
+          shownCloud,
+          resolution.content,
+          accountedDisk,
+        );
     }
+  }
+
+  async #openAsShown(
+    { relPath }: AdmittedStuckEntry,
+    { docId }: DocKey,
+    shownCloud: string | null,
+  ): Promise<Binding | null> {
+    this.#dropBinding(docId);
+    this.#unacked.acknowledge(docId);
+    const binding = await this.#ensureBinding(docId, relPath);
+    return binding !== null && isStillAsShown(binding, shownCloud) ? binding : null;
   }
 
   async #resolveWithMine(
     entry: AdmittedStuckEntry,
     key: DocKey,
     shape: ConflictShape,
+    shownCloud: string | null,
     local: string | null,
     accountedDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
@@ -17026,10 +17059,10 @@ export class SyncCoordinator {
         `'${entry.relPath}' is not saved as UTF-8 text, so it can't replace the page; save it again as UTF-8, or keep both to store it as a read-only file.`,
       );
     }
-    const binding =
-      shape === 'modify-delete' ? null : await this.#ensureBinding(key.docId, entry.relPath);
-    if (binding === null) return this.#createChosenPage(entry, key, local, onDisk);
+    if (shape === 'modify-delete') return this.#createChosenPage(entry, key, local, onDisk);
     if (onDisk?.text !== local && containsConflictBlock(local)) return 'chosen-markers';
+    const binding = await this.#openAsShown(entry, key, shownCloud);
+    if (binding === null) return 'stale';
     if (onDisk?.text === local) this.#pushSource(binding, entry.relPath, local);
     else this.#pushBeforeLanding(binding, entry.relPath, local);
     if (onDisk?.text !== local) {
@@ -17129,7 +17162,7 @@ export class SyncCoordinator {
     accountedDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
     if (shape === 'modify-delete')
-      return this.#resolveWithMine(entry, key, shape, selectedLocal, accountedDisk);
+      return this.#resolveWithMine(entry, key, shape, null, selectedLocal, accountedDisk);
     const local = accountedDisk;
     const cloud = await this.#reader.fetchServerDoc(entry.documentPath, entry.relPath);
     if (cloud === null) return 'stale';
@@ -17147,7 +17180,7 @@ export class SyncCoordinator {
       return 'path-refused';
     const suffixed = copy;
     const suffixedAbs = resolveWriteTargetWithinFolder(suffixed, this.#boundFolder);
-    const landing = this.#gate.require('local-landing', { relPath: suffixed });
+    const landing = this.#gate.require('local-landing', { relPath: suffixed, cleanIncoming: true });
     this.#noteOwnDirectory(dirname(suffixedAbs));
     await ensureDirectoryInRoot(landing, this.#boundFolder, dirname(suffixedAbs));
     await retainLocalText(
@@ -17178,19 +17211,22 @@ export class SyncCoordinator {
     entry: AdmittedStuckEntry,
     key: DocKey,
     shape: ConflictShape,
+    shownCloud: string | null,
     content: string,
     accountedDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
     if (containsConflictBlock(content)) return 'chosen-markers';
-    const binding =
-      shape === 'modify-delete' ? null : await this.#ensureBinding(key.docId, entry.relPath);
-    if (binding === null) return this.#createChosenPage(entry, key, content, accountedDisk);
+    if (shape === 'modify-delete')
+      return this.#createChosenPage(entry, key, content, accountedDisk);
+    const binding = await this.#openAsShown(entry, key, shownCloud);
+    if (binding === null) return 'stale';
     const onDisk = accountedDisk;
+    const cloud = { source: binding.conn.readSource(), update: binding.conn.snapshot() };
     const result = await this.#materialize(
       key,
       entry.documentPath,
       entry.relPath,
-      binding.conn.snapshot(),
+      cloud.update,
       content,
       onDisk?.bytes ?? null,
     );
@@ -17199,9 +17235,51 @@ export class SyncCoordinator {
         'A chosen text that passed the conflict-block check was quarantined when written',
       );
     if (result !== 'written') return result;
-    this.#pushSource(binding, entry.relPath, content);
-    await this.#settleAfterPush(key, binding, entry.relPath, content);
-    return 'applied';
+    const wouldAskAgain = decideLocalPush(cloud.source, content).kind === 'conflict';
+    this.#endWithEditOf(entry, key, cloud);
+    try {
+      const live =
+        isStillAsShown(binding, cloud.source) ||
+        (wouldAskAgain && binding.conn.readSource() === cloud.source)
+          ? binding
+          : await this.#openAsShown(entry, key, cloud.source);
+      if (live === null) await this.#handleEdit(key.docId, entry.relPath, content, null);
+      else {
+        this.#pushSource(live, entry.relPath, content);
+        await this.#settleAfterPush(key, live, entry.relPath, content);
+      }
+    } catch (error) {
+      this.#log.info(
+        { relPath: entry.relPath, err: asError(error) },
+        'a merged text could not go out at once and is sent like any other edit',
+      );
+      this.#carry([this.#custody.readMapping(key)?.relPath ?? entry.relPath]);
+    }
+    return 'edited';
+  }
+
+  #endWithEditOf(
+    entry: AdmittedStuckEntry,
+    key: DocKey,
+    cloud: { readonly source: string; readonly update: Uint8Array },
+  ): void {
+    this.#custody.atomically(() => {
+      this.#custody.commit({
+        key,
+        seq: this.#nextSeq(key),
+        replicaUpdate: cloud.update,
+        baseBytes: encoder.encode(cloud.source),
+        mapping: {
+          ...this.#custody.readMapping(key),
+          relPath: entry.relPath,
+          contentHash: contentHash(cloud.source),
+          size: null,
+          mtimeMs: null,
+        },
+      });
+      this.#custody.clearConflicts(key);
+      this.#clearIfSettled(key.docId, 'resolve');
+    });
   }
 
   async #createChosenPage(
@@ -17310,7 +17388,8 @@ export class SyncCoordinator {
       ms: this.#stuck.escalation.ms,
     };
     const gated = () => {
-      if (origin === 'observation') return this.#holdClosed();
+      if (origin === 'observation' || this.#gate.isChosen(target.relPath))
+        return this.#holdClosed();
       const incoming =
         (origin === 'server-change' && active === null) ||
         (origin === 'cloud-appearance' &&
@@ -18207,6 +18286,18 @@ function nameTaken(
 
 function oursFromDisk(row: ConflictRow, local: string | null): string {
   return local === null || (row.base !== '' && local === row.base) ? row.ours : local;
+}
+
+function deletesAPage({ strategy }: CloudFolderResolution, shape: ConflictShape | null): boolean {
+  return (
+    strategy === 'file' ||
+    (strategy === 'cloud' && shape === 'modify-delete') ||
+    (strategy === 'mine' && shape === 'delete-modify')
+  );
+}
+
+function isStillAsShown({ conn }: Binding, shownCloud: string | null): boolean {
+  return conn.isSynced && (shownCloud === null || conn.readSource() === shownCloud);
 }
 
 function conflictSnapshot(

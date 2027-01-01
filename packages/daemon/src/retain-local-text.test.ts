@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -7,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -73,6 +75,43 @@ test('a retained copy announces its final identity before becoming visible and r
       ),
     ).rejects.toThrow();
     expect(readFileSync(target, 'utf8')).toBe('a concurrent user copy');
+  } finally {
+    gate.dispose();
+    custody.close();
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a copy whose change time another program moves before it gets its name is kept all the same', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'ok-retain-marked-')));
+  const custody = CustodyStore.open(join(base, 'custody.db'));
+  const gate = BindingSafetyGate.load({
+    store: custody.safetyFor('ws'),
+    folder: base,
+    identity: { workspaceId: 'ws', serverUrl: 'https://cloud.test/projects/ws', principalId: null },
+    logger: createDaemonLogger('retained-test', { level: 'silent' }),
+  });
+  try {
+    gate.finishChecking();
+    const target = join(base, 'copy.md');
+    await retainLocalText(
+      target,
+      new TextEncoder().encode('kept local bytes'),
+      gate.require('local-landing'),
+      ({ ctimeNs }) => {
+        const name = readdirSync(base).find((entry) => entry.startsWith('copy.md.tmp.'));
+        const staged = join(base, name ?? 'missing');
+        const changedAt = () => String(statSync(staged, { bigint: true }).ctimeNs);
+        for (let tries = 0; tries < 10_000 && changedAt() === ctimeNs; tries++) {
+          chmodSync(staged, 0o400);
+          chmodSync(staged, 0o600);
+        }
+        expect(changedAt()).not.toBe(ctimeNs);
+      },
+      stagingFor(custody, base),
+    );
+    expect(readFileSync(target, 'utf8')).toBe('kept local bytes');
+    expect(readdirSync(base).filter((entry) => entry.startsWith('copy.md'))).toEqual(['copy.md']);
   } finally {
     gate.dispose();
     custody.close();

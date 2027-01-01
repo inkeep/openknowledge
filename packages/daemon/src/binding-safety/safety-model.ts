@@ -73,6 +73,15 @@ const SETTLING_ADMITTED_EFFECTS: ReadonlySet<SafetyEffectKind> = new Set([
   'staging-cleanup',
 ]);
 
+const CHOSEN_TEXT_SENDS: ReadonlySet<SafetyEffectKind> = new Set([
+  'remote-document-create',
+  'remote-document-send',
+]);
+
+export function sendsChosenText(effect: SafetyEffectKind): boolean {
+  return CHOSEN_TEXT_SENDS.has(effect);
+}
+
 export function admittedWhileSettling(effect: SafetyEffectKind, scope: SafetyScope): boolean {
   if (SETTLING_ADMITTED_EFFECTS.has(effect)) return true;
   return effect === 'local-landing' && scope.cleanIncoming === true;

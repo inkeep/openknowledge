@@ -1,4 +1,4 @@
-import { lstatSync, rmSync } from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { atomicTempPath } from '@inkeep/openknowledge-core/server';
 import { publishFile } from '@inkeep/openknowledge-native-config';
@@ -20,8 +20,7 @@ function isOwnedStage(path: string, owned: FileObservation): boolean {
       current.isFile() &&
       `${current.dev}:${current.ino}` === owned.fileIdentity &&
       Number(current.size) === owned.size &&
-      String(current.mtimeNs) === owned.mtimeNs &&
-      String(current.ctimeNs) === owned.ctimeNs
+      String(current.mtimeNs) === owned.mtimeNs
     );
   } catch (error) {
     if (isMissingFile(error)) return false;
@@ -98,7 +97,7 @@ export async function retainLocalText(
     onStaged(owned);
     const staged = owned;
     permit.cross(() => {
-      if (!isOwnedStage(temporary, staged))
+      if (!isOwnedStage(temporary, staged) || !readFileSync(temporary).equals(content))
         throw new Error('The retained local copy changed before publication');
       publishFile(temporary, target, false);
     });

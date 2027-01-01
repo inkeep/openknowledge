@@ -114,6 +114,27 @@ describe('BindingSafetyGate settling', () => {
     expect(fresh.recheck()).toBeNull();
   });
 
+  test('while an answer is carried out, a settling binding lets only the text of its page out, until a hold appears', async () => {
+    const admitted = (relPath: string) =>
+      OUTBOUND.filter((effect) => gate.admit(effect, { relPath }).kind === 'permit');
+    gate.enterSettling();
+    await gate.whileChoosing('a.md', async () => {
+      expect(admitted('a.md')).toEqual(['remote-document-send', 'remote-document-create']);
+      expect(admitted('b.md')).toEqual([]);
+      expect(gate.admit('local-landing', { relPath: 'a.md' }).kind).toBe('refused');
+
+      const permits = (['remote-document-send', 'remote-document-create'] as const).map((effect) =>
+        gate.require(effect, { relPath: 'a.md' }),
+      );
+      gate.enterSettling();
+      expect(permits.map((permit) => permit.recheck())).toEqual([null, null]);
+      gate.raise('branch-mismatch', { repository: '.' });
+      for (const permit of permits) expect(permit.recheck()).toMatchObject({ reason: 'held' });
+      gate.clear('branch-mismatch');
+    });
+    expect(admitted('a.md')).toEqual([]);
+  });
+
   test('a permit revoked only by local activity is readmitted once the binding settles at its generation', async () => {
     const publication = gate.require('asset-publication', { relPath: 'a.png' });
     const signal = new AbortController().signal;

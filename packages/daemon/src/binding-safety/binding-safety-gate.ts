@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { currentCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
+import { type PathFold, pathFold } from '../asset-model.ts';
 import { isSamePath } from '../folder-escape.ts';
 import {
   decodeFsIdentity,
@@ -36,6 +37,7 @@ import {
   SafetyRefusedError,
   type SafetyScope,
   type SafetyStatus,
+  sendsChosenText,
 } from './safety-model.ts';
 import {
   BINDING_SAFETY_SCHEMA_VERSION,
@@ -285,6 +287,7 @@ export class BindingSafetyGate implements EffectGate {
   #startupChecked = false;
   #replacementRestore = false;
   #grant: BatchGrant | null = null;
+  #chosenPage: PathFold | null = null;
 
   private constructor(config: BindingSafetyGateConfig) {
     this.#store = config.store;
@@ -418,6 +421,25 @@ export class BindingSafetyGate implements EffectGate {
     return true;
   }
 
+  async whileChoosing<T>(relPath: string, carryOut: () => Promise<T>): Promise<T> {
+    this.#chosenPage = pathFold(relPath);
+    try {
+      return await carryOut();
+    } finally {
+      this.#chosenPage = null;
+    }
+  }
+
+  isChosen(relPath: string | undefined): boolean {
+    return (
+      this.#chosenPage !== null && relPath !== undefined && pathFold(relPath) === this.#chosenPage
+    );
+  }
+
+  #sendsChosenPage(effect: SafetyEffectKind, { relPath }: SafetyScope): boolean {
+    return sendsChosenText(effect) && this.isChosen(relPath);
+  }
+
   admit(
     effect: SafetyEffectKind,
     scope: SafetyScope = {},
@@ -451,7 +473,11 @@ export class BindingSafetyGate implements EffectGate {
     const refusal = this.#refusalFor(effect, grant, scope);
     if (refusal !== null) return refusal;
     if (generation !== this.#generation) return this.#refusal('revoked', effect, []);
-    if (activity !== this.#activity && revokedByActivity(effect))
+    if (
+      activity !== this.#activity &&
+      revokedByActivity(effect) &&
+      !this.#sendsChosenPage(effect, scope)
+    )
       return this.#refusal('revoked', effect, []);
     return null;
   }
@@ -1059,7 +1085,11 @@ export class BindingSafetyGate implements EffectGate {
     if (grant !== undefined && grant.generation !== this.#generation)
       return this.#refusal('grant-stale', effect, []);
     if (this.#phase === 'ready' || granted) return null;
-    if (this.#phase === 'settling' && admittedWhileSettling(effect, scope)) return null;
+    if (
+      this.#phase === 'settling' &&
+      (admittedWhileSettling(effect, scope) || this.#sendsChosenPage(effect, scope))
+    )
+      return null;
     return this.#refusal('phase', effect, []);
   }
 
