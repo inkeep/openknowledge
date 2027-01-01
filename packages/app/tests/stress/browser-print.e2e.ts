@@ -48,7 +48,7 @@ Snow and ice.
 
 ![Chart](chart.png)`;
   await api.seedDocs([
-    { name: 'Route', markdown: [plan, ...lines].join('\n\n') },
+    { name: 'Route', markdown: [plan, ...lines].join('\n\n').replace('Stop 80', '**Stop 80**') },
     { name: 'Budget', markdown: 'Other notes' },
   ]);
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -76,6 +76,14 @@ Snow and ice.
     `Packing Take a hat. South Sand and salt. North Snow and ice. Map Hat Kit Done Image not found ${lines.join(' ')}`,
   );
   expect(printed.checkboxes).toEqual([true, false]);
+
+  const isDrawn = () =>
+    pane
+      .locator('strong', { hasText: 'Stop 80' })
+      .evaluate((stop) => stop.checkVisibility({ contentVisibilityAuto: true }));
+  await expect.poll(isDrawn).toBe(false);
+  await page.emulateMedia({ media: 'print' });
+  expect(await isDrawn(), 'Safari prints only what is drawn').toBe(true);
 });
 
 test('browser print leaves a version open in Timeline as the window shows it', async ({

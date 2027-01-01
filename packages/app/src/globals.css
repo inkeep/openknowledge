@@ -5446,6 +5446,12 @@ summary [data-inline-text-edit]:not([role="textbox"], [data-pressed]) {
       @apply block h-auto min-h-0 m-0 p-0 overflow-visible;
     }
 
+    .ok-chunk-wrapper {
+      content-visibility: visible;
+      contain-intrinsic-size: none;
+      transition: none;
+    }
+
     .ProseMirror p.is-empty::before,
     .ProseMirror::before,
     .ProseMirror :is(th, td, .jsx-component-wrapper)::after {
