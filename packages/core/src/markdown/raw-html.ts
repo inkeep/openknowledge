@@ -1,4 +1,5 @@
 import { htmlAttributeUrl } from '../utils/link-targets.ts';
+import type { SortedRegions } from './fence-regions.ts';
 
 export interface RawHtmlMark {
   readonly type: string;
@@ -205,7 +206,7 @@ export function rawComponentChildren(text: string): string {
 }
 
 export interface MdxComments {
-  readonly comments: readonly (readonly [start: number, end: number])[];
+  readonly comments: SortedRegions;
   readonly isLeftOpen: boolean;
 }
 
@@ -213,7 +214,10 @@ export function mdxCommentsIn(text: string): MdxComments {
   const found = Array.from(text.matchAll(MDX_COMMENT));
   const closed = found.filter(({ 1: close }) => close !== undefined);
   return {
-    comments: closed.map(({ 0: comment, index }) => [index, index + comment.length]),
+    comments: closed.map(({ 0: comment, index }): [start: number, end: number] => [
+      index,
+      index + comment.length,
+    ]) as SortedRegions,
     isLeftOpen: closed.length < found.length,
   };
 }

@@ -1,6 +1,7 @@
 import type { Heading, Nodes, Paragraph, Root, RootContent, TableCell } from 'mdast';
 import type { InlineMath } from 'mdast-util-math';
 import { VFileMessage } from 'vfile-message';
+import { bracesThatNeverClose } from './autolink-void-html-guard.ts';
 import { SKIP, visitMdast, visitMdastNodes } from './mdast-visit.ts';
 import { normalizeReferenceLabel } from './reference-label.ts';
 import { singleDollarFormulas } from './single-dollar-math-promoter.ts';
@@ -113,7 +114,12 @@ export function doubleDollarsWhereMisread(tree: Root, saved: SavedPage): void {
       const inSingleDollars = () => formulas.filter(usesSingleDollars);
       if (saved.definedLabels.size > 0) useDoubleDollars(inSingleDollars().filter(namesDefinition));
       const formulasToCheck = inSingleDollars();
-      if (formulasToCheck.length === 0 || !mayBeMisread(block, formulasToCheck)) return SKIP;
+      if (formulasToCheck.length === 0) return SKIP;
+      if (bracesThatNeverClose(lettersOf(block)).length > 0) {
+        useDoubleDollars(formulasToCheck);
+        return SKIP;
+      }
+      if (!mayBeMisread(block, formulasToCheck)) return SKIP;
       const page = pageOf(block);
       const lost = () =>
         readingsLeft-- > 0 ? lostOnReading(formulas, page, saved) : inSingleDollars();

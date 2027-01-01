@@ -14,6 +14,7 @@ import {
 } from './fence-regions.ts';
 import { closedHtmlComments } from './html-comments.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
+import { mdxCommentsIn } from './raw-html.ts';
 
 export const GUARD_OPEN = '\uE000';
 export const GUARD_CLOSE = '\uE001';
@@ -634,16 +635,21 @@ export function scanBraceSpans(
   options: { readonly escapeAware: boolean },
 ): { readonly matched: readonly BraceSpan[]; readonly unmatched: readonly number[] } {
   if (!source.includes('{')) return { matched: [], unmatched: [] };
-  const unmatched = unmatchedBraceOpeners(source, options.escapeAware);
+  const unmatched = [
+    ...unmatchedBraceOpeners(source, options.escapeAware),
+    ...(options.escapeAware ? bracesThatNeverClose(source) : []),
+  ];
   const skip = new Set<number>(unmatched);
   const matched: BraceSpan[] = [];
   const stack: number[] = [];
-  forEachBrace(source, options.escapeAware, {
+  const isLetterHere = (at: number) =>
+    skip.has(at) || (options.escapeAware && stack.length === 0 && isBackslashEscaped(at, source));
+  forEachBrace(source, false, {
     onFlush: () => {
       stack.length = 0;
     },
     onBrace: (i, char) => {
-      if (skip.has(i)) return;
+      if (isLetterHere(i)) return;
       if (char === '{') {
         stack.push(i);
       } else if (stack.length > 0) {
@@ -653,6 +659,21 @@ export function scanBraceSpans(
     },
   });
   return { matched, unmatched };
+}
+
+export function bracesThatNeverClose(source: string): number[] {
+  const letters = new Set(unmatchedBraceOpeners(source, true));
+  const open: number[] = [];
+  forEachBrace(source, false, {
+    onFlush: () => {},
+    onBrace: (i, char) => {
+      if (letters.has(i)) return;
+      if (char === '{') open.push(i);
+      else open.pop();
+    },
+  });
+  const { comments } = mdxCommentsIn(source);
+  return open.filter((at) => !isBackslashEscaped(at, source) && !isInsideFence(at, comments));
 }
 
 function unmatchedBraceOpeners(source: string, escapeAware: boolean): number[] {
@@ -691,11 +712,7 @@ function forEachBrace(
     }
     const char = source[i];
     if (char !== '{' && char !== '}') continue;
-    if (escapeAware) {
-      let bs = 0;
-      for (let j = i - 1; j >= 0 && source[j] === '\\'; j--) bs++;
-      if (bs % 2 === 1) continue;
-    }
+    if (escapeAware && isBackslashEscaped(i, source)) continue;
     visitor.onBrace(i, char);
   }
 }
