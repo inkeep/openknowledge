@@ -477,6 +477,7 @@ function DocumentFrame({
         <div
           ref={pageRef}
           className={cn('relative h-full', pageCovered && 'invisible')}
+          data-page-covered={pageCovered || undefined}
           inert={pageCovered}
         >
           {activityMount}

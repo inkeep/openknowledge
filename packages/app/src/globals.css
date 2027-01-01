@@ -5372,3 +5372,143 @@ summary [data-inline-text-edit]:not([role="textbox"], [data-pressed]) {
     outline-offset: 1px;
   }
 }
+
+@media print {
+  :root:has(
+    [data-editor-pane-focused]:not([data-dock-unit-off] *)
+      :is([data-ok-editor-portal], .source-editor)
+  ):not(:has([data-editor-pane-focused] [data-page-covered])) {
+    @apply scheme-light!;
+    --diagram-background: var(--background);
+    background: white;
+
+    body {
+      --background: white;
+      --foreground: var(--color-gray-900);
+      --ok-editor-text: var(--color-gray-800);
+      --muted-foreground: var(--color-gray-600);
+      --muted: var(--color-gray-100);
+      --border: var(--color-gray-300);
+      --primary: var(--color-blue-700);
+      --color-primary-foreground: white;
+      --ok-unresolved-link: var(--color-red-700);
+      --link-color: var(--primary);
+      --syntax-bg: var(--muted);
+      --ok-codeblock-title-bg: var(--muted);
+      --ok-codeblock-title-foreground: var(--foreground);
+      background: white;
+      color: var(--foreground);
+      print-color-adjust: exact;
+    }
+
+    body :has([data-ok-editor-portal], .source-editor) {
+      @apply contents!;
+
+      &::before,
+      &::after {
+        content: none;
+      }
+
+      & > :not(&, [data-ok-editor-portal], .source-editor) {
+        @apply hidden!;
+      }
+    }
+
+    body > :not(#root),
+    body [data-editor-activity-parking],
+    body [data-editor-activity-mount][inert],
+    body [data-editor-pane-id]:not([data-editor-pane-focused]),
+    body .ok-mode-hidden,
+    .ok-image-slot [aria-busy],
+    [data-clipboard-omit]:not([data-find-prop], .ok-markdown-checkbox, .ok-image-error-placeholder),
+    button,
+    .tabs-strip,
+    .column-resize-handle,
+    .ProseMirror-gapcursor,
+    .ProseMirror-separator,
+    .collaboration-cursor__caret,
+    .collaboration-cursor__label-layer,
+    .cm-ySelectionCaret,
+    .source-editor .cm-placeholder,
+    .source-editor .cm-editor > :not(.cm-scroller),
+    .source-editor .cm-scroller > :not(.cm-content) {
+      @apply hidden!;
+    }
+
+    .tiptap-editor-portal-content,
+    .ProseMirror,
+    .source-editor,
+    .source-editor :is(.cm-editor, .cm-scroller, .cm-content) {
+      @apply block h-auto min-h-0 m-0 p-0 overflow-visible;
+    }
+
+    .ProseMirror p.is-empty::before,
+    .ProseMirror::before,
+    .ProseMirror :is(th, td, .jsx-component-wrapper)::after {
+      content: none;
+    }
+
+    .collaboration-cursor__selection,
+    .ok-find-match,
+    [data-comment-anchor],
+    .source-editor :is(.cm-editor, .cm-content, .cm-content *) {
+      @apply bg-transparent! shadow-none!;
+    }
+
+    [data-comment-media] :is(.ok-image-slot, video, audio, .ok-video) {
+      outline: none;
+    }
+
+    .ok-image-slot img {
+      opacity: 1;
+      transition: none;
+      object-fit: contain;
+    }
+
+    .source-editor .cm-content,
+    .source-editor .cm-content *,
+    .callout-header,
+    .callout-icon,
+    .ProseMirror .hljs * {
+      color: var(--ok-editor-text);
+    }
+
+    .mw-svg-host > svg {
+      @apply transform-none!;
+      background: var(--diagram-background);
+    }
+
+    .ProseMirror a[href] {
+      text-decoration: underline;
+    }
+
+    .ProseMirror :is(pre, code, .ok-codeblock-title-text),
+    .source-editor .cm-content {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .ProseMirror :is(.tableWrapper, pre:not([aria-hidden="true"])) {
+      overflow: visible;
+    }
+
+    .ProseMirror .tableWrapper :is(table, col, th, td) {
+      @apply min-w-0! w-auto!;
+      position: static;
+      overflow-wrap: anywhere;
+    }
+
+    details::details-content {
+      content-visibility: visible;
+    }
+
+    .tabs-content > .component-children > [data-node-view-content-react] > .react-renderer {
+      display: block;
+    }
+
+    .tab-panel::before {
+      content: attr(data-tab-label);
+      font-weight: 600;
+    }
+  }
+}
