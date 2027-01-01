@@ -2601,3 +2601,25 @@ describe('a re-derive keeps an empty last cell the page shows and the Markdown l
     expect(cells(session.projected())).toEqual(expected);
   });
 });
+
+test.each([
+  ['**', ' ', 'draft'],
+  ['*', ' ', 'draft'],
+  ['~~', ' ', 'draft'],
+  ['**', '：', '日程'],
+])('keeps typing inside %s after %j while another paragraph changes', (sign, edge, word) => {
+  const session = seeded(`${sign}${word}${sign}text\n\nOpen\n`);
+  const line = findXmlTextContaining(session.fragment, word);
+  if (!line) throw new Error('missing line');
+  const [first] = line.toDelta();
+  line.insert(word.length, edge, first.attributes);
+  const written = `${sign}${word}${sign}${edge}text\n\nOpen\n`;
+  expect(session.drained()).toBe(written);
+
+  const result = rederive(session, written.replace('Open', 'Done'), [line]);
+  expect(result.eventsOn(line)).toBe(0);
+  expect(session.drained()).toBe(written.replace('Open', 'Done'));
+
+  const edited = rederive(session, `${word}${edge}text\n\nDone\n`);
+  expectDerivedWins(session, edited);
+});

@@ -45,6 +45,7 @@ import { imagePromoterPlugin } from './image-promoter.ts';
 import { indentedCodePromoterPlugin } from './indented-code-promoter.ts';
 import { insertInteriorBlankRunParagraphs } from './interior-blank-runs.ts';
 import { linkReferenceDestinationPlugin } from './link-reference-destination.ts';
+import { normalizeMarkEdges } from './mark-edges.ts';
 import { moveMarksInsideLinks } from './marks-inside-links.ts';
 import { mathPromoterPlugin } from './math-promoter.ts';
 import type { SourceDocBoundary } from './mdast-augmentation.ts';
@@ -87,6 +88,7 @@ interface SerializeMdOptions {
   pmNodeHandlers: FromProseMirrorOptions<string, string>['nodeHandlers'];
   pmMarkHandlers: FromProseMirrorOptions<string, string>['markHandlers'];
   blockMemo?: { memo: SerializeBlockMemo; freshnessDerive: boolean };
+  asVersion?: 'earlier';
 }
 
 function ensureNonEmptyDoc(tree: MdastRoot): MdastRoot {
@@ -169,7 +171,7 @@ const PAGE_UNSAFE: Unsafe[] = [
 ];
 
 export function createSerializeProcessor(
-  opts: Pick<PipelineOptions, 'toMarkdownHandlers'>,
+  opts: Pick<PipelineOptions, 'toMarkdownHandlers'> & Pick<SerializeMdOptions, 'asVersion'>,
 ): Processor {
   const processor = unified()
     .use(remarkFrontmatter, ['yaml'])
@@ -186,6 +188,7 @@ export function createSerializeProcessor(
       join: [positionAwareBlankLineJoin],
       unsafe: PAGE_UNSAFE,
       ...(opts.toMarkdownHandlers ? { handlers: opts.toMarkdownHandlers } : {}),
+      asVersion: opts.asVersion,
     });
   processor.freeze();
   return processor as unknown as Processor;
@@ -357,7 +360,8 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: Saved
 
   stripTrailingEdge(mdast);
 
-  moveMarksInsideLinks(mdast);
+  if (opts.asVersion === 'earlier') moveMarksInsideLinks(mdast);
+  else normalizeMarkEdges(mdast);
 
   doubleDollarsWhereMisread(mdast, saved);
 

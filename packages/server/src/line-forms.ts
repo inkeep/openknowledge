@@ -1,3 +1,4 @@
+import { createCodeFenceTracker } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { diffArrays } from 'diff';
 
 export const EMPTY_TASK_LINE = /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[)([ xX])\]([ \t]*| &#x20;)$/m;
@@ -70,6 +71,23 @@ const linesBeside = (lines: readonly string[], from: number, to: number): string
     lines.slice(to).find(isWritten)?.trim(),
   ]);
 
+const FORMULA_SIGN = /^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\$\$\s*$/;
+
+export function literalLines(lines: readonly string[]): boolean[] {
+  const isInCode = createCodeFenceTracker();
+  let formulaColumn: number | undefined;
+  return lines.map((line) => {
+    if (isInCode(line.replace(/\n$/, ''))) return true;
+    const words = line.search(/[^\s>]/);
+    if (formulaColumn !== undefined && words !== -1 && words < formulaColumn)
+      formulaColumn = undefined;
+    const isInside = formulaColumn !== undefined;
+    const isSign = FORMULA_SIGN.test(line);
+    if (isSign) formulaColumn = isInside ? undefined : line.indexOf('$$');
+    return isInside || isSign;
+  });
+}
+
 export interface CarriedForms {
   readonly standing: readonly NewForm[];
   readonly ended: ReadonlySet<NewForm>;
@@ -85,6 +103,7 @@ export function carriedOver(
   const [inBefore, inText] = [linesOf(before), linesOf(text)];
   const placeOf = placesIn(inText, inBefore);
   if (placeOf === undefined) return undefined;
+  const isLiteral = literalLines(inText);
   const standing: NewForm[] = [];
   const ended = new Set<NewForm>();
   for (const form of forms) {
@@ -94,6 +113,7 @@ export function carriedOver(
     const isWhole =
       start !== undefined &&
       placeOf.slice(from, end).every((place, line) => place === start + line) &&
+      !isLiteral.slice(start, start + to - from).includes(true) &&
       (!endedBefore.has(form) ||
         linesBeside(inText, start, start + to - from) === linesBeside(inBefore, from, to));
     if (isWhole) standing.push({ from: start, to: start + to - from, now });

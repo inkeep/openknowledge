@@ -1,38 +1,20 @@
-import {
-  createCodeFenceTracker,
-  documentBodyLineEnding,
-  spellLineEndings,
-} from '@inkeep/openknowledge-core';
+import { documentBodyLineEnding, spellLineEndings } from '@inkeep/openknowledge-core';
 import { calloutTypeOf, isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import {
   type ChangedLines,
+  carriedOver,
   changedLines,
   EMPTY_TASK_LINE,
+  inNewForm,
   type LineRange,
   linesOf,
+  literalLines,
   type NewForm,
   placesIn,
 } from './line-forms.ts';
 
 const WORD = /\p{Lo}|(?:(?!\p{Lo})[\p{L}\p{M}\p{N}])+/gu;
-const FORMULA_SIGN = /^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\$\$\s*$/;
-
-function literalLines(lines: readonly string[]): boolean[] {
-  const isInCode = createCodeFenceTracker();
-  let formulaColumn: number | undefined;
-  return lines.map((line) => {
-    if (isInCode(line.replace(/\n$/, ''))) return true;
-    const words = line.search(/[^\s>]/);
-    if (formulaColumn !== undefined && words !== -1 && words < formulaColumn)
-      formulaColumn = undefined;
-    const isInside = formulaColumn !== undefined;
-    const isSign = FORMULA_SIGN.test(line);
-    if (isSign) formulaColumn = isInside ? undefined : line.indexOf('$$');
-    return isInside || isSign;
-  });
-}
-
 function holdsHalfANote(lines: readonly string[]): boolean {
   let isOpen = false;
   let isHalf = false;
@@ -302,11 +284,47 @@ function withoutLikeLines(text: readonly string[], forms: readonly NewForm[]): N
   );
 }
 
+const rowsOfForm = (form: NewForm): readonly NewForm[] =>
+  form.now.length === form.to - form.from
+    ? form.now.map((line, row) => ({
+        from: form.from + row,
+        to: form.from + row + 1,
+        now: [line],
+      }))
+    : [form];
+
+const withoutLastBreak = (lines: string): string => lines.replace(/\r?\n$/, '');
+
+const withOpenEnd = (forms: readonly NewForm[], text: readonly string[]): NewForm[] =>
+  forms.map((form) =>
+    form.to === text.length ? { ...form, now: linesOf(withoutLastBreak(form.now.join(''))) } : form,
+  );
+
+function formsBetween(before: string, now: string): readonly NewForm[] {
+  const inNow = linesOf(now);
+  const hunks = changedLines(linesOf(before), inNow) ?? [];
+  return hunks.flatMap(({ from, to, nowFrom, nowTo }) =>
+    rowsOfForm({ from, to, now: inNow.slice(nowFrom, nowTo) }),
+  );
+}
+
+export function respelledLines(text: string, then: string, now: string): readonly NewForm[] {
+  const lineEnd = documentBodyLineEnding(text);
+  const isOpenAtEnd = !text.endsWith('\n');
+  const closed = isOpenAtEnd ? text + lineEnd : text;
+  const [before, after] = [then, now].map((printed) => spellLineEndings(printed, lineEnd));
+  const forms = formsBetween(before, after);
+  if (forms.length === 0) return forms;
+  const standing = carriedOver(forms, before, closed)?.standing ?? [];
+  return isOpenAtEnd ? withOpenEnd(standing, linesOf(closed)) : standing;
+}
+
 export function newFormsFor(
   text: string,
   before: string,
   now: string,
   accepts: AcceptsLines,
+  respelled: readonly NewForm[] = [],
 ): MendedText | undefined {
   const lineEnd = documentBodyLineEnding(text);
   const isOpenAtEnd = !text.endsWith('\n');
@@ -321,7 +339,7 @@ export function newFormsFor(
   const startOf = [0];
   for (const line of inText) startOf.push(startOf[startOf.length - 1] + line.length);
   const oldOf = ({ from, to }: NewForm): string[] => inText.slice(from, to);
-  const parts: Part[] = [];
+  const parts: (Part & { readonly start: number })[] = [];
   let end = 0;
   for (const range of rangesToWeigh(ranges, placeOf)) {
     let above = range.from - 1;
@@ -339,11 +357,21 @@ export function newFormsFor(
     const isOneSided = start === to || next.length === 0;
     const from = isOneSided ? Math.max(0, start - 1) : start;
     const form = { from, to, now: [...inText.slice(from, start), ...next] };
-    if (oldOf(form).join('') !== form.now.join('')) parts.push({ form, ofPage });
+    if (oldOf(form).join('') !== form.now.join('')) parts.push({ form, ofPage, start });
   }
-  const taken = parts.flatMap((part): Part[] => {
+  const weighed = parts.map((part): { isWhole: boolean; forms: readonly Part[] } => {
     const { from, to, now } = part.form;
     const old = oldOf(part.form);
+    const own = respelled.filter((lines) => part.start <= lines.from && lines.to <= to);
+    const ownParts = own.map((form) => ({ form, ofPage: part.ofPage }));
+    const inPart = own.map((lines) => ({
+      from: lines.from - from,
+      to: lines.to - from,
+      now: lines.now,
+    }));
+    const withOwn = inNewForm(old.join(''), inPart);
+    if (own.length > 0 && withoutLastBreak(withOwn) === withoutLastBreak(now.join('')))
+      return { isWhole: true, forms: ownParts };
     const accepted =
       old.length > 0 &&
       (signsOf(old) === signsOf(now) || isOneLineWithMore(old, now)) &&
@@ -356,9 +384,11 @@ export function newFormsFor(
           inText: [from, to],
           ofPage: part.ofPage,
         }));
-    if (accepted === false) return [];
-    return [accepted === true ? part : { ...part, form: { from, to, now: linesOf(accepted) } }];
+    if (accepted === false) return { isWhole: false, forms: ownParts };
+    if (accepted === true) return { isWhole: true, forms: [part] };
+    return { isWhole: false, forms: [{ ...part, form: { from, to, now: linesOf(accepted) } }] };
   });
+  const taken = weighed.flatMap(({ forms }) => forms);
   const once = withoutDoubledWords(inText, inNow, taken);
   const joined: NewForm[] = [];
   for (const { form } of once) {
@@ -370,10 +400,9 @@ export function newFormsFor(
     }
   }
   const forms = withoutLikeLines(inText, joined);
-  const kept = new Set(once);
-  const holdsAll = parts.every((part) => kept.has(part)) && forms.length === joined.length;
-  const last = forms.at(-1);
-  if (isOpenAtEnd && last?.to === inText.length)
-    forms.splice(-1, 1, { ...last, now: linesOf(last.now.join('').replace(/\r?\n$/, '')) });
-  return { forms, holdsAll };
+  const holdsAll =
+    weighed.every(({ isWhole }) => isWhole) &&
+    once.length === taken.length &&
+    forms.length === joined.length;
+  return { forms: isOpenAtEnd ? withOpenEnd(forms, inText) : forms, holdsAll };
 }

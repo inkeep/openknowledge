@@ -1,22 +1,22 @@
 import type { Nodes, Text } from 'mdast';
 import { classifyFlank } from './to-markdown-handlers.ts';
 
-type DelimitedMark = Extract<Nodes, { type: 'emphasis' | 'strong' | 'delete' }>;
+export type DelimitedMark = Extract<Nodes, { type: 'emphasis' | 'strong' | 'delete' }>;
 type BracketedLink = Extract<Nodes, { type: 'link' | 'linkReference' }>;
-type Edge = 0 | -1;
+export type Edge = 0 | -1;
 
-function isDelimitedMark(node: Nodes | undefined): node is DelimitedMark {
+export function isDelimitedMark(node: Nodes | undefined): node is DelimitedMark {
   return node?.type === 'emphasis' || node?.type === 'strong' || node?.type === 'delete';
 }
 
-function isBracketedLink(node: Nodes | undefined): node is BracketedLink {
+export function isBracketedLink(node: Nodes | undefined): node is BracketedLink {
   if (node?.type === 'link') {
     return node.data?.sourceStyle !== 'autolink' && node.data?.sourceStyle !== 'gfm-autolink';
   }
   return node?.type === 'linkReference' && node.referenceType === 'full';
 }
 
-function flankAt(edge: Edge, { value, data }: Text) {
+export function flankAt(edge: Edge, { value, data }: Text) {
   const reference = edge === 0 ? /^&#?\w+;/ : /&#?\w+;$/;
   return reference.test(data?.sourceRaw ?? '')
     ? 'other'
@@ -27,19 +27,19 @@ function hasLetterAt(edge: Edge, node: Nodes): boolean {
   return node.type === 'text' && flankAt(edge, node) === 'other';
 }
 
-function hasGapAt(edge: Edge, node: Nodes | undefined): boolean {
+export function hasGapAt(edge: Edge, node: Nodes | undefined): boolean {
   if (isDelimitedMark(node)) return hasGapAt(edge, node.children.at(edge));
   if (node?.type === 'text') return flankAt(edge, node) === 'ws';
   return node?.type === 'break';
 }
 
-function holdsMarks(node: Nodes | undefined): node is BracketedLink {
+export function holdsMarks(node: Nodes | undefined): node is BracketedLink {
   return (
     isBracketedLink(node) && !hasGapAt(0, node.children[0]) && !hasGapAt(-1, node.children.at(-1))
   );
 }
 
-function claimsBracketAfter(node: Nodes | undefined): boolean {
+export function claimsBracketAfter(node: Nodes | undefined): boolean {
   if (node?.type === 'text') {
     const last = node.value.length - 1;
     return /[!\]]$/.test(node.value) && node.data?.escapedChars?.at(-1)?.offset !== last;

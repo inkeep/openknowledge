@@ -65,6 +65,9 @@ declare module 'mdast-util-to-markdown' {
     okOneLineNote: 'okOneLineNote';
     okSetextHeading: 'okSetextHeading';
   }
+  interface Options {
+    asVersion?: 'earlier' | undefined;
+  }
 }
 
 type MdastToMarkdownHandlerFor<N extends Nodes['type']> = (
@@ -1542,7 +1545,10 @@ function safeTextSegment(
     state.unsafe = originalUnsafe;
   }
   result = result.replaceAll(TYPED_WS_REF_PUA, '\\&').replace(/^\\-->/gm, '-->');
-  return escapeEntityAmpersands(escapeActiveDelimiterRuns(result, info));
+  const isAsEarlier = state.options.asVersion === 'earlier';
+  if (!isAsEarlier)
+    result = result.replace(/(?<!\\)\$(?=[A-Z_][A-Z0-9_]*(?:\/[\w.-]+)*:\$[A-Z_])/g, '\\$&');
+  return escapeEntityAmpersands(escapeActiveDelimiterRuns(result, info, isAsEarlier));
 }
 
 const CHARACTER_GROUP_WHITESPACE = 1;
@@ -1597,7 +1603,9 @@ function isBlockMarker(value: string, start: number, runEnd: number, info: Info)
   return next === '' || next === '\n' || next === '\r' || (dash && /[ \t:|-]/.test(next));
 }
 
-function escapeActiveDelimiterRuns(value: string, info: Info): string {
+function escapeActiveDelimiterRuns(value: string, info: Info, isAsEarlier: boolean): string {
+  let comparesValues = false;
+  let isHighlightOpen = false;
   let result = '';
   let i = 0;
   while (i < value.length) {
@@ -1613,10 +1621,16 @@ function escapeActiveDelimiterRuns(value: string, info: Info): string {
       const beforeCode =
         i === 0 ? info.before.charCodeAt(info.before.length - 1) : value.charCodeAt(i - 1);
       if (ch === '=' || ch === '-') {
-        result +=
-          isAtLineStart(value, i, info) && isBlockMarker(value, i, j, info)
-            ? `\\${value.slice(i, j)}`
-            : value.slice(i, j);
+        const equals = !isAsEarlier && ch === '=' && j - i === 2;
+        const canClose = equals && /\S/.test(value.charAt(i - 1));
+        const startsBlock = isAtLineStart(value, i, info) && isBlockMarker(value, i, j, info);
+        if (startsBlock || (canClose && comparesValues)) result += '\\';
+        else if (canClose && isHighlightOpen) isHighlightOpen = false;
+        else if (equals && /\S/.test(value.charAt(j))) {
+          if (/[\w)\]]["'`]?$/.test(value.slice(Math.max(0, i - 2), i))) comparesValues = true;
+          else isHighlightOpen = true;
+        }
+        result += value.slice(i, j);
       } else {
         const afterCode = j < value.length ? value.charCodeAt(j) : info.after.charCodeAt(0);
         result += isActiveDelimiterRun(ch, beforeCode, afterCode)
@@ -1626,6 +1640,7 @@ function escapeActiveDelimiterRuns(value: string, info: Info): string {
       i = j;
       continue;
     }
+    if (ch === '\n') comparesValues = isHighlightOpen = false;
     result += ch;
     i += 1;
   }

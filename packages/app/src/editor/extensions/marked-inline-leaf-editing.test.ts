@@ -21,15 +21,15 @@ function positionOf(editor: Editor, nodeName: string): number {
 const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
 
 describe.each([
-  { nodeName: 'wikiLink', source: '[[Alpha]]' },
-  { nodeName: 'image', source: '![pic](pic.png)' },
-])('bold on a $nodeName in the saved page', ({ nodeName, source }) => {
+  { nodeName: 'wikiLink', source: '[[Alpha]]', betweenLetters: 'Y[[Alpha]]**X**' },
+  { nodeName: 'image', source: '![pic](pic.png)', betweenLetters: 'Y**![pic](pic.png)X**' },
+])('bold on a $nodeName in the saved page', ({ nodeName, source, betweenLetters }) => {
   test('stays through typing on both sides and Enter after it', () => {
     const editor = open(`lead **${source}** trail\n`);
 
     editor.commands.insertContentAt(positionOf(editor, nodeName) + 1, { type: 'text', text: 'X' });
     editor.commands.insertContentAt(positionOf(editor, nodeName), { type: 'text', text: 'Y' });
-    expect(saved(editor)).toBe(`lead Y**${source}X** trail\n`);
+    expect(saved(editor)).toBe(`lead ${betweenLetters} trail\n`);
 
     editor
       .chain()

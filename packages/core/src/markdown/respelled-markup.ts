@@ -109,8 +109,8 @@ function keepsSourceVerbatim(node: Nodes): boolean {
   return data !== undefined && 'sourceRaw' in data && typeof data.sourceRaw === 'string';
 }
 
-function isMarkOrLink(node: Nodes): boolean {
-  return isMark(node) || node.type === 'link' || node.type === 'linkReference';
+function isLink(node: Nodes | undefined): boolean {
+  return node?.type === 'link' || node?.type === 'linkReference';
 }
 
 interface Visit {
@@ -129,7 +129,13 @@ export function findRespelledMarkup(tree: Root, source: string): RespelledMarkup
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, insideMarkOrLink, marks } = next;
     const mark = node.type === 'mark' || isMark(node);
-    if (mark && (node.type === 'mark' || insideMarkOrLink)) {
+    if (
+      mark &&
+      (node.type === 'mark' ||
+        insideMarkOrLink ||
+        isLink(node.children[0]) ||
+        isLink(node.children.at(-1)))
+    ) {
       markDelimiters.push(...delimiterSpans(node, source));
     } else if (node.type === 'blockquote') {
       candidates ??= blankQuoteLineCandidates(source);
@@ -143,7 +149,7 @@ export function findRespelledMarkup(tree: Root, source: string): RespelledMarkup
     }
     if (!('children' in node) || keepsSourceVerbatim(node)) continue;
     const childVisit = {
-      insideMarkOrLink: insideMarkOrLink || isMarkOrLink(node),
+      insideMarkOrLink: insideMarkOrLink || isMark(node) || isLink(node),
       marks: mark && !marks.has(node.type) ? new Set([...marks, node.type]) : marks,
     };
     for (let index = node.children.length - 1; index >= 0; index--) {

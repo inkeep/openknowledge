@@ -24,14 +24,15 @@ import * as Y from 'yjs';
 import { hasListBreak } from './bridge-fragment-only-state.ts';
 import { deriveFragmentFromYtext } from './bridge-intake.ts';
 import { isSystemDoc, isTextOnlyDoc } from './cc1-broadcast.ts';
-import { newFormsFor } from './changed-lines.ts';
+import { type AcceptsLines, newFormsFor, respelledLines } from './changed-lines.ts';
 import { createDocCanonicalizer, createPageCanonicalizer } from './doc-canonicalizer.ts';
 import { identifiedLineageOfLoadedDoc } from './doc-lineage-guard.ts';
 import { seedEmptyFragment } from './empty-fragment-seed.ts';
+import type { NewForm } from './line-forms.ts';
 import { matchWikiLinks } from './link-syntax.ts';
 import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
-import { mdManager, schema } from './md-manager.ts';
+import { mdManager, mdManagerOfEarlierVersion, schema } from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
 import {
   blocksInLog,
@@ -548,15 +549,25 @@ function compareFragmentToSource(
   return { matches: true, check: 'parse-equivalent', attached, ...embedsConsulted };
 }
 
-function waitWithStoredPage(
+const overlap = (a: NewForm, b: NewForm): boolean => a.from < b.to && b.from < a.to;
+
+function weighStoredPage(
   doc: Y.Doc,
   documentName: string,
   stored: Node,
-  authorship: TextAuthorship,
-  { mdManager, schema, resolveEmbed, resolveSize }: FragmentSourceCheck,
+  authorship: TextAuthorship | undefined,
+  check: FragmentSourceCheck,
   { fragmentBody, canonicalSource }: AttachedFragment,
-): boolean {
-  const { textInStep } = authorship;
+  memo?: ParseEquivalenceMemo,
+): FragmentSourceComparison | undefined {
+  const { mdManager, schema, resolveEmbed, resolveSize } = check;
+  const textInStep = authorship?.textInStep ?? doc.getText('source').toString();
+  const written = (printed: string) => composeWithSourceHead(textInStep, printed).md;
+  const storedPage = stored.toJSON();
+  const printedPage = written(fragmentBody);
+  const printedThen = written(mdManagerOfEarlierVersion().serialize(storedPage));
+  const respelled = respelledLines(textInStep, printedThen, printedPage);
+  if (!authorship && respelled.length === 0) return undefined;
   const { frontmatter, body } = stripFrontmatter(textInStep);
   const read = (text: string) =>
     mdManager.parseWithFallback(
@@ -567,34 +578,50 @@ function waitWithStoredPage(
     canonicalSource?.body === body
       ? splitFmBoundarySlot(frontmatter, canonicalSource.canonical).body
       : mdManager.serialize(read(textInStep));
-  const written = (printed: string) => composeWithSourceHead(textInStep, printed).md;
-  const printedPage = written(fragmentBody);
+  const accepts: AcceptsLines = authorship
+    ? takesFromPage(
+        mdManager,
+        authorship,
+        storedPage,
+        printedPage,
+        blocksInLog(
+          authorship,
+          doc.getXmlFragment('default'),
+          schema,
+          printedPage,
+          (page) => written(mdManager.serialize(page)),
+          read,
+        ),
+      )
+    : () => false;
   const mended = newFormsFor(
     textInStep,
     written(splitDocumentHeadBom(readBody).source),
     printedPage,
-    takesFromPage(
-      mdManager,
-      authorship,
-      stored.toJSON(),
-      printedPage,
-      blocksInLog(
-        authorship,
-        doc.getXmlFragment('default'),
-        schema,
-        printedPage,
-        (page) => written(mdManager.serialize(page)),
-        read,
-      ),
-    ),
+    accepts,
+    respelled,
   );
   if (mended === undefined) {
     reportTooManyLines(documentName);
-    return false;
+    return undefined;
   }
   const { forms, holdsAll } = mended;
+  const waitFor = (lines: readonly NewForm[]): FragmentSourceComparison | undefined => {
+    letSpellingWait(doc, documentName, textInStep, lines);
+    if (lines.length === 0) return undefined;
+    const attach = { memo, fragment: stored, fragmentBody };
+    const comparison = compareFragmentToSource(doc, documentName, check, attach);
+    return comparison.matches ? comparison : undefined;
+  };
+  const isWeighed = holdsAll || !authorship;
+  if (isWeighed && doc.getText('source').toString() === textInStep) {
+    const others = forms.filter((form) => !respelled.some((lines) => overlap(form, lines)));
+    const all = [...others, ...respelled].sort((a, b) => a.from - b.from);
+    const comparison = waitFor(forms) ?? waitFor(all);
+    if (comparison) return comparison;
+  }
   letSpellingWait(doc, documentName, textInStep, forms);
-  return holdsAll && forms.length > 0 && doc.getText('source').toString() === textInStep;
+  return undefined;
 }
 
 function asLastWritten(
@@ -654,10 +681,13 @@ export function keepStoredPage(
     const check = { mdManager, schema, ...embeds };
     const comparison = compareFragmentToSource(doc, documentPath, check);
     if (comparison.matches) return true;
-    const authorship = readTextAuthorship();
-    if (!authorship) return false;
     const stored = yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema);
-    return waitWithStoredPage(doc, documentPath, stored, authorship, check, comparison.attached);
+    const weigh = (authorship?: TextAuthorship): boolean =>
+      weighStoredPage(doc, documentPath, stored, authorship, check, comparison.attached) !==
+      undefined;
+    if (weigh()) return true;
+    const authorship = readTextAuthorship();
+    return authorship !== undefined && weigh(authorship);
   });
 }
 
@@ -750,33 +780,26 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
           let lastWritten: AttachedFragment | undefined;
           doc.off('update', compareAgain);
           if (!attachCheck.matches && !attachCheck.rebuildChangesNothing) {
-            if (authorship === undefined && opts.readTextAuthorship !== undefined) {
+            const known = authorship === 'unknown' ? undefined : authorship;
+            const { attached } = attachCheck;
+            const weighed = textWinsOnFailure(
+              documentName,
+              doc,
+              () =>
+                (known && asLastWritten(doc, documentName, fragment, known, opts, attached)) ??
+                weighStoredPage(doc, documentName, fragment, known, opts, attached, memo),
+            );
+            if (weighed && 'matches' in weighed) attachCheck = weighed;
+            else if (weighed) lastWritten = weighed;
+            else if (authorship === undefined && opts.readTextAuthorship !== undefined) {
+              stopSpellingWait(doc);
               doc.on('update', compareAgain);
               return 'needs-authorship';
             }
-            const known = authorship === 'unknown' ? undefined : authorship;
-            const { attached } = attachCheck;
-            const weighed =
-              known !== undefined &&
-              textWinsOnFailure(
-                documentName,
-                doc,
-                () =>
-                  asLastWritten(doc, documentName, fragment, known, opts, attached) ??
-                  waitWithStoredPage(doc, documentName, fragment, known, opts, attached),
-              );
-            if (weighed === true)
-              attachCheck = compareFragmentToSource(doc, documentName, opts, {
-                memo,
-                fragment,
-                fragmentBody: attached.fragmentBody,
-              });
-            else if (weighed) lastWritten = weighed;
           }
           compareAgain();
           let fragmentUnchanged = true;
-          const isPageReadFromText =
-            lastWritten === undefined && !attachCheck.matches && !awaitsSpelling(doc);
+          const isPageReadFromText = lastWritten === undefined && !attachCheck.matches;
           if (lastWritten !== undefined) {
             bridgeAttachChecks.set(doc, 'unwritten-edits');
           } else if (attachCheck.matches) {

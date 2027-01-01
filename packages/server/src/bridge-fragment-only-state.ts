@@ -8,6 +8,7 @@ import { mdManager } from './md-manager.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 
 const CARRIABLE_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading']);
+const DELIMITED_MARKS = new Set(['strong', 'emphasis', 'strike']);
 const MAX_MIDDLE_EDITS = 64;
 
 type WhitespaceDropReason = 'budget-exceeded' | 'raw-rejected';
@@ -21,8 +22,20 @@ interface TextDeltaOp {
   readonly attributes?: Record<string, unknown>;
 }
 
-function endsInUnmarkedRun(text: Y.XmlText): boolean {
-  const last = (text.toDelta() as TextDeltaOp[]).at(-1);
+function holdsCarriableRun(text: Y.XmlText): boolean {
+  const runs: TextDeltaOp[] = text.toDelta();
+  if (
+    runs.some(
+      ({ insert, attributes }, index) =>
+        attributes &&
+        typeof insert === 'string' &&
+        ((index > 0 && /^[\s\p{P}\p{S}]/u.test(insert)) ||
+          (index + 1 < runs.length && /[\s\p{P}\p{S}]$/u.test(insert))) &&
+        Object.keys(attributes).some((name) => DELIMITED_MARKS.has(name)),
+    )
+  )
+    return true;
+  const last = runs.at(-1);
   return (
     last !== undefined &&
     last.attributes === undefined &&
@@ -35,8 +48,8 @@ function fragmentHoldsCarriableRun(node: Y.XmlFragment | Y.XmlElement): boolean 
   for (const child of node.toArray()) {
     if (!(child instanceof Y.XmlElement)) continue;
     if (CARRIABLE_BLOCKS.has(child.nodeName)) {
-      const last = child.length > 0 ? child.get(child.length - 1) : undefined;
-      if (last instanceof Y.XmlText && endsInUnmarkedRun(last)) return true;
+      if (child.toArray().some((part) => part instanceof Y.XmlText && holdsCarriableRun(part)))
+        return true;
     } else if (fragmentHoldsCarriableRun(child)) {
       return true;
     }
@@ -218,7 +231,23 @@ function carryChildren(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw
   return out;
 }
 
+function withoutDelimitedMarks(block: PMNode): Fragment {
+  return Fragment.from(
+    block.children.map((node) =>
+      node.mark(node.marks.filter((mark) => !DELIMITED_MARKS.has(mark.type.name))),
+    ),
+  );
+}
+
 function withCarriableRunOf(own: PMNode, stripped: PMNode, derived: PMNode): PMNode {
+  if (
+    CARRIABLE_BLOCKS.has(own.type.name) &&
+    stripped.sameMarkup(derived) &&
+    stripped.textContent === derived.textContent &&
+    withoutDelimitedMarks(stripped).eq(withoutDelimitedMarks(derived)) &&
+    serializeBlock(own) === serializeBlock(derived)
+  )
+    return own;
   if (own === stripped) return derived;
   const run = own.content.cut(stripped.content.size);
   const kept = derived.copy(derived.content.append(run));
@@ -250,11 +279,12 @@ function withPreservedWhitespaceAndListBreaks(
   bodyBefore?: string,
 ): PMNode {
   const keepsBreaks = body !== undefined && hasListBreak(xmlFragment);
-  if (!fragmentHoldsCarriableRun(xmlFragment) && !keepsBreaks) return derived;
+  const holdsRun = fragmentHoldsCarriableRun(xmlFragment);
+  if (!holdsRun && !keepsBreaks) return derived;
   const current = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
   const stripped = withoutCarriableRuns(current);
   const lists = keepsBreaks ? withListBreaks(stripped, derived, body, bodyBefore) : derived;
-  if (current === stripped) return lists;
+  if (!holdsRun) return lists;
   const target = carry(current, stripped, lists, false);
   if (!target.eq(lists)) setActiveSpanAttributes({ 'derive.whitespace.carried': true });
   return target;

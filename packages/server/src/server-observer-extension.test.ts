@@ -38,6 +38,7 @@ import {
 } from './parse-equivalence-memo.ts';
 import {
   createServerObserverExtension,
+  keepStoredPage,
   readBridgeAttachCheck,
   readBridgeAttachment,
   readBridgeParseEquivalence,
@@ -51,6 +52,7 @@ import {
 } from './server-observers.ts';
 import { StageDocument } from './stage-document.ts';
 import type { TextAuthorship } from './storage/providers.ts';
+import { withWaitingSpelling } from './waiting-spelling.ts';
 import { afterTextEvent, wholeHands, wholeText, writtenByOthers } from './written-text.ts';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -340,16 +342,49 @@ test('a letter taken out of a comment that ends in a link, and typed again, leav
   ]);
 });
 
-test('the first letters typed inside a coloured highlight stay on the page and in the file', async () => {
-  withoutDevelopmentChecks();
-  const source = '- The <mark style="background: #efca44">cot</mark> is clear.\n';
-  const { document } = await load(source, source);
-  const line = xmlTextContaining(document.getXmlFragment('default'), 'cot');
-  document.transact(() => line.insert('The co'.length, 'a'), 'someone');
-  document.transact(() => line.insert('The coa'.length, 's'), 'someone');
-  expect.soft(pageOf(document).textContent).toBe('The coast is clear.');
-  expect(document.getText('source').toString()).toBe(source.replace('cot', 'coast'));
-});
+const COLORED = '<mark style="background: #efca44">cot</mark>';
+
+test.each([
+  ['a coloured highlight', `- The ${COLORED} is clear.\n`, ''],
+  [
+    'a coloured highlight above an item with a coded space',
+    `- The ${COLORED} is clear.\n`,
+    '- **Read the&#x20;**rules.\n',
+  ],
+  [
+    'a coloured highlight above a paragraph with a coded space',
+    `- The ${COLORED} is clear.\n`,
+    '\n**Read the&#x20;**rules.\n',
+  ],
+  [
+    'a coloured highlight in a line with a coded space',
+    `- The ${COLORED} is **quite&#x20;**clear.\n`,
+    '',
+  ],
+])(
+  'the first letters typed inside %s stay on the page and in the file',
+  async (_where, line, below) => {
+    withoutDevelopmentChecks();
+    const source = line + below;
+    const { document } = await load(source, source);
+    const text = xmlTextContaining(document.getXmlFragment('default'), 'cot');
+    document.transact(() => text.insert('The co'.length, 'a'), 'someone');
+    document.transact(() => text.insert('The coa'.length, 's'), 'someone');
+    expect.soft(pageOf(document).textContent).toContain('The coast is');
+    expect(document.getText('source').toString()).toBe(source.replace('cot', 'coast'));
+  },
+);
+
+test.each(['&#x20;', '&#32;'])(
+  'a space that the file spells %s stays so when somebody types in its line',
+  async (space) => {
+    const source = `**two${space}**end\n`;
+    const { document } = await load(source, source);
+    const line = xmlTextContaining(document.getXmlFragment('default'), 'end');
+    document.transact(() => line.insert('two end'.length, 's'), 'someone');
+    expect(document.getText('source').toString()).toBe(source.replace('end', 'ends'));
+  },
+);
 
 test('a word taken back in the Markdown stays back when somebody types in a coloured highlight', async () => {
   withoutDevelopmentChecks();
@@ -1574,6 +1609,373 @@ test.each([
     );
   },
 );
+
+describe('a page whose file an earlier version wrote from it', () => {
+  const words = (text: string, ...marks: string[]): JSONContent => ({
+    type: 'text',
+    text,
+    marks: marks.map((type) => ({ type })),
+  });
+  const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content });
+  const row = (type: string, ...cells: JSONContent[]): JSONContent => ({
+    type: 'tableRow',
+    content: cells.map((cell) => ({ type, content: [cell] })),
+  });
+
+  const STORED: [string, JSONContent, string, string][] = [
+    [
+      'a bold label that ends in a colon beside the next word',
+      paragraph(words('Note:', 'strong'), words('this')),
+      '**Note:**this\n',
+      '**Note**:this\n',
+    ],
+    [
+      'italics that begin with a quotation mark behind a letter',
+      paragraph(words('l'), words('“été”', 'emphasis'), words(' ici')),
+      'l*“été”* ici\n',
+      'l“*été”* ici\n',
+    ],
+    [
+      'bold words in a heading with a line of signs below it',
+      {
+        type: 'heading',
+        attrs: { level: 1, headingStyle: 'setext' },
+        content: [words('Note:', 'strong'), words('this')],
+      },
+      '**Note:**this\n=============\n',
+      '**Note**:this\n=============\n',
+    ],
+    [
+      'a struck label in a table',
+      {
+        type: 'table',
+        content: [
+          row('tableHeader', paragraph(words('a')), paragraph(words('b'))),
+          row('tableCell', paragraph(words('Old:', 'strike'), words('new')), paragraph(words('c'))),
+        ],
+      },
+      '| a | b |\n| - | - |\n| ~~Old:~~new | c |\n',
+      '| a | b |\n| - | - |\n| ~~Old~~:new | c |\n',
+    ],
+    [
+      'bold words that end in a space in front of the next word',
+      paragraph(words('two ', 'strong'), words('you')),
+      '**two&#x20;**you\n',
+      '**two** you\n',
+    ],
+    ['a chain of comparisons', paragraph(words('a==b==c')), 'a==b==c\n', 'a==b\\==c\n'],
+  ];
+
+  function open(
+    stored: JSONContent,
+    earlier: string,
+    readTextAuthorship: () => Promise<TextAuthorship | undefined>,
+  ) {
+    const { content = [] } = mdManager.parse(BELOW);
+    const page = schema.nodeFromJSON({ type: 'doc', content: [stored, ...content] });
+    const file = earlier + BELOW;
+    return load(file, file, 'notes', mdManager, { readTextAuthorship }, (document) =>
+      writeFragment(document, page),
+    ).then((opened) => ({ ...opened, page, file }));
+  }
+
+  test.each(STORED)(
+    'keeps %s without asking the log, and the next change on the page mends its file',
+    async (_what, stored, earlier, now) => {
+      const readTextAuthorship = vi.fn(async () => undefined);
+      const { document, page, file } = await open(stored, earlier, readTextAuthorship);
+
+      expect(readTextAuthorship).not.toHaveBeenCalled();
+      expect(pageOf(document).toJSON()).toEqual(page.toJSON());
+      expect(document.getText('source').toString()).toBe(file);
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        now + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  const bulleted = (item: JSONContent): JSONContent => {
+    const [list] = mdManager.parse('- x\n').content ?? [];
+    return { ...list, content: list.content?.map((row) => ({ ...row, content: [item] })) };
+  };
+
+  test.each<[string, JSONContent, string, string]>([
+    [
+      'bold words that end in a space in a list that touches the next one',
+      bulleted(paragraph(words('two ', 'strong'), words('you'))),
+      '- **two&#x20;**you\n',
+      '- **two** you\n',
+    ],
+    [
+      'a comparison in a heading whose line of signs gets longer',
+      {
+        type: 'heading',
+        attrs: { level: 1, headingStyle: 'setext' },
+        content: [words('a==b==c')],
+      },
+      'a==b==c\n=======\n',
+      'a==b\\==c\n========\n',
+    ],
+  ])(
+    'keeps %s above a line whose link a still earlier version had left out of the file',
+    async (_what, block, earlier, now) => {
+      const parts = ['- our [site](https://example.com/a)\n- next\n', 'Last words\n'];
+      const below = parts.flatMap((part) => mdManager.parse(part).content ?? []);
+      const page = schema.nodeFromJSON({ type: 'doc', content: [block, ...below] });
+      const today = [now, ...parts].join('\n');
+      const file = today.replace(now, earlier).replace('[site](https://example.com/a)', 'site');
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file, file) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      expect(pageOf(document).toJSON()).toEqual(page.toJSON());
+      expect(document.getText('source').toString()).toBe(file);
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        today.replace('Last words', 'Last words, typed'),
+      );
+      const untouched = (shown: PmNode) => shown.children.slice(0, -1).map(String);
+      expect(untouched(pageOf(document))).toEqual(untouched(page));
+    },
+  );
+
+  test.each([
+    ['the log names others for all of it', async (file: string) => savedWith(file)],
+    ['the log does not reach back', async (file: string) => savedBeforeTheLog(file)],
+  ])(
+    'leaves what somebody else changed in the file beside a label when %s',
+    async (_log, readLog) => {
+      const [, stored, earlier, now] = STORED[0];
+      const below = '5. five\n\n```js\na\n\nb\n```\n\nLast words\n';
+      const page = schema.nodeFromJSON({
+        type: 'doc',
+        content: [stored, ...(mdManager.parse(below).content ?? [])],
+      });
+      const file = `${earlier}\n${below.replace('5. five', '7. five').replace('a\n\nb', 'a\n\n\nb')}`;
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: () => readLog(file) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      expect(pageOf(document).child(0).toJSON()).toEqual(page.child(0).toJSON());
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        file.replace(earlier, now).replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test.each([
+    ['took out', (file: string) => file.replace('- next\n', '')],
+    ['put in', (file: string) => file.replace('- next\n', '- new\n- next\n')],
+  ])(
+    'keeps a label bold above a line that somebody else %s while the page was closed',
+    async (_what, change) => {
+      const [{ content: items = [], ...attrs }] = mdManager.parse('- this\n- next\n').content ?? [];
+      const [item, ...others] = items;
+      const label = { ...item, content: [paragraph(words('Note:', 'strong'), words('this'))] };
+      const page = schema.nodeFromJSON({
+        type: 'doc',
+        content: [
+          { ...attrs, content: [label, ...others] },
+          ...(mdManager.parse(BELOW).content ?? []),
+        ],
+      });
+      const file = change(`- **Note:**this\n- next\n${BELOW}`);
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      const now = file.replace('**Note:**this', '**Note**:this');
+      expect(rendered(document)).toBe(shownFor(now));
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        now.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('keeps a label bold beside another label that somebody else changed while the page was closed', async () => {
+    const [{ content: items = [], ...attrs }] = mdManager.parse('- a\n- b\n').content ?? [];
+    const labels = [
+      ['Note:', 'this'],
+      ['Price:', 'that'],
+    ].map(([label, rest], at) => ({
+      ...items[at],
+      content: [paragraph(words(label, 'strong'), words(rest))],
+    }));
+    const page = schema.nodeFromJSON({
+      type: 'doc',
+      content: [{ ...attrs, content: labels }, ...(mdManager.parse(BELOW).content ?? [])],
+    });
+    const file = `- **Note:**this\n- **Price:**20 euros\n${BELOW}`;
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file) },
+      (opened) => writeFragment(opened, page),
+    );
+
+    const now = file.replace('**Note:**this', '**Note**:this');
+    expect(rendered(document)).toBe(shownFor(now));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      now.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test.each([
+    ['a code block', '```\n', '```\n'],
+    ['a formula', '$$\n', '$$\n'],
+  ])(
+    'leaves a label alone that somebody else put into %s while the page was closed',
+    async (_what, above, below) => {
+      const [, stored, earlier] = STORED[0];
+      const { content = [] } = mdManager.parse(BELOW);
+      const page = schema.nodeFromJSON({ type: 'doc', content: [stored, ...content] });
+      const file = above + earlier + below + BELOW;
+      const { document } = await load(
+        file,
+        file,
+        'notes',
+        mdManager,
+        { readTextAuthorship: async () => savedWith(file) },
+        (opened) => writeFragment(opened, page),
+      );
+
+      typeBelow(document);
+      expect(document.getText('source').toString()).toBe(
+        file.replace('Last words', 'Last words, typed'),
+      );
+    },
+  );
+
+  test('leaves a label alone that somebody puts into a code block while the page is open', async () => {
+    const [, stored, earlier] = STORED[0];
+    const { document, file } = await open(stored, earlier, async () => undefined);
+    const text = document.getText('source');
+
+    document.transact(() => {
+      text.insert(earlier.length, '```\n');
+      text.insert(0, '```\n');
+    }, 'colleague');
+    const fenced = `\`\`\`\n${earlier}\`\`\`\n${BELOW}`;
+    expect(text.toString()).toBe(fenced);
+    expect(rendered(document)).toBe(shownFor(fenced));
+    typeBelow(document);
+    expect(text.toString()).toBe(fenced.replace('Last words', 'Last words, typed'));
+    expect(file).toBe(earlier + BELOW);
+  });
+
+  test('keeps a label when nobody can say who wrote the file', async () => {
+    const [, stored, earlier, now] = STORED[0];
+    const page = new Y.Doc();
+    const { content = [] } = mdManager.parse(BELOW.replace('250', '300'));
+    writeFragment(page, schema.nodeFromJSON({ type: 'doc', content: [stored, ...content] }));
+    page.getText('source').insert(0, earlier + BELOW);
+
+    keepStoredPage(page, undefined, () => undefined);
+    expect(withWaitingSpelling(page, earlier + BELOW)).toBe(now + BELOW);
+  });
+
+  test('keeps a page whose last line is a label without a line break behind it', async () => {
+    const [, stored, earlier, now] = STORED[0];
+    const { content = [] } = mdManager.parse('- our [site](https://example.com/a)\n');
+    const page = schema.nodeFromJSON({ type: 'doc', content: [...content, stored] });
+    const file = `- our site\n\n${earlier.trimEnd()}`;
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file, '- our site\n') },
+      (opened) => writeFragment(opened, page),
+    );
+
+    expect(readBridgeAttachCheck(document)).toBe('earlier-spelling');
+    expect(pageOf(document).toJSON()).toEqual(page.toJSON());
+    const site = xmlTextContaining(document.getXmlFragment('default'), 'our ');
+    document.transact(() => site.insert(0, 'See '), 'someone');
+    expect(document.getText('source').toString()).toBe(
+      `- See our [site](https://example.com/a)\n\n${now.trimEnd()}`,
+    );
+  });
+
+  test('keeps the first letters typed inside a coloured highlight beside a label that waits for its new spelling', async () => {
+    withoutDevelopmentChecks();
+    const [, stored, earlier, now] = STORED[0];
+    const colored = 'The <mark style="background: #efca44">cot</mark> is clear.\n';
+    const page = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        ...(mdManager.parse(colored).content ?? []),
+        stored,
+        ...(mdManager.parse(BELOW).content ?? []),
+      ],
+    });
+    const file = `${colored}\n${earlier}${BELOW.replace('250', '300')}`;
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file) },
+      (opened) => writeFragment(opened, page),
+    );
+
+    const line = xmlTextContaining(document.getXmlFragment('default'), 'cot');
+    document.transact(() => line.insert('The co'.length, 'a'), 'someone');
+    expect(document.getText('source').toString()).toBe(
+      file.replace('cot', 'coat').replace(earlier, now),
+    );
+  });
+
+  test('keeps a label on words an agent wrote when somebody else changed another line of the closed page', async () => {
+    const [, stored, earlier] = STORED[0];
+    const { content = [] } = mdManager.parse(BELOW);
+    const page = schema.nodeFromJSON({ type: 'doc', content: [stored, ...content] });
+    const file = earlier + BELOW.replace('250', '300');
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      {
+        readTextAuthorship: async () => ({ ...savedWith(file), wasChangedOnPage: () => true }),
+      },
+      (opened) => writeFragment(opened, page),
+    );
+
+    expect(pageOf(document).child(0).toJSON()).toEqual(page.child(0).toJSON());
+    expect(pageOf(document).textContent).toContain('It has ~300 lines.');
+  });
+
+  test('follows the file where somebody else took the bold out of it', async () => {
+    const [, stored] = STORED[0];
+    const { document } = await open(stored, 'Note:this\n', async () =>
+      savedWith(`Note:this\n${BELOW}`),
+    );
+
+    expect(rendered(document)).toBe(shownFor(`Note:this\n${BELOW}`));
+  });
+});
 
 test('a note stands without the empty line that an earlier server put below its marker, beside a note that has none', async () => {
   const other = '> [!NOTE]\n> other\n';

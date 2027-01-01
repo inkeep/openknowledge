@@ -20,7 +20,14 @@ import { singlePassSyntax } from './single-pass-text-syntax.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
 
 export type { PairOf } from './note-line-micromark.ts';
-export { canStandInText, isPercentInWords, notesAmong, notesInUnclearLines, pairsInOrder };
+export {
+  canStandInText,
+  createCodeFenceTracker,
+  isPercentInWords,
+  notesAmong,
+  notesInUnclearLines,
+  pairsInOrder,
+};
 
 export interface MaskableLine {
   text: string;

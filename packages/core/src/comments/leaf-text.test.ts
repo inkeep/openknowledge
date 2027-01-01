@@ -106,6 +106,7 @@ describe('the captured quote anchors back to the body', () => {
     'See [[page]] and #tag with ==mark== plus $$y$$ and ![a](i.png).',
     'A &#x20; word.',
     '**bold&#x20;**tail',
+    '**bold** tail',
     '~~***External apps &#x20;***[external action icon]~~',
     '&#x20; indented line',
   ];
@@ -131,7 +132,7 @@ describe('the captured quote anchors back to the body', () => {
       ],
     };
     expect(mdManager.serialize(withBoundarySpace satisfies JSONContent)).toBe(
-      '**bold&#x20;**tail\n\n&#x20; indented line\n',
+      '**bold** tail\n\n&#x20; indented line\n',
     );
   });
 });
