@@ -1,10 +1,12 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { closeTimelineDiff, openTimelineDiff } from '@/lib/timeline-diff-store';
 import { documentVersion } from '@/test-utils/document-versions-fetch.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 test('Timeline diff blocks keyboard access only to the covered page until dismissed', async () => {
+  onTestFinished(installTextHistoryGuard());
   const version = 'a'.repeat(40);
   const timestamp = '2026-12-01T12:00:00Z';
   await openBrainWindowWithTabs(

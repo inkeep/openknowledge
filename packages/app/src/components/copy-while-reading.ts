@@ -6,8 +6,6 @@ import { getVisibleEditorForDoc } from '@/editor/active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import { historyShortcutDirection } from '@/lib/file-op-shortcut';
-import { deepActiveElement } from '@/lib/focus-return';
 import {
   isEditableShortcutTarget,
   matchesPrimaryModifier,
@@ -88,16 +86,6 @@ export function useCopyFromTextViewer(view: RefObject<EditorView | null>): void 
 }
 
 export function useCopyFromTimeline(pane: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const keepCoveredPage = (event: KeyboardEvent) => {
-      const reader = pane.current;
-      if (event.isComposing || !reader || !inFocusedPane(reader)) return;
-      if (historyShortcutDirection(event) && !isEditableShortcutTarget(deepActiveElement()))
-        event.preventDefault();
-    };
-    window.addEventListener('keydown', keepCoveredPage);
-    return () => window.removeEventListener('keydown', keepCoveredPage);
-  }, [pane]);
   useSelectAll(true, (event, selection) => {
     const reader = pane.current;
     const focused = document.activeElement;
