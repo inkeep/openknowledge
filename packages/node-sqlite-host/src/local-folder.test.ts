@@ -1987,16 +1987,19 @@ test('a single file opened outside any test sandbox is served without touching i
 test('a text-only document file is owned on boot and admitted from disk when opened later', async () => {
   const box = await sandbox();
   await writeFile(join(box.folder, 'diagram.mmd'), 'graph TD;\n  a-->b;\n');
+  await writeFile(join(box.folder, 'binary.txt'), Buffer.from([0, 1]));
   const host = await boot(box);
   const imported = await openPeer(host, 'diagram.mmd');
   expect(imported.getText('source').toString()).toBe('graph TD;\n  a-->b;\n');
 
   await mkdir(join(box.folder, 'queries'), { recursive: true });
   await writeFile(join(box.folder, 'queries/query.sql'), 'SELECT 1;\n');
-  await writeFile(join(box.folder, 'scratch.txt'), '');
   const admitted = await openPeer(host, 'queries/query.sql');
   expect(admitted.getText('source').toString()).toBe('SELECT 1;\n');
-  await expect(openPeer(host, 'scratch.txt')).rejects.toThrow(/refused|not found/i);
+  await writeFile(join(box.folder, 'scratch.txt'), '');
+  const empty = await openPeer(host, 'scratch.txt');
+  expect(empty.getText('source').toString()).toBe('');
+  await expect(openPeer(host, 'binary.txt')).rejects.toThrow(/refused|not found/i);
 });
 
 interface SingleFileBox extends Sandbox {

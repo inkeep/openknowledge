@@ -1215,9 +1215,9 @@ test('an owned text document whose file is emptied stays a document on the next 
   await importer.activate();
 });
 
-test('an empty text file that no document owns is left to the asset lane', async () => {
+test('a new empty text file is imported as a document', async () => {
   await writeFile(join(folder, 'scratch.txt'), '');
-  expect(await importer.stage()).toBe(0);
+  expect(await importer.stage()).toBe(1);
   await importer.activate();
 });
 

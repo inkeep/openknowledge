@@ -1504,6 +1504,22 @@ test.each([
   },
 );
 
+test.each(['list.ts', 'list.txt'])(
+  'the first line of an empty %s stays when a power cut leaves zero bytes in its place',
+  async (name) => {
+    const path = storedDocumentPath(name);
+    const f = await openFolder({ [name]: '' });
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(path, 'bread\n');
+    await cutPower(f, name, 'bread\n');
+
+    await f.runtime.files.reconcile();
+
+    expect(await f.head(path)).toMatchObject({ content: 'bread\n' });
+    expect(await f.read(name)).toBe('bread\n');
+  },
+);
+
 test('an agent that saves a page over zero bytes hears that they were not kept', async () => {
   const f = await openFolder({ 'note.md': 'First.\n' });
   await cutPower(f, 'note.md', 'First.\n');
@@ -1590,6 +1606,35 @@ test.each(['note.md', 'list.txt'])(
     expect(await f.read(name)).toBe(now);
   },
 );
+
+test('an empty TXT that a program fills with UTF-16 becomes an attachment', async () => {
+  const path = storedDocumentPath('list.txt');
+  const f = await openFolder({ 'list.txt': '' });
+  expect(await f.head(path)).toMatchObject({ ok: true, content: '' });
+  const bytes = Buffer.from('\uFEFFFirst entry', 'utf16le');
+  await writeFile(join(f.folder, path), bytes);
+  await f.runtime.files.recheckDocuments([path]);
+  await f.runtime.files.reconcile();
+
+  expect(f.runtime.storage.docRegistry.resolveAssetPath(path)).toBeDefined();
+  expect(await readFile(join(f.folder, path))).toEqual(bytes);
+});
+
+test('words typed in an empty TXT stay apart from the UTF-16 that a program writes into its file', async () => {
+  const path = storedDocumentPath('list.txt');
+  const f = await openFolder({ 'list.txt': '' });
+  expect(await f.head(path)).toMatchObject({ ok: true, content: '' });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(path, 'Typed in the app');
+  const bytes = Buffer.from('\uFEFFFirst entry', 'utf16le');
+  await writeFile(join(f.folder, path), bytes);
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect(pass.unreadable).toEqual([path]);
+  expect(await f.head(path)).toMatchObject({ ok: true, content: 'Typed in the app' });
+  expect(await readFile(join(f.folder, path))).toEqual(bytes);
+});
 
 test('a zero byte that a program writes itself is read as before, also in a page that a power cut damaged once', async () => {
   const path = storedDocumentPath('list.txt');

@@ -937,7 +937,13 @@ test.each([
 
       expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe(edited);
       expect(pageAt(storage, 'old.md')).toBeUndefined();
-      expect(pageAt(storage, name)).toBeUndefined();
+      const created = pageAt(storage, name);
+      if (content === '') {
+        expect(created).toEqual(expect.any(String));
+        expect(created).not.toBe(deleted);
+      } else {
+        expect(created).toBeUndefined();
+      }
       expect(await readFile(join(folder, name))).toEqual(Buffer.from(content));
     });
   },

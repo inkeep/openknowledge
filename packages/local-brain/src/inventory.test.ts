@@ -824,7 +824,7 @@ test('the progress count admits what staging admits, ownership included', async 
   await writeFile(join(folder, 'real.csv.md'), 'shadowing\n');
   await writeFile(join(folder, 'real.csv'), 'a,b\n');
   const root = await identifyRoot(folder);
-  expect(await countImportedDocs(root, filter)).toBe(4);
+  expect(await countImportedDocs(root, filter)).toBe(5);
   expect(await countImportedDocs(root, filter, new Set(['empty.txt', 'binary.sql']))).toBe(6);
 });
 

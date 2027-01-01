@@ -91,40 +91,46 @@ async function watchedFolder() {
   };
 }
 
-test('a file the asset lane holds is a page after the first file pass that reads it as UTF-8', async () => {
-  forgetNativeSubscriptions();
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-page-return-')));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  const folder = join(root, 'content');
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, 'a.md'), '# A\n');
-  await writeFile(join(folder, 'notes.md'), LATIN1);
-  const runtime = await openLocalBrainRuntime({
-    folder,
-    projectDir: folder,
-    stateRoot: join(root, 'state'),
-    resident: async () => undefined,
-    invalidateResident: async () => undefined,
-    onError: () => undefined,
-  });
-  cleanups.push(() => runtime.close());
-  const registry = runtime.storage.docRegistry;
-  await runtime.files.reconcile();
-  await runtime.assets.reconcile();
-  expect(registry.resolveAssetPath('notes.md')).toBeDefined();
+test.each([
+  { name: 'notes.md', held: LATIN1, text: '# Notes\n' },
+  { name: 'list.txt', held: Buffer.from([0, 1]), text: '' },
+])(
+  '$name, which the asset lane holds, is a page after the first file pass that reads it as text',
+  async ({ name, held, text }) => {
+    forgetNativeSubscriptions();
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-page-return-')));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    const folder = join(root, 'content');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'a.md'), '# A\n');
+    await writeFile(join(folder, name), held);
+    const runtime = await openLocalBrainRuntime({
+      folder,
+      projectDir: folder,
+      stateRoot: join(root, 'state'),
+      resident: async () => undefined,
+      invalidateResident: async () => undefined,
+      onError: () => undefined,
+    });
+    cleanups.push(() => runtime.close());
+    const registry = runtime.storage.docRegistry;
+    await runtime.files.reconcile();
+    await runtime.assets.reconcile();
+    expect(registry.resolveAssetPath(name)).toBeDefined();
 
-  await writeFile(join(folder, 'notes.md'), '# Notes\n');
-  expect((await runtime.files.reconcile()).conflicts).toEqual([]);
+    await writeFile(join(folder, name), text);
+    expect((await runtime.files.reconcile()).conflicts).toEqual([]);
 
-  expect(
-    await runtime.storage.collaborationPersistence.readStoredHead(storedDocumentPath('notes.md')),
-  ).toMatchObject({
-    ok: true,
-    content: '# Notes\n',
-  });
-  expect(registry.resolveAssetPath('notes.md')).toBeUndefined();
-  expect(await readFile(join(folder, 'notes.md'), 'utf8')).toBe('# Notes\n');
-});
+    expect(
+      await runtime.storage.collaborationPersistence.readStoredHead(storedDocumentPath(name)),
+    ).toMatchObject({
+      ok: true,
+      content: text,
+    });
+    expect(registry.resolveAssetPath(name)).toBeUndefined();
+    expect(await readFile(join(folder, name), 'utf8')).toBe(text);
+  },
+);
 
 test('a file that was an asset becomes a page on its own once its bytes are UTF-8 again', async () => {
   const f = await watchedFolder();

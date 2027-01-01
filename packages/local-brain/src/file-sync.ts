@@ -106,7 +106,6 @@ import {
   decodesStrictly,
   documentPathOfFile,
   holdsDocumentBytes,
-  importedDocClassForFile,
   inImportScope,
   lexicalDocClass,
   READ_WITHOUT_WAITING,
@@ -3666,9 +3665,7 @@ export class LocalFileSync {
 
   async pageOnDisk(documentPath: DocumentPath): Promise<boolean> {
     const found = await stat(join(this.#options.root.path, documentPath)).catch(() => undefined);
-    return (
-      found?.isFile() === true && importedDocClassForFile(documentPath, found.size) !== undefined
-    );
+    return found?.isFile() === true && lexicalDocClass(documentPath) !== undefined;
   }
 
   async flushDocument(documentPath: DocumentPath): Promise<void> {

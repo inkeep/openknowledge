@@ -1,9 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { posix } from 'node:path';
 import {
-  ASSET_EXTENSIONS,
   type DocumentPath,
   isExcalidrawDocFile,
   isMermaidDocFile,
@@ -25,26 +23,12 @@ export function lexicalDocClass(relPath: string): ImportedDocClass | undefined {
   return 'editable-text';
 }
 
-function admitsOnlyWhenNonEmpty(relPath: string): boolean {
-  return (
-    lexicalDocClass(relPath) === 'editable-text' &&
-    ASSET_EXTENSIONS.has(posix.extname(relPath).slice(1).toLowerCase())
-  );
-}
-
-export function importedDocClassForFile(
-  relPath: string,
-  byteLength: number,
-): ImportedDocClass | undefined {
-  if (byteLength === 0 && admitsOnlyWhenNonEmpty(relPath)) return undefined;
-  return lexicalDocClass(relPath);
-}
-
 export function documentPathOfFile(relPath: string): DocumentPath {
   return storedDocumentPath(relPath);
 }
 
-function admitsDocumentHead(docClass: ImportedDocClass | undefined, head: Uint8Array): boolean {
+function admitsDocumentHead(relPath: string, head: Uint8Array): boolean {
+  const docClass = lexicalDocClass(relPath);
   return docClass !== undefined && (docClass === 'markdown' || isTextKind(head));
 }
 
@@ -52,8 +36,7 @@ export function holdsDocumentBytes(file: {
   readonly relPath: string;
   readonly bytes: Uint8Array;
 }): boolean {
-  const docClass = importedDocClassForFile(file.relPath, file.bytes.length);
-  return admitsDocumentHead(docClass, file.bytes) && isUtf8(file.bytes);
+  return admitsDocumentHead(file.relPath, file.bytes) && isUtf8(file.bytes);
 }
 
 export function decodesStrictly(decoder: TextDecoder, bytes?: Uint8Array): boolean {
@@ -73,13 +56,12 @@ export const READ_WITHOUT_WAITING =
 export async function fileHoldsDocumentBytes(absPath: string, relPath: string): Promise<boolean> {
   const handle = await open(absPath, READ_WITHOUT_WAITING);
   try {
-    const docClass = importedDocClassForFile(relPath, (await handle.stat()).size);
     const chunk = new Uint8Array(DOCUMENT_READ_CHUNK_BYTES);
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     for (let at = 0; ; ) {
       const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, at);
       const bytes = chunk.subarray(0, bytesRead);
-      if (at === 0 && !admitsDocumentHead(docClass, bytes)) return false;
+      if (at === 0 && !admitsDocumentHead(relPath, bytes)) return false;
       if (bytesRead === 0) return decodesStrictly(decoder);
       if (!decodesStrictly(decoder, bytes)) return false;
       at += bytesRead;

@@ -5,7 +5,6 @@ import { describe, expect, test } from 'vitest';
 import {
   fileHoldsDocumentBytes,
   holdsDocumentBytes,
-  importedDocClassForFile,
   inImportScope,
   lexicalDocClass,
 } from './document-class.ts';
@@ -20,7 +19,7 @@ function nulAt(offset: number, length: number): Buffer {
   return bytes;
 }
 
-describe('importedDocClassForFile', () => {
+describe('lexicalDocClass', () => {
   test.each([
     ['notes/readme.md', 'markdown'],
     ['notes/readme.mdx', 'markdown'],
@@ -38,32 +37,17 @@ describe('importedDocClassForFile', () => {
     ['.env', undefined],
     ['notes', undefined],
   ] as const)('%s is class %s', (relPath, docClass) => {
-    expect(importedDocClassForFile(relPath, 10)).toBe(docClass);
-  });
-
-  test('an editable-text file the asset lane also admits stays out of the document lane while empty', () => {
-    expect(importedDocClassForFile('scratch.txt', 0)).toBeUndefined();
-    expect(importedDocClassForFile('scratch.txt', 1)).toBe('editable-text');
-    expect(importedDocClassForFile('diagram.mmd', 0)).toBe('mermaid');
+    expect(lexicalDocClass(relPath)).toBe(docClass);
   });
 
   test('markdown suffixes match case-insensitively', () => {
-    expect(importedDocClassForFile('README.MD', 10)).toBe('markdown');
-    expect(importedDocClassForFile('README.MDX', 10)).toBe('markdown');
+    expect(lexicalDocClass('README.MD')).toBe('markdown');
+    expect(lexicalDocClass('README.MDX')).toBe('markdown');
   });
 
-  test('the size rule never applies to markdown, mermaid or excalidraw files', () => {
-    expect(importedDocClassForFile('empty.mmd', 0)).toBe('mermaid');
-    expect(importedDocClassForFile('empty.excalidraw', 0)).toBe('excalidraw');
-    expect(importedDocClassForFile('empty.md', 0)).toBe('markdown');
-  });
-});
-
-describe('lexicalDocClass', () => {
-  test('svg stays an asset whatever its size', () => {
+  test('svg stays an asset whatever its case', () => {
     expect(lexicalDocClass('assets/logo.svg')).toBeUndefined();
     expect(lexicalDocClass('assets/LOGO.SVG')).toBeUndefined();
-    expect(importedDocClassForFile('assets/logo.svg', 0)).toBeUndefined();
   });
 });
 
@@ -91,6 +75,14 @@ describe('holdsDocumentBytes', () => {
 
 describe('fileHoldsDocumentBytes', () => {
   test.each([
+    ['empty text', 'scratch.txt', true, Buffer.alloc(0)],
+    ['one byte of text', 'scratch.txt', true, Buffer.from('x')],
+    ['empty CSV', 'table.csv', true, Buffer.alloc(0)],
+    ['empty JSON', 'settings.json', true, Buffer.alloc(0)],
+    ['empty markdown', 'empty.md', true, Buffer.alloc(0)],
+    ['empty mermaid', 'empty.mmd', true, Buffer.alloc(0)],
+    ['empty excalidraw', 'empty.excalidraw', true, Buffer.alloc(0)],
+    ['empty svg', 'logo.svg', false, Buffer.alloc(0)],
     ['UTF-8 text whose characters straddle every read boundary', 'wide.txt', true, EVERY_WIDTH],
     [
       'text that turns invalid after its first 8,000 bytes',

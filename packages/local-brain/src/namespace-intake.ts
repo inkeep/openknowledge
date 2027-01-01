@@ -24,7 +24,7 @@ import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/app
 import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import * as Y from 'yjs';
-import { documentPathOfFile, importedDocClassForFile } from './document-class.ts';
+import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
 import type { AttributeDiskChange } from './file-intake.ts';
 import {
   type BaselinePredicate,
@@ -309,7 +309,7 @@ export async function createLocalFile(
   obligationsSeen: number,
 ): Promise<number | false | LocalFileCreateClaim> {
   const path = documentPathOfFile(file.relPath);
-  const docClass = importedDocClassForFile(file.relPath, file.bytes.length);
+  const docClass = lexicalDocClass(file.relPath);
   if (docClass === undefined) throw new Error('Local file creation refuses a non-document file');
   const catalogRequest = request(binding, file.relPath);
   const { attribution } = catalogRequest;
