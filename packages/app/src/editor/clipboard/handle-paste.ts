@@ -94,6 +94,12 @@ import { listOfOneItem } from './page-independent-content.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pasteIntoNote, wouldSplitNote } from './paste-into-note.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
+import {
+  followsAmount,
+  isShellVariable,
+  keepPastedSigns,
+  VALUES_COMPARED,
+} from './pasted-signs.ts';
 import { isPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
 import { pieceFor, standsAlone } from './touched-headings.ts';
@@ -696,22 +702,8 @@ const SIGNS = String.raw`[{\`$]+|%%|==|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>)`;
 const SIGNS_IN_BACKTICKS = new RegExp(String.raw`(\[\[|${SIGNS})`);
 const SIGNS_OF_CODE = new RegExp(String.raw`(\`[^\`\n]+\`|\[\[[^[\]\r\n]+\]\]|${SIGNS})`);
 const LINKS_FORMULAS_AND_NOTES = /(\[\[[^[\]\r\n]+\]\]|(?<!\\)\$(?=\S)[^$\r\n]*[^$\s]\$(?!\d)|%%)/;
-const SIGN_BEHIND_AMOUNT = /^\$(?:[,;:.!?)\]/、。，；：！？）」』】]|[–-]\d)/;
 const PAIR_OR_LINK = /\$(?=\S)[^$\r\n]*[^$\s]\$(?!\d)|==[\s\S]*==|\[\[/;
 const NOTE_EMBED_OR_FORMULA_BLOCK = /%%|<!--|!\[\[|\$\$/;
-const VALUES_COMPARED = /[\p{L}\d_)\]}"'`]==(?:[^\s,;:.!?)\]”’»]|\.\d)/u;
-
-const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)|[-+*/=.,:;|&<>([{@]$/;
-const NEXT_SHELL_NAME = /^(?!(?:s|st|nd|rd|th)\b)[A-Za-z_{(]/;
-const ONLY_IN_CODE = /"|^(?:'|\.[a-z]|\|[^|]*$)/i;
-
-function isShellVariable(formula: string, next = ''): boolean {
-  if (/\\(?![nrt](?![a-z]))[A-Za-z]|^_\d+(?!\w)/.test(formula)) return false;
-  if (ONLY_IN_CODE.test(formula)) return true;
-  if (!NEXT_SHELL_NAME.test(next)) return false;
-  if (/^(?:\d+|\{\w+\})$/.test(formula)) return true;
-  return SHELL_NAME.test(formula) || (/^\w$/.test(formula) && !next.startsWith('('));
-}
 
 function hasMark(node: JSONContent | undefined, name: string): boolean {
   return !!node?.marks?.some(({ type }) => type === name);
@@ -847,8 +839,7 @@ function literalParagraphs(schema: Schema, text: string, parts: readonly string[
       start += value.length;
       if (!value) return [];
       if (i % 2 === 0) return [schema.text(value)];
-      if (formulas.has(value) && /[a-z\d]$/i.test(runs[i - 1]) && SIGN_BEHIND_AMOUNT.test(value))
-        return inBackticks(value);
+      if (formulas.has(value) && followsAmount(runs[i - 1], value)) return inBackticks(value);
       if (value.startsWith('[[') || formulas.has(value))
         return [schema.text(value, [schema.marks.sourceLiteral.create({ sourceRaw: value })])];
       if (isMeant(value, at, runs[i + 1])) return [schema.text(value)];
@@ -1316,7 +1307,7 @@ function tryBranchHtml(
   }
   let json: JSONContent;
   try {
-    json = deps.mdManager.parse(markdown);
+    json = deps.mdManager.parse(keepPastedSigns(markdown, mdast));
   } catch (err) {
     logConversionFail({
       view: 'wysiwyg',

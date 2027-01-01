@@ -90,6 +90,79 @@ const asTyped = (text: string) => [{ type: 'paragraph', content: [{ type: 'text'
 const fromProseMirror = (html: string) => `<div data-pm-slice="0 0 paragraph">${html}</div>`;
 
 describe('a paste into an empty paragraph', () => {
+  test.each([
+    ['prices', 'Fares 17\\$, 25\\$. Distance $v t$.'],
+    ['prices in Arabic', 'السعر ١٥\\$، ٢١\\$. $x^2$.'],
+    ['commands', 'Run cp "\\$FROM/a" "\\$TO/b" for $a==b$.'],
+    ['commands beside an axis label', 'For the $x-$axis run cp "\\$LEFT" "\\$RIGHT".'],
+    ['commands without quotes', 'Run cp \\$FROM/path/\\$TO . for $a b$.'],
+    ['comparisons', 'Please ==Check== if rows\\==2 && cols\\==3. Area $w h$.'],
+    ['comparisons in a caption', '设==焦点==为 $p$，x\\==0 && y\\==1。 "==A && B=="'],
+    ['words in a Chinese highlight', '请注意==价格,数量==的变化。 $x$'],
+    [
+      'comparisons around a command',
+      'When a\\==1 run cp "\\$FROM/a" "\\$TO/b", when b\\==2 stop. $x$',
+    ],
+    ['one comparison before prices', 'Check a\\==1. Fares 10\\$, 20\\$. ==Warning==. $x$'],
+    ['comparisons with three signs', 'If a\\==1 && b\\===2 && c\\==3 && d\\==4 then $x$.'],
+    ['comparisons in a command', 'Run "\\$A"\\=="\\$B" && "\\$C"\\=="\\$D" for $x$.'],
+    ['one comparison behind a blank', 'If x \\==1, pay 10\\$, 20\\$. See ==Warning== below. $x$'],
+    ['comparisons of Chinese names', '如果 数量\\==1 && 金额\\==2，则 $x$。'],
+    ['words in a highlight beside Latin ones', '请在Excel==导入,导出CSV==时注意。 $x$'],
+    ['conditions in a Japanese highlight', '条件==A || B==の場合を考える。 $x$'],
+    ['derivatives', "Given $f'$(x) = 3 and $g(x)'$(a) = 0, find $f(x)$."],
+    ['powers behind a number', 'Evaluate 2$-3x^2$ and 2$/x^2$ at $x$ = 1.'],
+    ['numbered equations', 'Solve $x^2=16.$(1) for $x$.'],
+  ])('web %s stay text beside a formula on paste and reopen', (_kind, markdown) => {
+    const editor = editorWith('');
+    const text = markdown.replaceAll('\\', '');
+    paste(editor, { 'text/plain': text, 'text/html': `<p>${text.replaceAll('&', '&amp;')}</p>` });
+
+    const expected = readAsMarkdown(markdown);
+    expect([blocksOf(editor), readAsMarkdown(savedMarkdown(editor))]).toEqual([expected, expected]);
+  });
+
+  test('signs around other web text stay as they are', () => {
+    const editor = editorWith('');
+    const words = 'See [[Box 4$, 8$]] and %%x==1 or y==2%%. Budget 9$, 15$.';
+    drop(editor, { 'text/plain': words, 'text/html': `<p>${words}</p>` });
+
+    expect(savedMarkdown(editor)).toBe(
+      'See \\[\\[Box 4$, 8$]] and %%x==1 or y==2%%. Budget 9\\$, 15\\$.\n',
+    );
+  });
+
+  test('a formula copied from the web stays math beside a number', () => {
+    const editor = editorWith('');
+    const math =
+      '<math><semantics><mn>−2</mn><annotation encoding="application/x-tex">-2</annotation></semantics></math>';
+    paste(editor, {
+      'text/plain': 'At 2−2, compare a==1 and b==2. Fares 9$, 15$.',
+      'text/html': `<p>At 2${math}, compare a==1 and b==2. Fares 9$, 15$.</p>`,
+    });
+
+    expect(savedMarkdown(editor)).toBe('At 2$-2$, compare a\\==1 and b\\==2. Fares 9\\$, 15\\$.\n');
+  });
+
+  test.each([
+    [
+      'a table',
+      '<table><tr><th>Rule</th></tr><tr><td>a==1 || b===2 || c==3</td></tr></table>',
+      '| a\\==1 \\|\\| b\\===2 \\|\\| c\\==3 |',
+    ],
+    ['a heading', '<h2>a==1 or b===2 or c==3</h2>', '## a\\==1 or b\\===2 or c\\==3'],
+    [
+      'rules with bold names',
+      '<p>For <b>zone</b>==1 pay 9$, 15$. For <b>zone</b>==2 pay 12$, 18$.</p>',
+      'For **zone**\\==1 pay 9\\$, 15\\$. For **zone**\\==2 pay 12\\$, 18\\$.',
+    ],
+  ])('comparisons in %s from the web stay text', (_kind, html, saved) => {
+    const editor = editorWith('');
+    paste(editor, { 'text/plain': html.replace(/<[^>]+>/g, ''), 'text/html': html });
+
+    expect(savedMarkdown(editor)).toContain(`${saved}\n`);
+  });
+
   test('a Windows path in a numbered list survives paste, reopen and copy', () => {
     const path = String.raw`C:\Projects\Atlas\.vscode\settings.json`;
     const editor = editorWith('');
