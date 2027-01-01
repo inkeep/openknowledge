@@ -42,6 +42,7 @@ import {
   PanelTop,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Settings,
   Sparkles,
@@ -119,6 +120,7 @@ export interface PaletteCommandContext {
   runAction(fn: () => Promise<void> | void, fallback?: string): void;
   openExternalUrl(url: string): void;
   closePalette(): void;
+  exportPdf: (() => void) | undefined;
   openNewItemDialog(kind: 'file' | 'folder'): void;
   reportBug(): void;
   openSettings: (() => void) | null;
@@ -164,6 +166,7 @@ const PALETTE_COMMAND_LABELS = {
   reportBug: msg`Report a bug`,
   bugReportHistory: msg`Bug report history`,
   sendFeedback: msg`Send feedback`,
+  exportPdf: msg`Export as PDF`,
   rename: msg`Rename`,
   duplicate: msg`Duplicate`,
   moveToTrash: msg`Move to Trash`,
@@ -266,6 +269,7 @@ const COMMAND_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   'report-bug': Bug,
   'bug-report-history': History,
   'send-feedback': MessageSquare,
+  'export-pdf': Printer,
   rename: Pencil,
   duplicate: Copy,
   'move-to-trash': Trash2,
@@ -328,6 +332,10 @@ const COMMAND_DISPATCH: Record<string, (ctx: PaletteCommandContext) => void> = {
   'open-graph': (ctx) => {
     ctx.closePalette();
     requestDocPanelTab('graph');
+  },
+  'export-pdf': (ctx) => {
+    ctx.closePalette();
+    ctx.exportPdf?.();
   },
   'open-in-new-window': (ctx) => {
     ctx.closePalette();
@@ -404,6 +412,7 @@ const STATE_AVAILABILITY: Readonly<
   'check-for-updates': (ctx) => ctx.bridge?.config?.updateEligibility !== 'self-managed',
   'move-chat-history-left': (ctx) => ctx.chatHistorySide === 'right',
   'move-chat-history-right': (ctx) => ctx.chatHistorySide === 'left',
+  'export-pdf': (ctx) => ctx.exportPdf !== undefined,
   settings: (ctx) => ctx.openSettings !== null,
 };
 

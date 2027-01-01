@@ -434,6 +434,13 @@ export const COMMAND_IDENTITIES: readonly CommandIdentity[] = [
     menu: [{ section: 'help-links', order: 4, ellipsis: true }],
   },
   {
+    id: 'export-pdf',
+    labelKey: 'exportPdf',
+    keywords: ['print', 'pdf', 'export'],
+    availability: { requiresActiveDoc: true },
+    palette: { group: 'file', visibility: 'search-only' },
+  },
+  {
     id: 'rename',
     menuActionId: 'rename',
     labelKey: 'rename',

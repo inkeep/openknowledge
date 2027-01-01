@@ -422,3 +422,36 @@ test('Back after the open page gets a new name leads to the page before it', asy
   await expect.element(page.getByText('Words of first.md')).toBeVisible();
   expect(shownAddress()).toBe('#/first.md');
 });
+
+test('searching for print exports the focused pane as a PDF', async () => {
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['first.md', 'second.md'],
+    documentText: (path) => `Words in ${path}`,
+  });
+  if (!window.okDesktop) throw new Error('Missing desktop bridge');
+  let printed: string | undefined;
+  window.okDesktop.shell.savePagePdf = async (_, frameId) => {
+    const frame = document.querySelector<HTMLIFrameElement>(
+      `iframe[data-ok-print-frame="${frameId}"]`,
+    );
+    printed = frame?.contentDocument?.body.innerText;
+    return { status: 'saved', name: 'Page.pdf', id: 'receipt' };
+  };
+  for (const path of ['first.md', 'second.md']) {
+    await row(path).dblClick();
+    await expect.element(page.getByText(`Words in ${path}`)).toBeVisible();
+  }
+  await tab('second.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  await pane(1).getByText('Words in first.md').click();
+
+  await userEvent.keyboard('{ControlOrMeta>}p{/ControlOrMeta}');
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const input = palette.getByRole('combobox');
+  await expect.element(input).toHaveFocus();
+  await input.fill('print');
+  await palette.getByText('Export as PDF', { exact: true }).click();
+  await expect.element(page.getByText('PDF saved', { exact: true })).toBeVisible();
+  expect(printed).toContain('Words in first.md');
+});

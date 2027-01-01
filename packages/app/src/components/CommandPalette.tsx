@@ -152,6 +152,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
 import { usePaletteBadges } from '@/components/use-palette-badges';
 import { useSettledBrainsSearch } from '@/components/use-settled-brains-search';
+import { usePagePrint } from '@/editor/active-editor';
 import { useDocumentContext, useOpenBlobRunner } from '@/editor/DocumentContext';
 import { useDocumentAccess } from '@/editor/document-access';
 import { findPaneOwningTab } from '@/editor/editor-panes';
@@ -676,6 +677,7 @@ function CommandPaletteBody({
   const inputRef = useRef<HTMLInputElement>(null);
   const {
     activePath,
+    activeProvider,
     activeTarget,
     workspace: editors,
     openTargetTransition,
@@ -1314,6 +1316,7 @@ function CommandPaletteBody({
     );
   };
   const paletteCtx: PaletteCommandContext = {
+    exportPdf: usePagePrint(activeProvider),
     bridge,
     singleFile,
     fileOps,

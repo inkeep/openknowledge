@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -13,7 +13,12 @@ import { setV1CommentDraftRange, V1CommentAnchorLayer } from '@/comments/v1-anch
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { LoadingImage } from '@/components/ui/loading-image';
-import { getEditorForDoc, registerEditor, unregisterEditor } from '@/editor/active-editor';
+import {
+  getEditorForDoc,
+  registerEditor,
+  unregisterEditor,
+  usePagePrint,
+} from '@/editor/active-editor';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -81,16 +86,14 @@ function mountExport(
   documentPath = 'launch-plan',
   { printable = true, source = MARKDOWN, synced = true } = {},
 ) {
+  const provider = providerWith(source, synced);
   render(
     <I18nProvider i18n={i18n}>
-      <DocumentExport
-        documentPath={documentPath}
-        provider={providerWith(source, synced)}
-        printable={printable}
-      />
+      <DocumentExport documentPath={documentPath} provider={provider} printable={printable} />
       <BaseToaster />
     </I18nProvider>,
   );
+  return provider;
 }
 
 function openEditor(documentPath: string, body: string) {
@@ -352,6 +355,20 @@ Download the disk image. [Guide](https://example.com/guide)
   frame.contentWindow?.dispatchEvent(new Event('afterprint'));
   expect(frame.isConnected).toBe(false);
   expect(screen.getByRole('button', { name: 'Copy page' })).toHaveFocus();
+});
+
+test('after an export from the search window the keys go on in the page', async () => {
+  const shown = openEditor('launch-plan', BODY);
+  const printed = catchPrints();
+  const provider = mountExport();
+  const { result } = renderHook(() => usePagePrint(provider));
+  shown.focus();
+
+  result.current?.();
+  await vi.waitFor(() => expect(printed).toHaveLength(1), { timeout: 15_000 });
+  printed[0].contentWindow?.dispatchEvent(new Event('afterprint'));
+
+  expect(shown).toHaveFocus();
 });
 
 const LONG_TITLE = 'Harbor walk '.repeat(20).trim();

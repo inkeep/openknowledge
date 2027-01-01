@@ -243,6 +243,7 @@ describe('command and menu parity', () => {
       'open-blob-run',
       'new-file',
       'new-folder',
+      'export-pdf',
       'open-graph',
       'open-in-new-window',
       'new-project',

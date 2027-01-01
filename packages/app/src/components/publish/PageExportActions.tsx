@@ -4,7 +4,7 @@ import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Copy, FileText, Link, Printer } from 'lucide-react';
-import { use, useId, useRef } from 'react';
+import { use, useId, useLayoutEffect, useRef } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useAnchoredPageActionPopup } from '@/components/page-action-interaction';
 import { ToolbarFocusContext } from '@/components/toolbar-focus-context';
@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
-import { getEditorForDoc, getVisibleEditorForDoc } from '@/editor/active-editor';
+import { getEditorForDoc, getVisibleEditorForDoc, registerPagePrint } from '@/editor/active-editor';
 import {
   OK_INTERNAL_CLIPBOARD_MIME,
   stripClipboardOmittedFromNode,
@@ -80,7 +80,11 @@ async function copyWithoutComments(
   return leavesCommentsOut;
 }
 
-function usePageExport(documentPath: string, provider: HocuspocusProvider) {
+function usePageExport(
+  documentPath: string,
+  provider: HocuspocusProvider,
+  nameOf: (userId: string) => string,
+) {
   const { t } = useLingui();
 
   const reportFailure = (action: string, error: unknown, message: string) => {
@@ -114,10 +118,7 @@ function usePageExport(documentPath: string, provider: HocuspocusProvider) {
       .catch((error: unknown) => reportFailure('the copy', error, t`Couldn't copy the Markdown`));
   };
 
-  const printPage = (
-    nameOf: (userId: string) => string,
-    fallbackFocus: () => HTMLElement | null,
-  ) => {
+  const printPage = (fallbackFocus: () => HTMLElement | null) => {
     const editor = getEditorForDoc(documentPath);
     const view = editor === null || editor.isDestroyed ? undefined : getEditorView(editor);
     if (editor === null || view === undefined) {
@@ -182,12 +183,15 @@ export function DocumentExport(props: DocumentExportProps) {
 function PageExportMenu({ documentPath, provider, printable, menu = false }: DocumentExportProps) {
   const { t } = useLingui();
   const pool = useOptionalDocumentContext()?.providerPool;
-  const exporter = usePageExport(documentPath, provider);
   const popup = useAnchoredPageActionPopup();
   const { open } = popup;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const toolbarFocus = use(ToolbarFocusContext);
   const nameOf = useMentionName(open, { showLoading: false });
+  const { copyMarkdown, printPage } = usePageExport(documentPath, provider, nameOf);
+  useLayoutEffect(() => {
+    if (!menu && printable) return registerPagePrint(provider, () => printPage(() => null));
+  }, [menu, printable, provider, printPage]);
   const sourceHeld = usePresentedPendingBrain() !== null;
   const heldReasonId = useId();
   const cloud = useControlPlane().kind === 'cloud';
@@ -212,7 +216,7 @@ function PageExportMenu({ documentPath, provider, printable, menu = false }: Doc
       </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
-          if (!sourceHeld) exporter.copyMarkdown(pool?.serverLacksSourceText(provider) === true);
+          if (!sourceHeld) copyMarkdown(pool?.serverLacksSourceText(provider) === true);
         }}
         closeOnClick={!sourceHeld}
         aria-label={sourceHeld ? t`Copy as Markdown` : undefined}
@@ -235,7 +239,7 @@ function PageExportMenu({ documentPath, provider, printable, menu = false }: Doc
       </DropdownMenuItem>
       {printable ? (
         <DropdownMenuItem
-          onClick={() => exporter.printPage(nameOf, () => toolbarFocus?.() ?? triggerRef.current)}
+          onClick={() => printPage(() => toolbarFocus?.() ?? triggerRef.current)}
           data-testid="page-export-print"
         >
           <Printer aria-hidden="true" />

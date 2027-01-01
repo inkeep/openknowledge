@@ -67,6 +67,12 @@ test.each([
   },
 );
 
+test('"print" finds the PDF export where the open page can be exported', () => {
+  const context = desktopContext();
+  expect(foundBy('print', context)).not.toContain('export-pdf');
+  expect(foundBy('print', { ...context, exportPdf: vi.fn() })).toContain('export-pdf');
+});
+
 test.each([
   'terminal',
   'show terminal',

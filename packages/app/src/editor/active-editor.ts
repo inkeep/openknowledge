@@ -1,3 +1,4 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Editor } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
 import { getEditorView } from '@/editor/utils/get-editor-view';
@@ -5,6 +6,7 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 const editors = new Map<string, Editor>();
 const listeners = new Set<() => void>();
+const pagePrint = new WeakMap<HocuspocusProvider, () => void>();
 const diagramFind = new Map<string, () => void>();
 
 registerBrainScopeReset(() => {
@@ -25,6 +27,22 @@ export function registerDiagramFind(documentPath: string, open: () => void): () 
 
 export function getDiagramFind(documentPath: string) {
   return diagramFind.get(documentPath);
+}
+
+export function registerPagePrint(provider: HocuspocusProvider, print: () => void) {
+  pagePrint.set(provider, print);
+  notifyListeners();
+  return () => {
+    if (pagePrint.get(provider) !== print) return;
+    pagePrint.delete(provider);
+    notifyListeners();
+  };
+}
+
+export function usePagePrint(provider: HocuspocusProvider | null) {
+  return useSyncExternalStore(subscribeEditorRegistry, () =>
+    provider === null ? undefined : pagePrint.get(provider),
+  );
 }
 
 function notifyListeners(): void {

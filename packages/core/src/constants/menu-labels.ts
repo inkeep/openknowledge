@@ -7,6 +7,7 @@ export const MENU_LABELS = {
   newProject: 'New brain',
   openFolder: 'Open folder',
   openFile: 'Open file',
+  exportPdf: 'Export as PDF',
   duplicate: 'Duplicate',
   rename: 'Rename',
   revealInFinder: 'Reveal in Finder',
