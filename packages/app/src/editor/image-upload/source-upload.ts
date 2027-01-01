@@ -17,6 +17,8 @@ import {
 } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { detectFmRegion } from '@inkeep/openknowledge-core/bridge';
+import { buildAbsoluteMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
+import type { JSONContent } from '@tiptap/core';
 import { mergeDeleteSets, type UndoManager } from 'yjs';
 import { takesUndo } from '@/components/text-source-collab';
 import { noteUploadedAssetLinks } from '@/lib/arriving-asset-links';
@@ -25,6 +27,7 @@ import { canEditDocument } from '../document-access';
 import { editorTeardownCause } from '../editor-teardown';
 import { documentLineageId } from '../extensions/doc-context';
 import { dropTargetsSlideDeck, sidebarDropSourceText } from '../sidebar-drop-source';
+import { getEditorContentMarkdownManager, getSharedMarkdownManager } from '../utils/md-singleton';
 import { admitPageUpload, pickInsertShape, uploadAt } from './index';
 import { markdownLinkedAssetPaths, pageLinkedAssetPaths } from './page-linked-asset-paths';
 import { toastLinkNotAdded } from './upload-refusal-copy';
@@ -76,11 +79,15 @@ interface SourcePage {
 }
 
 const QUOTE_SIGNS = /^(?: {0,3}> ?)+/;
-const LONE_PICTURE = /^<img [^>]*\/>$/;
+const IN_BRACKETS = String.raw`\((?:[^()\n]|\([^()\n]*\))*\)`;
+const TARGET = String.raw`\((?:\\.|"(?:\\.|[^"\\\n])*"|[^()"\\\n]|${IN_BRACKETS})*\)`;
+const IMAGE = String.raw`!\[(?:\\.|[^\]\\\n])*\]${TARGET}`;
+const PICTURE = String.raw`(?:<img [^>]*\/>|${IMAGE}|\[${IMAGE}\]${TARGET})`;
+const ANY_PICTURE = new RegExp(PICTURE, 'g');
+const LONE_PICTURE = new RegExp(`^${PICTURE}$`);
 const ITEM_START = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 const BOX = /\[[ xX]\][ \t]+$/;
-const PICTURE_START =
-  /^(?:<img [^>]*\/>|!\[\[[^\]\n]+\]\]|!\[(?:\\.|[^\]\\\n])*\]\((?:\\.|[^()\\\n]|\([^()\n]*\))*\))/;
+const PICTURE_START = new RegExp(String.raw`^(?:${PICTURE}|!\[\[[^\]\n]+\]\])`);
 const spaceBefore = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? '';
 const columns = (space: string) => countColumn(space, 4);
 
@@ -91,7 +98,70 @@ interface Gaps {
 
 const NO_GAPS: Gaps = { before: '', after: '' };
 
-function gapsAround(state: EditorState, pos: number, top: number): Gaps {
+export type PictureForm = (path: string) => string;
+
+export interface WebPicture {
+  readonly details?: PictureForm;
+}
+
+const NAMED_ADDRESS = /^(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\[[^\]\n]+\]:[ \t]*(?:\n[ \t>]*)?\S.*$/gm;
+
+const wordsOf = ({ text, content }: JSONContent): string =>
+  text ?? content?.map(wordsOf).join('') ?? '';
+
+function shownAs(text: string) {
+  const page = getEditorContentMarkdownManager().parseWithFallback(text);
+  return { page, shown: JSON.stringify(page), letters: wordsOf(page).replace(/\s/g, '') };
+}
+
+type Shown = ReturnType<typeof shownAs>;
+
+const asPageWrites = ({ page }: Shown) => getSharedMarkdownManager().serialize(page);
+
+function blockShownWith(state: EditorState, pos: number, words: string): Shown {
+  let block = innermostAt(state, pos, -1);
+  while (block.parent?.parent) block = block.parent;
+  const [from, to] = block.parent ? [state.doc.lineAt(block.from).from, block.to] : [pos, pos];
+  const named = state.doc.toString().match(NAMED_ADDRESS) ?? [];
+  const changed = state.sliceDoc(from, pos) + words + state.sliceDoc(pos, to);
+  return shownAs([changed, ...named].join('\n\n'));
+}
+
+interface ArrivingPicture {
+  readonly copied: PictureForm;
+  readonly asFile: PictureForm;
+  readonly mayStayInLine: boolean;
+}
+
+function placeForWebPicture(
+  state: EditorState,
+  pos: number,
+  path: string,
+  { copied, asFile, mayStayInLine }: ArrivingPicture,
+  apart: Gaps,
+) {
+  const asked = `ok-new-picture/${path}`;
+  const address = buildAbsoluteMarkdownHref(asked);
+  const shownIn = ({ before, after }: Gaps, tag: string) =>
+    blockShownWith(state, pos, before + tag + after);
+  const formFor = (gaps: Gaps, instead: string): PictureForm | undefined => {
+    const beside = shownIn(gaps, instead);
+    const isRight = ({ shown, letters }: Shown) =>
+      shown.includes(`"src":${JSON.stringify(address)}`) && letters === beside.letters;
+    const next = shownIn(gaps, copied(asked));
+    const written = asPageWrites(next);
+    const own = written.match(ANY_PICTURE)?.find((tag) => tag.includes(address));
+    if (!own || !isRight(next) || !isRight(shownAs(written))) return;
+    if (shownIn(gaps, own).shown !== next.shown) return;
+    if (written.replace(own, () => instead) !== asPageWrites(beside)) return;
+    return (to) => own.replace(address, () => buildAbsoluteMarkdownHref(to));
+  };
+  const inLine = mayStayInLine ? formFor(NO_GAPS, '') : undefined;
+  if (inLine) return { gaps: NO_GAPS, form: inLine };
+  return { gaps: apart, form: formFor(apart, asFile(asked)) ?? asFile };
+}
+
+function gapsAround(state: EditorState, pos: number, top: number, staysInLine: boolean): Gaps {
   const { doc } = state;
   const line = doc.lineAt(pos);
   const typed = doc.sliceString(line.from, pos);
@@ -113,6 +183,7 @@ function gapsAround(state: EditorState, pos: number, top: number): Gaps {
   const content = left.slice(marker.length);
   const [box = ''] = (marker && /^\[[ xX]\](?![^ \t])/.exec(content)) || [];
   const words = content.slice(box.length).trim();
+  if (staysInLine && words && right.trim()) return NO_GAPS;
   const isEmptyTask = box && !words;
   const besideTheBox = isEmptyTask && content === box ? ' ' : '';
   const below = lineAt(line.number + 1);
@@ -165,8 +236,11 @@ function stepAround(
   return 0;
 }
 
+const innermostAt = (state: EditorState, pos: number, side: -1 | 1) =>
+  (ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state)).resolveInner(pos, side);
+
 function blockAround(state: EditorState, pos: number, side: -1 | 1, ...blocks: string[]) {
-  let node = (ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state)).resolveInner(pos, side);
+  let node = innermostAt(state, pos, side);
   while (node.parent && !blocks.includes(node.name)) node = node.parent;
   return node.parent && node;
 }
@@ -276,7 +350,13 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
     if (type === 'undo' && waiting) leaveOut(waiting.paste);
   };
   undoManager.on('stack-item-popped', keepAwayAfterUndo);
-  function take(data: DataTransfer, entry: 'paste' | 'drop', pos: number, cell: boolean) {
+  function take(
+    data: DataTransfer,
+    entry: 'paste' | 'drop',
+    pos: number,
+    cell: boolean,
+    web?: WebPicture,
+  ) {
     const files = Array.from(data.files);
     if (!files.length || !files.every((file) => pickInsertShape(file.name).kind === 'jsx-img'))
       return false;
@@ -292,7 +372,7 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
       selection: EditorSelection.create([EditorSelection.cursor(place), ...cursors]),
     });
     let linkedPaths: readonly string[] | undefined;
-    const imageOf = (path: string) =>
+    const asFile: PictureForm = (path) =>
       sidebarDropSourceText({ kind: 'file', path }, documentPath, {
         slideDeck: view.state.field(dropTargetsSlideDeck),
       });
@@ -302,6 +382,8 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
       void uploadAt(file, documentPath, origin, (_, element) => {
         const widget = new UploadWidget(element);
         const picture: Picture = { pos: place, widget, paste };
+        let inline = false;
+        let imageOf = asFile;
         pictures.add(picture);
         view.dispatch({});
         const forget = () => {
@@ -313,7 +395,7 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
           const end = endOf(picture);
           if (view.state.sliceDoc(pos, end) !== tag) return;
           const { from, to } =
-            path === null ? withItsGap(picture, stretch) : { from: pos, to: end };
+            path === null && !inline ? withItsGap(picture, stretch) : { from: pos, to: end };
           const insert = path === null ? '' : imageOf(path);
           picture.captionStays =
             path === null && /^[ \t]*\S/.test(view.state.sliceDoc(end, stretch.to));
@@ -350,12 +432,27 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
             const top = endOfProperties();
             for (const each of pictures) if (isWaiting(each)) each.pos = Math.max(each.pos, top);
             const from = placeOf(picture);
-            const tag = imageOf(assetContentPath);
-            const { before, after } = cell ? NO_GAPS : gapsAround(view.state, from, top);
-            const changes = view.state.changes({ from, insert: before + tag + after });
             const waitingHere = Array.from(pictures).filter(
               (each) => isWaiting(each) && (each.pos === picture.pos || each.pos === from),
             );
+            const apart = cell ? NO_GAPS : gapsAround(view.state, from, top, false);
+            const isAlone = waitingHere.length === 1;
+            const mayStayInLine = isAlone && gapsAround(view.state, from, top, true) === NO_GAPS;
+            const isFromWeb = web && !view.state.field(dropTargetsSlideDeck);
+            const { gaps, form } = isFromWeb
+              ? placeForWebPicture(
+                  view.state,
+                  from,
+                  assetContentPath,
+                  { copied: web.details ?? asFile, asFile, mayStayInLine },
+                  apart,
+                )
+              : { gaps: apart, form: asFile };
+            const { before, after } = gaps;
+            inline = gaps === NO_GAPS;
+            imageOf = form;
+            const tag = form(assetContentPath);
+            const changes = view.state.changes({ from, insert: before + tag + after });
             const around = Array.from(stretches()).find(
               (each) => each.from <= from && from <= each.to,
             );

@@ -8,7 +8,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { dropTargetsSlideDeck } from '../sidebar-drop-source';
 import type { uploadAt } from './index';
-import { sourceUploads } from './source-upload';
+import { type PictureForm, sourceUploads, type WebPicture } from './source-upload';
 
 type StartUpload = Parameters<typeof uploadAt>[3];
 type Upload = ReturnType<StartUpload>;
@@ -75,7 +75,7 @@ function openPage(text: string) {
     if (!upload) throw new Error(`Expected ${name}.png to upload`);
     return upload;
   };
-  const takeFiles = (pasted: readonly Name[], intoCell: boolean) => {
+  const takeFiles = (pasted: readonly Name[], intoCell: boolean, web?: WebPicture) => {
     const waiting = [...pasted];
     startUpload.as = (start) => {
       const name = waiting.shift();
@@ -87,7 +87,7 @@ function openPage(text: string) {
     const data = new DataTransfer();
     for (const name of pasted) data.items.add(new File(['x'], `${name}.png`));
     const { from } = view.state.selection.main;
-    expect(view.plugin(sourceUploads)?.take(data, 'paste', from, intoCell)).toBe(true);
+    expect(view.plugin(sourceUploads)?.take(data, 'paste', from, intoCell, web)).toBe(true);
     expect(waiting).toEqual([]);
   };
   return {
@@ -102,6 +102,9 @@ function openPage(text: string) {
       ydoc.transact(() => ytext.insert(at, words), 'peer'),
     paste(...pasted: readonly Name[]) {
       takeFiles(pasted, false);
+    },
+    pasteFromWeb(name: Name, details: PictureForm) {
+      takeFiles([name], false, { details });
     },
     pasteIntoCell(...pasted: readonly Name[]) {
       takeFiles(pasted, true);
@@ -265,8 +268,32 @@ test('two pictures in an empty task stand below each other in whatever order the
   }
 });
 
+test('a web picture keeps its description when its file gets another path', () => {
+  const { ytext, pasteFromWeb, arrive, finish } = openPage('Coast‸ Road\n');
+  pasteFromWeb('map', (path) => `![Trail](/${path})`);
+  arrive('map');
+  expect(ytext.toString()).toBe('Coast![Trail](/docs/map-1.png) Road\n');
+  finish('map');
+  expect(ytext.toString()).toBe('Coast![Trail](/docs/map.png) Road\n');
+});
+
+const trail = '![Trail \\[2\\]](/docs/trail.png "Cove :)")';
+const linkedTrail = `[${trail}](https://grove.example/trail)`;
+
+test.each([trail, linkedTrail])(
+  'two pictures in a list item have a blank line after %s',
+  (first) => {
+    const { ytext, paste, arrive, finish } = openPage(`- ${first}‸\n`);
+    paste('bay');
+    arrive('bay');
+    finish('bay');
+    expect(ytext.toString()).toBe(`- ${first}\n\n  ${tagOf('bay')}\n`);
+  },
+);
+
 test.each([
   ['a drawing of a slide deck', '![[logo.svg]]', '- [ ] ![[logo.svg]]\n'],
+  ['a linked picture', linkedTrail, `- [ ] ${linkedTrail}\n`],
   [
     'a picture with brackets in its label',
     '![Bay \\[2\\]](bay.png)',

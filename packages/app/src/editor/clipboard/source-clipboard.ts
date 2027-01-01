@@ -20,8 +20,11 @@ import {
   htmlToMdast,
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
-import { sourceUploads } from '../image-upload/source-upload';
+import { buildAbsoluteMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
+import { sourceUploads, type WebPicture } from '../image-upload/source-upload';
 import { refuseUntilPageOpens } from '../image-upload/upload-failure.ts';
+import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import { isSafeWalkerUrl } from './clipboard-sanitize.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { privateWordsOf } from './hidden-fields.ts';
@@ -327,16 +330,46 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   return address !== '';
 }
 
-function pastePictures(view: PasteTarget, data: DataTransfer): boolean {
+const onOneLine = (words: string | null | undefined) => words?.replace(/\s*[\r\n]\s*/g, ' ');
+
+function copiedPicture(tree: Mdast, cell: boolean): WebPicture | undefined {
+  for (const node of wordsForCell(tree) ?? []) {
+    const image =
+      node.type === 'link' ? node.children.find((child) => child.type === 'image') : node;
+    if (image?.type !== 'image') continue;
+    const href =
+      node.type === 'link' && URL.canParse(node.url) && isSafeWalkerUrl(node.url)
+        ? new URL(node.url).href
+        : undefined;
+    const alt = onOneLine(image.alt);
+    const title = onOneLine(image.title)?.replaceAll('"', "'");
+    if (!alt && !title && !href) return {};
+    const details = (path: string) => {
+      const picture = {
+        type: 'image',
+        attrs: { src: buildAbsoluteMarkdownHref(path), alt, title },
+        marks: href ? [{ type: 'link', attrs: { href } }] : [],
+      };
+      const page = { type: 'doc', content: [{ type: 'paragraph', content: [picture] }] };
+      const written = getSharedMarkdownManager()
+        .serialize(page)
+        .trimEnd()
+        .replace(/(?:\\?\$){2,}/g, (run) => '\\$'.repeat(run.split('$').length - 1));
+      return cell ? withEscapedBars(written) : written;
+    };
+    return { details };
+  }
+}
+
+function pastePictures(view: PasteTarget, data: DataTransfer, tree?: Mdast): boolean {
   if ('field' in view) {
     refuseUntilPageOpens(data.files);
     return true;
   }
-  return (
-    view
-      .plugin(sourceUploads)
-      ?.take(data, 'paste', view.state.selection.main.from, isInCell(view.state)) ?? false
-  );
+  const cell = isInCell(view.state);
+  const { from } = view.state.selection.main;
+  const web = tree && data.files.length === 1 ? copiedPicture(tree, cell) : undefined;
+  return view.plugin(sourceUploads)?.take(data, 'paste', from, cell, web) ?? false;
 }
 
 function handleDrop(event: DragEvent, view: EditorView): boolean {
@@ -403,7 +436,7 @@ function tryBranchDHtml(
   }
   if (pictures) {
     const images = imageCountOfImageOnlyTree(mdast);
-    if (images !== null && images <= pictures.files.length && pastePictures(view, pictures))
+    if (images !== null && images <= pictures.files.length && pastePictures(view, pictures, mdast))
       return true;
   }
   const inCell = isInCell(view.state);

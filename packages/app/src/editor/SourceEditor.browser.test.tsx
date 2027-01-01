@@ -2,6 +2,8 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { parseMarkdownToMdast } from '@inkeep/openknowledge-core/markdown';
+import { matchMarkdownLinks } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { Activity } from 'react';
@@ -67,6 +69,7 @@ import {
   peekPendingSourceNavigation,
   rememberPendingSourceNavigation,
 } from './source-editor-navigation';
+import { getSharedMarkdownManager } from './utils/md-singleton';
 
 function listPages(...documentPaths: readonly string[]): void {
   setPageListCache({
@@ -219,6 +222,10 @@ describe('SourceEditor host contract', () => {
       content.dispatchEvent(
         new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
       );
+    const pasteWeb = (html: string, data = pictures('map.png')) => {
+      data.setData('text/html', html);
+      paste(data);
+    };
     const drop = (x: number, y: number) =>
       content.dispatchEvent(
         new DragEvent('drop', {
@@ -241,6 +248,7 @@ describe('SourceEditor host contract', () => {
       ytext,
       cloud,
       paste,
+      pasteWeb,
       drop,
       pictures,
       placeholders,
@@ -280,6 +288,333 @@ describe('SourceEditor host contract', () => {
   const secondImage = '<img src="/docs/bay.png" />';
   const undo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
   const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}');
+
+  test('a pasted web picture keeps its description, title and link on the saved copy', async () => {
+    const { ytext, pasteWeb } = await openForPictures('', 0);
+    pasteWeb(
+      '<a href="https://example.org/Route_(map_(north))"><img src="/trail.png" alt="Trail map" title="North loop"></a>',
+    );
+    const saved =
+      '[![Trail map](/docs/map.png "North loop")](https://example.org/Route_(map_(north)))\n';
+    await vi.waitFor(() => expect(ytext.toString()).toBe(saved));
+    await uploadsSettle();
+  });
+
+  test.each([
+    ['<b title="', '>', '>'],
+    ['{', '} north', '} north'],
+    ['Admission $10', '*Pine* & _oak_', '*Pine* & _oak_'],
+    ['Market $$', 'Stall', 'Stall'],
+    ['Market $$$', 'Stall $$', 'Stall $$'],
+    ['Trail', 'Cove\'s "pine" (west)', "Cove's 'pine' (west)"],
+  ])(
+    'a pasted web picture described as %s keeps its words as words and can be found for renaming',
+    async (alt, copied, title) => {
+      const { ytext, pasteWeb } = await openForPictures('See it.', 4);
+      pasteWeb(`<img src="/trail.png" alt='${alt}' title="${copied.replaceAll('"', '&quot;')}">`);
+      await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+      await uploadsSettle();
+      const saved = ytext.toString();
+      expect(parseMarkdownToMdast(saved).children).toMatchObject([
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', value: 'See ' },
+            { type: 'image', url: '/docs/map.png', alt, title },
+            { type: 'text', value: 'it.' },
+          ],
+        },
+      ]);
+      expect(matchMarkdownLinks(saved)).toMatchObject([{ image: true, href: '/docs/map.png' }]);
+      const page = getSharedMarkdownManager();
+      expect(page.serialize(page.parse(saved)).trimEnd(), 'as the page view writes it').toBe(saved);
+    },
+  );
+
+  test.each([
+    ['## See ‸it.\n', 'north_map'],
+    ['## See ‸it.\n', 'Market $$'],
+    ['Lunch $$$ with ‸it.\n', 'Market $$'],
+    ['Lunch $$ or ‸dinner.\n', 'Market $$'],
+    ['- Lunch $$$ with it.‸\n', 'Market $$'],
+    ['Lunch ![Market \\$$$](/stall.png) or ‸dinner.\n', 'Dinner $$'],
+  ])(
+    'the next edit in the page view leaves the pictures as they were written in %s',
+    async (text, alt) => {
+      const { ytext, pasteWeb } = await openForPictures(text.replace('‸', ''), text.indexOf('‸'));
+      pasteWeb(`<img src="/trail.png" alt="${alt}">`);
+      await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+      await uploadsSettle();
+      const saved = ytext.toString();
+      const pictures = matchMarkdownLinks(saved).map(({ start, end }) => saved.slice(start, end));
+      const page = getSharedMarkdownManager();
+      const shown = page.parse(saved);
+      expect(JSON.stringify(shown)).toContain(`"alt":"${alt}"`);
+      expect(pictures.at(-1)).toContain('/docs/map.png');
+      const written = page.serialize(shown);
+      for (const picture of pictures) expect(written).toContain(picture);
+    },
+  );
+
+  test('a pasted web picture whose title would pair up with a price goes on its own line', async () => {
+    const { ytext, pasteWeb } = await openForPictures('Lunch $$$ or dinner.\n', 13);
+    pasteWeb('<img src="/trail.png" alt="Stall" title="$$$$">');
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    await uploadsSettle();
+    expect(ytext.toString()).toContain('or \n\n![Stall]');
+  });
+
+  test('a web picture whose file the page shows already never lands in a formula', async () => {
+    const before = 'Lunch ![Gate](/docs/map.png) and ';
+    const { ytext, pasteWeb } = await openForPictures(`${before}$$x y$$.\n`, before.length + 4);
+    pasteWeb('<img src="/trail.png" alt="Trail">');
+    await vi.waitFor(() => expect(ytext.toString()).toContain('Trail'));
+    await uploadsSettle();
+    expect(ytext.toString()).toBe(`${before}$$x \n\n![Trail](/docs/map.png)\n\ny$$.\n`);
+  });
+
+  test('a pasted web picture whose title would close an open brace goes on its own line', async () => {
+    const { ytext, pasteWeb } = await openForPictures('Set { here.', 6);
+    pasteWeb(`<img src="/trail.png" alt="Trail" title="}<br/>">`);
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('Set { \n\n![Trail](/docs/map.png "}\\<br/>")\n\nhere.');
+  });
+
+  test('a pasted web picture keeps its letters and link in one table cell', async () => {
+    const row = '| Route |\n| --- |\n| ';
+    const { ytext, pasteWeb, pictures } = await openForPictures(`${row} |\n`, row.length);
+    const words = '*Pine* _Path_ `map` &copy; [2] | {west}';
+    const label = words.replace('&', '&amp;').replace(' `map`', '\n`map`');
+    pasteWeb(
+      `<a href="https://grove.example/west path/*_[2]&amp;copy;"><img src="/trail.png" alt="${label}" title="${label}"></a>`,
+      pictures('trail map.png'),
+    );
+    await vi.waitFor(() => expect(ytext.toString()).toContain('map.png'));
+    await uploadsSettle();
+    const picture = { type: 'image', url: '/docs/trail%20map.png', alt: words, title: words };
+    const link = {
+      type: 'link',
+      url: 'https://grove.example/west%20path/*_[2]&copy;',
+      children: [picture],
+    };
+    expect(parseMarkdownToMdast(ytext.toString()).children).toMatchObject([
+      { type: 'table', children: [{}, { children: [{ type: 'tableCell', children: [link] }] }] },
+    ]);
+  });
+
+  test.each(['javascript:noop()', 'javascript&amp;colon;noop()', '/routes'])(
+    'a pasted web picture that leads to %s comes without the link',
+    async (href) => {
+      const { ytext, pasteWeb } = await openForPictures('See it.', 4);
+      pasteWeb(`<a href="${href}"><img src="/trail.png" alt="Trail"></a>`);
+      await vi.waitFor(() => expect(ytext.toString()).toBe('See ![Trail](/docs/map.png)it.'));
+      await uploadsSettle();
+    },
+  );
+
+  test.each(
+    [
+      { text: '- [x]‸ Dock\n', written: '- [x] ‸\n\n   Dock\n' },
+      { text: '- ‸Coast\n', written: '- ‸\n\n  Coast\n' },
+    ].flatMap((place) => [
+      { ...place, kind: 'picture file', html: '', saved: image },
+      {
+        ...place,
+        kind: 'web picture',
+        html: '<img src="/trail.png" alt="Trail">',
+        saved: '![Trail](/docs/map.png)',
+      },
+    ]),
+  )(
+    'a $kind goes on a line of its own at the mark in $text',
+    async ({ text, written, html, saved }) => {
+      const at = text.indexOf('‸');
+      const { ytext, paste, pasteWeb, pictures } = await openForPictures(text.replace('‸', ''), at);
+      if (html) pasteWeb(html);
+      else paste(pictures('map.png'));
+      await vi.waitFor(() => expect(ytext.toString()).toBe(written.replace('‸', saved)));
+      await uploadsSettle();
+    },
+  );
+
+  const inTable = (words: string) => `| Route |\n| --- |\n| ${words} |\n`;
+  const details = '![Trail](/docs/map.png "North loop")';
+  test.each([
+    'Run `ls‸ now` here\n',
+    'Run `‸ls now` here\n',
+    '- Run `ls‸ now` here\n',
+    '```\nls‸ now\n```\n',
+    'Run:\n\n    ls‸ now\n',
+    '[Map](/ma‸p) of it\n',
+    '[Map](‸/map) of it\n',
+    '![Old ‸pier](/old.png) here\n',
+    '![‸Old pier](/old.png) here\n',
+    '![Old **pi‸er** east](/old.png) here\n',
+    '![Old ‸pier][old] here\n\n[old]: /old.png\n',
+    'See https://exa‸mple.org/map here\n',
+    'See <img alt="Old‸ pier" src="/old.png" /> here\n',
+    'Lunch $$ or ‸dinner $$ today.\n',
+    'See [[Riv‸er]] here\n',
+    inTable('[Map](/ma‸p)'),
+    'See https://example.org/map‸ for it\n',
+    'Www.example.org‸ has it\n',
+    'See https://example.org/map.‸ Next\n',
+    '**https://example.org/map**‸ now\n',
+    '**HTTPS://example.org/map‸** now\n',
+    'See C:\\‸maps here\n',
+    inTable('https://example.org/map‸ now'),
+    inTable('East \\‸| West'),
+  ])('a web picture stands where a picture file does at the mark in %s', async (text) => {
+    const written: string[] = [];
+    for (const html of ['', '<img src="/trail.png" alt="Trail" title="North loop">']) {
+      const { ytext, paste, pasteWeb, pictures } = await openForPictures(
+        text.replace('‸', ''),
+        text.indexOf('‸'),
+      );
+      if (html) pasteWeb(html);
+      else paste(pictures('map.png'));
+      await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+      await uploadsSettle();
+      written.push(ytext.toString().replace(details, image));
+      cleanup();
+      evictCmEditor('docs/note.md');
+    }
+    expect(written[1]).toBe(written[0]);
+  });
+
+  test.each([
+    ['its description and title', 'See `ls‸ now`\n', details],
+    ['nothing but the file', '```\nls‸ now\n```\n', image],
+  ])('a web picture that code has no room for keeps %s in %s', async (_, text, tag) => {
+    const { ytext, pasteWeb } = await openForPictures(text.replace('‸', ''), text.indexOf('‸'));
+    pasteWeb('<img src="/trail.png" alt="Trail" title="North loop">');
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    await uploadsSettle();
+    expect(ytext.toString()).toContain(tag);
+  });
+
+  test.each([
+    [
+      'open a formula',
+      'Lunch ‸or dinner $$ today.',
+      '$$$',
+      '$$$ each',
+      'Lunch ($$$)or dinner $$ today.',
+    ],
+    ['close one', 'Dinner \\$$$ or ‸lunch.', '$$', '', 'Dinner $$$ or ($$)lunch.'],
+  ])('dollar signs of a pasted web picture never %s', async (_, text, alt, title, shown) => {
+    const { ytext, pasteWeb } = await openForPictures(text.replace('‸', ''), text.indexOf('‸'));
+    pasteWeb(`<img src="/trail.png" alt="${alt}" title="${title}">`);
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    await uploadsSettle();
+    const [paragraph] = parseMarkdownToMdast(ytext.toString()).children;
+    if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph');
+    const parts = paragraph.children.map((part) => {
+      if (part.type === 'text') return part.value;
+      return part.type === 'image' ? `(${part.alt})` : part.type;
+    });
+    expect(parts.join('')).toBe(shown);
+  });
+
+  const linked = '[![Trail](/docs/map.png)](https://grove.example/trail)';
+  const NAMED_IN_TABLE = `${inTable('[the ‸guide][g]')}\n`;
+  test.each([
+    ['in the words of', 'Read [the ‸guide](/guide).\n', `\n\n${linked}\n\n`],
+    ['in a table, in the words of', inTable('[the ‸guide](/guide)'), image],
+    ['in a table, in the words of a named address of', `${NAMED_IN_TABLE}[g]: /guide\n`, image],
+    ['beside an address named on two lines by', `${NAMED_IN_TABLE}[g]:\n  /guide\n`, image],
+    [
+      'beside an address named in a list in a quote by',
+      `${NAMED_IN_TABLE}> - [g]: /guide\n`,
+      image,
+    ],
+    ['behind a backslash and above', '- C:\\‸\n\n[the guide](/guide)\n', `\n  ${image}`],
+    ['right in front of', 'Read ‸[the guide](/guide).\n', linked],
+  ])('a web picture that is a link, pasted %s another link', async (_where, text, written) => {
+    const { ytext, pasteWeb } = await openForPictures(text.replace('‸', ''), text.indexOf('‸'));
+    pasteWeb('<a href="https://grove.example/trail"><img src="/trail.png" alt="Trail"></a>');
+    await vi.waitFor(() => expect(ytext.toString()).toBe(text.replace('‸', written)));
+    await uploadsSettle();
+  });
+
+  test('a web picture and a file waiting at one caret each get their own line', async () => {
+    const { ytext, pasteWeb, paste, pictures } = await openForPictures('**Coast Road**\n', 7);
+    const releaseFile = holdUpload('bay.png');
+    const refuse = holdBytes({ refused: true });
+    pasteWeb('<img src="/trail.png" alt="Trail">');
+    paste(pictures('bay.png'));
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    releaseFile();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(secondImage));
+    expect(ytext.toString()).toBe(
+      `**Coast\n\n![Trail](/docs/map.png)\n\n${secondImage}\n\n Road**\n`,
+    );
+    refuse();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('**Coast Road**\n');
+  });
+
+  test('a refused web picture leaves the line break typed right in front of it', async () => {
+    const { view, ytext, pasteWeb } = await openForPictures('Coast Road\n', 5);
+    const refuse = holdBytes({ refused: true });
+    pasteWeb('<img src="/trail.png" alt="Trail">');
+    await vi.waitFor(() => expect(ytext.toString()).toBe('Coast![Trail](/docs/map.png) Road\n'));
+    view.dispatch({ selection: { anchor: 5 } });
+    await userEvent.keyboard('{Enter}');
+    expect(ytext.toString()).toBe('Coast\n![Trail](/docs/map.png) Road\n');
+    refuse();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('Coast\n Road\n');
+  });
+
+  test.each([
+    ['one picture', ''],
+    ['two pictures', '<img src="/bay.png" alt="Cove">'],
+  ])(
+    'several pictures share no description or link when the HTML contains %s',
+    async (_count, second) => {
+      const { ytext, pasteWeb, pictures } = await openForPictures('', 0);
+      pasteWeb(
+        `<a href="https://grove.example"><img src="/trail.png" alt="Trail"></a>${second}`,
+        pictures('map.png', 'bay.png'),
+      );
+      await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/bay.png'));
+      await uploadsSettle();
+      expect(ytext.toString()).toBe(`${image}\n\n${secondImage}\n`);
+    },
+  );
+
+  test('a web picture in a slide deck keeps the same file name and spacing', async () => {
+    const { ytext, pasteWeb } = await openForPictures('Coast Road\n', 5, 5, true);
+    pasteWeb('<img src="/trail.png" alt="Trail">');
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/map.png'));
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('Coast\n\n![map](/docs/map.png)\n\n Road\n');
+  });
+
+  test('a screenshot is saved as a bare picture on its own line', async () => {
+    const { ytext, paste, pictures } = await openForPictures('Coast Road\n', 5);
+    paste(pictures('image.png'));
+    await vi.waitFor(() => expect(ytext.toString()).toContain('/docs/image.png'));
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('Coast\n\n<img src="/docs/image.png" />\n\n Road\n');
+  });
+
+  test.each([
+    ['<img src="/trail.png">', image],
+    ['<img src="/trail.png" alt="Trail">', '![Trail](/docs/map.png)'],
+    [
+      '<a href="https://grove.example/trail"><img src="/trail.png"></a>',
+      '[![](/docs/map.png)](https://grove.example/trail)',
+    ],
+    ['<img src="/trail.png" alt="Blue&#10;trail">', '![Blue trail](/docs/map.png)'],
+  ])('a pasted web picture stays between bold words for %s', async (html, saved) => {
+    const { ytext, pasteWeb } = await openForPictures('**Take this path**\n', '**Take '.length);
+    pasteWeb(html);
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`**Take ${saved}this path**\n`));
+    await uploadsSettle();
+  });
 
   test.each([
     { text: '', at: 0, saved: `${image}\n` },
