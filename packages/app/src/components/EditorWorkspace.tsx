@@ -17,6 +17,7 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
   type Ref,
+  startTransition,
   type UIEvent,
   use,
   useDeferredValue,
@@ -45,6 +46,8 @@ import {
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
 } from '@/editor/sidebar-drop';
 import { isMovedTo } from '@/lib/arrival-editor-focus';
+import { lastInputWasKeyboard } from '@/lib/input-modality';
+import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
 import { useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
 import { isEditorWindow, isNoteWindow } from '@/lib/note-window-mode';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
@@ -505,6 +508,8 @@ function WorkspacePane({
     };
   }, [openTargetInPane, pane.activeNewTabId, pane.id]);
 
+  const isInactiveEmptyTab = !isFocused && pane.activeTarget === null;
+
   return (
     <section
       ref={paneRef}
@@ -519,8 +524,16 @@ function WorkspacePane({
         sidebarDropActive &&
           'after:pointer-events-none after:absolute after:inset-2 after:z-20 after:rounded-lg after:bg-primary/5 after:ring-2 after:ring-primary/70 after:ring-inset forced-colors:after:border-2 forced-colors:after:border-[Highlight]',
       )}
-      onPointerDownCapture={() => focusPane(pane.id)}
-      onFocusCapture={() => focusPane(pane.id)}
+      onPointerDownCapture={(event) => {
+        if (!isInactiveEmptyTab || event.button !== 0) focusPane(pane.id);
+      }}
+      onFocusCapture={(event) => {
+        if (!isInactiveEmptyTab || lastInputWasKeyboard() || isEditableShortcutTarget(event.target))
+          focusPane(pane.id);
+      }}
+      onClickCapture={() => {
+        if (isInactiveEmptyTab) startTransition(() => focusPane(pane.id));
+      }}
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
         {renderPane({
