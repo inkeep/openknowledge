@@ -31,6 +31,8 @@ export declare function isDatalessFile(path: string): boolean
 
 export declare function isEndedProcessHeld(pid: number): boolean
 
+export declare function isFolderLink(path: string): boolean
+
 export declare function listKeyringAccounts(service: string): Promise<Array<string>>
 
 /**

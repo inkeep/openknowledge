@@ -1,6 +1,6 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { renameSyncWithRetries } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
@@ -35,6 +35,7 @@ import {
   type ImportedDocumentSeed,
   seedCustody,
 } from './seed-imported-binding.ts';
+import { syncTrashDir } from './trash.ts';
 import { keepVerifiedBackup, newestBackup } from './verified-backup.ts';
 
 const CUSTODY_FILE = 'custody.db';
@@ -219,6 +220,7 @@ async function backUpSyncState(
     directory,
     partialName: `.partial-${contentHash(stateDir)}`,
     leavesOut: (name) => isTransient(stateDir, name),
+    keepsLinksIn: (name) => name === basename(syncTrashDir(stateDir)),
     sameSource: recordsIdentity(identity),
     manifest: (timestamp) => ({
       ...identity,

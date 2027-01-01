@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { syncFileAndParents } from '@inkeep/openknowledge-native-config';
+import { readdir, readFile, readlink } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { isFolderLink, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import {
   tracedCopyFile,
   tracedFlush,
   tracedMkdir,
   tracedRename,
   tracedRm,
+  tracedSymlinkSync,
   tracedWriteFile,
 } from '@inkeep/openknowledge-server/fs-traced';
+import { isErrno } from './errno.ts';
 import { getDaemonLogger } from './logger.ts';
 
 const MANIFEST = 'manifest.json';
@@ -38,6 +40,7 @@ export interface VerifiedBackupRequest {
   readonly directory: string;
   readonly partialName: string;
   readonly leavesOut: (name: string) => boolean;
+  readonly keepsLinksIn?: (name: string) => boolean;
   readonly sameSource: (recordedManifest: unknown) => boolean;
   readonly manifest: (timestamp: string) => object;
 }
@@ -53,12 +56,36 @@ export async function fileDigest(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
+function copySymlink(source: string, linkTarget: string, destination: string): void {
+  const linkType = isFolderLink(source) ? 'dir' : 'file';
+  try {
+    tracedSymlinkSync(linkTarget, destination, linkType);
+  } catch (error) {
+    if (
+      linkType === 'dir' &&
+      isAbsolute(linkTarget) &&
+      (isErrno(error, 'EPERM') || isErrno(error, 'EACCES'))
+    ) {
+      tracedSymlinkSync(linkTarget, destination, 'junction');
+      return;
+    }
+    throw error;
+  }
+}
+
 async function storageDigest(
   directory: string,
   {
     copyTo,
     leavesOut = () => false,
-  }: { readonly copyTo?: string; readonly leavesOut?: (name: string) => boolean } = {},
+    keepsLinksIn = () => false,
+    keepsLinks = false,
+  }: {
+    readonly copyTo?: string;
+    readonly leavesOut?: (name: string) => boolean;
+    readonly keepsLinksIn?: ((name: string) => boolean) | undefined;
+    readonly keepsLinks?: boolean;
+  } = {},
 ): Promise<string> {
   const hash = createHash('sha256');
   if (copyTo) await tracedMkdir(copyTo, { mode: 0o700 });
@@ -69,7 +96,14 @@ async function storageDigest(
     const target = copyTo && join(copyTo, entry.name);
     hash.update(JSON.stringify([entry.name, entry.isDirectory()]));
     if (entry.isDirectory()) {
-      hash.update(await storageDigest(path, target === undefined ? {} : { copyTo: target }));
+      const nested = { keepsLinks: keepsLinks || keepsLinksIn(entry.name) };
+      hash.update(
+        await storageDigest(path, target === undefined ? nested : { ...nested, copyTo: target }),
+      );
+    } else if (keepsLinks && entry.isSymbolicLink()) {
+      const linkTarget = await readlink(path);
+      if (target) copySymlink(path, linkTarget, target);
+      hash.update(JSON.stringify(['symlink', linkTarget]));
     } else {
       if (!entry.isFile()) throw new BackupRefusedError('special-file', path);
       if (target) {
@@ -111,12 +145,13 @@ async function identicalBackup({
   storage,
   directory,
   leavesOut,
+  keepsLinksIn,
   sameSource,
 }: VerifiedBackupRequest): Promise<string | undefined> {
   const backup = await newestBackup(directory, sameSource);
   if (backup === undefined) return undefined;
-  return (await storageDigest(storage, { leavesOut })) ===
-    (await storageDigest(backup, { leavesOut: (name) => name === MANIFEST }))
+  return (await storageDigest(storage, { leavesOut, keepsLinksIn })) ===
+    (await storageDigest(backup, { leavesOut: (name) => name === MANIFEST, keepsLinksIn }))
     ? backup
     : undefined;
 }
@@ -144,7 +179,7 @@ async function publishAt(time: Date, partial: string, directory: string): Promis
 }
 
 export async function keepVerifiedBackup(request: VerifiedBackupRequest): Promise<VerifiedBackup> {
-  const { storage, directory, partialName, leavesOut, manifest } = request;
+  const { storage, directory, partialName, leavesOut, keepsLinksIn, manifest } = request;
   const partial = join(directory, partialName);
   await tracedRm(partial, { recursive: true, force: true });
   const identical = await identicalBackup(request);
@@ -152,8 +187,12 @@ export async function keepVerifiedBackup(request: VerifiedBackupRequest): Promis
   const startedAt = new Date();
   let path: string;
   try {
-    const expected = await storageDigest(storage, { copyTo: partial, leavesOut });
-    if ((await storageDigest(partial)) !== expected)
+    const expected = await storageDigest(storage, {
+      copyTo: partial,
+      leavesOut,
+      keepsLinksIn,
+    });
+    if ((await storageDigest(partial, { keepsLinksIn })) !== expected)
       throw new BackupRefusedError('copy-differs', storage);
     await tracedWriteFile(
       join(partial, MANIFEST),

@@ -45,6 +45,23 @@ pub fn is_dataless_file(path: String) -> bool {
 }
 
 #[napi]
+pub fn is_folder_link(path: String) -> napi::Result<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+
+        std::fs::symlink_metadata(path)
+            .map(|entry| entry.file_type().is_symlink_dir())
+            .map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Ok(false)
+    }
+}
+
+#[napi]
 pub fn folder_volume_uuid(path: String) -> napi::Result<String> {
     volume_uuid::read(&path).map_err(|error| napi::Error::from_reason(error.to_string()))
 }

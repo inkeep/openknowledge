@@ -38,6 +38,7 @@ export const fileIdentityAtPath = nativeConfig.fileIdentityAtPath;
 export const folderVolumeUuid = nativeConfig.folderVolumeUuid;
 export const isDatalessFile = nativeConfig.isDatalessFile;
 export const isEndedProcessHeld = nativeConfig.isEndedProcessHeld;
+export const isFolderLink = nativeConfig.isFolderLink;
 export const listKeyringAccounts = nativeConfig.listKeyringAccounts;
 export const parseTomlToJson = nativeConfig.parseTomlToJson;
 export const publishFile = nativeConfig.publishFile;

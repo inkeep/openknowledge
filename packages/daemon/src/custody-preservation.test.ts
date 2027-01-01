@@ -3,6 +3,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,8 +17,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isFolderLink } from '@inkeep/openknowledge-native-config';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { sha256Bytes } from './asset-model.ts';
 import { persistBindingDisabled } from './binding-safety/retired-custody.ts';
@@ -42,6 +44,8 @@ import { negotiatedFolderSync } from './folder-sync/negotiated.test-helper.ts';
 import { readLocalOnlyFiles } from './local-only-files.ts';
 import { createDaemonLogger } from './logger.ts';
 import { SyncCoordinator } from './sync-coordinator.ts';
+import { syncTrashDir, Trash } from './trash.ts';
+import { BackupRefusedError, keepVerifiedBackup } from './verified-backup.ts';
 
 const BRAIN = 'brain-1';
 const logger = createDaemonLogger('custody-preservation-test', { level: 'silent' });
@@ -252,6 +256,103 @@ test('the backup holds every other saved file of the folder, without its locks',
   ]);
 });
 
+test('a link recovered into the sync trash is backed up as a link and reused across refusal, discard, and rebuild policies', async () => {
+  mkdirSync(join(folder, 'docs'));
+  writeFileSync(join(folder, 'docs', 'guide.md'), '# Guide\n');
+  const trash = new Trash({ boundFolder: folder, trashDir: syncTrashDir(stateDir) });
+  const removedFolder = join(folder, 'removed');
+  mkdirSync(removedFolder);
+  const recovered: Array<{
+    readonly rel: string;
+    readonly target: string;
+    readonly folderLink: boolean;
+  }> = [];
+  for (const [name, target, type] of [
+    ['dir-link', 'docs', 'dir'],
+    ['file-link', 'note.md', 'file'],
+    ['dangling-link', 'not-yet', 'file'],
+    ['dangling-junction', removedFolder, 'junction'],
+  ] as const) {
+    const abs = join(folder, name);
+    symlinkSync(target, abs, type);
+    const trashed = await trash.recover(name, abs);
+    const folderLink = process.platform === 'win32' && type !== 'file';
+    recovered.push({ rel: relative(stateDir, trashed), target, folderLink });
+  }
+  rmSync(removedFolder, { recursive: true });
+
+  writeFileSync(custodyPath(), Buffer.alloc(8192, 7));
+  const refusal = await refusedStart();
+  for (const { rel, target, folderLink } of recovered) {
+    const backedUp = join(refusal.backup, rel);
+    expect(lstatSync(backedUp).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(backedUp)).toBe(target);
+    expect(isFolderLink(backedUp)).toBe(folderLink);
+  }
+  expect((await refusedStart()).backup).toBe(refusal.backup);
+  expect(keptBackups()).toHaveLength(1);
+
+  const discarded = await preserveAfterStartFailure(unusableRecords(), {
+    folder,
+    stateDir,
+    brainId: BRAIN,
+    backupsRoot,
+    whenUnusable: { kind: 'discard' },
+    logger,
+  });
+  expect(discarded).toEqual({ kind: 'records-discarded' });
+  expect(existsSync(custodyPath())).toBe(false);
+  expect(keptBackups()).toHaveLength(1);
+
+  rmSync(join(folder, 'docs'), { recursive: true, force: true });
+  olderBetaCustody();
+  expect(await rebuildAgainst(cloudHolding(theFolder()))).toEqual({ kind: 'records-rebuilt' });
+  expect(rebuiltPages()).toEqual(['note.md']);
+  expect(keptBackups()).toHaveLength(2);
+  const newest = keptBackups().sort().at(-1);
+  expect(newest).toBeDefined();
+  for (const { rel, target, folderLink } of recovered) {
+    const backedUp = join(backupsRoot, BRAIN, String(newest), rel);
+    expect(lstatSync(backedUp).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(backedUp)).toBe(target);
+    expect(isFolderLink(backedUp)).toBe(folderLink);
+  }
+});
+
+test('a backup refuses a copy whose bytes differ from the original and removes its partial folder', async () => {
+  const storage = join(root, 'verified-storage');
+  const directory = join(root, 'verified-backups');
+  mkdirSync(storage);
+  mkdirSync(directory);
+  writeFileSync(join(storage, 'a.bin'), 'original-bytes');
+  writeFileSync(join(storage, 'b.bin'), 'second-file');
+  const partialName = '.partial-copy-differs';
+  let tampered = false;
+
+  const refusal = await keepVerifiedBackup({
+    storage,
+    directory,
+    partialName,
+    leavesOut: (name) => {
+      if (name === 'b.bin') {
+        writeFileSync(join(directory, partialName, 'a.bin'), 'tampered-bytes');
+        tampered = true;
+      }
+      return false;
+    },
+    sameSource: () => false,
+    manifest: (timestamp) => ({ timestamp }),
+  }).then(
+    () => expect.unreachable('backup succeeded despite differing copy'),
+    (error: unknown) => error,
+  );
+
+  expect(tampered).toBe(true);
+  expect(refusal).toBeInstanceOf(BackupRefusedError);
+  expect(refusal).toMatchObject({ problem: 'copy-differs', path: storage });
+  expect(readdirSync(directory)).toEqual([]);
+});
+
 test('two folders of one brain each keep and reuse their own backup', async () => {
   const other = { folder: join(root, 'other-folder'), stateDir: join(root, 'other-state') };
   mkdirSync(other.folder);
@@ -270,6 +371,17 @@ test('two folders of one brain each keep and reuse their own backup', async () =
 test.each([
   ['the backups folder cannot be made', () => writeFileSync(join(root, 'home'), 'occupied')],
   ['a saved file is a link', () => symlinkSync(folder, join(stateDir, 'link'), 'junction')],
+  [
+    'the trash folder itself is a link',
+    () => symlinkSync(folder, join(stateDir, 'trash'), 'junction'),
+  ],
+  [
+    'a link sits under a nested folder named trash',
+    () => {
+      mkdirSync(join(stateDir, 'other', 'trash'), { recursive: true });
+      symlinkSync(folder, join(stateDir, 'other', 'trash', 'link'), 'junction');
+    },
+  ],
 ])(
   'when %s, the refusal says no backup was saved and leaves nothing behind',
   async (_why, block) => {
@@ -291,6 +403,8 @@ test.each([
     expect(readFileSync(custodyPath())).toEqual(original);
     rmSync(join(root, 'home'), { force: true, recursive: true });
     rmSync(join(stateDir, 'link'), { force: true });
+    rmSync(join(stateDir, 'trash'), { force: true });
+    rmSync(join(stateDir, 'other'), { force: true, recursive: true });
     expect(existsSync((await refusedStart()).backup)).toBe(true);
   },
 );
