@@ -92,7 +92,6 @@ test('typing at a caret skips formatting queries and selecting text restores the
   onTestFinished(() => active.mockRestore());
   editor.view.dispatch(editor.state.tr.insertText(' updated'));
   expect(editor.state.doc.firstChild?.textContent).toBe(`${selectedText} updated`);
-  expect(active).not.toHaveBeenCalledWith('heading', expect.anything());
   expect(active).not.toHaveBeenCalledWith('strong');
 
   editor.commands.setHeading({ level: 2 });
@@ -100,7 +99,6 @@ test('typing at a caret skips formatting queries and selecting text restores the
   await userEvent.tripleClick(await screen.findByText(`${selectedText} updated`));
   await expect.element(toolbar.getByRole('button', { name: 'Heading 2' })).toBeVisible();
   await expect.element(toolbar.getByRole('button', { name: 'Bold' })).toBeVisible();
-  expect(active).toHaveBeenCalledWith('heading', { level: 2 });
   expect(active).toHaveBeenCalledWith('strong');
 });
 

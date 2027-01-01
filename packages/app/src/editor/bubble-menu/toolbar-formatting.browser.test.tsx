@@ -152,7 +152,7 @@ function openWithToolbar(markdown: string): Editor {
   const editor = openEditor(markdown);
   renderWithI18n(
     <PageListProvider enabled={false}>
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} className="px-4" />
       <BubbleMenuBar editor={editor} />
     </PageListProvider>,
   );
@@ -354,6 +354,20 @@ test('a key that types a backslash only with AltGr, as on a German layout, types
   expect(markdownOf(editor)).toBe(FORMATTED);
 });
 
+test('the toolbar names a heading that is marked up to the start of the next line', async () => {
+  const editor = openWithToolbar('## One\n\ntwo');
+  await select(editor, { from: rangeOf(editor, 'One').from, to: rangeOf(editor, 'two').from });
+  await expect.element(toolbar.getByRole('button', { name: 'Heading 2' })).toBeVisible();
+});
+
+test('the toolbar names a task that is marked up to the empty line below its list', async () => {
+  const editor = openWithToolbar('- [ ] One');
+  const end = editor.state.doc.content.size;
+  editor.commands.insertContentAt(end, { type: 'paragraph' });
+  await select(editor, { from: rangeOf(editor, 'One').from, to: end + 1 });
+  await expect.element(toolbar.getByRole('button', { name: 'Task List' })).toBeVisible();
+});
+
 describe('from the keyboard, the toolbar', () => {
   test('keeps the text and its selection through Tab, the block menu, arrow keys and Escape', async () => {
     const editor = openWithToolbar('One two three');
@@ -511,18 +525,18 @@ describe('from the keyboard, the toolbar', () => {
     await expect.element(toolbar.getByRole('button', { name: 'Bullet List' })).toBeVisible();
   });
 
-  test('turns each paragraph into the block its menu item names', async () => {
-    const editor = openWithToolbar('One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix');
+  test('turns each paragraph, marked up to the start of the next, into the block its menu item names', async () => {
+    const editor = openWithToolbar('One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\nLast');
 
-    for (const [item, word] of [
-      ['Heading 3', 'One'],
-      ['Bullet List', 'Two'],
-      ['Quote', 'Three'],
-      ['Ordered List', 'Four'],
-      ['Code Block', 'Five'],
-      ['Task List', 'Six'],
+    for (const [item, word, next] of [
+      ['Heading 3', 'One', 'Two'],
+      ['Bullet List', 'Two', 'Three'],
+      ['Quote', 'Three', 'Four'],
+      ['Ordered List', 'Four', 'Five'],
+      ['Code Block', 'Five', 'Six'],
+      ['Task List', 'Six', 'Last'],
     ] as const) {
-      await select(editor, rangeOf(editor, word));
+      await select(editor, { from: rangeOf(editor, word).from, to: rangeOf(editor, next).from });
       await pressFromKeyboard('Text');
       const choice = page.getByRole('menuitem', { name: item });
       await expect.element(choice).toBeVisible();
@@ -535,7 +549,7 @@ describe('from the keyboard, the toolbar', () => {
 
     await expect
       .poll(() => markdownOf(editor))
-      .toBe('### One\n\n- Two\n\n> Three\n\n1. Four\n\n```\nFive\n```\n\n- [ ] Six');
+      .toBe('### One\n\n- Two\n\n> Three\n\n1. Four\n\n```\nFive\n```\n\n- [ ] Six\n\nLast');
   });
 
   test.each([

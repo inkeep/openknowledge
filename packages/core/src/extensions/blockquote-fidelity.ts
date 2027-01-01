@@ -9,4 +9,14 @@ export const BlockquoteFidelity = Blockquote.extend({
       sourceMarkerSpacings: { default: null, rendered: false },
     };
   },
+
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      'Mod-Shift-b': () => {
+        this.editor.commands.toggleBlockquote();
+        return true;
+      },
+    };
+  },
 });

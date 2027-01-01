@@ -53,6 +53,17 @@ test('deleting from a tab into the next paragraph keeps the other tabs intact', 
   );
 });
 
+test('a heading chosen from the end of a line into a tab leaves the tab out of sight alone', () => {
+  const editor = headlessEditor({ extensions: pageExtensions, content: manager.parse(page) });
+  const from = textPosition(editor, 'Morning plans.') + 'Morning plans.'.length;
+  const to = textPosition(editor, ' bread.');
+  editor.commands.setTextSelection({ from, to });
+  editor.commands.toggleHeading({ level: 2 });
+  const saved = manager.serialize(editor.getJSON());
+  expect(saved).toContain('## Bake bread.');
+  expect(saved).not.toContain('## Plant beans.');
+});
+
 test('signs typed after deleting an inline component and words behind its tab are plain text', () => {
   const editor = select(page.replace('bread.', '<Badge>bread</Badge>.'), '<Badge>', 'chores.');
   editor.commands.deleteSelection();

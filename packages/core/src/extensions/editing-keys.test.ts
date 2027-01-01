@@ -837,6 +837,78 @@ describe('a kind of block chosen for several lines', () => {
       becomes: '```\n^npm ci\nnpm test #later^\n```\n',
     },
     {
+      name: 'a paragraph that the selection only touches does not become a heading',
+      page: '^one\n\n^two',
+      keys: '{Mod-Alt-2}',
+      becomes: '## ^one\n\n^two\n',
+    },
+    {
+      name: 'Heading 2 leaves a task alone that the selection only touches',
+      page: '- [ ] ^one\n- [x] ^two',
+      keys: '{Mod-Alt-2}',
+      becomes: '## ^one\n\n- [x] ^two\n',
+    },
+    {
+      name: 'Heading 2 takes a heading back whose line is marked up to the next one',
+      page: '## ^one\n\n^two',
+      keys: '{Mod-Alt-2}',
+      becomes: '^one\n\n^two\n',
+    },
+    {
+      name: 'Text leaves a heading alone that the selection only touches',
+      page: '## ^one\n\n## ^two',
+      keys: '{Mod-Alt-0}',
+      becomes: '^one\n\n## ^two\n',
+    },
+    {
+      name: 'Quote leaves a list outside that the selection only touches',
+      page: '^one\n\n- ^two',
+      keys: '{Mod-Shift-b}',
+      becomes: '> ^one\n\n- ^two\n',
+    },
+    {
+      name: 'Quote leaves a line outside when the selection starts behind its text',
+      page: 'one^\n\ntwo^',
+      keys: '{Mod-Shift-b}',
+      becomes: 'one^\n\n> two^\n',
+    },
+    {
+      name: 'Heading 2 leaves an empty line alone that the selection ends on',
+      page: '^one\n\n^',
+      keys: '{Mod-Alt-2}',
+      becomes: '## ^one\n\n^\n',
+    },
+    {
+      name: 'Quote takes the list of a task out of its quote, each task as done as before',
+      page: '> - [ ] one\n> - [x] ^two\n\n^three',
+      keys: '{Mod-Shift-b}',
+      becomes: '- [ ] one\n- [x] ^two\n\n^three\n',
+    },
+    {
+      name: 'Quote puts the list of a task into a quote',
+      page: '- [ ] one\n- [x] two^\n\nthree',
+      keys: '{Mod-Shift-b}',
+      becomes: '> - [ ] one\n> - [x] two^\n\nthree\n',
+    },
+    {
+      name: 'Quote on a nested item quotes the whole list',
+      page: '- one\n  - two^\n- three',
+      keys: '{Mod-Shift-b}',
+      becomes: '> - one\n>   - two^\n> - three\n',
+    },
+    {
+      name: 'Quote leaves two quotes alone that are marked together',
+      page: '> ^one\n\n> two^',
+      keys: '{Mod-Shift-b}',
+      becomes: '> ^one\n\n> two^\n',
+    },
+    {
+      name: 'a paragraph that the selection only touches does not become code',
+      page: '^one\n\n^two',
+      keys: '{Mod-Alt-c}',
+      becomes: '```\n^one\n```\n\n^two\n',
+    },
+    {
       name: 'code keeps the ID of a formula that can be linked to',
       page: 'Check ^<InlineMath formula="x^2" id="area" /> here',
       keys: '{Mod-Alt-c}',
@@ -1191,11 +1263,27 @@ describe('formats and lists from the keyboard', () => {
     expect(shown(editor)).toBe(page);
   });
 
-  test('Task List leaves both sides of a selected divider alone', () => {
+  test.each([
+    ['Task List', 'Mod-Shift-9'],
+    ['Heading 2', 'Mod-Alt-2'],
+    ['Quote', 'Mod-Shift-b'],
+    ['Code Block', 'Mod-Alt-c'],
+  ])('%s leaves both sides of a selected divider alone', (_name, keys) => {
     const page = '- [x] Paint^\n\n---\n\n^Frame\n';
     const editor = openPage(page);
-    handles(editor, 'Mod-Shift-9');
+    handles(editor, keys);
     expect(shown(editor)).toBe(page);
+  });
+
+  test('a line marked upwards is still marked upwards after it became a heading', () => {
+    const editor = openPage('^one\n\n^two');
+    const { from, to } = editor.state.selection;
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, to, from)),
+    );
+    type(editor, '{Mod-Alt-2}');
+    expect(shown(editor)).toBe('## ^one\n\n^two\n');
+    expect(editor.state.selection).toMatchObject({ anchor: to, head: from });
   });
 
   test('Task List leaves a refused selection intact and works on the heading alone', () => {

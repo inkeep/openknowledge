@@ -707,6 +707,7 @@
     "tag",
     "list",
     "listItem",
+    "blockKindsOfSelectedLines",
     "emphasis",
     "strong",
     "strike",

@@ -24,6 +24,7 @@ import {
 import { findWrapping, Transform } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { withoutCommentsInText } from '../markdown/raw-html.ts';
+import { selectedLines, withSelection } from './selected-lines.ts';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -47,28 +48,6 @@ function hasTaskItems(node: PmNode): boolean {
     }
   });
   return found;
-}
-
-function withSelection(state: EditorState, from: number, to: number): EditorState {
-  const { doc } = state;
-  const selection = TextSelection.between(doc.resolve(from), doc.resolve(to));
-  return Object.create(state, { selection: { value: selection } });
-}
-
-function selectedLines(state: EditorState): EditorState | null {
-  const { $from, $to, empty } = state.selection;
-  const { nodeAfter } = $from;
-  if (nodeAfter?.type.name === 'list' && $from.pos + nodeAfter.nodeSize === $to.pos)
-    return withSelection(state, $from.pos, $to.pos);
-
-  const startsAtLineEnd = $from.parent.content.size > 0 && $from.pos === $from.end();
-  const endsAtLineStart = $to.parent.content.size > 0 && $to.pos === $to.start();
-  if (empty || (!startsAtLineEnd && !endsAtLineStart)) return state;
-  const from = startsAtLineEnd ? $from.after() : $from.pos;
-  const to = endsAtLineStart ? $to.before() : $to.pos;
-  if (from === to) return withSelection(state, $from.pos, $from.pos);
-  const lines = withSelection(state, from, to);
-  return lines.selection.from < from || lines.selection.to > to ? null : lines;
 }
 
 function toggleListKind(

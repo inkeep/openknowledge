@@ -26,6 +26,7 @@ import { ListBoundaryMerge } from './list-boundary-merge.ts';
 import { MathInline } from './math-inline.ts';
 import { PlainTextClipboard } from './plain-text-clipboard.ts';
 import { RawMdxFallback } from './raw-mdx-fallback.ts';
+import { BlockKindsOfSelectedLines } from './selected-lines.ts';
 import { keepingSignsInCells } from './signs-in-cells.ts';
 import { SourceLiteralMark } from './source-literal-mark.ts';
 import { StrikeFidelity } from './strike-fidelity.ts';
@@ -38,6 +39,7 @@ import { WikiLink } from './wiki-link.ts';
 import { WikiLinkEmbed } from './wiki-link-embed.ts';
 
 export { type ListItemOptions, selectedListKind } from './list.ts';
+export { onlySelectedLines } from './selected-lines.ts';
 
 export const DROP_CURSOR_OPTIONS = {
   color: 'color-mix(in oklch, var(--primary) 50%, transparent)',
@@ -55,6 +57,7 @@ export const sharedExtensions = [
   Tag,
   keepingSignsInCells(List),
   ListItem,
+  BlockKindsOfSelectedLines,
   EmphasisFidelity,
   StrongFidelity,
   StrikeFidelity,
