@@ -173,6 +173,32 @@ test.for([
   expect(composer.element().textContent).toBe('Next question');
 });
 
+test.for(['Send', 'Steer now'] as const)(
+  'typing immediately after clicking %s goes into the next message',
+  async (via) => {
+    if (via === 'Send') await openThread(echoThread({}));
+    else await openRunningThread();
+    await composer.click();
+    await userEvent.keyboard('First question');
+    const { control, op } = VIAS[via];
+    let focusedAtClick: Element | null = null;
+    document.addEventListener(
+      'click',
+      () => {
+        focusedAtClick = document.activeElement;
+      },
+      { once: true },
+    );
+
+    await page.getByTestId(control).click();
+    await userEvent.keyboard('Next question');
+    await accept(await nextFrame(op, 1));
+
+    expect.soft(focusedAtClick).toBe(composer.element());
+    expect(composer.element().textContent).toBe('Next question');
+  },
+);
+
 test.for([
   { via: 'Enter', outcome: 'succeeds' },
   { via: 'click', outcome: 'succeeds' },

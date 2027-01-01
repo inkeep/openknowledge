@@ -6673,6 +6673,12 @@ function ThreadComposer({
               : t`Message ${agentName}`,
       ];
 
+  function sendAndKeepTyping(send: () => void) {
+    send();
+    if (waitsForAgent) composerRef.current?.blur();
+    else if (!lastInputWasTouch()) composerRef.current?.focus('now');
+  }
+
   const sendButton = (
     <Button
       type="button"
@@ -6688,11 +6694,7 @@ function ThreadComposer({
       onPointerDown={(event) => {
         if (archived && event.pointerType === 'mouse' && event.button === 0) event.preventDefault();
       }}
-      onClick={() => {
-        onSubmit();
-        if (waitsForAgent) composerRef.current?.blur();
-        else if (!lastInputWasTouch()) composerRef.current?.focus();
-      }}
+      onClick={() => sendAndKeepTyping(onSubmit)}
       aria-label={
         canQueue ? t`Queue message` : waitsForAgent ? t`Send when ${agentName} is ready` : t`Send`
       }
@@ -6879,7 +6881,7 @@ function ThreadComposer({
                             variant="outline"
                             className="rounded-lg"
                             disabled={pendingUploads.length > 0}
-                            onClick={onSteer}
+                            onClick={() => sendAndKeepTyping(onSteer)}
                             aria-label={steerCopy.composerLabel}
                             data-testid="agent-thread-steer"
                           />

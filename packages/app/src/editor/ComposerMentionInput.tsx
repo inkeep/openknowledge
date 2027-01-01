@@ -47,7 +47,7 @@ export type ComposerAttachmentDropPolicy =
   | { readonly kind: 'host' };
 
 export interface ComposerMentionInputHandle {
-  focus: () => void;
+  focus: (when?: 'now') => void;
   refuseDrop: (reason: string) => void;
   focusEnd: () => void;
   blur: () => void;
@@ -268,7 +268,10 @@ export function ComposerMentionInput({
       setSlashHint(resolveSlashTokenHint(composerFirstLineText(editor), getSlashCommands(editor)));
     };
     return {
-      focus: () => editor?.commands.focus(),
+      focus: (when) => {
+        if (when === 'now') editor?.view.focus();
+        else editor?.commands.focus();
+      },
       refuseDrop: (reason: string) => {
         dropRefusalIdRef.current += 1;
         setDropRefusal({ text: reason, id: dropRefusalIdRef.current });
