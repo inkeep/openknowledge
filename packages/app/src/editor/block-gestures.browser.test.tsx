@@ -1126,17 +1126,68 @@ test('one value of a spreadsheet pasted over whole lines of a table cell leaves 
   expect(linesOfCell()).toEqual(['42', 'Inside']);
 });
 
-test.each(['Old\n\n## Inside\n', '&#x20;\n\n## Inside\n'])(
-  'a web address pasted over a whole line takes its place: %j',
-  async (markdown) => {
-    await open(markdown);
-    const address = 'https://example.com/a';
-    editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'Inside') });
-    await pasteWords(address);
-    expect(editor.state.doc.children.map(({ textContent }) => textContent)).toEqual([
-      address,
-      'Inside',
-    ]);
+test.each([
+  {
+    what: 'an address over inline code stays code',
+    source: '`Old`\n\n## Inside\n',
+    text: 'https://example.com/a',
+    becomes: '`https://example.com/a`\n\n## Inside\n',
+  },
+  {
+    what: 'an address over a hidden note stays hidden text',
+    source: '%%Old%%\n\n## Inside\n',
+    text: 'https://example.com/a',
+    becomes: '%%https\\://example.com/a%%\n\n## Inside\n',
+  },
+  {
+    what: 'formatted words over a hidden note stay in it',
+    source: '%%Old%%\n\n## Inside\n',
+    text: 'New',
+    html: '<b>New</b>',
+    becomes: '**%%New%%**\n\n## Inside\n',
+  },
+  {
+    what: 'a copied link keeps where it leads',
+    source: 'Old\n\n## Inside\n',
+    text: 'www.example.com',
+    html: '<a href="https://www.example.com/">www.example.com</a>',
+    becomes: '[www.example.com](https://www.example.com/)\n\n## Inside\n',
+  },
+  {
+    what: 'a copied link with a full stop behind it keeps where it leads',
+    source: 'Old\n\n## Inside\n',
+    text: 'www.example.com.',
+    html: '<a href="https://www.example.com/">www.example.com</a>.',
+    becomes: '[www.example.com](https://www.example.com/).\n\n## Inside\n',
+  },
+])('pasted over a whole line, $what', async ({ source, text, html, becomes }) => {
+  await open(source);
+  markUpTo('Inside');
+  await pasteWords(text, html ? { 'text/html': html } : {});
+  expect(saved()).toBe(becomes);
+});
+
+test.each([
+  { marked: 'a line', source: 'Old\n\n## Inside\n', upTo: 'the next line' },
+  { marked: 'an empty line', source: '&#x20;\n\n## Inside\n', upTo: 'the next line' },
+  { marked: 'two lines', source: 'Old\n\nGone\n\n## Inside\n', upTo: 'the next line' },
+  { marked: 'everything', source: 'Old\n\n- Gone\n', upTo: 'the end of the page' },
+])(
+  'a web address pasted over $marked, marked up to $upTo, takes its place as a link',
+  async ({ source, upTo }) => {
+    await open(source);
+    joinQuickChangesIntoOneUndoStep(editor);
+    const before = saved();
+    editor.view.focus();
+    if (upTo === 'the end of the page') editor.commands.selectAll();
+    else editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'Inside') });
+    await pasteWords('https://example.com/a');
+    await expect.element(page.getByRole('link', { name: 'https://example.com/a' })).toBeVisible();
+    const below = source.includes('## Inside') ? '\n## Inside\n' : '';
+    expect(saved()).toBe(`https://example.com/a\n${below}`);
+
+    await undo();
+    expect(saved()).toBe(before);
   },
 );
 

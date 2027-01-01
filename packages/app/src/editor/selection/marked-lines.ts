@@ -1,5 +1,5 @@
 import type { ResolvedPos } from '@tiptap/pm/model';
-import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { AllSelection, type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 
 export function startsLine({ nodeBefore }: ResolvedPos): boolean {
   if (!nodeBefore) return true;
@@ -23,6 +23,10 @@ export function letGoOfNextBlock({ selection, tr }: EditorState): Transaction | 
   for (let depth = shared + 1; depth < $from.depth; depth++)
     tr.delete($from.after(depth + 1), $from.end(depth));
   return tr.setSelection(TextSelection.create(tr.doc, $from.pos, $from.end()));
+}
+
+export function marksWholeLines(state: EditorState): boolean {
+  return state.selection instanceof AllSelection || letGoOfNextBlock(state) !== null;
 }
 
 export function withoutNextBlock(state: EditorState): EditorState {

@@ -42,9 +42,10 @@ async function pageWith(
   shared?: Y.Doc,
 ) {
   const editor = await mountClipboardEditor(source, REPORT, { linkToOwnPage, shared });
-  const paste = (text: string) => {
+  const paste = (text: string, html?: string) => {
     const clipboard = new DataTransfer();
     clipboard.setData('text/plain', text);
+    if (html) clipboard.setData('text/html', html);
     dispatchClipboardEvent(editor, 'paste', clipboard);
     return markdown.serialize(editor.getJSON()).trimEnd();
   };
@@ -150,6 +151,17 @@ describe('the address of a page of this brain, pasted into another page', () => 
     editor.commands.setTextSelection({ from, to: from + 'fuel allocation'.length });
 
     expect(paste(addressOf(path, heading))).toBe(`The [fuel allocation](${href}) is in Friday.`);
+  });
+
+  test.each([
+    { how: 'as text', copied: undefined },
+    { how: 'as a link', copied: (address: string) => `<a href="${address}">${address}</a>` },
+  ])('copied $how, takes the place of a whole marked line', async ({ copied }) => {
+    const { editor, paste } = await pageWith('Old\n\n## Inside');
+    editor.commands.setTextSelection({ from: 1, to: textPosition(editor, 'Inside') });
+    const address = addressOf('Friday.md');
+
+    expect(paste(address, copied?.(address))).toBe('[Friday](../Friday.md)\n\n## Inside');
   });
 
   test('links a word in a table without a sign that ends its cell', async () => {

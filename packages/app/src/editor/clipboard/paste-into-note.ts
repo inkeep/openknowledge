@@ -4,6 +4,7 @@ import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { hiddenNoteAround } from '../extensions/hidden-note.ts';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
+import { inOneStep, withoutNextBlock } from '../selection/marked-lines.ts';
 
 function linesOf(content: Fragment): Slice | null {
   const only = content.childCount === 1 ? content.firstChild : null;
@@ -44,11 +45,11 @@ function wordsOf(content: Fragment, schema: Schema): Slice {
   return new Slice(Fragment.from(words), 0, 0);
 }
 
-export function pasteIntoNote(state: EditorState, content: Fragment): Transaction | null {
-  const lines = linesOf(content) ?? wordsOf(content, state.schema);
+export function pasteIntoNote(page: EditorState, content: Fragment): Transaction | null {
+  const lines = linesOf(content) ?? wordsOf(content, page.schema);
   if (lines.size === 0) return null;
-  return state.tr
-    .replaceSelection(lines)
+  const state = withoutNextBlock(page);
+  return inOneStep(page, state, state.tr.replaceSelection(lines))
     .setMeta(PREVENT_AUTOLINK_META, true)
     .setMeta('paste', true)
     .scrollIntoView();

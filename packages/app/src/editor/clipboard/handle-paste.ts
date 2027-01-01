@@ -39,7 +39,7 @@ import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { GfmLinkToken } from '../gfm-link-detector.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
-import { inOneStep, withoutNextBlock } from '../selection/marked-lines.ts';
+import { inOneStep, marksWholeLines, withoutNextBlock } from '../selection/marked-lines.ts';
 import { placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
@@ -227,7 +227,12 @@ function handleDropOrPaste(
   }
 
   if (plain && mayLink && !goesToPastedCells) {
-    if (!view.state.selection.empty) {
+    const replacesLines =
+      marksWholeLines(view.state) &&
+      !inNote &&
+      !isInInlineCode(view.state) &&
+      (ownPage !== null || !detectCopiedLinkHref(plain, html));
+    if (!view.state.selection.empty && !replacesLines) {
       if (href && linkifySelection(view, { text: plain.trim(), href }, source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
