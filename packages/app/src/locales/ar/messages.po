@@ -16424,9 +16424,6 @@ msgstr "تُطبَّق القيم الافتراضية. أصلح {file} أو ا�
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "تُطبَّق القيم الافتراضية. إذا كان {file} أو مجلده رابطًا، فاستبدل الرابط بملف أو مجلد حقيقي. وإلا فأصلح الملف أو احذفه."
 
-msgid "the description contains XML tags"
-msgstr "يحتوي الوصف على وسوم XML"
-
 msgid "the description is over 1024 characters"
 msgstr "يتجاوز الوصف 1024 حرفًا"
 

@@ -16426,9 +16426,6 @@ msgstr "Применяются значения по умолчанию. Исп�
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "Применяются значения по умолчанию. Если {file} или его папка — это ссылка, замените ссылку настоящим файлом или папкой. В противном случае исправьте или удалите файл."
 
-msgid "the description contains XML tags"
-msgstr "описание содержит XML-теги"
-
 msgid "the description is over 1024 characters"
 msgstr "описание длиннее 1024 символов"
 

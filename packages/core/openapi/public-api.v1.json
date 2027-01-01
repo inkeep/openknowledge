@@ -12134,7 +12134,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -12185,7 +12185,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -12193,7 +12193,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12209,7 +12208,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12223,7 +12221,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -12300,7 +12298,7 @@
             "description": "Path to that copy’s `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill."
           },
           "description": {
-            "description": "The copy’s `description` from frontmatter, or `null` if absent.",
+            "description": "The copy’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "folderId": {
@@ -12429,7 +12427,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -12480,7 +12478,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -12488,7 +12486,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12504,7 +12501,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12518,7 +12514,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -12625,7 +12621,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -12676,7 +12672,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -12684,7 +12680,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12700,7 +12695,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12714,7 +12708,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -12824,7 +12818,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -12875,7 +12869,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -12883,7 +12877,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12899,7 +12892,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -12913,7 +12905,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -12993,7 +12985,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -13044,7 +13036,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -13052,7 +13044,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13068,7 +13059,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13082,7 +13072,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -13176,7 +13166,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -13227,7 +13217,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -13235,7 +13225,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13251,7 +13240,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13265,7 +13253,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -13348,7 +13336,7 @@
             "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
-            "description": "The skill’s `description` from frontmatter, or `null` if absent.",
+            "description": "The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.",
             "type": ["string", "null"]
           },
           "path": {
@@ -13399,7 +13387,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
+                "description": "Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).",
                 "x-extensible-enum": [
                   "reserved_name",
                   "name_missing",
@@ -13407,7 +13395,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13423,7 +13410,6 @@
                   "name_invalid",
                   "name_mismatch",
                   "description_too_long",
-                  "description_xml_tags",
                   "license_invalid",
                   "compatibility_invalid",
                   "metadata_invalid",
@@ -13437,7 +13423,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
+            "description": "Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`)."
           },
           "managed": {
             "type": "boolean",
@@ -55104,7 +55090,7 @@
                       "description": {
                         "type": "string",
                         "maxLength": 1024,
-                        "description": "What the skill does and when an agent should use it."
+                        "description": "What the skill does and when an agent should use it. Sending back the square-bracket text returned for a description with XML tags keeps the stored tags. To remove them, reword the description or edit `SKILL.md`."
                       }
                     },
                     "required": ["description"],
@@ -55360,7 +55346,7 @@
                       "description": {
                         "type": "string",
                         "maxLength": 1024,
-                        "description": "What the skill does and when an agent should use it."
+                        "description": "What the skill does and when an agent should use it. Sending back the square-bracket text returned for a description with XML tags keeps the stored tags. To remove them, reword the description or edit `SKILL.md`."
                       }
                     },
                     "additionalProperties": {

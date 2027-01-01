@@ -16424,9 +16424,6 @@ msgstr "Obowiązują wartości domyślne. Popraw lub usuń {file}."
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "Obowiązują wartości domyślne. Jeśli {file} lub jego folder jest linkiem, zastąp link prawdziwym plikiem lub folderem. W przeciwnym razie popraw lub usuń plik."
 
-msgid "the description contains XML tags"
-msgstr "opis zawiera znaczniki XML"
-
 msgid "the description is over 1024 characters"
 msgstr "opis przekracza 1024 znaki"
 

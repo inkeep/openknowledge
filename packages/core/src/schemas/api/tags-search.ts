@@ -89,6 +89,10 @@ export function containsXmlTag(s: string): boolean {
   return opener !== -1 && s.includes('>', opener);
 }
 
+export function neutralizeXmlTags(s: string): string {
+  return containsXmlTag(s) ? s.replaceAll('<', '[').replaceAll('>', ']') : s;
+}
+
 export const SkillFrontmatterSchema = z
   .object({
     name: z.string().meta({ description: 'Skill name; the same as the skill folder name.' }),

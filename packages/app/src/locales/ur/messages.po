@@ -16424,9 +16424,6 @@ msgstr "ڈیفالٹ لاگو ہیں۔ {file} کو درست کریں یا حذف
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "ڈیفالٹ لاگو ہیں۔ اگر {file} یا اس کا فولڈر لنک ہے، تو لنک کی جگہ اصل فائل یا فولڈر رکھیں۔ ورنہ فائل کو درست کریں یا حذف کریں۔"
 
-msgid "the description contains XML tags"
-msgstr "تفصیل میں XML ٹیگز ہیں"
-
 msgid "the description is over 1024 characters"
 msgstr "تفصیل 1024 حروف سے زیادہ ہے"
 

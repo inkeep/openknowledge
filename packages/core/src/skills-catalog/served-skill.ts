@@ -28,7 +28,6 @@ export const SKILL_UNSERVABLE_REASONS = [
   'name_invalid',
   'name_mismatch',
   'description_too_long',
-  'description_xml_tags',
   'license_invalid',
   'compatibility_invalid',
   'metadata_invalid',

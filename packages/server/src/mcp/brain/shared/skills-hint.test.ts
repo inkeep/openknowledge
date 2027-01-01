@@ -379,8 +379,8 @@ test('an attached skills hint says how to read a skill and leaves using one to t
         copies: ['.claude/skills/tasting'],
         files: [],
         servable: true as const,
-        description: 'Taste.',
-        frontmatter: { name: 'tasting', description: 'Taste.' },
+        description: 'Taste [region] wines.',
+        frontmatter: { name: 'tasting', description: 'Taste <region> wines.' },
       },
     ],
   };
@@ -400,7 +400,8 @@ test('an attached skills hint says how to read a skill and leaves using one to t
       structuredContent !== null &&
       'brainSkills' in structuredContent,
   );
-  const { read } = brainSkillsSchema.parse(structuredContent.brainSkills);
+  const { read, skills } = brainSkillsSchema.parse(structuredContent.brainSkills);
+  expect(skills.map(({ description }) => description)).toEqual(['Taste [region] wines.']);
   expect(read).toContain('`cat <path>`');
   expect(read).not.toMatch(/\bfollow\b|before acting/i);
 });

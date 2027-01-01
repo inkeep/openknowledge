@@ -96,7 +96,7 @@ Check the folder name, file limits and frontmatter when you see **Not on MCP**. 
 | Field | Requirement |
 | --- | --- |
 | `name` | Matches the folder name. Use up to 64 lowercase letters, digits and single hyphens. |
-| `description` | Required. Use up to 1,024 characters. |
+| `description` | Required. Use up to 1,024 characters. The skills API and MCP `skills` tool reject XML tags when you write a description. If you edit `SKILL.md` directly, the skill stays available over MCP. In descriptions with tags, OpenKnowledge shows all angle brackets as square brackets, so `Array<string>` appears as `Array[string]`. The file stays unchanged, even if you send that text back when you edit the skill. To remove the tags, reword the description. |
 | `license` and `allowed-tools` | Optional. Each must contain nonblank text if present. |
 | `compatibility` | Optional. Use nonblank text up to 500 characters. |
 | `metadata` | Optional. Both keys and values must be text. |

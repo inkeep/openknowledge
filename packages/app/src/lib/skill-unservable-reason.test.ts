@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { skillUnservableBadge } from './skill-unservable-reason';
 
-test.each(['description_xml_tags', 'description-xml-tags'])(
-  'the MCP badge explains which field contains XML tags for %s',
+test.each(['description_too_long', 'description-too-long'])(
+  'the MCP badge explains the description limit for %s',
   (reason) => {
-    expect(skillUnservableBadge(reason).title).toContain('the description contains XML tags');
+    expect(skillUnservableBadge(reason).title).toContain('the description is over 1024 characters');
   },
 );

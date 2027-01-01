@@ -68649,7 +68649,6 @@
                             "name_invalid",
                             "name_mismatch",
                             "description_too_long",
-                            "description_xml_tags",
                             "license_invalid",
                             "compatibility_invalid",
                             "metadata_invalid",
@@ -68666,7 +68665,6 @@
                             "name_invalid",
                             "name_mismatch",
                             "description_too_long",
-                            "description_xml_tags",
                             "license_invalid",
                             "compatibility_invalid",
                             "metadata_invalid",
@@ -68966,7 +68964,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -68983,7 +68980,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -69423,7 +69419,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -69440,7 +69435,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -69895,7 +69889,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -69912,7 +69905,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -70357,7 +70349,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -70374,7 +70365,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -70863,7 +70853,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -70880,7 +70869,6 @@
                       "name_invalid",
                       "name_mismatch",
                       "description_too_long",
-                      "description_xml_tags",
                       "license_invalid",
                       "compatibility_invalid",
                       "metadata_invalid",
@@ -93838,15 +93826,15 @@
     "cli skill_registry get": "10cea0c322bb5507",
     "cli skill_registry list": "ff571742f35572d1",
     "cli skill_registry search": "92b5ebfbc00db037",
-    "cli skills": "8cdf0ea8f5e3ccdf",
+    "cli skills": "a221aaedea7ee5e8",
     "cli skills get_upstream": "097e318b2dc4ca32",
     "cli skills import": "6bd4acd31ed042eb",
     "cli skills installed": "c4b15bb83330fd41",
     "cli skills list": "0f3b3ae4463d0201",
     "cli skills reimport": "e265413ca05d06bd",
-    "cli skills replace": "2a6fa10a53b31fb0",
+    "cli skills replace": "bf112820d98bcdba",
     "cli skills revert": "f74f13ceb161a6e5",
-    "cli skills update": "f20ad871650b0196",
+    "cli skills update": "cfe20362362d5b74",
     "cli start-at-login": "860a5e8a3a2d5823",
     "cli start-at-login app": "16a062166d679f5a",
     "cli start-at-login background": "558a4aec0ca889bb",
@@ -93899,7 +93887,7 @@
     "mcp shared_with_me": "40d7380476936bdd",
     "mcp single-brain brains": "81d52a74eeaca809",
     "mcp skill_registry": "e59237873092dc7a",
-    "mcp skills": "b1ab654e2b1c551e",
+    "mcp skills": "6fa516333dfd4ea7",
     "mcp trash": "e2af6d19a795fb09",
     "mcp upload": "4b840f4a986b68fc",
     "mcp versions": "1569165f3259e132",
@@ -94308,35 +94296,35 @@
     },
     "cli skills": {
       "input": "426263d1534f2b2e",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills get_upstream": {
       "input": "f80f72aa57411db0",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills import": {
       "input": "e3b2d9bdc7265d00",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills list": {
       "input": "9d5f311af85ad7ca",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills reimport": {
       "input": "3c691cadd726d368",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills replace": {
       "input": "a53ff2b8840a65f1",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills revert": {
       "input": "48235f48fecec5c1",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli skills update": {
       "input": "607c8455936f593c",
-      "output": "dec6c5e468eabfcb"
+      "output": "62b6926cb404e616"
     },
     "cli trash": {
       "input": "d6695ff1853510a4",

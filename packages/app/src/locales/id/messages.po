@@ -16424,9 +16424,6 @@ msgstr "Nilai bawaan yang berlaku. Perbaiki atau hapus {file}."
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "Nilai bawaan yang berlaku. Jika {file} atau foldernya berupa tautan, ganti tautan itu dengan berkas atau folder asli. Jika bukan, perbaiki atau hapus berkasnya."
 
-msgid "the description contains XML tags"
-msgstr "deskripsi berisi tag XML"
-
 msgid "the description is over 1024 characters"
 msgstr "deskripsi lebih dari 1024 karakter"
 

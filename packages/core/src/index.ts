@@ -1733,6 +1733,7 @@ export {
   type NormalizedAgentWriteOutcome,
   type NotApplicableFilterWarning,
   NotApplicableFilterWarningSchema,
+  neutralizeXmlTags,
   normalizeAgentWriteOutcome,
   normalizeApiWarnings,
   type OrphanEntry,

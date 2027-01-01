@@ -16424,9 +16424,6 @@ msgstr "Se aplican los valores predeterminados. Corrige o elimina {file}."
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "Se aplican los valores predeterminados. Si {file} o su carpeta es un enlace, sustituye el enlace por un archivo o una carpeta reales. Si no, corrige o elimina el archivo."
 
-msgid "the description contains XML tags"
-msgstr "la descripción contiene etiquetas XML"
-
 msgid "the description is over 1024 characters"
 msgstr "la descripción supera los 1024 caracteres"
 

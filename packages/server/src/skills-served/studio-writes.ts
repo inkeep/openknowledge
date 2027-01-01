@@ -10,7 +10,9 @@ import {
   isReservedSkillName,
   isValidAgentSkillName,
   LEGACY_SKILL_STORE_ROOT,
+  neutralizeXmlTags,
   OPENKNOWLEDGE_PLUGINS_REPO,
+  parseFrontmatterRecord,
   SERVED_SKILL_ROOTS,
   SKILL_SERVE_MAX_BYTES,
   SKILL_SERVE_MAX_FILES,
@@ -450,6 +452,18 @@ async function skillToPut(
   return { existing, folder: existing.path };
 }
 
+function storedDescription(
+  head: StoredHeadResult,
+  sent: FrontmatterValue | undefined,
+): { readonly description?: string } {
+  const description = head.ok ? parseFrontmatterRecord(head.content)?.description : undefined;
+  return typeof description === 'string' &&
+    description !== sent &&
+    neutralizeXmlTags(description) === sent
+    ? { description }
+    : {};
+}
+
 function skillCreationPreconditions(store: StudioSkillStore, name: string): CommitPreconditions {
   const documents = store.documentPaths();
   const expectedFolders = SERVED_SKILL_ROOTS.map(({ root }) => {
@@ -476,13 +490,16 @@ export async function putStudioSkill(
   writableName(request.name, store.local);
   const composed = composeSkillContent(request);
   if (!composed.ok) throw operationProblem(400, 'invalid-request', composed.error.message);
-  const replacement = patchSkillMd(composed.content, otherFrontmatter);
-  if (!replacement.ok)
+  const replacementWith = (kept: { readonly description?: string }): string => {
+    const replacement = patchSkillMd(composed.content, { ...otherFrontmatter, ...kept });
+    if (replacement.ok) return replacement.text;
     throw operationProblem(
       400,
       'frontmatter-malformed',
       `The frontmatter of ${request.name} cannot be written. ${describeFmEditError(replacement.error)}`,
     );
+  };
+  const replacement = replacementWith({});
   const { existing, folder } = await skillToPut(store, request);
   if (!existing) {
     newSkillName(request.name, store.local);
@@ -500,10 +517,11 @@ export async function putStudioSkill(
     const summary = request.summary ?? `skill-edit: ${path}`;
     await exclusively(store, async () => {
       const { ifMissing } = request;
-      if (ifMissing && !(await store.readStoredHead(path)).ok) throw ifMissing();
+      const head = await store.readStoredHead(path);
+      if (ifMissing && !head.ok) throw ifMissing();
       await store.documents.replaceMarkdown(
         path,
-        replacement.text,
+        replacementWith(storedDescription(head, request.frontmatter.description)),
         summary,
         ifMissing && { ifMissing },
       );
@@ -512,7 +530,7 @@ export async function putStudioSkill(
     try {
       await commit(
         store,
-        `mkdir -p ${quoteForShell(folder)}\n${heredocWrite(path, replacement.text)}`,
+        `mkdir -p ${quoteForShell(folder)}\n${heredocWrite(path, replacement)}`,
         request.summary ?? `skill-create: ${path}`,
         request.createOnly ? skillCreationPreconditions(store, request.name) : undefined,
       );
@@ -554,12 +572,18 @@ export async function patchStudioSkill(
   });
   const path = skillDocumentPath(skill.path, 'SKILL.md');
   const summary = request.summary ?? `skill-edit: ${path}`;
-  const { frontmatter, body, listChanges } = request;
+  const { body, listChanges } = request;
   const replaceHint =
     'To replace the whole file, use brains_skills_replace with the full frontmatter and body.';
   const ifMissing =
     request.ifMissing ?? (() => operationProblem(404, 'not-found', 'Skill not found.'));
   await exclusively(store, async () => {
+    const current = await store.readStoredHead(path);
+    if (!current.ok) throw ifMissing();
+    const frontmatter = {
+      ...request.frontmatter,
+      ...storedDescription(current, request.frontmatter.description),
+    };
     if (body === undefined) {
       const refusal = await store.documents.patchFrontmatter(
         path,
@@ -575,8 +599,6 @@ export async function patchStudioSkill(
         title: `The frontmatter of ${path} cannot take these changes. ${replaceHint}`,
       });
     }
-    const current = await store.readStoredHead(path);
-    if (!current.ok) throw ifMissing();
     const patched = patchSkillMd(current.content, frontmatter, { body, listChanges });
     if (!patched.ok)
       throw new BrainOperationError({

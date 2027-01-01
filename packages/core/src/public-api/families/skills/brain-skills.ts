@@ -92,10 +92,10 @@ const SkillFrontmatterInputSchema = z
     name: WritableSkillNameSchema.optional().meta({
       description: 'If provided, the name must match `name` in the path.',
     }),
-    description: z
-      .string()
-      .max(1024)
-      .meta({ description: 'What the skill does and when an agent should use it.' }),
+    description: z.string().max(1024).meta({
+      description:
+        'What the skill does and when an agent should use it. Sending back the square-bracket text returned for a description with XML tags keeps the stored tags. To remove them, reword the description or edit `SKILL.md`.',
+    }),
   })
   .catchall(PropertyValueSchema)
   .meta({
@@ -126,7 +126,8 @@ const BrainSkillForkSchema = z
         'Path to that copy’s `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill.',
     }),
     description: z.string().nullable().meta({
-      description: 'The copy’s `description` from frontmatter, or `null` if absent.',
+      description:
+        'The copy’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.',
     }),
     folderId: FolderIdSchema.nullable().optional().meta({
       'x-openknowledge-omitted-when': 'not_supported',
@@ -151,7 +152,6 @@ export const BRAIN_SKILL_UNSERVABLE_REASONS = [
   'name_invalid',
   'name_mismatch',
   'description_too_long',
-  'description_xml_tags',
   'license_invalid',
   'compatibility_invalid',
   'metadata_invalid',
@@ -210,10 +210,10 @@ export const BrainSkillMetadataSchema = z.strictObject({
     .string()
     .min(1)
     .meta({ description: 'Skill name, unique in the brain or among your Global skills.' }),
-  description: z
-    .string()
-    .nullable()
-    .meta({ description: 'The skill’s `description` from frontmatter, or `null` if absent.' }),
+  description: z.string().nullable().meta({
+    description:
+      'The skill’s description, or `null` if absent. Brain skill descriptions with XML tags use square brackets in place of angle brackets.',
+  }),
   path: z.string().min(1).meta({
     description:
       'Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy.',
@@ -239,12 +239,12 @@ export const BrainSkillMetadataSchema = z.strictObject({
     .meta({ description: 'Estimated loading cost, or `null` if unmeasured.' }),
   unservableReason: responseEnum(BRAIN_SKILL_UNSERVABLE_REASONS, {
     description:
-      'Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
+      'Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
   })
     .nullable()
     .meta({
       description:
-        'Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
+        'Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
     }),
   managed: z.boolean().meta({
     description: 'Whether this skill is built in and managed automatically by OpenKnowledge.',

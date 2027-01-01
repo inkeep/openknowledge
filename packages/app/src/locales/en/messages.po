@@ -16424,9 +16424,6 @@ msgstr "The defaults are in effect. Fix or delete {file}."
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 
-msgid "the description contains XML tags"
-msgstr "the description contains XML tags"
-
 msgid "the description is over 1024 characters"
 msgstr "the description is over 1024 characters"
 

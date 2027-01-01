@@ -16424,9 +16424,6 @@ msgstr "目前使用預設值。請修正或刪除 {file}。"
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "目前使用預設值。如果 {file} 或其所在資料夾是連結，請將連結換成真正的檔案或資料夾。否則，請修正或刪除該檔案。"
 
-msgid "the description contains XML tags"
-msgstr "描述含有 XML 標籤"
-
 msgid "the description is over 1024 characters"
 msgstr "描述超過 1024 個字元"
 

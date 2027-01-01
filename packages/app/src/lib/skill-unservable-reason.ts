@@ -22,8 +22,6 @@ export function skillUnservableReasonText(reason: string): string | undefined {
       return t`the folder name differs from the name in SKILL.md`;
     case 'description_too_long':
       return t`the description is over 1024 characters`;
-    case 'description_xml_tags':
-      return t`the description contains XML tags`;
     case 'license_invalid':
       return t`license must be nonblank text`;
     case 'compatibility_invalid':

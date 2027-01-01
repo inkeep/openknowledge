@@ -8,6 +8,7 @@ import {
   isSkillMoveStateCode,
   isSkillRetentionLedgerCode,
   isSkillSourceStateCode,
+  neutralizeXmlTags,
   normalizeApiWarnings,
   SearchSuccessSchema,
   SKILL_MOVE_RETAINED_DESTINATION,
@@ -214,4 +215,21 @@ test.each([
   ['Sorts x> before <y', false],
 ])('containsXmlTag(%j) is %s', (text, expected) => {
   expect(containsXmlTag(text)).toBe(expected);
+});
+
+test.each([
+  ['Array<string>', 'Array[string]'],
+  ['<PR number>', '[PR number]'],
+  ['<example>', '[example]'],
+  ['<img src=x onerror=alert(1)>', '[img src=x onerror=alert(1)]'],
+  ['</system>', '[/system]'],
+  ['x > 1 <example> y < 2', 'x ] 1 [example] y [ 2'],
+  ['Find PDFs < 5 MB and > 10 pages.', 'Find PDFs < 5 MB and > 10 pages.'],
+  ['a -> b', 'a -> b'],
+  ['a<b', 'a<b'],
+])('neutralizeXmlTags(%j) returns %j', (text, expected) => {
+  const served = neutralizeXmlTags(text);
+  expect(served).toBe(expected);
+  expect(containsXmlTag(served)).toBe(false);
+  expect(neutralizeXmlTags(served)).toBe(served);
 });

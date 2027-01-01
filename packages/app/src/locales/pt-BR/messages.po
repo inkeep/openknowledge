@@ -16424,9 +16424,6 @@ msgstr "Os padrões estão em vigor. Corrija ou exclua {file}."
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "Os padrões estão em vigor. Se {file} ou a pasta dele for um link, substitua o link por um arquivo ou uma pasta de verdade. Caso contrário, corrija ou exclua o arquivo."
 
-msgid "the description contains XML tags"
-msgstr "a descrição contém tags XML"
-
 msgid "the description is over 1024 characters"
 msgstr "a descrição passa de 1024 caracteres"
 

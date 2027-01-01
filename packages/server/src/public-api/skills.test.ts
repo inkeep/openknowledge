@@ -1330,7 +1330,10 @@ describe('a skill write the page size limit refuses', () => {
     } as unknown as BrainApplication;
     const stores = studioSkillStores(application, {
       runSkillCommand: vi.fn(),
-      readStoredHead: vi.fn(),
+      readStoredHead: async () => ({
+        ok: true,
+        content: '---\nname: writer\ndescription: Writes.\n---\n',
+      }),
     });
     const { skills } = createBrainSkillsPublicApi({
       websiteTransport: { fetch: globalThis.fetch },

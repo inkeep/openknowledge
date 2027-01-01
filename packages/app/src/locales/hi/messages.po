@@ -16424,9 +16424,6 @@ msgstr "डिफ़ॉल्ट लागू हैं। {file} को ठी�
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "डिफ़ॉल्ट लागू हैं। अगर {file} या उसका फ़ोल्डर लिंक है, तो लिंक की जगह असली फ़ाइल या फ़ोल्डर रखें। नहीं तो फ़ाइल को ठीक करें या हटाएँ।"
 
-msgid "the description contains XML tags"
-msgstr "विवरण में XML टैग हैं"
-
 msgid "the description is over 1024 characters"
 msgstr "विवरण 1024 वर्णों से लंबा है"
 

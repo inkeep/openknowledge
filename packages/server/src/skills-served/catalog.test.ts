@@ -167,10 +167,16 @@ describe('storage skill catalog', () => {
   });
 
   test('a skill that breaks a serving rule is listed with its reason', async () => {
+    const description = 'Explain Array<string>, <PR number> and <img src=x onerror=alert(1)>.';
+    const served = 'Explain Array[string], [PR number] and [img src=x onerror=alert(1)].';
+    const tagged = `---\nname: tagged\ndescription: ${description}\n---\n<example>Body</example>\n`;
     const store = memoryStore({
       '.claude/skills/pdf/SKILL.md': PDF,
       '.claude/skills/logo/SKILL.md': '---\nname: logo\ndescription: Logo.\n---\n',
-      '.cursor/skills/renamed/SKILL.md': PDF,
+      '.claude/skills/small/SKILL.md':
+        '---\nname: small\ndescription: Find PDFs < 5 MB and > 10 pages.\n---\n<example>PDF</example>\n',
+      '.claude/skills/tagged/SKILL.md': tagged,
+      '.cursor/skills/renamed/SKILL.md': tagged,
     });
     const catalog = createSkillCatalog({
       ...store,
@@ -201,8 +207,25 @@ describe('storage skill catalog', () => {
     ).toEqual([
       ['.claude/skills/logo', 'servable'],
       ['.claude/skills/pdf', 'servable'],
+      ['.claude/skills/small', 'servable'],
+      ['.claude/skills/tagged', 'servable'],
       ['.cursor/skills/renamed', 'name_mismatch'],
     ]);
+    expect(listed.find((skill) => skill.name === 'small')?.description).toBe(
+      'Find PDFs < 5 MB and > 10 pages.',
+    );
+    expect(listed.find((skill) => skill.name === 'renamed')?.description).toBe(served);
+    expect(listed.find((skill) => skill.name === 'tagged')).toMatchObject({
+      description: served,
+      frontmatter: { name: 'tagged', description },
+      files: [{ digest: sha256(tagged) }],
+    });
+    const query = { name: 'tagged', scope: 'project' } as const;
+    expect((await readStudioSkill(catalog, query)).skill.frontmatter.description).toBe(description);
+    expect(await readStudioSkillEntries(catalog, query, { content: true })).toMatchObject([
+      { description: served, frontmatter: { description } },
+    ]);
+    expect(store.headText('.claude/skills/tagged/SKILL.md')).toBe(tagged);
   });
 
   test('companion metadata participates in limits, bundle copies, and catalog revisions', async () => {

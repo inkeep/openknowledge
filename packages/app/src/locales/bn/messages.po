@@ -16424,9 +16424,6 @@ msgstr "ডিফল্টগুলো প্রযোজ্য। {file} ঠি
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "ডিফল্টগুলো প্রযোজ্য। {file} বা এর ফোল্ডারটি লিংক হলে, লিংকের জায়গায় আসল ফাইল বা ফোল্ডার রাখুন। তা না হলে ফাইলটি ঠিক করুন বা মুছে ফেলুন।"
 
-msgid "the description contains XML tags"
-msgstr "বিবরণে XML ট্যাগ আছে"
-
 msgid "the description is over 1024 characters"
 msgstr "বিবরণ 1024 অক্ষরের বেশি"
 

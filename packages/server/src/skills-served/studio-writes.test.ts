@@ -605,7 +605,10 @@ test('host-qualified writes and installs select the named fork', async () => {
       storedDocumentPath('.agents/skills/pdf/SKILL.md'),
       storedDocumentPath('.codex/skills/pdf/SKILL.md'),
     ],
-    readStoredHead: unexpected('stored head read'),
+    readStoredHead: async (path: string) => ({
+      ok: true as const,
+      content: await fs.readFile(`/${path}`),
+    }),
     run: async (command: string) => ({
       ...successfulExec,
       run: { ...successfulExec.run, ...(await bash.exec(command)) },
@@ -867,7 +870,10 @@ function documentRig(
     catalog,
     paths: (): readonly string[] => documentPaths(),
     documentPaths,
-    readStoredHead: unexpected('stored head read'),
+    readStoredHead: async () => ({
+      ok: true as const,
+      content: '---\nname: pdf\ndescription: PDF.\n---\n',
+    }),
     run: async (_command: string, summary: string): Promise<ExecCallOutcome> => {
       steps.push(turn ? `exec inside a queue turn (${summary})` : `exec (${summary})`);
       return successfulExec;
@@ -2019,6 +2025,63 @@ test('an edit with a body is one write that keeps the other frontmatter keys and
   ]);
   expect(summaries).toEqual(['Tighten the PDF skill']);
 });
+
+const TAGGED_SKILL = '---\nname: tagged\ndescription: Explain Array<string>.\n---\n# Old\n';
+
+test.each([
+  ['a servable skill', TAGGED_SKILL, TAGGED_SKILL, 'Explain Array<string>.'],
+  [
+    'an unservable skill',
+    TAGGED_SKILL.replace('---\n#', 'license: ""\n---\n#'),
+    TAGGED_SKILL.replace('---\n#', 'license: ""\n---\n#'),
+    'Explain Array<string>.',
+  ],
+  [
+    'a skill whose brackets were saved while the edit waited',
+    TAGGED_SKILL,
+    TAGGED_SKILL.replace('<string>', '[string]'),
+    'Explain Array[string].',
+  ],
+])(
+  'sending back the served description of %s keeps the stored text',
+  async (_state, listed, stored, kept) => {
+    const path = '.agents/skills/tagged/SKILL.md';
+    const written: unknown[] = [];
+    const store: StudioSkillStore = {
+      catalog: createSkillCatalog(memoryStore({ [path]: listed })),
+      paths: () => [path],
+      documentPaths: () => [storedDocumentPath(path)],
+      readStoredHead: async () => ({ ok: true, content: stored }),
+      run: unexpected('command'),
+      documents: {
+        ...noDocuments,
+        replaceMarkdown: async (_path, markdown) => {
+          written.push(parseFrontmatterRecord(markdown)?.description);
+        },
+        patchFrontmatter: async (_path, patch) => {
+          written.push(patch.description);
+          return undefined;
+        },
+      },
+      exclusive: direct,
+    };
+    const name = 'tagged';
+    const body = '# New\n';
+    const description = 'Explain Array[string].';
+    expect(await store.catalog.listServedSkills({ name })).toMatchObject([{ description }]);
+
+    await putStudioSkill(store, {
+      scope: 'project',
+      name,
+      body,
+      frontmatter: { name, description },
+    });
+    await patchStudioSkill(store, { name, body, frontmatter: { description } });
+    await patchStudioSkill(store, { name, frontmatter: { description } });
+
+    expect(written).toEqual([kept, kept, kept]);
+  },
+);
 
 test('a new skill named with a host is created in that host folder', async () => {
   const commands: { command: string; summary: string }[] = [];

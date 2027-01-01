@@ -16424,9 +16424,6 @@ msgstr "기본값이 적용됩니다. {file}을(를) 고치거나 삭제하세�
 msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
 msgstr "기본값이 적용됩니다. {file} 또는 해당 폴더가 링크이면 링크를 실제 파일이나 폴더로 바꾸세요. 링크가 아니면 파일을 고치거나 삭제하세요."
 
-msgid "the description contains XML tags"
-msgstr "설명에 XML 태그가 포함되어 있습니다"
-
 msgid "the description is over 1024 characters"
 msgstr "설명이 1024자를 넘습니다"
 
