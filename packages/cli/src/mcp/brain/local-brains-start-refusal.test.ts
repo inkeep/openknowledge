@@ -8,6 +8,7 @@ import { getMachineId } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
 import { createBrainSupervisor } from '../../background-host/children/supervisor.ts';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { createLocalBrains } from './local-brains.ts';
 
 async function callWithStart(fixture: 'linked-lock' | { serverScript: string }) {
@@ -44,6 +45,7 @@ async function callWithStart(fixture: 'linked-lock' | { serverScript: string }) 
     home: directory,
     authorityRegistryPath: join(directory, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, _args, options) => {
       if (fixture === 'linked-lock') throw new Error('Unexpected spawn for a live lock');
       serverStarts++;

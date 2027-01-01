@@ -156,6 +156,7 @@ export interface BrainChecks {
   ): Promise<BrainCheckOutcome<{ readonly undone: boolean }>>;
   realPath(path: string, wait?: AnswerWait): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
+  gitOperationInProgress(folder: string, signal: AbortSignal): Promise<boolean | undefined>;
   gitName(signal: AbortSignal): Promise<string | null>;
   nameBrains(): Promise<BrainCheckOutcome<BrainNaming>>;
   startingPlace(cwd: string, signal: AbortSignal): Promise<StartingPlace | undefined>;
@@ -468,6 +469,14 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         }
       });
     });
+  };
+
+  const askAgainAfterHold = async <Answer>(
+    look: () => Promise<BrainCheckOutcome<Answer>>,
+  ): Promise<BrainCheckOutcome<Answer>> => {
+    let outcome = await look();
+    while (outcome.kind === 'unanswered' && detachesEnded !== undefined) outcome = await look();
+    return outcome;
   };
 
   const upInTime = async ({ up }: Pick<Helper, 'up'>) => {
@@ -800,6 +809,12 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         { kind: 'real-path', path },
         { key: `real-path:${path}`, ...(wait === undefined ? {} : waiting(wait)) },
       ),
+    async gitOperationInProgress(folder, signal) {
+      const outcome = await askAgainAfterHold(() =>
+        ask({ kind: 'git-operation', folder }, { key: `git-operation:${folder}`, signal }),
+      );
+      return outcome.kind === 'answered' ? outcome.value.inProgress : undefined;
+    },
     async gitName(signal) {
       const outcome = await ask({ kind: 'git-name' }, { key: 'git-name', signal });
       return outcome.kind === 'answered' ? outcome.value.name : null;
@@ -811,8 +826,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
           { key: `folder-answer:${folder}`, ...(signal === undefined ? {} : { signal }) },
         );
       event({ event: 'brain-checks.folder-waiting' }, 'a request is waiting for a folder');
-      let outcome = await look();
-      while (outcome.kind === 'unanswered' && detachesEnded !== undefined) outcome = await look();
+      const outcome = await askAgainAfterHold(look);
       event(
         { event: 'brain-checks.folder-waited', outcome: outcome.kind },
         'a request stopped waiting for a folder',

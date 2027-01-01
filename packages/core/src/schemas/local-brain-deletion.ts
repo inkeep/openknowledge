@@ -79,7 +79,7 @@ export const BrainDeleteRefusalSchema = z.discriminatedUnion('reason', [
   z.strictObject({
     reason: z.literal('folder-not-confirmed').meta({
       description:
-        'The folder could not be confirmed as this brain’s, so nothing was moved or deleted. The brain’s server was stopped.',
+        'The folder could not be confirmed as this brain’s, so nothing was moved or deleted. The brain’s server may have been stopped.',
     }),
     finding: z.enum(BRAIN_DELETE_FOLDER_FINDINGS).meta({
       description:
@@ -90,11 +90,11 @@ export const BrainDeleteRefusalSchema = z.discriminatedUnion('reason', [
   z.strictObject({
     reason: z.literal('not-stopped').meta({
       description:
-        'The brain’s server did not stop the ordinary way, or something else kept the brain open, so nothing was moved or deleted.',
+        'The brain’s server did not stop the ordinary way, or something else keeps the brain open or its folder busy, so nothing was moved or deleted.',
     }),
     cause: z.enum(BRAIN_DELETE_STOP_CAUSES).nullable().meta({
       description:
-        '`git-operation`: a Git operation in the brain’s folder kept its server from stopping. Null when the stop reported no cause.',
+        '`git-operation`: a Git operation is in progress in the brain’s folder. Null when the stop reported no cause.',
     }),
     message,
   }),

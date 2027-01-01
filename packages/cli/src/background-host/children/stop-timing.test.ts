@@ -13,6 +13,7 @@ import {
   RUNTIME_VERSION,
 } from '@inkeep/openknowledge-server';
 import { afterAll, test as baseTest, beforeAll, type TestContext, vi } from 'vitest';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 import { createHolderStop } from './brain-server-operation.ts';
 import { createBrainSupervisor } from './supervisor.ts';
@@ -147,6 +148,7 @@ function isolated({ root }: StopRig) {
     home: root,
     authorityRegistryPath: join(root, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder: string) => gitOperationInProgress(folder),
   };
 }
 
@@ -510,6 +512,7 @@ test.concurrent('a retired owned child that never exits is still ended within th
     home: cliHome,
     authorityRegistryPath: join(cliHome, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, args, options) => {
       const script = `
         ${EXIT_WITH_WORKER}

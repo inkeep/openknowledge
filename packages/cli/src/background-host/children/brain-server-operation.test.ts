@@ -69,6 +69,7 @@ import {
   heldBrainChecks,
   heldRead,
 } from '../../brain-checks/brain-checks.test-helper.ts';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts';
 import { setUpBrainFolder } from '../../commands/brain-folder-location.ts';
 import { LAST_PORT_FILE } from '../../commands/last-port.ts';
@@ -376,6 +377,7 @@ function harness(
     home,
     authorityRegistryPath: join(home, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, args, options) => {
       const child = spawn(file, [...args], options);
       spawned.push(child);
@@ -499,6 +501,7 @@ function interruptedDeletes() {
     lookup: checks.lookup,
     place: checks.place,
     checkFolder: checks.folder,
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     inspect: checks.inspect,
     deleted: (event) => events.push(event),
     holdChecksDuring: checks.holdChecksDuring,
@@ -657,6 +660,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: async (...args) => {
         const result = await checks.inspect(...args);
         if (restoreAfterRead) {
@@ -712,6 +716,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: checks.inspect,
       deleted: (event) => receipts.push(event),
       holdChecksDuring: (work) =>
@@ -752,6 +757,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: async (...args) => {
         const result = await checks.inspect(...args);
         reads += 1;
@@ -793,6 +799,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: checks.inspect,
       deleted: (event) => receipts.push(event),
       holdChecksDuring: (work) =>
@@ -857,6 +864,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: async (_brainId, fresh, wait) => {
         const limit = startedLimit(wait);
         await sleep((2 * BRAIN_CHECK_BOUND_MS) / CHECK_CLOCK_RATE);
@@ -874,6 +882,41 @@ describe('the start-brain-server operation', () => {
       cause: 'damaged',
     });
     expect(checkBound, 'the check asked for the bound this case runs fast').toHaveBeenCalled();
+  }, 60_000);
+
+  test('a brain that isn’t running is not deleted while the look for a Git operation in its folder gets no answer', async () => {
+    const brain = await folderBrain('notes');
+    const { supervisor, checks } = harness();
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: checks.folder,
+      gitOperationInProgress: async () => undefined,
+      inspect: checks.inspect,
+      deleted: () => {},
+      holdChecksDuring: checks.holdChecksDuring,
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+
+    expect(
+      await deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
+        kind: 'keep',
+      }),
+    ).toEqual({
+      kind: 'refused',
+      refusal: {
+        reason: 'folder-not-confirmed',
+        finding: 'unanswered',
+        message: expect.any(String),
+      },
+    });
+    expect(existsSync(brain.directory)).toBe(true);
   }, 60_000);
 
   test('a start by id answers stopping while a delete is still locating the brain', async () => {
@@ -899,6 +942,7 @@ describe('the start-brain-server operation', () => {
       },
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: checks.inspect,
       deleted: () => {},
       holdChecksDuring: checks.holdChecksDuring,
@@ -955,6 +999,7 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: checks.inspect,
       deleted: () => {},
       holdChecksDuring: pool.checks.holdChecksDuring,
@@ -1010,6 +1055,7 @@ describe('the start-brain-server operation', () => {
         await Promise.all(children.map(ended));
         return checks.folder(...asked);
       },
+      gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
       inspect: checks.inspect,
       deleted: () => {},
       holdChecksDuring: checks.holdChecksDuring,

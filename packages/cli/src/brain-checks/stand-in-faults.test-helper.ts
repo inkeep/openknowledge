@@ -20,7 +20,7 @@ function asksAbout(question: BrainQuestion): boolean {
       ? [question.name]
       : 'brainId' in question
         ? [question.brainId]
-        : question.kind === 'folder-answer'
+        : question.kind === 'folder-answer' || question.kind === 'git-operation'
           ? [question.folder]
           : 'path' in question
             ? [question.path]

@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setTimeout as delay, setImmediate as nextTurn } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BRAIN_DIAGNOSTIC_FILES,
@@ -47,6 +47,7 @@ import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import {
   accountSettingsCopyPath,
   BRAIN_CHECK_EXIT_WAIT_MS,
+  BRAIN_STOP_WAIT_MS,
   type BrainServerTarget,
   LOCAL_HOST_SANDBOX_MARKER,
   type LocalEndpointValue,
@@ -1970,6 +1971,82 @@ test('while a folder to sync has not answered, another folder is checked and eve
 
   expect(await checking).toMatchObject({ value: { ok: true, folder: held } });
 }, 90_000);
+
+test('a brain keeps running while a Git operation is in progress in its folder, and is stopped once it is over', async () => {
+  const folder = folderWithNote('rebasing');
+  const app = await connect(await startAppHost());
+  const started = await windowStart(app, 'rebasing-window', { kind: 'folder', folder }).reply;
+  expect(started.kind, JSON.stringify(started)).toBe('ready');
+  const git = join(folder, '.git');
+  mkdirSync(git);
+  writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(git, 'index.lock'), '');
+  const stop = () =>
+    app.request('stop-project', { name: 'rebasing' }, { timeoutMs: BRAIN_STOP_WAIT_MS });
+
+  expect(await stop()).toEqual({
+    kind: 'refused',
+    message: 'A git operation is in progress in its folder.',
+    wait: 'git',
+  });
+
+  rmSync(join(git, 'index.lock'));
+  expect(await stop()).toEqual({ kind: 'stopped', forced: false });
+}, 120_000);
+
+async function servedBrainWithASilentFolder(name: string) {
+  const { brainId, folder } = await folderBrain(name);
+  const look = await heldRead(hostHome.home);
+  heldReads.push(look);
+  const app = await connect(
+    await startAppHost({
+      brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
+      env: {
+        ...serverEnv(),
+        [STAND_IN_ENV.name]: folder,
+        [STAND_IN_ENV.kind]: 'git-operation',
+        [STAND_IN_ENV.hold]: look.path,
+      },
+    }),
+  );
+  const started = await windowStart(app, `${name}-window`, { kind: 'folder', folder }).reply;
+  if (started.kind !== 'ready') throw new Error(JSON.stringify(started));
+  const server = expect.objectContaining({ kind: 'project-server', pid: started.server.pid });
+  return { app, brainId, look, server };
+}
+
+test('a brain whose folder no longer answers is stopped, and the background process answers every other request while it waits for the folder', async () => {
+  const { app, look, server } = await servedBrainWithASilentFolder('silent');
+  const stopping = app.request(
+    'stop-project',
+    { name: 'silent' },
+    { timeoutMs: BRAIN_STOP_WAIT_MS },
+  );
+  const looking = await look.engaged();
+  releases.push(looking.release);
+
+  expect(await app.request('processes')).toContainEqual(server);
+  const stillLooking = await Promise.race([looking.readerGone().then(() => false), nextTurn(true)]);
+  expect(stillLooking).toBe(true);
+
+  expect(await stopping).toEqual({ kind: 'stopped', forced: false });
+}, 120_000);
+
+test('a brain whose folder no longer answers is not deleted, and its server keeps running', async () => {
+  const { app, brainId, look, server } = await servedBrainWithASilentFolder('silent');
+  const deleting = app.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, {
+    brainId,
+    moveFolderToTrash: false,
+    requestId: 'delete-silent',
+  });
+  releases.push((await look.engaged()).release);
+
+  expect(await deleting).toMatchObject({
+    kind: 'refused',
+    refusal: { reason: 'folder-not-confirmed', finding: 'unanswered' },
+  });
+  expect(await app.request('processes')).toContainEqual(server);
+}, 120_000);
 
 test('the app gets no cloud brain made from a folder while a brain on this computer holds it, by its name, also while that brain is moving or cannot be read, and is let on once it has moved to the cloud', async () => {
   const { brainId, folder } = await folderBrain('wiki', 'named', 'Field notes');

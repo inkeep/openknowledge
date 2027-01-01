@@ -58,9 +58,9 @@ vi.mock('../children/supervisor.ts', async (importOriginal) => {
       const created = original.createBrainSupervisor(...args);
       return {
         ...created,
-        retireForUpdate(deadlineAt: number) {
+        retireForUpdate(retireWaitMs: number) {
           retention.retiring?.();
-          return created.retireForUpdate(deadlineAt);
+          return created.retireForUpdate(retireWaitMs);
         },
         async close() {
           retention.supervisorClosing?.();

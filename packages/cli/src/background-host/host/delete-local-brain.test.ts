@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { brainLocatorFileName, DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { localBrainDirectory } from '@inkeep/openknowledge-core/brain-discovery';
 import { BrainDeletionSchema } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
@@ -22,17 +22,20 @@ import {
   DELETE_OPEN_LOCAL_BRAIN_REQUEST,
   LOCATE_BRAIN_REQUEST,
   OK_TEST_STATE_ROOT_ENV,
+  REGISTERED_RETIRE_WAIT_MS,
   readLocateBrainReply,
   readStartBrainServerReply,
   START_BRAIN_SERVER_REQUEST,
   type StartBrainServerReply,
   TRASH_BRAIN_FOLDER_ASK,
   thisComputersSettingsFile,
+  waitForProcessExit,
 } from '@inkeep/openknowledge-core/server';
 import { FolderLock } from '@inkeep/openknowledge-daemon';
 import { initContent, isProcessAlive, readServerLock } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { parse } from 'yaml';
+import { retireBrainServer } from '../children/supervisor.ts';
 import {
   createHostHome,
   type HostHome,
@@ -548,18 +551,30 @@ test.each(channels)(
   120_000,
 );
 
-test('a Git operation in the brain’s folder keeps its server from stopping, so the delete is refused with that cause and changes nothing', async () => {
+test('a delete is refused while a Git operation is in progress in the brain’s folder, whether or not the brain is running or its marker there can be read, and changes nothing', async () => {
   await startAppHost();
   const app = await connectApp();
   const { brainId, folder, ready } = await openedBrain(app, 'notes');
   mkdirSync(join(folder, '.git', 'rebase-merge'), { recursive: true });
   writeFileSync(join(folder, '.git', 'HEAD'), 'ref: refs/heads/main\n');
-
-  expect(await deleteBrain(app, brainId, 'keep')).toEqual({
+  const refusedForGit = {
     kind: 'refused',
     refusal: { reason: 'not-stopped', cause: 'git-operation', message: expect.any(String) },
-  });
+  };
+
+  expect(await deleteBrain(app, brainId, 'keep')).toEqual(refusedForGit);
   expect(isProcessAlive(ready.server.pid)).toBe(true);
+  const deadlineAt = Date.now() + REGISTERED_RETIRE_WAIT_MS;
+  expect(await retireBrainServer(ready.lockDir, { deadlineAt })).toMatchObject({
+    kind: 'retired',
+  });
+  expect(await waitForProcessExit(ready.server.pid, deadlineAt)).toBe(true);
+  expect(await deleteBrain(app, brainId, 'keep', 'not-running')).toEqual(refusedForGit);
+  const marker = join(ready.lockDir, brainLocatorFileName('cloud'));
+  const record = readFileSync(marker, 'utf8');
+  writeFileSync(marker, '{');
+  expect(await deleteBrain(app, brainId, 'keep', 'damaged-marker')).toEqual(refusedForGit);
+  writeFileSync(marker, record);
   expect(existsSync(storeOf(brainId))).toBe(true);
 
   rmSync(join(folder, '.git', 'rebase-merge'), { recursive: true });

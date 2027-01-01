@@ -35,6 +35,7 @@ import {
   BRAIN_CHECK_EXIT_WAIT_MS,
   BRAIN_STOP_WAIT_MS,
   DRAINED_STOP_GRACE_MS,
+  GIT_OPERATION_ANSWER_WAIT_MS,
   HOST_EXIT_BUDGET_MS,
   HOST_STOP_WAIT_MS,
   REGISTERED_KILL_WAIT_MS,
@@ -161,20 +162,24 @@ test('the long-home socket path matches the one the Swift menu bar derives for t
   ).toBe('/Users/tim/.openknowledge-cloud/run/host.sock');
 });
 
-test('a brain stop request waits past the longest retirement of one brain server', () => {
+test('a brain stop request waits past the look for a git operation and the longest retirement of one brain server', () => {
   const retirement = Math.max(
     RETIRE_ANSWER_WAIT_MS + STOP_RETIRE_WAIT_MS + DRAINED_STOP_GRACE_MS,
     RETIRE_ANSWER_WAIT_MS + SERVER_STOP_GRACE_MS,
     RETIRE_ANSWER_WAIT_MS + STOP_RETIRE_WAIT_MS + SERVER_STOP_GRACE_MS,
   );
-  expect(BRAIN_STOP_WAIT_MS).toBe(retirement + 2_000);
+  expect(BRAIN_STOP_WAIT_MS).toBe(GIT_OPERATION_ANSWER_WAIT_MS + retirement + 2_000);
 });
 
-test('the host exit budget covers folder sync, the brain-check helpers, the registered reap and the untimed steps, and no brain retirement', () => {
+test('the host exit budget covers folder sync, the look for a git operation at an update, the brain-check helpers, the registered reap and the untimed steps, and no brain retirement', () => {
   const registeredBudget =
     Math.max(REGISTERED_RETIRE_WAIT_MS, REGISTERED_TERM_GRACE_MS + REGISTERED_KILL_WAIT_MS) + 2_000;
   const hostBudget =
-    SYNC_CHILD_STOP_BUDGET_MS + BRAIN_CHECK_EXIT_WAIT_MS + registeredBudget + 5_000;
+    SYNC_CHILD_STOP_BUDGET_MS +
+    GIT_OPERATION_ANSWER_WAIT_MS +
+    BRAIN_CHECK_EXIT_WAIT_MS +
+    registeredBudget +
+    5_000;
   expect(HOST_EXIT_BUDGET_MS).toBe(hostBudget);
   expect(HOST_STOP_WAIT_MS).toBe(HOST_EXIT_BUDGET_MS + 2_000);
 });

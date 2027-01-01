@@ -16,8 +16,9 @@ import {
   type RetireOutcome,
   readServerLock,
 } from '@inkeep/openknowledge-server';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { lockFound } from '../../commands/lock-state.ts';
-import { gitOperationInProgress, retireBrainServer } from '../children/supervisor.ts';
+import { retireBrainServer } from '../children/supervisor.ts';
 import { readRegisteredProcessStart, START_QUERY_FAILED } from './host-registry.ts';
 
 const UNVERIFIED_REASON = `${START_QUERY_FAILED}, so it was not signalled`;

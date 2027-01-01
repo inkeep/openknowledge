@@ -10920,7 +10920,7 @@
                                 "TRASH_UNAVAILABLE"
                               ],
                               "x-enumDescriptions": {
-                                "BRAIN_NOT_STOPPED": "The brain’s server did not stop, because an operation is keeping it open. Retry the same request after the delay in `Retry-After`.",
+                                "BRAIN_NOT_STOPPED": "An operation is keeping the brain open or its folder busy. Retry the same request after the delay in `Retry-After`.",
                                 "CLOUD_MOVE_INCOMPLETE": "The move to Cloud did not finish. Reconnect the original folder and reopen OpenKnowledge to recover the move. Retrying the same request does not help.",
                                 "CLOUD_MOVE_STATUS_UNKNOWN": "OpenKnowledge could not verify whether this brain moved to Cloud. Check the move before deleting the brain. Retrying the same request does not help.",
                                 "FOLDER_NOT_CONFIRMED": "OpenKnowledge could not verify the brain’s folder. Check the folder before deleting the brain. Retrying the same request does not help.",

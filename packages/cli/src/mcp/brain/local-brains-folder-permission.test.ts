@@ -12,6 +12,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
 import { CHILD_CRASH_LIMIT } from '../../background-host/children/child-serving-state.ts';
 import { createBrainSupervisor } from '../../background-host/children/supervisor.ts';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { START_OWNER_BUSY_EXIT_CODE } from '../../constants.ts';
 import { createLocalBrains } from './local-brains.ts';
 
@@ -52,6 +53,7 @@ async function macBrain(
     protectedFolderSystem: { platform: 'darwin', userHome: home },
     authorityRegistryPath: join(root, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, _args, options) => {
       serverStarts++;
       return spawn(file, ['-e', server.script], options);

@@ -34,9 +34,15 @@ import {
   type BrainChecks,
   type ChecksUnderHold,
 } from '../../brain-checks/ask.ts';
+import { GIT_OPERATION_IN_PROGRESS } from '../../brain-checks/git-operation.ts';
 import type { FolderCheckAnswer } from '../../brain-checks/questions.ts';
 import { classifyCheckedBrain } from '../endpoint/listed-brains.ts';
-import type { BrainHoldOff, BrainServerTargetSpec, BrainSupervisor } from './supervisor.ts';
+import type {
+  BrainHoldOff,
+  BrainServerTargetSpec,
+  BrainSupervisor,
+  SupervisorOptions,
+} from './supervisor.ts';
 
 interface FolderCheckLog {
   directoryIdentity?: BrainDirectoryComparison;
@@ -68,6 +74,7 @@ export interface LocalBrainDeletionOptions extends RemovalOptions, Inspection {
   readonly lookup: BrainChecks['lookup'];
   readonly place: BrainChecks['place'];
   readonly checkFolder: BrainChecks['folder'];
+  readonly gitOperationInProgress: SupervisorOptions['gitOperationInProgress'];
 }
 
 export type BrainFolderTrashAnswer =
@@ -131,6 +138,18 @@ async function keptFolder(path: string | null): Promise<DeletedBrainFolder> {
 }
 
 const refusedWith = (refusal: BrainDeleteRefusal): BrainDeletion => ({ kind: 'refused', refusal });
+
+const FOLDER_UNANSWERED = {
+  reason: 'folder-not-confirmed',
+  finding: 'unanswered',
+  message: 'The check of the brain’s folder did not answer.',
+} satisfies BrainDeleteRefusal;
+
+const GIT_OPERATION = {
+  reason: 'not-stopped',
+  cause: 'git-operation',
+  message: GIT_OPERATION_IN_PROGRESS,
+} satisfies BrainDeleteRefusal;
 
 const NOT_ON_THIS_COMPUTER = {
   reason: 'not-on-this-computer',
@@ -503,6 +522,7 @@ export function createLocalBrainDeletion({
   lookup,
   place,
   checkFolder,
+  gitOperationInProgress,
   stopAndHold,
   ...removalOptions
 }: LocalBrainDeletionOptions): LocalBrainDeletion {
@@ -587,8 +607,7 @@ export function createLocalBrainDeletion({
     log: FolderCheckLog,
   ): Promise<FolderStep> => {
     const checked = await checkFolder(brainId, bound);
-    if (checked.kind !== 'answered')
-      return folderNotConfirmed('unanswered', 'The check of the brain’s folder did not answer.');
+    if (checked.kind !== 'answered') return { kind: 'refused', refusal: FOLDER_UNANSWERED };
     const folder = checked.value;
     if (
       folder.kind !== 'no-folder' &&
@@ -596,6 +615,11 @@ export function createLocalBrainDeletion({
       isConversionOf(folder.conversion, brainId)
     )
       return { kind: 'refused', refusal: conversionRefusal(folder.conversion) };
+    if (folder.kind === 'present' || folder.kind === 'unreadable') {
+      const gitOperation = await gitOperationInProgress(folder.contentRoot);
+      if (gitOperation === undefined) return { kind: 'refused', refusal: FOLDER_UNANSWERED };
+      if (gitOperation) return { kind: 'refused', refusal: GIT_OPERATION };
+    }
     if (mode.kind === 'keep') return { kind: 'done', folder: 'kept' };
     if (mode.kind === 'missing-only') return missingFolder(folder, mode.admit, log);
     switch (folder.kind) {
@@ -685,6 +709,7 @@ export function createLocalBrainDeletion({
               if (before.kind === 'refused') return refusedWith(before.refusal);
             }
             const hold = await stopAndHold(brainId, server, take);
+            if (hold.kind === 'folder-unanswered') return refusedWith(FOLDER_UNANSWERED);
             if (hold.kind === 'not-stopped')
               return refusedWith({
                 reason: 'not-stopped',

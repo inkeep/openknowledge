@@ -51,6 +51,7 @@ import {
   type GatewayExpectation,
   type GatewayIdentity,
   type GatewayOwnerFailure,
+  GIT_OPERATION_ANSWER_WAIT_MS,
   HOLD_REQUEST,
   type HostSafetyDiagnostic,
   hostShutdownCause,
@@ -1416,7 +1417,10 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       polling = state;
       if (control) sendPollingState(control);
     },
-    drainForUpdate(timeoutMs = 20_000 + (windowsInstall ? REGISTERED_RETIRE_WAIT_MS : 0)) {
+    drainForUpdate(
+      timeoutMs = 20_000 +
+        (windowsInstall ? GIT_OPERATION_ANSWER_WAIT_MS + REGISTERED_RETIRE_WAIT_MS : 0),
+    ) {
       if (leaveUpdatePlace !== null) {
         closed = true;
         return Promise.resolve();

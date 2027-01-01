@@ -578,7 +578,7 @@ export const CONTROL_PLANE_CAUSES = {
   BRAIN_NOT_STOPPED: defineCause('BRAIN_NOT_STOPPED', {
     status: 409,
     retryable: true,
-    summary: 'The brain’s server did not stop, because an operation is keeping it open.',
+    summary: 'An operation is keeping the brain open or its folder busy.',
     legacyReason: null,
   }),
   CLOUD_MOVE_INCOMPLETE: defineCause('CLOUD_MOVE_INCOMPLETE', {

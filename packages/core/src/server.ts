@@ -139,6 +139,7 @@ export {
   type GatewayIdentity,
   type GatewayLockJudgement,
   type GatewayOwnerFailure,
+  GIT_OPERATION_ANSWER_WAIT_MS,
   gatewayBearer,
   HOLD_KINDS,
   HOLD_REQUEST,

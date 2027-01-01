@@ -84,6 +84,7 @@ import {
   GATEWAY_DISCOVERY_VERSION,
   GATEWAY_OWNER_PROOF_PATH,
   type GatewayIdentity,
+  GIT_OPERATION_ANSWER_WAIT_MS,
   gatewayBearer,
   HOLD_REQUEST,
   HOST_EXIT_BUDGET_MS,
@@ -716,6 +717,8 @@ export async function runBackgroundHost(
   const sqliteNativeRoot = resources
     ? join(resources, 'cli', 'dist', 'sqlite-native')
     : env.OK_SQLITE_NATIVE_ROOT;
+  const gitOperationInProgress = (folder: string) =>
+    brainChecks.gitOperationInProgress(folder, AbortSignal.timeout(GIT_OPERATION_ANSWER_WAIT_MS));
   const supervisor = createBrainSupervisor({
     cliEntry,
     ...(sqliteNativeRoot === undefined ? {} : { sqliteNativeRoot }),
@@ -728,6 +731,7 @@ export async function runBackgroundHost(
     warn,
     registry,
     stopHolder: createHolderStop(log),
+    gitOperationInProgress,
     home: paths.home,
     onServingChange: () => {
       localListMayHaveChanged();
@@ -990,6 +994,7 @@ export async function runBackgroundHost(
     lookup: (brainId, signal) => brainChecks.lookup(brainId, signal),
     place: (folder, signal) => brainChecks.place(folder, signal),
     checkFolder: (brainId, signal) => brainChecks.folder(brainId, signal),
+    gitOperationInProgress,
     holdChecksDuring: (work) => brainChecks.holdChecksDuring(work),
     forgetSettings: (brainId) => forgetLocalBrainSettings(deviceSettingsStore, brainId),
     listChanged: () => localListMayHaveChanged(),
@@ -2041,7 +2046,7 @@ export async function runBackgroundHost(
   };
 
   const retireServersForInstall = (): Promise<void> =>
-    supervisor.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS).catch((error: unknown) => {
+    supervisor.retireForUpdate(REGISTERED_RETIRE_WAIT_MS).catch((error: unknown) => {
       throw new ServersNotRetiredError(error instanceof Error ? error.message : String(error));
     });
   let retirementWhileStopping: Promise<void> | undefined;
@@ -2360,7 +2365,8 @@ export async function runBackgroundHost(
       const outcome = await supervisor.stop(entry.lockDir);
       const after = supervisor.status().find((child) => child.lockDir === entry.lockDir);
       const forced = outcome.signalled === true;
-      if (after === undefined || !hasServer(after)) return { kind: 'stopped', forced };
+      if (outcome.kind === 'not-running' || after === undefined || !hasServer(after))
+        return { kind: 'stopped', forced };
       if (outcome.kind === 'refused') {
         log(`did not stop ${entry.alias}: ${outcome.message}`);
         return {

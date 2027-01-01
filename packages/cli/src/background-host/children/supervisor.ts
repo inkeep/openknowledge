@@ -56,7 +56,6 @@ import {
   type StartBrainServerProgress,
   waitForProcessExit,
 } from '@inkeep/openknowledge-core/server';
-import { resolveGitDir } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import type { BrainLockHold } from '@inkeep/openknowledge-daemon';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import {
@@ -77,6 +76,7 @@ import {
   withHiddenWindowsConsole,
 } from '@inkeep/openknowledge-server/cli-support';
 import { localFolderSyncRefusal } from '../../brain/local-folder-sync.ts';
+import { GIT_OPERATION_IN_PROGRESS } from '../../brain-checks/git-operation.ts';
 import { serverStopAdvice } from '../../commands/end-process-advice.ts';
 import {
   describeLockOwnershipRefusal,
@@ -110,22 +110,6 @@ import {
   stepChild,
 } from './child-serving-state.ts';
 import { type ImportAttempt, parseImportAttempt } from './import-attempt.ts';
-
-const GIT_OPERATION_MARKERS = [
-  'MERGE_HEAD',
-  'CHERRY_PICK_HEAD',
-  'REVERT_HEAD',
-  'rebase-merge',
-  'rebase-apply',
-  'index.lock',
-];
-
-export function gitOperationInProgress(brainRoot: string): boolean {
-  const gitDir = resolveGitDir(brainRoot);
-  return (
-    gitDir !== null && GIT_OPERATION_MARKERS.some((marker) => existsSync(join(gitDir, marker)))
-  );
-}
 
 type ServingState = Exclude<MenuServingState, 'idle'>;
 
@@ -354,6 +338,7 @@ export interface SupervisorOptions {
   readonly waitBetweenImportReads?: (ms: number) => Promise<void>;
   readonly onKeepaliveReleased?: (brainId: string) => void;
   readonly stopHolder: (lockDir: string) => Promise<HolderStopResult>;
+  readonly gitOperationInProgress: (folder: string) => Promise<boolean | undefined>;
   readonly home?: string;
   readonly protectedFolderSystem?: FolderSystem;
   readonly authorityRegistryPath?: string;
@@ -414,6 +399,7 @@ export interface BrainHoldOff {
 
 export type BrainHold =
   | { readonly kind: 'held'; readonly release: () => void }
+  | { readonly kind: 'folder-unanswered' }
   | {
       readonly kind: 'not-stopped';
       readonly cause: 'git-operation' | null;
@@ -451,7 +437,7 @@ export interface BrainSupervisor {
     take: () => BrainLockHold,
   ): Promise<BrainHold>;
   stopAll(): Promise<void>;
-  retireForUpdate(deadlineAt: number): Promise<void>;
+  retireForUpdate(retireWaitMs: number): Promise<void>;
   close(): void;
   processes(): readonly HostProcess[];
 }
@@ -1979,14 +1965,23 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     if (child.exitCode !== 0) throw new Error(`${entry.alias} did not exit cleanly.`);
   };
 
-  const stopEntry = async (entry: ChildRecord): Promise<StopRun> => {
+  const lookForGitOperation = async (entry: ChildRecord): Promise<boolean | undefined> => {
+    const inProgress = await options.gitOperationInProgress(entry.brainRoot);
+    if (inProgress === undefined)
+      log(
+        `the folder of ${entry.alias} did not say in time whether a git operation is in progress`,
+      );
+    return inProgress;
+  };
+
+  const stopEntry = async (entry: ChildRecord, gitOperation: boolean): Promise<StopRun> => {
     if (installing) throw new Error('Brain servers are retiring for an update.');
     if (entry.stopInFlight) return entry.stopInFlight;
-    if (entry.brainRoot && gitOperationInProgress(entry.brainRoot)) {
+    if (gitOperation) {
       const refused: ChildStopOutcome = {
         kind: 'refused',
         reason: 'not-asked',
-        message: 'A git operation is in progress in its folder.',
+        message: GIT_OPERATION_IN_PROGRESS,
         wait: 'git',
       };
       const gitStop = notStoppedBy(refused);
@@ -2203,7 +2198,11 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     async stop(key) {
       const entry = find(key);
       if (!entry) return { kind: 'not-running' };
-      return (await stopEntry(entry)).outcome;
+      const askedFor = holderPid(entry.lifecycle.serving);
+      const gitOperation = await lookForGitOperation(entry);
+      if (askedFor !== undefined && holderPid(entry.lifecycle.serving) !== askedFor)
+        return { kind: 'not-running' };
+      return (await stopEntry(entry, gitOperation === true)).outcome;
     },
     holdOff(brainId) {
       if (installing || deletingBrains.has(brainId)) return undefined;
@@ -2234,15 +2233,24 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         (target !== undefined && liveLock(canonicalLockDir(target.lockDir)) !== undefined
           ? record(target)
           : undefined);
-      if (
-        entry !== undefined &&
-        (entry.stopInFlight !== undefined ||
-          entry.starting !== undefined ||
-          spawnedServer(entry.lifecycle.serving) !== undefined ||
-          liveLock(entry.lockDir)?.lock.brainId === brainId)
-      ) {
-        const [notStopped] = (await stopEntry(entry)).stops;
-        if (notStopped !== undefined) return notStopped;
+      const servesThisBrain = (served: ChildRecord) =>
+        served.stopInFlight !== undefined ||
+        served.starting !== undefined ||
+        spawnedServer(served.lifecycle.serving) !== undefined ||
+        liveLock(served.lockDir)?.lock.brainId === brainId;
+      if (entry !== undefined && servesThisBrain(entry)) {
+        const gitOperation = await lookForGitOperation(entry);
+        if (gitOperation === undefined) return { kind: 'folder-unanswered' };
+        if (gitOperation)
+          return {
+            kind: 'not-stopped',
+            cause: 'git-operation',
+            message: GIT_OPERATION_IN_PROGRESS,
+          };
+        if (servesThisBrain(entry)) {
+          const [notStopped] = (await stopEntry(entry, false)).stops;
+          if (notStopped !== undefined) return notStopped;
+        }
       }
       const reservation = deletingBrains.get(brainId);
       const lockDirs = new Set([reservation?.lockDir, entry?.lockDir]);
@@ -2269,29 +2277,37 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         await sleep(POLL_MS);
       }
     },
-    async retireForUpdate(deadlineAt) {
-      const servers = [];
-      for (const entry of records.values()) {
-        const { serving } = entry.lifecycle;
-        if (entry.starting || entry.stopping || serving.kind === 'starting')
-          throw new Error(`${entry.alias} is still starting or stopping.`);
-        if (serving.kind !== 'running') continue;
-        if (serving.holder.kind === 'adopted' && !isProcessAlive(serving.holder.pid)) {
-          recordAdoptedHolderGone(entry);
-          continue;
-        }
-        if (gitOperationInProgress(entry.brainRoot))
-          throw new Error(`A Git operation is in progress in ${entry.alias}.`);
-        servers.push({ entry, holder: serving.holder });
-      }
+    async retireForUpdate(retireWaitMs) {
+      const runningServers = () =>
+        [...records.values()].flatMap((entry) => {
+          const { serving } = entry.lifecycle;
+          if (entry.starting || entry.stopping || serving.kind === 'starting')
+            throw new Error(`${entry.alias} is still starting or stopping.`);
+          if (serving.kind !== 'running') return [];
+          if (serving.holder.kind === 'adopted' && !isProcessAlive(serving.holder.pid)) {
+            recordAdoptedHolderGone(entry);
+            return [];
+          }
+          return [{ entry, holder: serving.holder }];
+        });
+      const toLookAt = runningServers();
       installing = true;
-      const results = await Promise.allSettled(
-        servers.map(({ entry, holder }) => retireForUpdate(entry, holder, deadlineAt)),
-      );
-      const failure = results.find((result) => result.status === 'rejected');
-      if (failure) {
+      try {
+        await Promise.all(
+          toLookAt.map(async ({ entry }) => {
+            if (await lookForGitOperation(entry))
+              throw new Error(`A Git operation is in progress in ${entry.alias}.`);
+          }),
+        );
+        const deadlineAt = now() + retireWaitMs;
+        const results = await Promise.allSettled(
+          runningServers().map(({ entry, holder }) => retireForUpdate(entry, holder, deadlineAt)),
+        );
+        const failure = results.find((result) => result.status === 'rejected');
+        if (failure) throw failure.reason;
+      } catch (error) {
         installing = false;
-        throw failure.reason;
+        throw error;
       }
     },
     async stopAll() {

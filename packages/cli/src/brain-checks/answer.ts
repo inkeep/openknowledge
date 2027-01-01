@@ -23,6 +23,7 @@ import { nearestExistingFolder } from '../commands/brain-folder-location.ts';
 import { startingPlaceAt } from '../mcp/brain/starting-place.ts';
 import { prepareBrainFolder, undoBrainFolder } from './brain-folder-preparation.ts';
 import { firstImportStatus } from './first-import.ts';
+import { gitOperationInProgress } from './git-operation.ts';
 import {
   AskedSchema,
   type BrainAnswer,
@@ -169,6 +170,7 @@ const ANSWERING: Answering = {
     }
   },
   'folder-answer': ({ folder }) => folderAnswer(folder),
+  'git-operation': ({ folder }) => ({ inProgress: gitOperationInProgress(folder) }),
   'git-name': async () => ({ name: await readUserGitName() }),
   'name-candidates': ({ discovery }) =>
     withRefusal((reported) =>

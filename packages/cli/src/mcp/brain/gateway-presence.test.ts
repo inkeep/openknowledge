@@ -20,6 +20,7 @@ import { BROADCASTER_EVICTION_MS } from '../../../../server/src/agent-presence.t
 import { KEEPALIVE_PRESENCE_REFRESH_MS } from '../../../../server/src/collaboration-host.ts';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
 import { createBrainSupervisor } from '../../background-host/children/supervisor.ts';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { BRAIN_KEEPALIVE_TTL_MS, START_BRAIN_CONVERTED_EXIT_CODE } from '../../constants.ts';
 import { BRAIN_CONVERTED_ERROR_NAME } from './brain-error-names.ts';
 import { createGatewayBrains } from './gateway-brains.ts';
@@ -896,6 +897,7 @@ test('a real child start failure reaches the active lease logger as a bounded ca
     home: directory,
     authorityRegistryPath: join(directory, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, _args, options) => spawn(file, ['-e', 'process.exit(1)'], options),
   });
   let startError: Error | undefined;
@@ -996,6 +998,7 @@ test('a real converted-brain start failure reaches the active lease logger as th
     home: directory,
     authorityRegistryPath: join(directory, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, _args, options) =>
       spawn(
         file,
@@ -1516,6 +1519,7 @@ test('a new-port folder tool call cancels the prior supervisor pin', async () =>
     home: directory,
     authorityRegistryPath: join(directory, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
   });
   let oldPinTimer: ReturnType<typeof setTimeout> | undefined;
   const local = createLocalBrains({
@@ -1671,6 +1675,7 @@ test('a failed replacement child preserves a foreground cause after an adopted h
     home: directory,
     authorityRegistryPath: join(directory, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, _args, options) => {
       attempts++;
       return spawn(file, ['-e', 'process.exit(1)'], options);

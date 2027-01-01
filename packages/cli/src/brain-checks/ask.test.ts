@@ -1298,6 +1298,29 @@ test('a folder that has not answered when a store is detached is asked again aft
   ]);
 }, 90_000);
 
+test('a look for a Git operation that a detach has ended is made again after the detach', async () => {
+  const folder = join(home, 'Documents');
+  mkdirSync(join(folder, '.git'), { recursive: true });
+  writeFileSync(join(folder, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(folder, '.git', 'index.lock'), '');
+  const read = await heldRead(home);
+  reads.push(read);
+  const { checks } = checksWith(
+    {
+      [STAND_IN_ENV.name]: folder,
+      [STAND_IN_ENV.kind]: 'git-operation',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    { bound: async () => undefined, exitWait: neverEnds },
+  );
+
+  const looking = checks.gitOperationInProgress(folder, new AbortController().signal);
+  releases.push((await read.engaged()).release);
+  await checks.holdChecksDuring(async () => read.answerEveryRead());
+
+  expect(await looking).toBe(true);
+}, 90_000);
+
 test('a folder that cannot be listed has answered too', async () => {
   const file = join(home, 'notes.md');
   writeFileSync(file, '# Notes\n');

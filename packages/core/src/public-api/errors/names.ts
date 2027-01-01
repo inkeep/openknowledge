@@ -75,7 +75,8 @@ export const ERROR_NAMES = {
   'brain-importing': 'The move from the desktop app to the cloud is incomplete.',
   'brain-mismatch': 'The request named a different brain than this server serves.',
   'brain-not-deleted': 'The local store could not be removed. Retry deletion with the brain ID.',
-  'brain-not-stopped': 'The brain’s server did not stop, so nothing was deleted.',
+  'brain-not-stopped':
+    'The brain’s server did not stop, or its folder is busy, so nothing was deleted.',
   'brain-open-failed': 'The brain did not finish opening.',
   'brain-overloaded': 'The brain is overloaded and did not finish the call.',
   'brain-reopening': 'The brain is reopening.',

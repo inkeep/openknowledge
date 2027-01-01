@@ -78,6 +78,7 @@ import { z } from 'zod';
 import { changeFolderOnDisk } from '../../../../node-sqlite-host/src/folder-host-rig.test-helper.ts';
 import { expectBrainDiagnostics } from '../../../tests/support/brain-diagnostics.test-helper.ts';
 import { heldBrainChecks } from '../../brain-checks/brain-checks.test-helper.ts';
+import { gitOperationInProgress } from '../../brain-checks/git-operation.ts';
 import { initFolderInChild } from '../../commands/init-folder.test-helper.ts';
 import { describeLockOwnershipRefusal } from '../../commands/lock-state.ts';
 import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
@@ -97,6 +98,7 @@ import {
   childOfBrain,
   createBrainSupervisor,
   OtherChannelHolderError,
+  retireBrainServer,
   START_CANCELED,
   startWaitOverrides,
 } from './supervisor.ts';
@@ -222,6 +224,7 @@ function supervisor(overrides: Partial<Parameters<typeof createBrainSupervisor>[
     home,
     authorityRegistryPath: join(home, 'server-authority.sqlite'),
     stopHolder: createHolderStop(() => undefined),
+    gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
     spawn: (file, args, options) => {
       spawned.push([...args]);
       const child = spawn(file, [...args], options);
@@ -512,7 +515,7 @@ describe('brain child supervisor', () => {
       },
     });
     await host.startFolder(brain);
-    await expect(host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS)).rejects.toThrow(
+    await expect(host.retireForUpdate(REGISTERED_RETIRE_WAIT_MS)).rejects.toThrow(
       'did not exit cleanly',
     );
     expect(children[0]?.exitCode).toBe(7);
@@ -534,7 +537,7 @@ describe('brain child supervisor', () => {
     expect(host.status()[0]).toMatchObject({ owner: 'adopted', serving: 'running' });
     const pid = readServerLock(brain.lockDir)?.pid ?? 0;
     expect(isProcessAlive(pid)).toBe(true);
-    await host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS);
+    await host.retireForUpdate(REGISTERED_RETIRE_WAIT_MS);
     expect(isProcessAlive(pid)).toBe(false);
     expect(readFileSync(lockAtExit, 'utf8')).toBe('released');
     expect(host.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
@@ -557,7 +560,7 @@ describe('brain child supervisor', () => {
     let retired: Promise<void> | undefined;
     try {
       await host.startFolder(brain);
-      retired = host.retireForUpdate(Date.now() + REGISTERED_RETIRE_WAIT_MS);
+      retired = host.retireForUpdate(REGISTERED_RETIRE_WAIT_MS);
       await entered.promise;
       await expect(host.startFolder(other)).rejects.toThrow('it is stopping');
       held.resolve();
@@ -569,6 +572,75 @@ describe('brain child supervisor', () => {
       await Promise.allSettled([retired]);
     }
   }, 60_000);
+
+  test('Windows installation looks for a Git operation in every brain at once, lets none open meanwhile, and lets them open again once it has found one', async () => {
+    const brain = await folderBrain('notes');
+    const second = await folderBrain('second');
+    const closed = await folderBrain('closed');
+    const looked: string[] = [];
+    const bothLooked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<boolean>();
+    const { supervisor: host } = supervisor({
+      gitOperationInProgress: async (folder) => {
+        if (looked.push(folder) === 2) bothLooked.resolve();
+        return looked.length <= 2 ? answer.promise : false;
+      },
+    });
+    try {
+      await host.startFolder(brain);
+      await host.startFolder(second);
+      const retired = host.retireForUpdate(REGISTERED_RETIRE_WAIT_MS);
+      await bothLooked.promise;
+      await expect(host.startFolder(closed)).rejects.toThrow('it is stopping');
+      answer.resolve(true);
+
+      await expect(retired).rejects.toThrow('A Git operation is in progress in ');
+      expect(looked.toSorted()).toEqual([brain.projectRoot, second.projectRoot].toSorted());
+      await host.startFolder(closed);
+      expect(host.status().map(({ serving }) => serving)).toEqual([
+        'running',
+        'running',
+        'running',
+      ]);
+    } finally {
+      answer.resolve(true);
+    }
+  }, 90_000);
+
+  test('Windows installation goes on when a server ends by itself while it looks for a Git operation', async () => {
+    const brain = await folderBrain('notes');
+    const ending = await folderBrain('ending');
+    const looking = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<boolean>();
+    const { supervisor: host, children } = supervisor({
+      gitOperationInProgress: async (folder) => {
+        if (folder !== ending.projectRoot) return false;
+        looking.resolve();
+        return answer.promise;
+      },
+    });
+    try {
+      await host.startFolder(ending);
+      await host.startFolder(brain);
+      const [endingServer] = children;
+      if (endingServer === undefined) throw new Error('no server was started');
+      const retired = host.retireForUpdate(REGISTERED_RETIRE_WAIT_MS);
+      await looking.promise;
+      const ended = once(endingServer, 'exit');
+      expect(
+        await retireBrainServer(ending.lockDir, {
+          deadlineAt: Date.now() + REGISTERED_RETIRE_WAIT_MS,
+        }),
+      ).toMatchObject({ kind: 'retired' });
+      await ended;
+      answer.resolve(false);
+
+      await retired;
+      expect(readServerLock(brain.lockDir)).toBeNull();
+    } finally {
+      answer.resolve(true);
+    }
+  }, 90_000);
 
   test('a clean retire of the owned child waits for its delayed exit without calling it forced', async () => {
     const brain = await folderBrain('notes');
@@ -1451,6 +1523,36 @@ describe('brain child supervisor', () => {
       await activeLocal.close();
     }
   }, 45_000);
+
+  test('a stop leaves alone the server that took the place of the one it was asked for while it looked for a git operation', async () => {
+    const brain = await folderBrain('notes');
+    const looking = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<boolean>();
+    const { supervisor: host, children } = supervisor({
+      gitOperationInProgress: () => {
+        looking.resolve();
+        return answer.promise;
+      },
+    });
+    try {
+      await host.startFolder(brain);
+      const [first] = children;
+      if (first === undefined) throw new Error('no server was started');
+      const stopping = host.stop(brain.projectId);
+      await looking.promise;
+      const exited = once(first, 'exit');
+      first.kill('SIGKILL');
+      await exited;
+      const url = await host.startFolder(brain);
+      answer.resolve(false);
+
+      expect(await stopping).toEqual({ kind: 'not-running' });
+      expect(host.status()).toEqual([expect.objectContaining({ serving: 'running', url })]);
+      expect((await fetch(`${url}/v1/brains/local/bootstrap`)).status).toBe(200);
+    } finally {
+      answer.resolve(false);
+    }
+  }, 60_000);
 
   test('touch waits through an adopted stop and rearms after an external restart', async () => {
     const brain = await folderBrain('notes');
@@ -2590,6 +2692,77 @@ describe('brain child supervisor', () => {
     }
   }, 60_000);
 
+  test('holding a brain for deletion leaves alone the server of another brain that took the folder during the look for a Git operation', async () => {
+    const brain = await folderBrain('notes');
+    const other = randomUUID();
+    const retired: string[] = [];
+    const serve = (brainId: string, url: string) => {
+      acquireLockForChild(brain.lockDir, brain.projectRoot, url, process.pid, brainId);
+      writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'holder-secret\n');
+    };
+    const { supervisor: host } = supervisor({
+      fetch: (input, init) => {
+        if (!String(input).endsWith('/v1/local/server/retire')) return fetch(input, init);
+        retired.push(String(input));
+        return Promise.resolve(new Response(null, { status: 404 }));
+      },
+      gitOperationInProgress: async () => {
+        releaseServerLock(brain.lockDir);
+        serve(other, 'http://127.0.0.1:9/');
+        return false;
+      },
+    });
+    serve(brain.projectId, 'http://127.0.0.1:10/');
+    try {
+      expect(
+        await host.stopAndHold(brain.projectId, folderTarget(brain), () => ({
+          release: () => undefined,
+        })),
+      ).toMatchObject({ kind: 'held' });
+      expect(readServerLock(brain.lockDir)).toMatchObject({ brainId: other });
+      expect(retired).toEqual([]);
+    } finally {
+      releaseServerLock(brain.lockDir);
+      host.close();
+    }
+  }, 60_000);
+
+  test('holding a brain for deletion is refused once a git operation is found in its folder, also when a stop that got no answer about it has ended the server by then', async () => {
+    const brain = await folderBrain('notes');
+    const looking = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<boolean>();
+    let looks = 0;
+    const { supervisor: host } = supervisor({
+      gitOperationInProgress: async () => {
+        looks += 1;
+        if (looks > 1) return undefined;
+        looking.resolve();
+        return answer.promise;
+      },
+    });
+    let taken = false;
+    try {
+      await host.startFolder(brain);
+      const holding = host.stopAndHold(brain.projectId, folderTarget(brain), () => {
+        taken = true;
+        return { release: () => undefined };
+      });
+      await looking.promise;
+      expect(await host.stop(brain.projectId)).toMatchObject({ kind: 'retired', clean: true });
+      expect(readServerLock(brain.lockDir)).toBeNull();
+      answer.resolve(true);
+
+      expect(await holding).toEqual({
+        kind: 'not-stopped',
+        cause: 'git-operation',
+        message: 'A git operation is in progress in its folder.',
+      });
+      expect(taken).toBe(false);
+    } finally {
+      answer.resolve(true);
+    }
+  }, 60_000);
+
   test('holding a brain for deletion is refused when its server does not finish stopping in time', async () => {
     const brain = await folderBrain('notes');
     let retireAsked = false;
@@ -2743,6 +2916,7 @@ describe('brain child supervisor', () => {
         inspect: pool.checks.inspect,
         deleted: () => {},
         checkFolder: pool.checks.folder,
+        gitOperationInProgress: async (folder) => gitOperationInProgress(folder),
         holdChecksDuring: pool.checks.holdChecksDuring,
         forgetSettings: async () => ({ kind: 'unchanged' }),
         listChanged: () => undefined,
