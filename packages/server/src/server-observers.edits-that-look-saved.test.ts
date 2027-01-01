@@ -95,6 +95,12 @@ const replace =
     editor.view.dispatch(editor.state.tr.replaceWith(from, to, editor.schema.text(next, marks)));
   };
 
+const openLineBehind = (text: string) => (editor: Editor) =>
+  editor.chain().setTextSelection(rangeOf(editor, text).to).splitBlock().run();
+
+const joinLineAbove = (text: string) => (editor: Editor) =>
+  editor.chain().setTextSelection(rangeOf(editor, text).from).joinBackward().run();
+
 const EDITS = [
   {
     edit: 'a typed formula becomes a formula',
@@ -289,6 +295,72 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
     editIn(server, replace('Harbor', 'Harbour'));
     editIn(server, replace('opens', 'open'));
     expect(source.toString()).toBe(`${saved}\nHarbour open\n`);
+  });
+
+  test.for([
+    {
+      edit: 'a line is opened above its last sign and filled',
+      page: '%%\nBring shells.\n%\n',
+      changes: [
+        replace('\n%', '\n%%'),
+        openLineBehind('shells.'),
+        replace('\n%%', 'And a rope.\n%%'),
+      ],
+      saved: '%%\nBring shells.\n\nAnd a rope.\n%%\n',
+    },
+    {
+      edit: 'a line is opened above its last sign and taken back',
+      page: '%%\nBring shells.\n%\n',
+      changes: [replace('\n%', '\n%%'), openLineBehind('shells.'), joinLineAbove('\n%%')],
+      saved: '%%\nBring shells.\n%%\n',
+    },
+    {
+      edit: 'a space is typed in front of its last sign',
+      page: '<!-- Bring shells --\n',
+      changes: [replace(' --', ' -->'), replace('shells', 'shells ')],
+      saved: '<!-- Bring shells  -->\n',
+    },
+    {
+      edit: 'a line is opened in it below a note with a spelling of its own',
+      page: '<!--\n\n* Pack sails.\n-->\n\n%%\nBring shells.\n%\n',
+      changes: [replace('\n%', '\n%%'), openLineBehind('shells.')],
+      saved: '<!--\n\n* Pack sails.\n-->\n\n%%\nBring shells.\n\n%%\n',
+    },
+    {
+      edit: 'a line is opened in it below a note over several lines with Windows line ends',
+      page: '<!--\r\n\r\n* Pack sails\r\n  and ropes.\r\n-->\r\n\r\nCosts ~5 a day.\r\n\r\n%%\r\nBring shells.\r\n%\r\n',
+      changes: [replace('\n%', '\n%%'), openLineBehind('shells.')],
+      saved:
+        '<!--\r\n\r\n* Pack sails\r\n  and ropes.\r\n-->\r\n\r\nCosts ~5 a day.\r\n\r\n%%\r\nBring shells.\r\n\r\n%%\r\n',
+    },
+    {
+      edit: 'a space is typed and taken back in it below a note with the same words',
+      page: '<!-- Bring shells -->\n\n<!-- Bring shells --\n',
+      changes: [
+        replace(' --', ' -->'),
+        replace('shells -->', 'shells  -->'),
+        replace('shells  -->', 'shells -->'),
+      ],
+      saved: '<!-- Bring shells -->\n\n<!-- Bring shells -->\n',
+    },
+    {
+      edit: 'a space is typed at the end of a line in it and a word changes below another note',
+      page: '%%\nBring shells\n%\n\n<!--\n\n* Pack sails.\n-->\n\nSay this\n',
+      changes: [
+        replace('\n%', '\n%%'),
+        replace('Bring shells', 'Bring shells '),
+        replace('this', 'that'),
+      ],
+      saved: '%%\nBring shells\n%%\n\n<!--\n\n* Pack sails.\n-->\n\nSay that\n',
+    },
+  ])('a note just typed stays on the page as typed when $edit', ({ page, changes, saved }) => {
+    const server = open(page);
+    for (const change of changes) {
+      const seen = editIn(server, change);
+      expect(pageOn(server)).toEqual(seen);
+    }
+
+    expect(server.getText('source').toString()).toBe(saved);
   });
 
   test('the same edit made in both views at once leaves the rest of the file as it was written', () => {

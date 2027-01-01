@@ -417,11 +417,21 @@ function computeLfBodySplice(
   let oldChildren: readonly RootContent[];
   let newBody: string;
   let newChildren: readonly RootContent[];
+  let inLetters: ReadonlySet<RootContent> | undefined;
+  const takesPageSpelling = (oldBlock: RootContent, newBlock: RootContent): boolean => {
+    if (newBlock.type !== 'commentBlock') return false;
+    const inFile = sliceOf(oldBody, oldBlock);
+    const printed = sliceOf(newBody, newBlock);
+    if (inFile === printed || normalizeBridge(inFile) === normalizeBridge(printed)) return false;
+    inLetters ??= notesInLetters(newBody, newChildren, newPmJson, mdManager);
+    return inLetters.has(newBlock);
+  };
   const printsTheSame = (oldBlock: RootContent, newBlock: RootContent): boolean =>
-    structurallyEqual(oldBlock, newBlock) ||
-    (plainTextOf(oldBlock) === plainTextOf(newBlock) &&
-      mdManager.serialize(mdManager.parse(sliceOf(oldBody, oldBlock))) ===
-        mdManager.serialize(mdManager.parse(sliceOf(newBody, newBlock))));
+    !takesPageSpelling(oldBlock, newBlock) &&
+    (structurallyEqual(oldBlock, newBlock) ||
+      (plainTextOf(oldBlock) === plainTextOf(newBlock) &&
+        mdManager.serialize(mdManager.parse(sliceOf(oldBody, oldBlock))) ===
+          mdManager.serialize(mdManager.parse(sliceOf(newBody, newBlock)))));
   try {
     oldChildren = editorMdastChildren(mdManager, oldBody, memo, onMemoHit, tally);
     newBody = spellLineEndings(
@@ -487,6 +497,8 @@ function computeLfBodySplice(
       oldBody,
       newBody,
       keepsTaskLines,
+      (oldBlock, newBlock) =>
+        !takesPageSpelling(oldBlock, newBlock) && structurallyEqual(oldBlock, newBlock),
     );
   let walked: ChildrenSplice;
   try {
@@ -529,6 +541,31 @@ function computeLfBodySplice(
     }
   }
   return walked.splice;
+}
+
+function notesInLetters(
+  body: string,
+  blocks: readonly RootContent[],
+  page: JSONContent,
+  mdManager: MarkdownManager,
+): ReadonlySet<RootContent> {
+  const notes = blocks.filter(({ type }) => type === 'commentBlock');
+  const shown = (page.content ?? []).filter(showsNote);
+  const notShown = new Map<string, number>();
+  const count = (note: string, by: number) => notShown.set(note, (notShown.get(note) ?? 0) + by);
+  for (const note of notes) count(sliceOf(body, note), 1);
+  for (const node of shown) {
+    const print = mdManager.serialize({ type: 'doc', content: [node] });
+    count(spellLineEndings(print, '\n').trimEnd(), -1);
+  }
+  return new Set(notes.filter((note) => (notShown.get(sliceOf(body, note)) ?? 0) > 0));
+}
+
+function showsNote({ type, content }: JSONContent): boolean {
+  return (
+    type === 'commentBlock' ||
+    (content ?? []).some(({ marks }) => marks?.some((mark) => mark.type === 'comment'))
+  );
 }
 
 function spliceHoldsTag(body: string, { spliceStart, spliceEnd }: MapDrivenSplice): boolean {
@@ -691,28 +728,10 @@ function computeChildrenSplice(
   oldBody: string,
   newBody: string,
   keepsTaskLines: boolean,
+  sameBlock: (oldBlock: RootContent, newBlock: RootContent) => boolean,
   isAtLeftEdge?: boolean,
 ): ChildrenSplice {
-  let prefixLen = 0;
-  while (
-    prefixLen < oldChildren.length &&
-    prefixLen < newChildren.length &&
-    structurallyEqual(oldChildren[prefixLen], newChildren[prefixLen])
-  ) {
-    prefixLen++;
-  }
-
-  let suffixLen = 0;
-  while (
-    suffixLen < oldChildren.length - prefixLen &&
-    suffixLen < newChildren.length - prefixLen &&
-    structurallyEqual(
-      oldChildren[oldChildren.length - 1 - suffixLen],
-      newChildren[newChildren.length - 1 - suffixLen],
-    )
-  ) {
-    suffixLen++;
-  }
+  const { prefixLen, suffixLen } = unchangedEnds(oldChildren, newChildren, sameBlock);
 
   if (
     oldChildren.length - prefixLen - suffixLen === 1 &&
@@ -875,6 +894,7 @@ function tryNarrowIntoContainer(
     oldBody,
     newBody,
     keepsTaskLines,
+    structurallyEqual,
     isAtLeftEdge,
   );
   if (result.narrowed) return callout ? { ...result, keepsTaskLines: true } : result;

@@ -48,6 +48,16 @@ describe('computeMapDrivenBodySplice', () => {
       expect(splice && applySplice(source, splice)).toBe(edited);
     });
 
+    test('two notes side by side keep their own signs while another line changes', () => {
+      const source = '<!-- shells --><!-- rope -->\n\nSay this.\n';
+      const edited = source.replace('this', 'that');
+      const page = pmFromMd(edited);
+      const splice = computeMapDrivenBodySplice(source, page, mdManager, {
+        editorHolds: (body) => mdManager.serialize(pmFromMd(body)) === mdManager.serialize(page),
+      });
+      expect(splice && applySplice(source, splice)).toBe(edited);
+    });
+
     test('single-block edit produces splice covering only the edited block', () => {
       const oldBody = '# Heading\n\nFirst paragraph.\n\nSecond paragraph.\n';
       const newBody = '# Heading\n\nFirst paragraph EDITED.\n\nSecond paragraph.\n';
