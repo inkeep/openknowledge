@@ -1,6 +1,6 @@
 import { relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { Rolldown, TsdownPlugin } from 'tsdown';
+import type { Rolldown, TsdownPlugin, UserConfig } from 'tsdown';
 
 const LIBRARY_ROOTS =
   /packages\/(?:core|server|node-sqlite-host)\/(?:src|dist)\/(?:index|server|host|main)\.[cm]?[jt]s$/;
@@ -132,7 +132,19 @@ export function helperBundleGuard(): TsdownPlugin {
 }
 
 const OWN_SOURCE = /\/packages\/[\w-]+\/src\//;
-const IMPORTED_FOR_ITS_EFFECT = /^import\s*["']([^"']+)["']/gm;
+const WORKER_MESSAGE_LISTENERS =
+  /\/packages\/(?:server\/src\/parse-worker|local-brain\/src\/imported-folder-check-worker)\.ts$/;
+
+export const onlyUsedSources: NonNullable<UserConfig['treeshake']> = {
+  moduleSideEffects: [
+    { test: CLI_START, sideEffects: true },
+    { test: CLI_PROGRAM, sideEffects: true },
+    { test: WORKER_MESSAGE_LISTENERS, sideEffects: true },
+    { test: OWN_SOURCE, sideEffects: false },
+  ],
+};
+
+const IMPORTED_FOR_ITS_EFFECT = /^\s*(?:import\s*|await\s+import\s*\(\s*)["']([^"']+)["']/gm;
 const TYPES_ONLY = /\/packages\/core\/src\/markdown\/mdast-augmentation\.ts$/;
 
 function renderedModules(bundle: Rolldown.OutputBundle): string[] {
@@ -145,10 +157,10 @@ function renderedModules(bundle: Rolldown.OutputBundle): string[] {
   );
 }
 
-export function brainBundleGuard(): TsdownPlugin {
+export function sideEffectGuard(): TsdownPlugin {
   const importedForTheirEffect: { readonly source: string; readonly importer: string }[] = [];
   return {
-    name: 'brain-bundle-eager-graph',
+    name: 'side-effect-imports',
     buildStart() {
       importedForTheirEffect.length = 0;
     },
@@ -169,6 +181,14 @@ export function brainBundleGuard(): TsdownPlugin {
         throw new Error(
           `Modules imported only for their effect are missing from the bundle:\n${dropped.join('\n')}`,
         );
+    },
+  };
+}
+
+export function brainBundleGuard(): TsdownPlugin {
+  return {
+    name: 'brain-bundle-eager-graph',
+    generateBundle(_options, bundle) {
       const entry = Object.values(bundle).find(
         (output) => output.type === 'chunk' && output.isEntry && output.name === 'openknowledge',
       );

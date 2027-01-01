@@ -42,6 +42,7 @@ import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import {
   assessLockHolder,
   isLockProcessRunning,
+  readProcessTable,
   stopProcessCommand,
   verdictHoldsLock,
 } from '@inkeep/openknowledge-server';
@@ -1262,10 +1263,7 @@ export async function loadHostControl(
     async ps() {
       const reported = await processes(undefined, true);
       if (reported === 'too-new') return reported;
-      const [ps, { readProcessTable }] = await Promise.all([
-        import('./host-ps.ts'),
-        import('@inkeep/openknowledge-server'),
-      ]);
+      const ps = await import('./host-ps.ts');
       const { liveRegisteredProcesses, brainHold, supervisedHold } = await import(
         '../background-host/registry/end-registered.ts'
       );

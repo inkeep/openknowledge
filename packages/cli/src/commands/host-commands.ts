@@ -8,7 +8,7 @@ async function recordStartFailure(startId: string, failure: unknown): Promise<vo
       { DESKTOP_PRODUCTS, resolveDesktopProductName },
       { backgroundHostPaths, writeStartFailure },
     ] = await Promise.all([
-      import('@inkeep/openknowledge-core'),
+      import('@inkeep/openknowledge-core/constants/product'),
       import('@inkeep/openknowledge-core/server'),
     ]);
     writeStartFailure(

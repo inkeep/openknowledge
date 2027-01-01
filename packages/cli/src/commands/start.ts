@@ -54,9 +54,11 @@ import type {
   LocalFolderHostOptions,
 } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import {
+  createEphemeralBrainDir,
   discoverBrain,
   EPHEMERAL_BRAIN_DIR_PREFIX,
   FilesystemRootBrainError,
+  getLogger,
   HomeBrainRootError,
   initContent,
   isProjectRoot,
@@ -67,7 +69,9 @@ import {
   resolveLockDir,
   type ServerExitDetail,
   type ServerExitReason,
+  seedEphemeralBrainDir,
   singleFileSessionKeepReason,
+  waitForServerLockDrain,
 } from '@inkeep/openknowledge-server';
 import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
 import { Command, InvalidArgumentError, Option } from 'commander';
@@ -587,14 +591,6 @@ export async function bootStartServer(opts: BootStartServerOptions): Promise<Boo
 
   const { existsSync } = await import('node:fs');
   const { basename, dirname, resolve } = await import('node:path');
-  const {
-    createEphemeralBrainDir,
-    getLogger,
-    resolveLockDir,
-    seedEphemeralBrainDir,
-    waitForServerLockDrain,
-  } = await import('@inkeep/openknowledge-server');
-  logCliPhase('server-modules-loaded');
 
   const log = opts.log ?? getLogger('start');
 
@@ -1056,7 +1052,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(1);
     }
 
-    const serverModule = await import('@inkeep/openknowledge-server');
+    const serverModule = await import('./start-errors.ts');
     if (
       err instanceof serverModule.SingleFileNotFoundError ||
       err instanceof serverModule.SingleFileNotAFileError ||
@@ -1259,7 +1255,7 @@ export function formatServerReuseNotice(info: ServerReuseInfo): string[] {
 
 export function isServerLockCollision(
   err: unknown,
-  serverModule: typeof import('@inkeep/openknowledge-server'),
+  serverModule: typeof import('./start-errors.ts'),
   cwd: string,
 ): boolean {
   const lockErr = serverModule.ServerLockCollisionError;
@@ -1279,7 +1275,7 @@ export const OPENING_OWNER_WAIT_MS = SPAWN_STARTUP_DEADLINE_MS * SPAWN_WAIT_EXTE
 
 export function openingOwnerPid(
   err: unknown,
-  serverModule: typeof import('@inkeep/openknowledge-server'),
+  serverModule: typeof import('./start-errors.ts'),
   cwd: string,
 ): number | undefined {
   const authorityErr = serverModule.ServerAuthorityCollisionError;
@@ -1303,7 +1299,7 @@ function formatOpeningOwnerDraining(pid: number): string {
 export function tryDescribeLockCollision(
   err: unknown,
   cwd: string,
-  serverModule: typeof import('@inkeep/openknowledge-server'),
+  serverModule: typeof import('./start-errors.ts'),
   inspect: (lockDir: string) => LockState = (lockDir) => inspectLock(lockDir, 'server'),
 ): string | null {
   const authorityErr = serverModule.ServerAuthorityCollisionError;

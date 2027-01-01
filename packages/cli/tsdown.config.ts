@@ -2,7 +2,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { UserConfig } from 'tsdown';
 import { defineConfig } from 'tsdown';
-import { helperBundleGuard, lightEntryGuard, packLateParts } from './scripts/brain-bundle-guard.ts';
+import {
+  helperBundleGuard,
+  lightEntryGuard,
+  onlyUsedSources,
+  packLateParts,
+  sideEffectGuard,
+} from './scripts/brain-bundle-guard.ts';
 import { libraryBundleGuard } from './scripts/library-bundle-guard.ts';
 
 // jsonc-parser's package `main` is a UMD bundle whose `require('./impl/format')`
@@ -107,21 +113,15 @@ const sharedInputOptions: NonNullable<UserConfig['inputOptions']> = (options) =>
   return options;
 };
 
-export const fromPackageSources: NonNullable<UserConfig['inputOptions']> = (
-  options,
-  format,
-  context,
-) => {
+const fromPackageSources: NonNullable<UserConfig['inputOptions']> = (options, format, context) => {
   sharedInputOptions(options, format, context);
+  options.treeshake = onlyUsedSources;
+  options.plugins = [sideEffectGuard(), options.plugins];
   options.resolve = {
     ...options.resolve,
-    conditionNames: ['@inkeep/source', 'node', 'import', 'default'],
+    conditionNames: ['@inkeep/source', 'node', 'default'],
   };
   return options;
-};
-
-export const onlyUsedSources: NonNullable<UserConfig['treeshake']> = {
-  moduleSideEffects: [{ test: /\/packages\/[\w-]+\/src\//, sideEffects: false }],
 };
 
 const helperInItsOwnFile = {
@@ -153,7 +153,7 @@ export default defineConfig([
       lightEntryGuard(['cli', 'openknowledge']),
       packLateParts(),
     ],
-    inputOptions: sharedInputOptions,
+    inputOptions: fromPackageSources,
     deps: {
       neverBundle: nativeAddonNeverBundle,
       alwaysBundle: alwaysBundlePureJsDeps,
@@ -177,7 +177,6 @@ export default defineConfig([
   {
     entry: { 'brain-check-helper': 'src/brain-check-helper.ts' },
     outputOptions: { keepNames: true, codeSplitting: false },
-    treeshake: onlyUsedSources,
     unbundle: false,
     format: 'esm',
     dts: false,

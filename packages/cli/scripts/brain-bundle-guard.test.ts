@@ -98,23 +98,29 @@ test('a brain program without the short path of a plain exec fails its real buil
 });
 
 test.each([
-  ['its relative path', './register.ts'],
-  ['its full path', undefined],
-])(
+  ['its relative path', "import './register.ts'", 'openknowledge', config],
+  ['its full path', undefined, 'openknowledge', config],
+  ['the main command', "import './register.ts'", 'cli', configs[0]],
+  ['the main command at startup', "await import('./register.ts')", 'cli', configs[0]],
+  ['the parser worker', "import './register.ts'", 'parse-worker', configs[0]],
+  ['the folder check worker', "import './register.ts'", 'imported-folder-check-worker', configs[0]],
+  ['the brain check helper', "import './register.ts'", 'brain-check-helper', configs[2]],
+] as const)(
   'a module of ours that is imported only for its effect by %s and left out fails the real bundle guard',
-  async (_, path) => {
+  async (_, statement, name, base) => {
     const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
     roots.push(root);
     const entry = join(root, 'packages/cli/src/entry.ts');
     mkdirSync(dirname(entry), { recursive: true });
     const register = join(dirname(entry), 'register.ts');
     writeFileSync(register, "Object.assign(globalThis, { ready: 'yes' });");
-    writeFileSync(entry, `import ${JSON.stringify(path ?? register)};\nconsole.log('entry');`);
+    const load = statement ?? `import ${JSON.stringify(register)}`;
+    writeFileSync(entry, `${load};\nconsole.log('entry');`);
     await expect(
       build({
-        ...config,
+        ...base,
         config: false,
-        entry: { openknowledge: entry },
+        entry: { [name]: entry },
         outDir: join(root, 'out'),
         logLevel: 'silent',
       }),

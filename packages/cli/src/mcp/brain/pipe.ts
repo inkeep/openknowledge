@@ -20,6 +20,7 @@ import {
   readFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
 import {
+  loggerFactory,
   MCP_SESSION_ID_HEADER,
   MCP_SESSION_NAME_HEADER,
   RUNTIME_VERSION,
@@ -560,7 +561,6 @@ interface CloudPipeLaunch {
 }
 
 export async function runCloudPipe(options: CloudPipeLaunch): Promise<void> {
-  const { loggerFactory } = await import('@inkeep/openknowledge-server');
   process.env.OK_CONSOLE_LEVEL = 'silent';
   loggerFactory.configure({ pinoConfig: {} });
   const [

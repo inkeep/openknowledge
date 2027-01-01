@@ -118,7 +118,7 @@ export function hostFolderSync(options: HostFolderSyncOptions): FolderSyncServic
       const daemon = await import('@inkeep/openknowledge-daemon');
       const holder = daemon.readFolderLockHolder(folder, daemon.bindingStateDir(brainUrl, folder));
       if (holder === null) return null;
-      const { assessLockHolder } = await import('@inkeep/openknowledge-server');
+      const { assessLockHolder } = await import('@inkeep/openknowledge-server/process-identity');
       const { verdict } = assessLockHolder(
         { pid: holder.pid, startedAt: holder.startedAt },
         { sameMachine: true, formatRecordsMachineId: false, refuseHolderStartedAfterLock: true },

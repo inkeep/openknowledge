@@ -61,7 +61,7 @@ export async function openCloudApp(deps: CloudAppDeps): Promise<boolean> {
     { detectDesktop },
     { spawnDetachedScrubbedAndWait },
   ] = await Promise.all([
-    import('@inkeep/openknowledge-core'),
+    import('@inkeep/openknowledge-core/constants/product'),
     import('./desktop-dispatch.ts'),
     import('../utils/detached-spawn.ts'),
   ]);

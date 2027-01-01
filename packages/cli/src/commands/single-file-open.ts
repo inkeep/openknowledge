@@ -6,6 +6,7 @@ import {
   judgeBrainFile,
 } from '@inkeep/openknowledge-local-brain/brain-file-admission';
 import {
+  createEphemeralBrainDir,
   type PrepareSingleFileOpenOptions,
   prepareSingleFileOpen,
   SingleFileBrainOverrideError,
@@ -134,7 +135,6 @@ async function runSingleFileBrowserOpen(
   plan: Extract<SingleFileOpenPlan, { mode: 'ephemeral' }>,
 ): Promise<void> {
   applyStartConsoleLevel();
-  const { createEphemeralBrainDir } = await import('@inkeep/openknowledge-server');
   const { bootStartServer, resolveBundledReactShellDir } = await import('./start.ts');
   const { openBrowser } = await import('../utils/open-browser.ts');
 
