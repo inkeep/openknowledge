@@ -46,7 +46,6 @@ import {
   parsedBodyOf,
   pendingContentLines,
   prependFrontmatter,
-  replaceKeepingCommonEdges,
   spellLineEndings,
   splitDocumentHeadBom,
   splitFmBoundarySlot,
@@ -55,10 +54,11 @@ import {
   structuralDivergence,
 } from '@inkeep/openknowledge-core';
 import {
-  applyLiveDiff,
+  applyDiff,
   applySourceEdits,
   isSomebodyWritingIn,
   replaceChangedWords,
+  replaceKeepingLetters,
   tryDeleteLines,
 } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { composesAmbiguously } from '@inkeep/openknowledge-core/bridge/compose';
@@ -529,7 +529,7 @@ function applyMapDrivenSplice(
   }
   const replace: typeof replaceChangedWords = keepsWords
     ? replaceChangedWords
-    : replaceKeepingCommonEdges;
+    : replaceKeepingLetters;
   let oldEnd = removed.length;
   let newEnd = splice.newSlice.length;
   for (const { from, to } of [{ from: -1, to: 0 }, ...kept].toReversed()) {
@@ -1797,7 +1797,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             }
           }
           const applyMerged: typeof applyFastDiff = (text, before, after) =>
-            applyLiveDiff(text, before, after, recentSourceWriters(doc));
+            applyDiff(text, before, after, replaceKeepingLetters, recentSourceWriters(doc));
           if (!applyTarget(mergedText, applyMerged)) return;
           if (residualRepair && !drainRefusedMerge) {
             if (residualRepair === 'map-driven-splice') {

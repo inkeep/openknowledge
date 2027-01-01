@@ -8,6 +8,8 @@ const NOBODY: ReadonlySet<number> = new Set();
 
 export const APPLY_FAST_DIFF_MAX_BYTES = 256 * 1024;
 
+const MOST_SEPARATE_EDITS = 256;
+
 const NEWLINE = 10;
 
 export function applyIncrementalDiff(
@@ -18,7 +20,7 @@ export function applyIncrementalDiff(
 ): void {
   if (currentText === newText) return;
   const changes = diffLinesFast(currentText, newText);
-  applyLineHunks(ytext, changes, replaceKeepingCommonEdges, writers);
+  applyLineHunks(ytext, changes, replaceKeepingLetters, writers);
 }
 
 export function applyFastDiff(ytext: TextEdits, currentText: string, newText: string): void {
@@ -354,6 +356,16 @@ function insertThenDelete(
   if (deleteLen > 0) ytext.delete(offset + inserted.length, deleteLen);
 }
 
+function deleteThenInsert(
+  ytext: TextEdits,
+  offset: number,
+  inserted: string,
+  deleteLen: number,
+): void {
+  if (deleteLen > 0) ytext.delete(offset, deleteLen);
+  if (inserted.length > 0) ytext.insert(offset, inserted);
+}
+
 function replaceWhitespace(
   ytext: TextEdits,
   offset: number,
@@ -377,7 +389,7 @@ function replaceWhitespace(
       const removed = old.slice(prefixLen, old.length - suffixLen);
       const insert = next.slice(prefixLen, next.length - suffixLen);
       if (removed || insert) changedRuns++;
-      if (changedRuns > 256) return false;
+      if (changedRuns > MOST_SEPARATE_EDITS) return false;
       if (removed.includes('\n')) {
         const lineEnd = /^[ \t]*\r?\n(?=[ \t]*$)/.exec(old)?.[0].length;
         if (lineEnd === undefined || !/^[ \t]+$/.test(next)) return false;
@@ -392,6 +404,84 @@ function replaceWhitespace(
   }
   for (const edit of edits) insertThenDelete(ytext, offset + edit.at, edit.insert, edit.count);
   return true;
+}
+
+function takenOutInOnePiece(removed: string, added: string): { letters: number; end: number } {
+  let letters = 0;
+  let end = 0;
+  let shift = 0;
+  const counter: TextEdits = {
+    insert(_index, text) {
+      shift += text.length;
+    },
+    delete(index, length) {
+      letters += length;
+      end = index - shift + length;
+      shift -= length;
+    },
+  };
+  replaceKeepingCommonEdges(counter, 0, removed, added);
+  return { letters, end };
+}
+
+function escapedSigns(text: string): ReadonlySet<number> {
+  const pairs = Array.from(text.matchAll(/\\[!-/:-@[-`{-~]/g));
+  return new Set(pairs.filter(([pair]) => pair !== '\\\\').map(({ index }) => index + 1));
+}
+
+export function replaceKeepingLetters(
+  ytext: TextEdits,
+  offset: number,
+  removed: string,
+  added: string,
+): void {
+  const wasEscaped = escapedSigns(removed);
+  const isEscaped = escapedSigns(added);
+  const inFront: { at: number; adds: boolean }[] = [];
+  let oldStart = 0;
+  let newStart = 0;
+  while (oldStart < removed.length && newStart < added.length) {
+    const was = wasEscaped.has(oldStart + 1);
+    const is = isEscaped.has(newStart + 1);
+    if (removed[oldStart + Number(was)] !== added[newStart + Number(is)]) break;
+    if (was !== is) inFront.push({ at: oldStart, adds: is });
+    oldStart += was ? 2 : 1;
+    newStart += is ? 2 : 1;
+  }
+  const behind: typeof inFront = [];
+  let oldEnd = removed.length;
+  let newEnd = added.length;
+  while (oldEnd > oldStart && newEnd > newStart && removed[oldEnd - 1] === added[newEnd - 1]) {
+    const was = wasEscaped.has(oldEnd - 1);
+    const is = isEscaped.has(newEnd - 1);
+    oldEnd -= was ? 2 : 1;
+    newEnd -= is ? 2 : 1;
+    if (was !== is) behind.push({ at: oldEnd, adds: is });
+  }
+  const backslashes = [...behind, ...inFront.reverse()];
+  const spelled = added.slice(0, newStart) + removed.slice(oldStart, oldEnd) + added.slice(newEnd);
+  const onePiece = takenOutInOnePiece(removed, added);
+  const steps = backslashes.map(({ at, adds }) => {
+    if (!adds) return { at, inserted: '', deleteLen: 1 };
+    const signStays = at >= onePiece.end;
+    return signStays
+      ? { at, inserted: '\\', deleteLen: 0 }
+      : { at, inserted: `\\${removed[at]}`, deleteLen: 1 };
+  });
+  const inSteps = steps.reduce(
+    (letters, { deleteLen }) => letters + deleteLen,
+    takenOutInOnePiece(spelled, added).letters,
+  );
+  if (steps.length > MOST_SEPARATE_EDITS || onePiece.letters <= inSteps) {
+    replaceKeepingCommonEdges(ytext, offset, removed, added);
+    return;
+  }
+  for (const { at, inserted, deleteLen } of steps) {
+    const startsLine = at === 0 || removed[at - 1] === '\n';
+    const replace = startsLine ? deleteThenInsert : insertThenDelete;
+    replace(ytext, offset + at, inserted, deleteLen);
+  }
+  if (spelled !== added) replaceKeepingCommonEdges(ytext, offset, spelled, added);
 }
 
 export function replaceKeepingCommonEdges(
@@ -418,11 +508,6 @@ export function replaceKeepingCommonEdges(
 
   const deleteLen = removed.length - prefixLen - suffixLen;
   const insertStr = added.slice(prefixLen, added.length - suffixLen);
-  const middleStart = offset + prefixLen;
-  if (prefixLen > 0) {
-    insertThenDelete(ytext, middleStart, insertStr, deleteLen);
-    return;
-  }
-  if (deleteLen > 0) ytext.delete(middleStart, deleteLen);
-  if (insertStr.length > 0) ytext.insert(middleStart, insertStr);
+  const replace = prefixLen > 0 ? insertThenDelete : deleteThenInsert;
+  replace(ytext, offset + prefixLen, insertStr, deleteLen);
 }

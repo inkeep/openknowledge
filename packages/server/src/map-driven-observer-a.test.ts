@@ -2006,6 +2006,39 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
     cleanup();
   });
 
+  test.each([
+    ['behind the first amount', '10$', '10\\$/day, %%ask Bo%% children 5\\$.\n', 0],
+    ['in the note', 'Bo', '10\\$, %%ask Bo/day%% children 5\\$.\n', 0],
+    ['in the note, half of them there', 'Bo', '10\\$, %%ask Bo/day%% children 5\\$.\n', 2],
+  ])(
+    'letters a peer types %s stay in place while the last sign of a line gives both amounts a backslash',
+    (_place, behind, becomes, arrived) => {
+      const seed = '10$, %%ask Bo%% children 5.\n';
+      const { doc, xmlFragment, ytext, cleanup } = observed(seed);
+      const peer = new Y.Doc();
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+      const type = (from: number, to?: number) =>
+        peer
+          .getText('source')
+          .insert(seed.indexOf(behind) + behind.length + from, '/day'.slice(from, to));
+      type(0, arrived);
+      const first = Y.encodeStateAsUpdate(peer);
+      type(arrived);
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+      const end = page.content.size - '.'.length - 1;
+      const { doc: edited } = EditorState.create({ doc: page }).tr.insertText('$', end);
+
+      doc.transact(() => {
+        Y.applyUpdate(doc, first);
+        updateYFragment(doc, xmlFragment, edited, { mapping: new Map(), isOMark: new Map() });
+      }, 'alice');
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
+
+      expect(ytext.toString()).toBe(becomes);
+      cleanup();
+    },
+  );
+
   test('a keystroke in a document with comment blocks lands through the map-driven splice', () => {
     const seed = `%%\n\nhidden\n\n%%\n\n# Title\n\n${words}\n\n<!-- note -->\n\n%% aside %%\n`;
     const { doc, xmlFragment, ytext, cleanup } = observed(seed);
