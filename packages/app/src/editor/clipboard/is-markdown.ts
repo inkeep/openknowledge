@@ -86,6 +86,10 @@ const MARKDOWN_SIGNS = [
 ];
 const STYLED_TEXT = [STRONG_STAR_RE, STRONG_UNDER_RE, STRIKE_RE];
 const LOG_RE = /^\[\d\d?:\d\d\]|\b\d\d?:\d\d:\d\d\b|\b\d{4}[-.]\d\d[-.]\d\d[- T]\d/;
+const SECONDS_RE = /(?<!\d)\d\d?:\d\d:\d\d(?!\d)/;
+const LINK_TO_PAGE_RE =
+  /\]\((?:<?(?:https?:\/\/|mailto:)|<[^<>\n]*\.mdx?[#>]|(?:[^()\n]|\([^()\n]*\))*\.mdx?(?:[#)]|[ \t]+["']))/i;
+const NAMED_LINKS_RE = /\[[^\][\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const PROGRAM_RE =
   /^(?:\/\*|\*\/|\/\/|--- |\*(?: @\w|$)|(?:class|def)\s+.*:$|\$ |(?:\w+[ \t]+)?[\w.-]+[ \t]*=(?!=)|[\w.-]+[ \t]+--?[a-zA-Z])/;
 const SETTING_RE = /^(?:[\w.-]+|"[^"]+"|'[^']+'):(?:\s|$)/;
@@ -249,7 +253,8 @@ export function isMarkdown(
   if (!text) return false;
   const sample = sampleForHeuristic(text);
   if (source === 'notion' && TODO_RE.test(sample)) return true;
-  return matchesMarkdown(sample, place === 'page');
+  const isFormatted = source !== undefined && source !== 'plaintext';
+  return matchesMarkdown(sample, place === 'page', isFormatted);
 }
 
 export function hasInlineSigns(line: string): boolean {
@@ -258,7 +263,7 @@ export function hasInlineSigns(line: string): boolean {
 }
 
 export function hasEnoughSigns(text: string): boolean {
-  return matchesMarkdown(sampleForHeuristic(text), false);
+  return matchesMarkdown(sampleForHeuristic(text), false, true);
 }
 
 function keepsLayout(
@@ -314,10 +319,15 @@ function keepsLayout(
   );
 }
 
-function isDataLine(line: string): boolean {
+function isAppointment(line: string): boolean {
+  return LINK_TO_PAGE_RE.test(line) && !SECONDS_RE.test(line.replace(NAMED_LINKS_RE, ''));
+}
+
+function isDataLine(line: string, isFormatted: boolean): boolean {
   if (TODO_LINE_RE.test(line)) return false;
   const start = line.trimStart();
-  return LOG_RE.test(line) || CRON_LINE_RE.test(start) || PROGRAM_RE.test(start);
+  const isLog = LOG_RE.test(line) && (isFormatted || !isAppointment(line));
+  return isLog || CRON_LINE_RE.test(start) || PROGRAM_RE.test(start);
 }
 
 function isQuotation(lines: string[]): boolean {
@@ -339,7 +349,12 @@ function commandsBelowTheirTitle(sample: string): ReadonlySet<string> {
   return commands;
 }
 
-function bodySupportsMarkdown(sample: string, signs: number, enough: boolean): boolean {
+function bodySupportsMarkdown(
+  sample: string,
+  signs: number,
+  enough: boolean,
+  isFormatted: boolean,
+): boolean {
   const lines = filledLines(sample);
   const body = lines.filter((line) => !HEADING_RE.test(line));
   const hasHeading = body.length < lines.length;
@@ -353,7 +368,7 @@ function bodySupportsMarkdown(sample: string, signs: number, enough: boolean): b
     body.flatMap((line) => TIMED_NOTE_RE.exec(line)?.[0].match(/\d:\d\d/g) ?? []).length > 1;
   const supporting = body.filter((line) => {
     if (commands.has(line)) return true;
-    if (isDataLine(line)) return false;
+    if (isDataLine(line, isFormatted)) return false;
     if (clearStructure || /\p{Lo}{4}/u.test(line)) return true;
     if (hasHeading)
       return (
@@ -367,7 +382,7 @@ function bodySupportsMarkdown(sample: string, signs: number, enough: boolean): b
   return body.length === 0 ? clearStructure : supporting.length * 2 >= body.length;
 }
 
-function matchesMarkdown(sample: string, onPage: boolean): boolean {
+function matchesMarkdown(sample: string, onPage: boolean, isFormatted: boolean): boolean {
   const table = TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample);
   const signs =
     MARKDOWN_SIGNS.filter((sign) => sign.test(sample)).length +
@@ -384,10 +399,10 @@ function matchesMarkdown(sample: string, onPage: boolean): boolean {
 
   const strong =
     !onPage || FENCE_RE.test(sample) || TILDE_FENCE_RE.test(sample) || table || signs >= 3;
-  if (lines.length === 1) return enough && (strong || !isDataLine(lines[0]));
+  if (lines.length === 1) return enough && (strong || !isDataLine(lines[0], isFormatted));
   if (signs >= 3 || (strong && !/\d[.)][ \t]/.test(sample))) return true;
   const weakHeading = !strong && !enough && HEADING_RE.test(sample);
-  if (weakHeading && !bodySupportsMarkdown(sample, signs, enough)) return false;
+  if (weakHeading && !bodySupportsMarkdown(sample, signs, enough, isFormatted)) return false;
 
   const read = beginning(sample);
   let root: MdastRoot;
@@ -407,5 +422,5 @@ function matchesMarkdown(sample: string, onPage: boolean): boolean {
   if (total === 0) return isSentence(lines[0]) && root.children[1]?.type === 'list';
   if (weakHeading) return true;
   const list = root.children.every((node) => node.type === 'list');
-  return bodySupportsMarkdown(sample, signs, enough || list || isQuotation(lines));
+  return bodySupportsMarkdown(sample, signs, enough || list || isQuotation(lines), isFormatted);
 }

@@ -2384,6 +2384,21 @@ test.each([
 
 describe('plain text under the name of HTML', () => {
   const fromPdf = 'Water the beds\n and rest.\nTools & seeds';
+  const appointment = '2027-01-04 10:00 [Join planning](https://example.org/meet)';
+
+  test.each([
+    ['becomes a link', copiedOnWindows(appointment), appointment],
+    [
+      'stays as written beside formatting',
+      `<p>${appointment.replace('10:00', '<b>10:00</b>')}</p>`,
+      '2027-01-04 **10:00** \\[Join planning]\\(https\\://example.org/meet)',
+    ],
+  ])('the link of a dated line %s', (_what, html, expected) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': appointment, 'text/html': html })).toBe(true);
+    expect(savedMarkdown(editor).trimEnd()).toBe(expected);
+  });
 
   test('a program keeps its comment and its indentation', () => {
     const program =

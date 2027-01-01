@@ -291,7 +291,11 @@ function handleDropOrPaste(
           !startsInTable(view.state) &&
           namesMoreBlocks(plain, copiedSlice, deps)))
     : isFromMarkdownView ||
-      isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
+      isMarkdown(
+        plain,
+        html ? source : 'plaintext',
+        startsInTable(view.state) ? 'tableCell' : 'page',
+      );
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
   const written = isFromMarkdownView ? withoutOuterIndent(copied) : plain;
   const markdown =

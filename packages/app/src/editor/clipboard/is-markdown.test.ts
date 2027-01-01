@@ -42,6 +42,15 @@ test.each([
   '1. [ ] 2027-01-04 10:00 Call Ana',
   '> - [ ] 2027-01-04 10:00 Call Ana',
   '* [X] 00:01:02 Cut the intro',
+  '2027-01-04 10:00 [Join planning](https://example.org/meet)',
+  '[10:00] [Notes of Monday](notes/monday.md#open) and lunch',
+  '2027-01-04 10:00 [Ana](mailto:ana@example.org)',
+  '2027-01-04 10:00 [Plan](<My Plan.md>)',
+  '2027-01-04 10:00 [Plan](plan.md "For Monday")',
+  '2027-01-04 10:00 [Plan](<Team (Blue)/Plan.md>)',
+  '2027-01-04 10:00 [Plan](Team/Plan(v1).md)',
+  '2027-01-04 10:00 [The 00:30:00 cut](https://example.org/meet?start=2027-01-04T10:00:00Z)',
+  '2027-01-04 10:00 [Join](https://example.org/a)\n2027-01-05 11:00 [Review](https://example.org/b)',
   '# Shots\n\n- [ ] 00:01:02 Cut the intro',
   '# Quick start\n\n`npm install`',
   '# Trim the clip\n\n#video\n\n``ffmpeg -ss 00:01:02 -metadata date=`date` clip.mp4``',
@@ -95,6 +104,10 @@ test.each([
   '    command output\n\n- one\n- two',
   '- 2026-12-30 10:00 started',
   '1. 2026-12-30 10:00 started',
+  '2026-12-30 10:00 [main](Server.java:57) ready',
+  '2026-12-30 10:00 [lint](README.md:12) too long',
+  '2026-12-30T10:00:04Z [GET](https://api.example.org/orders/12) 404',
+  '10:00:04 [GET](/orders/12) 200',
   '# Start the agent\n`ssh-agent -s`',
   '# Login setup\n\n`ssh-add -l`\n# Trim the clip\n`ffmpeg -ss 00:01:02 -i clip.mp4`\n# Finish\n\nexit 0',
   '# Restart the server\nStop-Service -Name Relay\nStart-Service -Name Relay\nCopy-Item .\\logs\\* C:\\Logs',
@@ -123,6 +136,12 @@ test.each([
   `# Clean up\n${'date\n'.repeat(10)}find . \\( -name a.log -o -name b.log \\) -delete`,
 ])('reads as plain words: %j', (text) => {
   expect(isMarkdown(text)).toBe(false);
+});
+
+test('a dated line with a link keeps the formatting that it is copied with', () => {
+  const appointment = '2027-01-04 10:00 [Join planning](https://example.org/meet)';
+  expect(isMarkdown(appointment, 'plaintext')).toBe(true);
+  expect(isMarkdown(appointment, 'generic')).toBe(false);
 });
 
 const numbered = (count: number, line: (n: number) => string) =>
