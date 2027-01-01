@@ -132,10 +132,10 @@ async function startRuntime(): Promise<LocalBrainRuntime> {
   return runtime;
 }
 
-async function seedV1Comment(active: LocalBrainRuntime): Promise<void> {
+async function seedV1Comment(active: LocalBrainRuntime, relPath = 'note.md'): Promise<void> {
   const db = active.project.db;
-  const docId = (await documentIdsByName(db)).get('note.md');
-  if (docId === undefined) throw new Error('note was not imported');
+  const docId = (await documentIdsByName(db)).get(relPath);
+  if (docId === undefined) throw new Error(`${relPath} was not imported`);
   await db.query(
     "INSERT OR IGNORE INTO principals (principal_id, display_name, display_email, source) VALUES (?, 'Me', NULL, 'git-config')",
     [OWNER],
@@ -199,9 +199,12 @@ async function applyIntoScratch(
       )
     ).rows;
     const threads = (
-      await db.query<{ thread_id: string; visibility: string; created_by: string }>(
-        'SELECT thread_id, visibility, created_by FROM comment_threads',
-      )
+      await db.query<{
+        thread_id: string;
+        doc_id: string;
+        visibility: string;
+        created_by: string;
+      }>('SELECT thread_id, doc_id, visibility, created_by FROM comment_threads')
     ).rows;
     const links = (
       await db.query<{ name: string; target: string }>(
@@ -213,7 +216,8 @@ async function applyIntoScratch(
         'SELECT skill_name, entry_json FROM skill_imports ORDER BY skill_name',
       )
     ).rows.map((row) => ({ name: row.skill_name, entry: JSON.parse(row.entry_json) }));
-    return { receipt, updates, threads, links, skills };
+    const documentPaths = await documentIdsByName(db);
+    return { receipt, updates, threads, links, skills, documentPaths };
   } finally {
     db.close();
   }
@@ -540,6 +544,7 @@ test('export after the server stopped captures offline edits and replays into a 
   expect(scratch.threads).toEqual([
     {
       thread_id: V1_THREAD,
+      doc_id: scratch.documentPaths.get('note.md'),
       visibility: 'shared',
       created_by: OWNER_SUBJECT,
     },
@@ -583,6 +588,79 @@ test('exporting the same stopped brain again gives the same bytes, so a resumed 
 
   expect(second).toBe(first);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'the move lists each name the import refuses once and leaves it out, and carries every other name with its comments and history',
+  async () => {
+    const page = 'Clients/Acme Inc./notes.md';
+    await mkdir(join(folder, 'Clients/Acme Inc.'), { recursive: true });
+    await writeFile(join(folder, page), '# Acme\n');
+    await writeFile(join(folder, 'Clients/Acme Inc./logo.png '), PNG);
+    await mkdir(join(folder, 'Vol. 2.'));
+    await symlink('guides', join(folder, 'shortcut.'));
+    await mkdir(join(folder, 'archive\u0007/empty'), { recursive: true });
+    await writeFile(join(folder, 'archive\u0007/page.md'), '# Page\n');
+    await writeFile(join(folder, 'bell\u0007.md'), '# Offline\n');
+    await writeFile(join(folder, 'CON.md'), '# Device\n');
+    await writeFile(join(folder, 'What is X?.md'), '# Question\n');
+    await symlink('note.md', join(folder, 'short\\cut'));
+    const active = await startRuntime();
+    expect((await documentIdsByName(active.project.db)).has('bell\u0007.md')).toBe(true);
+    await seedV1Comment(active, page);
+    await stopRuntime();
+    await appendSummarizedUpdates(active.project.projectId, page, { renewal: 'Added the renewal' });
+    await rm(join(folder, 'bell\u0007.md'));
+
+    const options = {
+      maxFileBytes: MOVE_LIMIT_BYTES,
+      contentDir: folder,
+      projectDir: folder,
+      stateRoot,
+      ownerLocalIds: [OWNER],
+    };
+    const inventory = await inventoryLocalBrainForCloud(options);
+    expect(inventory.staysLocal).toContainEqual(
+      expect.objectContaining({
+        kind: 'unstorable-name',
+        examples: [
+          'archive\u0007',
+          'archive\u0007/empty',
+          'archive\u0007/page.md',
+          'bell\u0007.md',
+          'short\\cut',
+        ],
+      }),
+    );
+    const exported = await exportLocalBrainForCloud({
+      ...options,
+      include: { history: true, comments: true, attachments: true, settings: true },
+    });
+    const scratch = await applyIntoScratch(exported.manifest, exported.batches);
+    expect(scratch.receipt.counts.docs).toBe(6);
+    expect(exported.seeds.map((seed) => seed.relPath).sort()).toEqual([
+      'CON.md',
+      page,
+      'What is X?.md',
+      'data.json',
+      'guides/setup.md',
+      'note.md',
+    ]);
+    expect(exported.attachments.map(({ relPath }) => relPath)).toEqual([
+      'Clients/Acme Inc./logo.png ',
+      'media/pic.png',
+    ]);
+    const folders = exported.batches
+      .filter((batch) => batch.table === 'folders')
+      .flatMap((batch) => batch.rows.map((row) => row.name));
+    expect(folders.sort()).toEqual(['Acme Inc.', 'Clients', 'Vol. 2.', 'guides', 'media']);
+    expect(exported.links).toEqual([{ relPath: 'shortcut.', target: 'guides' }]);
+    const commented = scratch.threads.find((thread) => thread.thread_id === V1_THREAD);
+    expect(scratch.documentPaths.get(page)).toBe(commented?.doc_id);
+    expect(encodedUpdates(exported.batches)).toContainEqual(
+      expect.objectContaining({ documentId: commented?.doc_id, summary: 'Added the renewal' }),
+    );
+  },
+);
 
 test('an ignored folder stays local with its empty and file-only children while an empty sibling moves', async () => {
   await mkdir(join(folder, 'archive/vault/hidden-empty'), { recursive: true });
@@ -1374,14 +1452,19 @@ test('a page whose saved text is too large to move as a file stays on this compu
 const LOGO_MARKER = 'stored-logo-payload';
 const LOGO_BYTES = Buffer.alloc(600 * 1024, LOGO_MARKER);
 
-async function recordSkill(active: LocalBrainRuntime, name: string, path: string) {
+async function recordSkill(
+  active: LocalBrainRuntime,
+  name: string,
+  path: string,
+  logo = 'private-assets/logo.png',
+) {
   const recorded = await active.storage.historyStore.recordArtifactVersion({
     subjectKey: `skill-baseline:${path}`,
     path,
     createdBy: OWNER,
     files: [
       { path: 'SKILL.md', bytes: Buffer.from('# Read\n') },
-      { path: 'private-assets/logo.png', bytes: LOGO_BYTES },
+      { path: logo, bytes: LOGO_BYTES },
     ],
   });
   if (!recorded.ok) throw new Error('baseline was not recorded');
@@ -1431,6 +1514,12 @@ test.each([
   { kind: 'link', from: '.claude/skills/pdf', rule: 'drafts/', action: 'keeps' },
   { kind: 'link', from: '.agents/skills/pdf-before-rename', rule: 'drafts/', action: 'keeps' },
   { kind: 'damaged archive', from: '.agents/skills/pdf', rule: '.claude/', action: 'omits' },
+  {
+    kind: 'file name the move leaves out',
+    from: '.agents/skills/pdf',
+    rule: '.claude/',
+    action: 'omits',
+  },
 ])(
   'the exported skill $action its version recorded in $from with a $kind and rule $rule',
   async ({ kind, from, rule, action }) => {
@@ -1447,7 +1536,12 @@ test.each([
       await writeFile(join(folder, original, 'SKILL.md'), `${manifest}Edited.\n`);
     }
     const active = await startRuntime();
-    const version = await recordSkill(active, 'pdf', from);
+    const version = await recordSkill(
+      active,
+      'pdf',
+      from,
+      kind === 'file name the move leaves out' ? 'private-assets/lo\u0007go.png' : undefined,
+    );
     if (kind === 'damaged archive')
       await active.project.db.query(
         'UPDATE skill_baseline_chunks SET bytes = zeroblob(length(bytes))',

@@ -43,7 +43,7 @@ import { readLiveDocumentLogHeads, storedLogHeadSql } from '../doclog/log-state.
 import { recomputeLogPending } from '../doclog/pending.ts';
 import { pauseBrainFeedStamping, resumeBrainFeedAfterReset } from '../feed/brain-feed.ts';
 import { keyframeDue } from '../persistence/keyframe.ts';
-import { isReservedPath, withoutDocSuffix } from '../registry/catalog/names.ts';
+import { isReservedPath } from '../registry/catalog/names.ts';
 import { portableNameKey } from '../registry/catalog/portable-name.ts';
 import { symlinkRecordRefusal } from '../registry/symlink-records.ts';
 import { HeadMirrorProjection } from '../search-projection.ts';
@@ -57,6 +57,7 @@ import {
   decodeImportValue,
   IMPORT_RECORD_BREAKS_A_RULE,
 } from './format.ts';
+import { type ImportedNameKind, isImportableName } from './names.ts';
 import {
   IMPORTED_CONTRIBUTOR_DISPLAY_NAME,
   IMPORTED_CONTRIBUTOR_SOURCE,
@@ -267,29 +268,18 @@ function importedRowPath(tx: BrainTransaction, row: DecodedRow): string {
   return `${importedParentPath(tx, nullableText(row, 'parent_folder_id'))}${text(row, 'name')}`;
 }
 
-function isSingleSegmentName(name: string): boolean {
-  return (
-    name.length > 0 &&
-    name !== '.' &&
-    name !== '..' &&
-    !name.includes('/') &&
-    !name.includes('\\') &&
-    !name.includes('\0')
-  );
-}
-
-function refuseMultiSegmentName(name: string, path: string): void {
-  if (!isSingleSegmentName(name))
+function refuseInvalidEntryName(name: string, path: string, kind: ImportedNameKind): void {
+  if (!isImportableName(name, kind))
     throw new BrainImportRefusedError(
       'invalid-record',
-      `${escapeNameForDisplay(path)} can't be imported: a page, folder or link name can't be empty, . or .. (not counting a page's extension) or contain a slash, backslash or NUL character. Rename it and try again.`,
+      `${escapeNameForDisplay(path)} can't be imported: a page, folder or link name can't be empty, . or .. (not counting a page's extension) or contain a slash, backslash or control character. Rename it and try again.`,
       { path, reason: 'invalid-path' },
       { column: 'name' },
     );
 }
 
 function refuseImportedSymlink(row: DecodedRow, path: string): void {
-  refuseMultiSegmentName(text(row, 'name'), path);
+  refuseInvalidEntryName(text(row, 'name'), path, 'other');
   const refusal = symlinkRecordRefusal(path, text(row, 'target'));
   if (refusal === 'reserved-path')
     throw new BrainImportRefusedError(
@@ -322,8 +312,7 @@ function refuseImportedPath(
   path: string,
   fileName: string,
 ): void {
-  const name = text(row, 'name');
-  refuseMultiSegmentName(table === 'docs' ? withoutDocSuffix(name) : name, fileName);
+  refuseInvalidEntryName(text(row, 'name'), fileName, table === 'docs' ? 'document' : 'other');
   const shown = escapeNameForDisplay(fileName);
   if (isReservedPath(path))
     throw new BrainImportRefusedError('reserved-path', reservedNameRefusal(path, shown), {

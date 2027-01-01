@@ -1283,7 +1283,7 @@ test.each(['.md', '.mdx'])(
 );
 
 const notOneName = (path: string) =>
-  `${path} can't be imported: a page, folder or link name can't be empty, . or .. (not counting a page's extension) or contain a slash, backslash or NUL character. Rename it and try again.`;
+  `${path} can't be imported: a page, folder or link name can't be empty, . or .. (not counting a page's extension) or contain a slash, backslash or control character. Rename it and try again.`;
 const reservedName = (path: string) =>
   `${path} uses a name OpenKnowledge reserves, so it can't be imported. Rename it and try again.`;
 const insideReservedFolder = (path: string, folder: string) =>

@@ -20,7 +20,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import {
@@ -540,6 +540,46 @@ test('a page a .gitignore rule leaves out of the move is listed with the ignored
   expect(reviewed.waiting).toEqual([]);
   expect(moved.waiting).toEqual([]);
   expect(moved.seeds.map((seed) => seed.relPath)).toEqual(['.gitignore', 'kept.md']);
+});
+
+describe.skipIf(process.platform === 'win32')('a file whose name the import refuses', () => {
+  const refused = 'bell\u0007.md';
+  const edited = `${LONG(refused)}Edited on disk.\n`;
+
+  test.for([
+    {
+      hold: 'an edit on disk was recorded for its page',
+      arrange: () => recordEditsOnDisk({ [refused]: edited }),
+      waiting: [],
+    },
+    {
+      hold: 'its page was renamed in the app while the file was edited on disk',
+      arrange: () =>
+        recordHeldRename(storedDocumentPath(refused), storedDocumentPath('bell.md'), {
+          path: refused,
+          text: edited,
+        }),
+      waiting: [{ cause: 'outside-file', paths: ['bell.md'] }],
+    },
+  ])(
+    'is listed by its name and not as waiting, and folder sync is told to leave it, when $hold',
+    async ({ arrange, waiting }) => {
+      for (const name of [refused, 'kept.md']) await writeFile(join(folder, name), LONG(name));
+      await arrange();
+
+      const reviewed = await review();
+      const moved = await move();
+
+      expect(reviewed.staysLocal).toContainEqual(
+        expect.objectContaining({ kind: 'unstorable-name', examples: [refused] }),
+      );
+      expect(reviewed.waiting).toEqual(waiting);
+      expect(moved.waiting).toEqual([]);
+      expect(moved.stranded).toEqual([]);
+      expect(moved.localOnlyAttachments).toEqual([refused]);
+      expect(moved.seeds.map((seed) => seed.relPath)).toEqual(['kept.md']);
+    },
+  );
 });
 
 test('a settled brain reviews as nothing waiting while its folder is open, as the move finds it', async () => {

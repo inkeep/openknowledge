@@ -142,6 +142,52 @@ test('a service document update retains its writer and receipt through seal', as
   expect(receipt.digest).toBe('28bd26e76c850ca50a39a9a4822345b2833c31ce416a1c0fe0efa090d5ab618f');
 });
 
+test.each([
+  ['document', '.md', page],
+  ['document', '..md', page],
+  ['document', 'a\\b.md', page],
+  ['document', 'New\u001fPage.md', page],
+  ['document', 'New\u007fPage.md', page],
+  ['document', 'New\u0085Page.md', page],
+  ['folder', '.', folder],
+  ['folder', '..', folder],
+  ['folder', 'a\\b', folder],
+  ['folder', 'Drafts\u0007', folder],
+  ['symlink', '..', link],
+  ['symlink', 'a\\b', link],
+  ['symlink', 'Shortcut\u0085', link],
+] as const)('refuses the imported %s name %j at its full path', async (kind, name, record) => {
+  const { apply } = await destination();
+  await apply('folder', { ...folder, id: 'parent', name: 'Guides' });
+  await expect(apply(kind, { ...record, name, parentFolderId: 'parent' })).rejects.toMatchObject({
+    code: 'invalid-record',
+    details: { field: 'name', recordIndex: 0, path: `Guides/${name}`, reason: 'invalid-path' },
+  });
+});
+
+test.each([
+  ['document', 'What is X?.md', page],
+  ['document', 'A: b.md', page],
+  ['document', 'CON.md', page],
+  ['document', `${'한'.normalize('NFD').repeat(40)}.md`, page],
+  ['document', 'Notes.md.', page],
+  ['document', 'Notes.md ', page],
+  ['folder', '"a" <b>|c*', folder],
+  ['folder', 'Acme Inc.', folder],
+  ['folder', 'Drafts ', folder],
+  ['symlink', 'aux.txt', link],
+  ['symlink', 'Vol. 2.', link],
+  ['symlink', 'Shortcut ', link],
+] as const)('keeps the imported %s name %j as given', async (kind, name, record) => {
+  const { db, apply } = await destination();
+  await apply('folder', { ...folder, id: 'parent', name: 'Guides' });
+  await apply(kind, { ...record, name, parentFolderId: 'parent' });
+  const table = { document: 'docs', folder: 'folders', symlink: 'symlinks' }[kind];
+  expect(
+    (await db.query(`SELECT name FROM ${table} WHERE parent_folder_id = 'parent'`)).rows,
+  ).toEqual([{ name }]);
+});
+
 test('lookup names follow the imported spelling and retain legacy null folds', async () => {
   const { db, apply, seal } = await destination();
   await apply('folder', { ...folder, name: 'Cafe\u0301', nameFold: 'old-folder' });

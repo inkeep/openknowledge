@@ -19,6 +19,7 @@ import {
   sqlCreateAsset,
 } from '../registry/catalog/statements.ts';
 import type { FolderRowInput } from '../registry/namespace-replica.ts';
+import { isImportablePath } from './names.ts';
 
 export const IMPORTED_ASSET_SESSION = 'local-import';
 
@@ -39,6 +40,12 @@ export type ImportedAssetPath =
 const encoder = new TextEncoder();
 
 export function parseImportedAssetPath(path: string): ImportedAssetPath {
+  return isImportablePath(path, 'other')
+    ? parseRecordedAssetPath(path)
+    : { ok: false, reason: 'invalid-path' };
+}
+
+export function parseRecordedAssetPath(path: string): ImportedAssetPath {
   if (path === '' || path.startsWith('/') || encoder.encode(path).byteLength > MAX_PATH_BYTES)
     return { ok: false, reason: 'invalid-path' };
   const segments = path.split('/');
@@ -101,7 +108,7 @@ export function insertImportedAsset(
   input: ImportedAssetRecordInput,
   context: { readonly brainId: string; readonly now: () => number },
 ): ImportedAssetRecordResult {
-  const parsed = parseImportedAssetPath(input.path);
+  const parsed = parseRecordedAssetPath(input.path);
   if (!parsed.ok) return parsed;
   const catalog: CatalogContext = { brainId: context.brainId, now: context.now };
   const missingFolders: FolderRowInput[] = [];

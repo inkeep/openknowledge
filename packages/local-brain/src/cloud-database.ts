@@ -36,6 +36,10 @@ import {
   orderedImportRows,
   readSourceMigrationTag,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import';
+import {
+  type ImportedNameKind,
+  isImportablePath,
+} from '@inkeep/openknowledge-sqlite-storage/brain-import/names';
 import type { BrainDb } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { resolveCurrentNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
@@ -278,6 +282,7 @@ export interface CloudExclusions {
   readonly linkIds: ReadonlySet<string>;
   readonly childDecrements: ReadonlyMap<string, number>;
   readonly documentPaths: readonly string[];
+  readonly unstorableNames: readonly string[];
 }
 
 export interface CloudFolderFiles {
@@ -313,25 +318,31 @@ export async function cloudExclusions(
   const docIds = new Set<string>();
   const keptPaths: string[] = [];
   const documentPaths: string[] = [];
+  const unstorableNames: string[] = [];
+  const recordUnstorable = (path: string, kind: ImportedNameKind): boolean => {
+    if (isImportablePath(path, kind)) return false;
+    unstorableNames.push(path);
+    return true;
+  };
   const filePaths = new Set([...files.kept, ...files.local]);
   for (const doc of documents) {
     if (filePaths.has(doc.path)) docIds.add(doc.docId);
-    else if (scope.admitsDocument(doc.path) && isDocumentLanePath(doc.path, scope))
-      keptPaths.push(doc.path);
-    else {
+    else if (!scope.admitsDocument(doc.path) || !isDocumentLanePath(doc.path, scope)) {
       docIds.add(doc.docId);
       documentPaths.push(doc.path);
-    }
+    } else if (recordUnstorable(doc.path, 'document')) docIds.add(doc.docId);
+    else keptPaths.push(doc.path);
   }
-  const holdsLocal = ancestorFolders([...documentPaths, ...files.local]);
+  const holdsLocal = ancestorFolders([...documentPaths, ...unstorableNames, ...files.local]);
   const localFolders: LiveFolder[] = [];
+  const folderIds = new Set<string>();
   for (const folder of folders) {
-    if (holdsLocal.has(folder.path) || excludedCloudFolder(folder.path, scope))
-      localFolders.push(folder);
+    if (excludedCloudFolder(folder.path, scope)) localFolders.push(folder);
+    else if (recordUnstorable(folder.path, 'other')) folderIds.add(folder.folderId);
+    else if (holdsLocal.has(folder.path)) localFolders.push(folder);
     else keptPaths.push(folder.path);
   }
   const holdsKept = ancestorFolders([...keptPaths, ...files.kept]);
-  const folderIds = new Set<string>();
   for (const folder of localFolders)
     if (!holdsKept.has(folder.path)) folderIds.add(folder.folderId);
   const childDecrements = new Map<string, number>();
@@ -354,7 +365,11 @@ export async function cloudExclusions(
   }>('SELECT symlink_id, parent_folder_id, name FROM symlinks WHERE deleted_at IS NULL');
   for (const { symlink_id, parent_folder_id, name } of links.rows) {
     const path = parent_folder_id === null ? name : `${folderPaths.get(parent_folder_id)}/${name}`;
-    if (folderIds.has(parent_folder_id ?? '') || scope.isIgnoredByRules(path, 'file')) {
+    if (
+      folderIds.has(parent_folder_id ?? '') ||
+      scope.isIgnoredByRules(path, 'file') ||
+      recordUnstorable(path, 'other')
+    ) {
       linkIds.add(symlink_id);
       decrement(parent_folder_id);
     }
@@ -366,6 +381,7 @@ export async function cloudExclusions(
     linkIds,
     childDecrements,
     documentPaths: documentPaths.sort(),
+    unstorableNames,
   };
 }
 
@@ -375,6 +391,7 @@ export const NO_CLOUD_EXCLUSIONS: CloudExclusions = {
   linkIds: new Set(),
   childDecrements: new Map(),
   documentPaths: [],
+  unstorableNames: [],
 };
 
 function excludeDocuments(

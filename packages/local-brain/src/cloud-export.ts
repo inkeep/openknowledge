@@ -10,6 +10,7 @@ import type {
   BrainImportBatch,
   BrainImportManifest,
 } from '@inkeep/openknowledge-sqlite-storage/brain-import';
+import { isImportablePath } from '@inkeep/openknowledge-sqlite-storage/brain-import/names';
 import {
   bindingWorkspaceId,
   cloudExclusions,
@@ -264,13 +265,16 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
         const keptAttachments = files
           .filter((attachment) => !movingFiles.includes(attachment))
           .map((attachment) => attachment.relPath);
-        const localOnlyAttachments = [...scan.tooLarge, ...scan.unstorableNames]
-          .filter((relPath) => !heldFiles.has(relPath))
-          .sort();
+        const notHeld = (relPath: string): boolean => !heldFiles.has(relPath);
+        const localOnlyAttachments = [
+          ...scan.tooLarge.filter(notHeld),
+          ...scan.unstorableNames,
+        ].sort();
         const exclusions = await cloudExclusions(db, allDocuments, folders, scope, {
           kept: movingFiles.map((attachment) => attachment.relPath).concat(scan.skillLinks),
-          local: [...localOnlyAttachments, ...keptAttachments],
+          local: [...localOnlyAttachments.filter(notHeld), ...keptAttachments],
         });
+        const leftOut = [...exclusions.documentPaths, ...exclusions.unstorableNames];
         const pageFiles: PageFileObservation[] = [];
         const staged: StagedPage<Bytes>[] = [];
         const readPage = pageFileReader(folder, mapped);
@@ -293,6 +297,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
               folders.every((folder) =>
                 stored.every(
                   ({ path, bytes }) =>
+                    isImportablePath(`${folder}/${path}`, 'other') &&
                     scope.route(`${folder}/${path}`, bytes).route !== 'out-of-scope',
                 ),
               )
@@ -349,7 +354,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
             unavailableDocuments: [...scan.unavailableDocuments, ...offTheFileLane.unavailable],
             unsentNameClashes: clashes.unsent,
           },
-          leftOut: exclusions.documentPaths,
+          leftOut,
           settled: {
             pass,
             pathOf: (docId) => pagePaths.get(docId) ?? mapped.get(docId) ?? docId,
@@ -384,7 +389,7 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
             held,
             mapped,
             pageFiles,
-            new Set(exclusions.documentPaths),
+            new Set([...leftOut, ...scan.unstorableNames]),
             rows,
             pagePaths,
           ),

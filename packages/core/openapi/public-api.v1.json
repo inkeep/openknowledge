@@ -19185,7 +19185,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 65536,
-                  "description": "Name of the folder. Use one path segment. The names `.` and `..` are reserved. At most 65536 UTF-8 bytes."
+                  "description": "Name of the folder. Use one path segment. It can’t be `.` or `..`, or contain a backslash or control character. At most 65536 UTF-8 bytes."
                 },
                 "nameFold": {
                   "anyOf": [
@@ -19367,7 +19367,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 65536,
-                  "description": "Single-segment filename with extension (e.g. `notes.md` or `config.yaml`). `.md` and `.mdx` import as Markdown documents (valid without extension); others as text documents. `.` and `..` are invalid. At most 65536 UTF-8 bytes."
+                  "description": "Single-segment filename with extension (e.g. `notes.md` or `config.yaml`). `.md` and `.mdx` import as Markdown (valid without extension); others as text. It can’t be empty, `.` or `..`, ignoring `.md`/`.mdx`, or contain backslashes or control characters. At most 65536 UTF-8 bytes."
                 },
                 "nameFold": {
                   "anyOf": [
@@ -19520,7 +19520,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 65536,
-                  "description": "Name of the link. Use one path segment. The names `.` and `..` are reserved. At most 65536 UTF-8 bytes."
+                  "description": "Name of the link. Use one path segment. It can’t be `.` or `..`, or contain a backslash or control character. At most 65536 UTF-8 bytes."
                 },
                 "nameFold": {
                   "type": "string",
@@ -20659,7 +20659,7 @@
                   "invalid_name",
                   "invalid_path"
                 ],
-                "description": "Why: `reserved_path` (reserved for OpenKnowledge), `secret_path` (credentials such as `.env`), `ignored_path` (temporary or AppleDouble), `invalid_name` or `invalid_path` (invalid path or multi-segment name). For other values, rename or omit the item."
+                "description": "Why: `reserved_path` (reserved for OpenKnowledge), `secret_path` (credentials such as `.env`), `ignored_path` (temporary or AppleDouble), `invalid_name` or `invalid_path` (invalid path, multi-segment name, backslash or control character). For other values, rename or omit the item."
               },
               "path": {
                 "description": "The refused path.",
@@ -68119,7 +68119,7 @@
             "in": "query",
             "name": "path",
             "required": true,
-            "description": "URL-encoded asset path relative to the brain root.",
+            "description": "URL-encoded asset path relative to the brain root, at most 4096 UTF-8 bytes once decoded. No file or folder name can exceed 255 UTF-8 bytes, be `.` or `..`, or contain a backslash or control character.",
             "schema": {
               "type": "string"
             }

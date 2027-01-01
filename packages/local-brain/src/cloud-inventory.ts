@@ -150,6 +150,7 @@ export async function inventoryLocalBrainForCloud(
     schema: string[];
     leftOut: readonly string[];
     ignored: readonly string[];
+    unstorableNames: readonly string[];
   };
   try {
     const { brains, brainId } = await readStoredBrainNames(db);
@@ -205,7 +206,8 @@ export async function inventoryLocalBrainForCloud(
       pageFiles: observed,
       offTheFileLane,
       heldFiles,
-      leftOut: exclusions.documentPaths,
+      leftOut: [...exclusions.documentPaths, ...exclusions.unstorableNames],
+      unstorableNames: exclusions.unstorableNames,
       ignored: exclusions.documentPaths.filter(
         (path) => !path.split('/').some(isReservedConfigSegment),
       ),
@@ -269,7 +271,9 @@ export async function inventoryLocalBrainForCloud(
       ),
       ...staysLocalItem('oversized-history', database.pages.pagesWithOversizedHistory),
       ...staysLocalItem('oversized-comments', database.pages.pagesWithOversizedComments),
-      ...staysLocalItem('unstorable-name', scan.unstorableNames),
+      ...staysLocalItem('unstorable-name', [
+        ...new Set([...scan.unstorableNames, ...database.unstorableNames]),
+      ]),
       ...staysLocalItem('secret-file', scan.secrets),
       ...staysLocalItem('ignored-document', database.ignored),
       ...staysLocalItem('legacy-skill', legacySkills),

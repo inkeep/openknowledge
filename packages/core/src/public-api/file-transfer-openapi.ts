@@ -764,7 +764,8 @@ export const fileTransferOpenApi: {
               in: 'query',
               name: 'path',
               required: true,
-              description: 'URL-encoded asset path relative to the brain root.',
+              description:
+                'URL-encoded asset path relative to the brain root, at most 4096 UTF-8 bytes once decoded. No file or folder name can exceed 255 UTF-8 bytes, be `.` or `..`, or contain a backslash or control character.',
               schema: { type: 'string' },
             },
             ...binaryHeaders,

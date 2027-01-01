@@ -62,7 +62,7 @@ const epoch = (description: string) => DocumentEpochSchema.meta({ description })
 const parentFolderId = () => nullableId('folder', 'Parent folder ID, or `null` at the brain root.');
 const entryName = (what: string) =>
   segmentText(
-    `Name of the ${what}. Use one path segment. The names \`.\` and \`..\` are reserved.`,
+    `Name of the ${what}. Use one path segment. It can’t be \`.\` or \`..\`, or contain a backslash or control character.`,
   );
 const nameFold = () =>
   nullableSegmentText('Exported `name` in Unicode NFC form, or `null` if unavailable.');
@@ -135,7 +135,7 @@ export const IMPORT_RECORD_SCHEMAS = {
       ),
       parentFolderId: parentFolderId(),
       name: segmentText(
-        'Single-segment filename with extension (e.g. `notes.md` or `config.yaml`). `.md` and `.mdx` import as Markdown documents (valid without extension); others as text documents. `.` and `..` are invalid.',
+        'Single-segment filename with extension (e.g. `notes.md` or `config.yaml`). `.md` and `.mdx` import as Markdown (valid without extension); others as text. It can’t be empty, `.` or `..`, ignoring `.md`/`.mdx`, or contain backslashes or control characters.',
       ),
       nameFold: nameFold(),
       sortExtension: archiveText.meta({

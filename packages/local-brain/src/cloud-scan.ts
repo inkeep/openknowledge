@@ -51,6 +51,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { assetContentTypeForPath } from '@inkeep/openknowledge-server/asset-serving';
 import { parseImportedAssetPath } from '@inkeep/openknowledge-sqlite-storage/brain-import/assets';
+import { isImportablePath } from '@inkeep/openknowledge-sqlite-storage/brain-import/names';
 import { fileHoldsDocumentBytes, lexicalDocClass, READ_WITHOUT_WAITING } from './document-class.ts';
 import { unreadableCode } from './inventory.ts';
 
@@ -251,10 +252,16 @@ export async function scanFolderForCloud(
     );
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const relPath = parent ? `${parent}/${entry.name}` : entry.name;
-      if (entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink()) {
+        if (!scope.isIgnoredByRules(relPath, 'file') && !isImportablePath(relPath, 'other'))
+          unstorableNames.push(relPath);
+        continue;
+      }
       if (entry.isDirectory()) {
-        if (!scope.isDirExcluded(relPath)) pending.push(relPath);
-        else if (pathHasSecretBearingDirSegment(relPath)) withheld(relPath, 'dir');
+        if (!scope.isDirExcluded(relPath)) {
+          if (!isImportablePath(relPath, 'other')) unstorableNames.push(relPath);
+          pending.push(relPath);
+        } else if (pathHasSecretBearingDirSegment(relPath)) withheld(relPath, 'dir');
         continue;
       }
       if (!entry.isFile()) continue;
@@ -264,6 +271,10 @@ export async function scanFolderForCloud(
         continue;
       }
       if (verdict.route === 'page') {
+        if (!isImportablePath(relPath, 'document')) {
+          unstorableNames.push(relPath);
+          continue;
+        }
         documents.push(relPath);
         const utf8 = scope.readsAsUtf8(relPath);
         const bytes = utf8 === undefined ? await bytesUnlessDenied(join(root, relPath)) : undefined;
@@ -279,7 +290,9 @@ export async function scanFolderForCloud(
     }
   }
   return {
-    skillLinks: (await toolRootLinks(root)).filter((path) => !scope.isIgnoredByRules(path, 'file')),
+    skillLinks: (await toolRootLinks(root)).filter(
+      (path) => !scope.isIgnoredByRules(path, 'file') && isImportablePath(path, 'other'),
+    ),
     documents: documents.sort(),
     attachments: attachments.sort((a, b) => (a.relPath < b.relPath ? -1 : 1)),
     tooLarge: tooLarge.sort(),

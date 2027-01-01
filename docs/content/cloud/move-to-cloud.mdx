@@ -33,6 +33,7 @@ Your local files stay in place, but a stopped upload can leave a cloud brain in 
 
 - If the preview can't read the Git ignore rules in a repository inside the brain folder, it names that repository. Fix its Git settings or move the repository out of the brain folder, then choose **Try again**.
 - If the app says **Free up disk space to continue** when moving a local brain, make room on the drive that holds [the app's data](../reference/what-openknowledge-writes.mdx#installing-and-launching-the-app) and the drive that holds your system's temporary files. These are often the same drive. The app checks space before pausing edits, but it may need more room during the move.
+- If **Details** asks you to rename an item, its name isn't allowed, for example because it contains a backslash or a control character. Rename it and start the move again. Older versions of the app don't list such names before the move, and neither does moving a brain that has no folder on your computer.
 - If you see **Upload paused**, free up space and restart with the same account within 24 hours of the last upload progress. Keep the local brain unchanged. If it uses a folder, reconnect its drive and make sure the original folder is available before restarting.
 - To cancel a paused upload, choose **Show details** on Home, then **Cancel upload**. This loses the upload progress. Choose **Hide** to return to the notice without cancelling.
 - If the app couldn't confirm the move, check your connection and make sure the original folder is available. Choose **Show details** on Home, then **Try again** to finish recovery.
@@ -47,6 +48,7 @@ If you aren't sure which copy to keep, send support the brain address in the dia
 Some content will not be synced when you move a folder to the cloud:
 
 - Git-ignored files stay local.
+- Files, folders and links stay local if their name contains a backslash or a control character. Everything in such a folder stays too. Rename them before you move the brain to include them.
 - Sign-in and secret files, such as `.env` and `.codex/auth.json`, stay local. See [more examples](../reference/configuration.mdx#excluded-paths).
 - If a skill's stored version contains a file that stays on this computer, or was recorded in a folder that Git ignores now, the skill moves without that version and you can't revert it in the cloud.
 - Files OpenKnowledge can't read stay local, but a page already in the brain still moves, with the text OpenKnowledge saved last. A page over 512 KiB isn't sent while its file can't be read, and a folder that can't be opened at all stops the move. Closing a file or folder doesn't keep its pages out of the cloud. To keep a page local, [exclude its path](../reference/configuration.mdx#excluded-paths) before you move the brain.

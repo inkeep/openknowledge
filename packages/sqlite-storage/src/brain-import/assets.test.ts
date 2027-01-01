@@ -174,15 +174,39 @@ test('a sealed import counts each distinct imported object once toward the brain
 });
 
 test.each([
+  ['a backslash after two dots', '..\\x.png'],
   ['a backslash', 'a\\b.png'],
-  ['a trailing space', 'trailing.png '],
   ['a trailing tab', 'trailing.png\t'],
-  ['a Windows device name', 'docs/con.png'],
   ['a control character', 'docs/bell\u0007.png'],
   ['a DEL character', 'docs/del\u007f.png'],
+  ['a C1 control character', 'docs/next\u0085line.png'],
+])('an imported attachment path with %s is refused', (_label, path) => {
+  expect(parseImportedAssetPath(path)).toEqual({ ok: false, reason: 'invalid-path' });
+});
+
+test.each([
+  ['a question mark', 'docs/What is X?.md'],
+  ['a colon', 'docs/A: b.md'],
+  ['the other characters Windows reserves', 'docs/"a" <b>|c*.png'],
+  ['a Windows device name', 'docs/CON.png'],
+  ['a folder named like a Windows device', 'docs/LPT²/image.png'],
   ['two dots inside a name', 'docs/a..b.png'],
+  ['a space before the extension', 'docs/plan .png'],
+  ['a trailing dot', 'x.md.'],
+  ['a trailing space', 'x.md '],
+  ['a trailing dot in a folder name', 'Acme Inc./image.png'],
+  ['a trailing space in a folder name', 'docs /image.png'],
 ])('an imported attachment path with %s is stored as given', (_label, path) => {
   expect(parseImportedAssetPath(path)).toMatchObject({ ok: true, path });
+});
+
+test('an attachment uploaded before its name was refused is still recorded by the seal', async () => {
+  const { db, brainId } = await brainDb();
+  const path = 'docs/a\\b.png';
+
+  expect(
+    await db.transaction((tx) => insertImportedAsset(tx, asset(path), { brainId, now: () => 1 })),
+  ).toMatchObject({ ok: true, created: true, path });
 });
 
 test('invalid imported asset paths are refused before anything is written', () => {

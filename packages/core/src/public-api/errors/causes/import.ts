@@ -131,7 +131,7 @@ export const IMPORT_CAUSES = {
     data: {
       pathReason: responseEnum(IMPORT_PATH_REFUSAL_REASONS).meta({
         description:
-          'Why: `reserved_path` (reserved for OpenKnowledge), `secret_path` (credentials such as `.env`), `ignored_path` (temporary or AppleDouble), `invalid_name` or `invalid_path` (invalid path or multi-segment name). For other values, rename or omit the item.',
+          'Why: `reserved_path` (reserved for OpenKnowledge), `secret_path` (credentials such as `.env`), `ignored_path` (temporary or AppleDouble), `invalid_name` or `invalid_path` (invalid path, multi-segment name, backslash or control character). For other values, rename or omit the item.',
       }),
       path: z.string().min(1).optional().meta({ description: 'The refused path.' }),
       recordIndex: z.number().int().nonnegative().optional().meta({
