@@ -162,7 +162,7 @@ export function stuckReasonCopy(
       return {
         detail:
           "This cloud file would go in .git, a credentials path or a folder that never syncs, so it isn't synced from the cloud to this computer.",
-        next: 'Download it from the cloud if you still need a copy here.',
+        next: "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud.",
       };
     case 'secret-floor':
       return {

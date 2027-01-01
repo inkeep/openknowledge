@@ -6658,8 +6658,8 @@ msgstr "Télécharger l’application"
 msgid "Download file"
 msgstr "Télécharger le fichier"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "Téléchargez-le depuis le cloud si vous avez encore besoin d’une copie ici."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "Téléchargez-le depuis le cloud si vous en avez besoin ici et que vous ne l’avez pas. S’il contient des identifiants ou si personne n’en a besoin dans le cloud, commencez par mettre à jour OpenKnowledge sur chaque ordinateur, puis supprimez la copie dans le cloud."
 
 msgid "Download Manually"
 msgstr "Télécharger manuellement"

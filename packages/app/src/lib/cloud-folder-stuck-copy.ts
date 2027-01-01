@@ -130,7 +130,8 @@ const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts
   'replace-link': () => t`To sync the file, replace the link with a copy of the file it points to.`,
   'dismiss-if-intended': () =>
     t`Only regular files sync. Dismiss this row if you meant to keep it here.`,
-  'move-in-cloud': () => t`Download it from the cloud if you still need a copy here.`,
+  'move-in-cloud': () =>
+    t`Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud.`,
   'rename-if-not-credentials': () =>
     t`If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.`,
   'rename-one': () => t`Rename one of the two files to sync both.`,

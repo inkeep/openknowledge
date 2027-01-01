@@ -6658,8 +6658,8 @@ msgstr "앱 다운로드"
 msgid "Download file"
 msgstr "파일 다운로드"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "여기에 사본이 아직 필요하면 클라우드에서 다운로드하세요."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "여기에 필요한데 없으면 클라우드에서 다운로드하세요. 자격 증명이 들어 있거나 클라우드에 둘 필요가 없다면 먼저 모든 컴퓨터에서 OpenKnowledge를 업데이트한 다음, 클라우드에 있는 사본을 삭제하세요."
 
 msgid "Download Manually"
 msgstr "수동으로 다운로드"

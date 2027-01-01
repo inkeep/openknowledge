@@ -6658,8 +6658,8 @@ msgstr "Unduh aplikasi"
 msgid "Download file"
 msgstr "Unduh berkas"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "Unduh dari cloud jika Anda masih memerlukan salinannya di sini."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "Unduh dari cloud jika Anda memerlukannya di sini dan belum memilikinya. Jika file ini berisi kredensial atau tidak ada yang memerlukannya di cloud, perbarui OpenKnowledge di setiap komputer terlebih dahulu, lalu hapus salinan di cloud."
 
 msgid "Download Manually"
 msgstr "Unduh secara manual"

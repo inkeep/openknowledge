@@ -6658,8 +6658,8 @@ msgstr "অ্যাপ ডাউনলোড করুন"
 msgid "Download file"
 msgstr "ফাইল ডাউনলোড করুন"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "এখানে এখনও একটি কপি দরকার হলে ক্লাউড থেকে এটি ডাউনলোড করুন।"
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "এটি এখানে দরকার কিন্তু না থাকলে ক্লাউড থেকে ডাউনলোড করুন। এতে ক্রেডেনশিয়াল থাকলে বা ক্লাউডে এটি কারও দরকার না হলে, আগে প্রতিটি কম্পিউটারে OpenKnowledge আপডেট করুন, তারপর ক্লাউডে থাকা কপিটি মুছে দিন।"
 
 msgid "Download Manually"
 msgstr "ম্যানুয়ালি ডাউনলোড করুন"

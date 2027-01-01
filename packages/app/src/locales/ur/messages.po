@@ -6658,8 +6658,8 @@ msgstr "ایپ ڈاؤن لوڈ کریں"
 msgid "Download file"
 msgstr "فائل ڈاؤن لوڈ کریں"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "اگر آپ کو یہاں اب بھی اس کی کاپی چاہیے تو اسے کلاؤڈ سے ڈاؤن لوڈ کریں۔"
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "اگر آپ کو یہ یہاں چاہیے اور یہ یہاں نہیں ہے تو اسے کلاؤڈ سے ڈاؤن لوڈ کریں۔ اگر اس میں اسناد ہیں یا کلاؤڈ میں کسی کو اس کی ضرورت نہیں تو پہلے ہر کمپیوٹر پر OpenKnowledge کو اپ ڈیٹ کریں، پھر کلاؤڈ میں موجود کاپی حذف کریں۔"
 
 msgid "Download Manually"
 msgstr "دستی طور پر ڈاؤن لوڈ کریں"

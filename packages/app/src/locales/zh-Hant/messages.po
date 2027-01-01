@@ -6658,8 +6658,8 @@ msgstr "下載應用程式"
 msgid "Download file"
 msgstr "下載檔案"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "如果這裡仍需要一份副本，請從雲端下載。"
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
+msgstr "如果這裡需要這個檔案但沒有，請從雲端下載。如果其中包含憑證，或者沒有人需要把它保留在雲端，請先在每台電腦上更新 OpenKnowledge，然後再刪除雲端的副本。"
 
 msgid "Download Manually"
 msgstr "手動下載"

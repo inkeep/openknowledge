@@ -293,7 +293,7 @@ describe('what a file that waits for the person says', () => {
     ['special-file', /Dismiss this row if you meant to keep it here/],
     [
       'inbound-floor',
-      /isn't synced from the cloud to this computer.*Download it from the cloud if you still need a copy here/,
+      /isn't synced from the cloud to this computer.*Download it from the cloud if you need it here and don't have it\. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud\./,
     ],
     ['name-unsupported-here', /isn't written here.*rename it in the cloud/],
   ])('a %s hold says what became of the content or what to do about it', (reason, promise) => {
