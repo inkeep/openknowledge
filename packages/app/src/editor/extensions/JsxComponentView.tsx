@@ -932,7 +932,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const emptyBody =
     editable && !isSelfClosingLeaf && !descriptor.emptyChildName && !node.childCount;
   const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (showPlaceholder || showSourcePlaceholder) return;
+    if (e.defaultPrevented || showPlaceholder || showSourcePlaceholder) return;
     if ((!isSelfClosingLeaf && !emptyBody) || !editable || e.shiftKey) return;
     const target = e.target as HTMLElement;
     if (!e.currentTarget.contains(target)) return;

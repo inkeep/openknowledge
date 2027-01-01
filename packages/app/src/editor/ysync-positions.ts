@@ -1,5 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
-import type { EditorState, Transaction } from '@tiptap/pm/state';
+import type { EditorState, Selection, Transaction } from '@tiptap/pm/state';
 import {
   absolutePositionToRelativePosition,
   getRelativeSelection,
@@ -63,10 +63,12 @@ export interface SelectionPlace {
   readonly head: RelativePosition;
 }
 
-export function selectionPlace(state: EditorState): SelectionPlace | undefined {
+export function selectionPlace(
+  state: EditorState,
+  { anchor, head }: Selection = state.selection,
+): SelectionPlace | undefined {
   const sync = ySyncPositions(state);
   if (sync === null) return undefined;
-  const { anchor, head } = state.selection;
   return { anchor: toRelativePosition(sync, anchor), head: toRelativePosition(sync, head) };
 }
 

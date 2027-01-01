@@ -760,6 +760,255 @@ describe('a closed section beside what one marks', () => {
   );
 });
 
+describe('a click between two blocks', () => {
+  const PICTURE = `<img src="${SHOT}" alt="Shot" width="200" height="100" />`;
+  const SECTION = '<Accordion title="Itinerary">\nMeet at the east gate.\n</Accordion>';
+  const PREVIEW = '```html preview h=80px\n<p>Meet at the east gate.</p>\n```';
+  const TABLE = '| a | b |\n| - | - |\n| c | d |';
+  const callout = (...blocks: string[]) =>
+    `<Callout type="note">\n  ${blocks.join('\n\n  ')}\n</Callout>`;
+  const boxOfBlock = (index: number): DOMRect => {
+    const block = editor.view.dom.children[index];
+    return (
+      block.querySelector(':scope > .jsx-component-wrapper') ?? block
+    ).getBoundingClientRect();
+  };
+
+  const clickTimes = async (times: 2 | 3, { x, y }: Point) => {
+    vi.setSystemTime(new Date());
+    onTestFinished(() => void vi.useRealTimers());
+    const { left, top } = editor.view.dom.getBoundingClientRect();
+    const click = times === 2 ? userEvent.dblClick : userEvent.tripleClick;
+    await click(editor.view.dom, { position: { x: x - left, y: y - top } });
+  };
+
+  const pressAndRelease = async (
+    x: number,
+    y: number,
+    { releaseY = y, meanwhile = () => {} } = {},
+  ) => {
+    await commands.mouse([{ to: { x, y } }, 'down', { to: { x, y: releaseY } }]);
+    await new Promise((resolve) => setTimeout(resolve));
+    meanwhile();
+    await commands.mouse(['up']);
+  };
+
+  const clickBetween = async (upperIndex = 0, meanwhile?: () => void) => {
+    const [upper, lower] = [boxOfBlock(upperIndex), boxOfBlock(upperIndex + 1)];
+    await pressAndRelease(upper.left + 60, (upper.bottom + lower.top) / 2, { meanwhile });
+  };
+
+  test.each([
+    {
+      gap: 'a line and a closed section',
+      above: 'First',
+      below: SECTION,
+      written: ['First!', SECTION],
+    },
+    { gap: 'a line and a picture', above: 'First', below: PICTURE, written: ['First!', PICTURE] },
+    {
+      gap: 'a line and an HTML preview',
+      above: 'First',
+      below: PREVIEW,
+      written: ['First!', PREVIEW],
+    },
+    {
+      gap: 'an HTML preview and a line',
+      above: PREVIEW,
+      below: 'First',
+      written: [PREVIEW, '!First'],
+    },
+    {
+      gap: 'two closed sections',
+      above: SECTION,
+      below: SECTION,
+      written: [SECTION, '!', SECTION],
+    },
+    {
+      gap: 'a picture and a closed section',
+      above: PICTURE,
+      below: SECTION,
+      written: [PICTURE, '!', SECTION],
+    },
+    { gap: 'two HTML previews', above: PREVIEW, below: PREVIEW, written: [PREVIEW, '!', PREVIEW] },
+    {
+      gap: 'a closed section and a table',
+      above: SECTION,
+      below: TABLE,
+      written: [SECTION, '!', TABLE],
+    },
+  ])('lets one write right there, between $gap', async ({ above, below, written }) => {
+    await open(`${[above, below, 'Last'].join('\n\n')}\n`);
+
+    await clickBetween();
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe(`${[...written, 'Last'].join('\n\n')}\n`);
+  });
+
+  test.each([
+    { block: 'an HTML preview', source: PREVIEW },
+    { block: 'a picture', source: PICTURE },
+  ])('lets one write there also when $block beside it is selected', async ({ source }) => {
+    await open(`${source}\n\n${PREVIEW}\n\nLast\n`);
+    editor.commands.setNodeSelection(0);
+    editor.view.focus();
+
+    await clickBetween();
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe(`${source}\n\n!\n\n${PREVIEW}\n\nLast\n`);
+  });
+
+  test.each([
+    { block: 'closed section', source: SECTION },
+    { block: 'picture', source: PICTURE },
+  ])(
+    'goes by where the button was pressed when it is let go in the $block below',
+    async ({ source }) => {
+      await open(`${PICTURE}\n\n${source}\n\nLast\n`);
+      editor.commands.setNodeSelection(0);
+      editor.view.focus();
+      const { left, top } = boxOfBlock(1);
+
+      await pressAndRelease(left + 60, top - 1, { releaseY: top + 1 });
+      await userEvent.keyboard('!');
+
+      expect(saved()).toBe(`${PICTURE}\n\n!\n\n${source}\n\nLast\n`);
+    },
+  );
+
+  test.each([
+    { place: 'high', yOf: (upper: DOMRect, _lower: DOMRect) => upper.bottom + 3 },
+    { place: 'low', yOf: (_upper: DOMRect, lower: DOMRect) => lower.top - 3 },
+  ])('lets one write between two pictures in a callout, $place in the gap', async ({ yOf }) => {
+    await open(`${callout('Top', PICTURE, PICTURE)}\n`);
+    const [upper, lower] = Array.from(
+      editor.view.dom.querySelectorAll('[data-component-name="img"]'),
+      (picture) => picture.getBoundingClientRect(),
+    );
+
+    await click({ x: upper.left + 60, y: yOf(upper, lower) });
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe(`${callout('Top', PICTURE, '!', PICTURE)}\n`);
+  });
+
+  test('lets one write there also when the text below has to come into view', async () => {
+    const lines = Array.from({ length: 30 }, (_, index) => `Line ${index}`);
+    await open(`${[...lines, PICTURE, callout('Inside'), 'Last'].join('\n\n')}\n`);
+    const pane = page.getByTestId('editor-scroll-container').element();
+    pane.scrollTop = boxOfBlock(31).top - pane.clientHeight + 2;
+    const scrolledTo = pane.scrollTop;
+
+    await clickBetween(30);
+    expect(pane.scrollTop).toBeGreaterThan(scrolledTo);
+    await userEvent.keyboard('!');
+
+    expect(saved()).toContain(`${PICTURE}\n\n!\n\n${callout('Inside')}`);
+  });
+
+  test('lets one write there also when somebody else writes above it during the click', async () => {
+    await open(`${['First', PICTURE, callout('Inside'), 'Last'].join('\n\n')}\n`);
+
+    await clickBetween(1, () => {
+      applyRemoteChange(ydoc, (remote) => {
+        const paragraph = new Y.XmlElement('paragraph');
+        paragraph.insert(0, [new Y.XmlText('From somebody else')]);
+        remote.getXmlFragment('default').insert(0, [paragraph]);
+      });
+    });
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe(
+      `${['From somebody else', 'First', PICTURE, '!', callout('Inside'), 'Last'].join('\n\n')}\n`,
+    );
+  });
+
+  test('saves a title one was changing first', async () => {
+    await open(`First\n\n${SECTION}\n\nLast\n`);
+    await document.fonts.ready;
+    const title = boxOf('Itinerary');
+    const { y } = middle(title);
+    await drag({ x: title.left + 1, y }, { x: title.right - 1, y });
+    await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveFocus();
+    await userEvent.keyboard('{End}s');
+
+    await clickBetween();
+    await userEvent.keyboard('!');
+
+    expect(saved()).toBe(`First!\n\n${SECTION.replace('Itinerary', 'Itinerarys')}\n\nLast\n`);
+  });
+
+  describe('beside the lines of a tab', () => {
+    const TABS =
+      '<Tabs>\n<Tab label="Bus">\nFirst stop\n\nLast stop\n</Tab>\n<Tab label="Boat">\nPier two\n</Tab>\n</Tabs>\n';
+    const lineOf = (text: string) => {
+      const { parentElement } = rangeOf(text).startContainer;
+      assert(parentElement);
+      return parentElement.getBoundingClientRect();
+    };
+    const above = () => ({ x: lineOf('First stop').left + 20, y: lineOf('First stop').top - 3 });
+    const below = () => ({ x: lineOf('Last stop').left + 20, y: lineOf('Last stop').bottom + 3 });
+
+    test.each([
+      { place: 'above the first', at: above, line: 'First stop', kept: 'Last stop' },
+      { place: 'below the last', at: below, line: 'Last stop', kept: 'First stop' },
+    ])('three clicks $place take that line alone', async ({ at, line, kept }) => {
+      await open(TABS);
+
+      await clickTimes(3, at());
+      expect(String(getSelection())).toBe(line);
+      await userEvent.keyboard('{Backspace}');
+
+      expect(saved()).not.toContain(line);
+      expect(saved()).toContain(kept);
+      expect(saved()).toContain('Pier two');
+    });
+
+    test.each([
+      { place: 'above the first', at: above, written: 'New stop' },
+      { place: 'below the last', at: below, written: 'Last New' },
+    ])('two clicks $place take the word there', async ({ at, written }) => {
+      await open(TABS);
+
+      await clickTimes(2, at());
+      await userEvent.keyboard('New');
+
+      expect(saved()).toContain(written);
+    });
+
+    test('a drag from above the first marks it from its first letter', async () => {
+      await open(TABS);
+
+      await drag(above(), endOf('Last stop'));
+
+      expect(String(getSelection())).toMatch(/^First stop\s+Last sto/);
+    });
+  });
+
+  test('two clicks just above a picture in a callout select the picture', async () => {
+    await open(`${callout('Top', PICTURE)}\n`);
+    const { left, top } = component('img').getBoundingClientRect();
+
+    await clickTimes(2, { x: left + 60, y: top - 3 });
+    await userEvent.keyboard('{Backspace}');
+
+    expect(saved()).toBe(`${callout('Top')}\n`);
+  });
+
+  test('a drag from there marks the text below', async () => {
+    await open(`${PICTURE}\n\n${callout('Inside')}\n\nLast\n`);
+    const [upper, lower] = [boxOfBlock(0), boxOfBlock(1)];
+
+    await drag({ x: upper.left + 60, y: (upper.bottom + lower.top) / 2 }, endOf('Last'));
+
+    expect(String(getSelection())).toMatch(/Inside\s+Las/);
+    await userEvent.keyboard('{Delete}');
+    expect(saved()).toContain(PICTURE);
+  });
+});
+
 test('a section still moves by its header after someone else removes the description being pressed', async () => {
   await open(
     '<Accordion title="Itinerary" description="Venue and travel plans">\n\nMeet at the east gate.\n\n</Accordion>\n\nLast\n',

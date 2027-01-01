@@ -1,3 +1,4 @@
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
@@ -5,6 +6,7 @@ import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '../document-
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { positionsAt, type SelectionPlace, selectionPlace } from '../ysync-positions';
 import { isSelfClosingComponent } from './self-closing-component-selection.ts';
+import { caretBetweenBlocks } from './tab-selection.ts';
 
 export function isComponentChromeTarget(
   editorDom: HTMLElement,
@@ -19,6 +21,45 @@ export function isComponentChromeTarget(
   const content = wrapper.querySelector('[data-node-view-content]');
   if (!content || content.getAttribute('contenteditable') === 'false') return true;
   return !content.contains(island);
+}
+
+const CLICK_REACH_PX = 8;
+
+interface PressBetweenBlocks {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly caret: SelectionPlace | undefined;
+}
+
+function pressBetweenBlocks(view: EditorView, event: MouseEvent): PressBetweenBlocks | undefined {
+  if (lastInputWasTouch() || event.button !== 0 || event.detail !== 1) return undefined;
+  if (event.shiftKey || event.metaKey || event.ctrlKey) return undefined;
+  const { target, clientX, clientY } = event;
+  if (!(target instanceof Element)) return undefined;
+  const component = target.closest('.jsx-component-wrapper');
+  if (!component) return undefined;
+  const isAboveComponent = target === component && clientY < component.getBoundingClientRect().top;
+  if (!isAboveComponent && target.closest('[contenteditable]') !== view.dom) return undefined;
+  const hit = view.posAtCoords({ left: clientX, top: clientY });
+  const caret = hit && caretBetweenBlocks(view, view.state.doc.resolve(hit.pos), clientY);
+  if (!caret || (!isAboveComponent && !(caret instanceof GapCursor))) return undefined;
+  return { clientX, clientY, caret: selectionPlace(view.state, caret) };
+}
+
+function finishClickBetweenBlocks(
+  view: EditorView,
+  press: PressBetweenBlocks,
+  event: MouseEvent,
+): void {
+  const moved = Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY);
+  const caret = positionsAt(view.state, press.caret);
+  if (moved > CLICK_REACH_PX || !caret) return;
+  event.preventDefault();
+  const { doc, tr } = view.state;
+  const $caret = doc.resolve(caret.head);
+  const selection = $caret.parent.inlineContent ? new TextSelection($caret) : new GapCursor($caret);
+  view.dispatch(tr.setSelection(selection).setMeta('pointer', true).scrollIntoView());
+  view.focus();
 }
 
 function selectTextInsteadOfDraggingComponent(view: EditorView, event: MouseEvent): void {
@@ -91,6 +132,7 @@ function letGoOfMark(view: EditorView, place: SelectionPlace | undefined): boole
 export function componentChromePressPlugin(): Plugin {
   let pressed: SelectionPlace | undefined;
   let clicked: SelectionPlace | undefined;
+  let pressedBetweenBlocks: PressBetweenBlocks | undefined;
   const finishClick = (view: EditorView): boolean => {
     const place = clicked;
     clicked = undefined;
@@ -102,8 +144,14 @@ export function componentChromePressPlugin(): Plugin {
       const onPointerDown = () => {
         pressed = selectionPlace(view.state);
       };
-      const onMouseDown = (event: MouseEvent) => selectTextInsteadOfDraggingComponent(view, event);
+      const onMouseDown = (event: MouseEvent) => {
+        const press = pressBetweenBlocks(view, event);
+        selectTextInsteadOfDraggingComponent(view, event);
+        pressedBetweenBlocks = press;
+      };
       const onClick = (event: MouseEvent) => {
+        if (pressedBetweenBlocks) finishClickBetweenBlocks(view, pressedBetweenBlocks, event);
+        pressedBetweenBlocks = undefined;
         if (event.detail === 0 || event.button !== 0 || lastInputWasTouch()) return;
         const { selection } = view.state;
         const { target } = event;
