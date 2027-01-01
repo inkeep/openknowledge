@@ -405,6 +405,51 @@ describe('a comment keeps its place when', () => {
         'Welcome to our little island in the north, where the seals come to rest. Tickets for the winter ferry sell out early, so bring ⟦cash⟧ for the crew. Breakfast is served until ten, also on Sundays.',
     },
     {
+      name: 'it goes on into the next paragraph and the sentence it begins in is written anew',
+      before: 'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring ID.⟧',
+      after: 'Campus visits.\n\nPlease sign up by ⟦Friday.⟧\n\n⟦Bring ID.⟧\n\nMeet at reception.',
+    },
+    {
+      name: 'it goes on into the next paragraph and no word beside its first half is left',
+      before: 'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring ID.⟧',
+      after: 'Please register before ⟦Friday.⟧\n\n⟦Bring ID.⟧\n\nMeet at reception.',
+    },
+    {
+      name: 'the new sentence it begins in shares a word or two with another old one',
+      before:
+        'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring ID.⟧\n\nPlease leave bags at the desk.',
+      after:
+        'Campus visits.\n\nPlease sign up at reception by ⟦Friday.⟧\n\n⟦Bring ID.⟧\n\nSee you soon.',
+    },
+    {
+      name: 'it ends in the next paragraph and the sentence it ends in is written anew',
+      before: '⟦Bring ID.⟧\n\nAll visitors need to complete registration by ⟦Friday.⟧',
+      after: 'Campus visits.\n\n⟦Bring ID.⟧\n\nPlease sign up by ⟦Friday.⟧\n\nMeet at reception.',
+    },
+    {
+      name: 'one of its two paragraphs is written anew and another one comes between them',
+      before: 'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring ID.⟧',
+      after: 'Please sign up by Friday.\n\nDoors open at nine.\n\n⟦Bring ID.⟧',
+    },
+    {
+      name: 'one of its two paragraphs is written anew below the other one',
+      before: 'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring ID.⟧',
+      after: '⟦Bring ID.⟧\n\nPlease sign up by Friday.\n\nMeet at reception.',
+    },
+    ...['Public launch is on', 'Come to the public launch on'].map((launch) => ({
+      name: `its date passes to another event beside its second paragraph: ${launch}`,
+      before:
+        'Public launch is on 24 June.\n\nTraining for pilots starts on ⟦16 May.⟧\n\n⟦Bring ID.⟧',
+      after: `Course deferred indefinitely.\n\n${launch} 16 May.\n\n⟦Bring ID.⟧\n\nMeet at reception.`,
+    })),
+    {
+      name: 'its date stands behind its second paragraph, and both are one paragraph now',
+      before:
+        'All visitors need to complete registration by ⟦Friday.⟧\n\n⟦Bring identification documents for inspection⟧.',
+      after:
+        '⟦Bring identification documents for inspection⟧. Concert tickets go on sale Friday.\n\nMeet at reception.',
+    },
+    {
       name: 'its section is written anew below a new paragraph, and it begins with a blank',
       before:
         '## Arriving\n\nMost people come by bus and leave their bags at the⟦ front desk⟧.\n\nDinner is served from six until nine.\n\n## Leaving',
@@ -791,6 +836,22 @@ test('three thousand comments keep their places in a long table that gets a colu
 
   expect(customers(page.doc)).toHaveLength(3_000);
   expect(customers(after)).toEqual(customers(page.doc));
+});
+
+test('a comment on the next paragraph does not hold another one on a sentence written anew', () => {
+  const doc = parse('All visitors need to complete registration by Friday.\n\nBring ID.');
+  const page = withThread(
+    withThread(doc, rangeOf(doc, 'Friday.', 1), 'thread-1'),
+    rangeOf(doc, 'Bring ID.', 1),
+    'thread-2',
+  );
+
+  const after = rebuilt(
+    page,
+    'Campus visits.\n\nPlease sign up by Friday.\n\nBring ID.\n\nMeet at reception.',
+  );
+
+  expect(findCommentThreadRanges(after).map(({ threadId }) => threadId)).toEqual(['thread-2']);
 });
 
 test('every comment of a page is carried, and none of them reaches the Markdown', () => {

@@ -27,6 +27,11 @@ interface Span {
   readonly end: number;
 }
 
+interface Found {
+  readonly place: Span;
+  readonly isItsOwn: boolean;
+}
+
 function placesInOrder(before: readonly string[], after: readonly string[]): Place[] {
   const places: Place[] = [];
   let shift = 0;
@@ -242,7 +247,7 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
       sentencesAdded === now.words[lineNow.end - 1].sentence - was.words[line.end - 1].sentence
     );
   };
-  const keepsItsSentence = (first: number, last: number, head: number, isLong: boolean) => {
+  const sentenceAround = (first: number, last: number, head: number) => {
     const nearby = wordsNearby(now, head, head + last - first);
     const weigh = (words: readonly string[]) =>
       words.reduce((sum, { length }) => sum + Math.min(length, LONG_WORD) ** 2, 0);
@@ -250,15 +255,15 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
     const own = sentencesFrom(was, was.words[first].sentence, was.words[last].sentence);
     const [weight, fromItsOwn] = [weigh(nearby), weightFrom(keysOf(own))];
     const most = goneSentences.reduce((max, old) => Math.max(max, weightFrom(old)), 0);
-    const isOfAnother = most > fromItsOwn && most * 5 >= weight * 4;
+    const isFromAnother = (share: number) => most > fromItsOwn && most >= weight * share;
     const isStillAlone = nearby.length === 0 && wordsNearby(was, first, last).length === 0;
     const isItsOwn =
       isStillAlone ||
       fromItsOwn * 3 > weight ||
       (most * 3 < weight && isInItsPlace(was.words[first], now.words[head]));
-    return !isOfAnother && (isLong || isItsOwn);
+    return { isItsOwn, isAnother: isFromAnother(0.8), isMostlyAnother: isFromAnother(0.5) };
   };
-  const onlyPlaceLeft = ({ start, end }: Span, first: number, last: number): Span | undefined => {
+  const onlyPlaceLeft = ({ start, end }: Span, first: number, last: number): Found | undefined => {
     if (first > last || cellAt(before, was.positions[start])) return undefined;
     const { label } = was.lines[was.words[first].line];
     if (label && repeated(label)) return undefined;
@@ -284,13 +289,17 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
     });
     const quoteStart = Math.max(start, was.words[first].start);
     const quoteEnd = Math.min(end, was.words[last].end);
-    return isBesideTheSame &&
-      keepsItsSentence(first, last, head, quoteEnd - quoteStart >= LONG_QUOTE)
-      ? {
-          start: from.start + quoteStart - was.words[first].start,
-          end: to.end + quoteEnd - was.words[last].end,
-        }
-      : undefined;
+    const sentence = sentenceAround(first, last, head);
+    const isLong = quoteEnd - quoteStart >= LONG_QUOTE;
+    const isItsOwn = isBesideTheSame && !sentence.isAnother && (sentence.isItsOwn || isLong);
+    if (!isItsOwn && sentence.isMostlyAnother) return undefined;
+    return {
+      place: {
+        start: from.start + quoteStart - was.words[first].start,
+        end: to.end + quoteEnd - was.words[last].end,
+      },
+      isItsOwn,
+    };
   };
   const edgeNow = (edge: number, wordEdge: number, wordEdgeNow: number) => {
     const shift = wordEdgeNow - wordEdge;
@@ -358,11 +367,19 @@ function createFollower(was: Page, now: Page, before: PMNode, after: PMNode) {
     return { start: from, end: to };
   };
 
-  return (passage: Span): Span | undefined => {
+  return (passage: Span): Found | undefined => {
     const first = firstWhere(was.words.length, (k) => was.words[k].end > passage.start);
     const last = firstWhere(was.words.length, (k) => was.words[k].start >= passage.end) - 1;
-    return follow(passage, first, last) ?? onlyPlaceLeft(passage, first, last);
+    const place = follow(passage, first, last);
+    return place ? { place, isItsOwn: true } : onlyPlaceLeft(passage, first, last);
   };
+}
+
+function linesApart({ words }: Page, one: Span, other: Span): number {
+  const [line, otherLine] = [one, other].map(
+    ({ start }) => words[firstWhere(words.length - 1, (k) => words[k].end > start)].line,
+  );
+  return Math.abs(line - otherLine);
 }
 
 export function carryCommentThreadMarks(before: PMNode, after: PMNode): PMNode {
@@ -370,12 +387,23 @@ export function carryCommentThreadMarks(before: PMNode, after: PMNode): PMNode {
   const was = readPage(before);
   const now = readPage(after);
   const follow = createFollower(was, now, before, after);
-  let page = after;
-  for (const { threadId, from, to } of findCommentThreadRanges(before)) {
+  const pieces = findCommentThreadRanges(before).flatMap(({ threadId, from, to }) => {
     const passage = { start: offsetAt(was, from), end: offsetAt(was, to) };
-    if (passage.start === passage.end) continue;
-    const place = follow(passage);
-    if (place === undefined) continue;
+    const found = passage.start < passage.end ? follow(passage) : undefined;
+    return found ? [{ threadId, passage, ...found }] : [];
+  });
+  const isBesideItsOwn = ({ threadId, passage, place }: (typeof pieces)[number]) =>
+    pieces.some(
+      (other) =>
+        other.threadId === threadId &&
+        other.isItsOwn &&
+        place.start < other.place.start === passage.start < other.passage.start &&
+        linesApart(now, place, other.place) <= linesApart(was, passage, other.passage),
+    );
+  let page = after;
+  for (const piece of pieces) {
+    if (!piece.isItsOwn && !isBesideItsOwn(piece)) continue;
+    const { threadId, place } = piece;
     const start = now.positions[place.start];
     const end = now.positions[place.end - 1] + 1;
     page = new Transform(page).step(new AddMarkStep(start, end, markType.create({ threadId }))).doc;
