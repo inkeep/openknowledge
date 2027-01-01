@@ -1,9 +1,12 @@
 import { NodeSelection } from '@tiptap/pm/state';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { withEmptyFileList } from '../../../tests/browser/editor-files.test-helper';
 import { textPosition } from '../editor-rig.test-helper';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
 import { isShownSelection } from '../selection/place-caret';
+
+withEmptyFileList();
 
 const CALLOUT = '> [!NOTE]\n> Bring a coat.';
 const PREVIEW = '```html preview\n<h1>Sing</h1>\n```';
