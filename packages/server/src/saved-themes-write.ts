@@ -21,6 +21,7 @@ import { tracedAtomicFs, tracedMkdir, tracedUnlinkSync } from './fs-traced.ts';
 import {
   findClaimingFilenames,
   readSavedThemeFile,
+  SAVED_THEME_DIRECTORY_ENTRY_CAP,
   SCHEME_EXTENSIONS,
   savedThemesDir,
   schemeStem,
@@ -79,6 +80,7 @@ function targetState(path: string): 'missing' | 'regular' | 'unsafe' {
 export type SavedThemeSaveResult =
   | { ok: true; id: string; filename: string }
   | { ok: false; code: 'name-taken'; heldWithoutId?: readonly string[] }
+  | { ok: false; code: 'store-full' }
   | { ok: false; code: SavedThemeIdError }
   | SavedThemeLockTimeoutResult;
 
@@ -107,7 +109,7 @@ export async function saveSavedTheme(
     home,
     async () => {
       const claims = findClaimingFilenames(root, derived.stem, { foldCase: true });
-      if (!claims.complete) return { ok: false, code: 'name-taken' };
+      if (!claims.complete) return { ok: false, code: 'store-full' };
       if (claims.filenames.length > 0) {
         const heldWithoutId = claims.filenames.filter((name) => schemeStem(name) !== derived.stem);
         return heldWithoutId.length > 0
@@ -118,6 +120,9 @@ export async function saveSavedTheme(
       const filename = `${derived.stem}${params.extension ?? SAVE_EXTENSION}`;
       if (targetState(join(root, filename)) !== 'missing') {
         return { ok: false, code: 'name-taken' };
+      }
+      if (claims.entryCount >= SAVED_THEME_DIRECTORY_ENTRY_CAP) {
+        return { ok: false, code: 'store-full' };
       }
       await tracedMkdir(root, {
         recursive: true,

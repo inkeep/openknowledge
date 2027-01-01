@@ -321,6 +321,8 @@ async function removeFileSections(
       const { stored, text } = await file.read([]);
       if (stored.kind === 'unreadable') return stored;
       if (text === undefined) return { kind: 'unchanged' };
+      const refusal = file.sectionRemovalRefusal(text, parentPath, select);
+      if (refusal !== undefined) return refusal;
       const document = parseDocument(text, { keepSourceTokens: true });
       const parent = document.getIn(parentPath, true);
       if (!isMap(parent)) return { kind: 'unchanged' };

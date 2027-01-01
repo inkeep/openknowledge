@@ -178,7 +178,7 @@ export function findClaimingFilenames(
   root: string,
   stem: string,
   options: { foldCase?: boolean } = {},
-): { complete: boolean; filenames: string[] } {
+): { complete: boolean; entryCount: number; filenames: string[] } {
   const claims = options.foldCase
     ? (name: string) => schemeStem(name).toLowerCase() === stem.toLowerCase()
     : (name: string) => schemeStem(name) === stem;
@@ -187,17 +187,19 @@ export function findClaimingFilenames(
   try {
     dir = opendirSync(root);
   } catch (err) {
-    if (errnoCode(err) === 'ENOENT') return { complete: true, filenames };
+    if (errnoCode(err) === 'ENOENT') return { complete: true, entryCount: 0, filenames };
     throw err;
   }
 
   try {
-    for (let observed = 0; observed < SAVED_THEME_DIRECTORY_ENTRY_CAP; observed += 1) {
+    let observed = 0;
+    for (; observed < SAVED_THEME_DIRECTORY_ENTRY_CAP; observed += 1) {
       const entry = dir.readSync();
-      if (entry === null) return { complete: true, filenames: filenames.sort() };
+      if (entry === null)
+        return { complete: true, entryCount: observed, filenames: filenames.sort() };
       if (isSchemeCandidate(entry) && claims(entry.name)) filenames.push(entry.name);
     }
-    return { complete: dir.readSync() === null, filenames: filenames.sort() };
+    return { complete: dir.readSync() === null, entryCount: observed, filenames: filenames.sort() };
   } finally {
     try {
       dir.closeSync();

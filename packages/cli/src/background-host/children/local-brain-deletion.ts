@@ -291,8 +291,9 @@ function createRemoval(options: RemovalOptions) {
             brainId,
             outcome: 'unreadable',
             code: forgotten.code ?? null,
+            detail: forgotten.unreadable.message,
           },
-          'a deleted brain’s settings on this computer were left: the settings file could not be read',
+          'a deleted brain’s settings on this computer were left in the settings file',
         );
     } catch (error) {
       logger.warn(

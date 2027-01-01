@@ -303,6 +303,8 @@ function createRefusal(
             ? 'A theme with this name already exists'
             : `A file in the saved themes folder already holds this name but has no theme ID (${refusal.heldWithoutId.join(', ')}). Rename or remove that file.`,
       };
+    case 'store-full':
+      return conflict(`${THEME_STORED}: the saved themes folder holds too many files`);
     case 'empty':
     case 'too-long':
     case 'invalid-chars':

@@ -171,6 +171,12 @@ test('a theme that cannot be created leaves its name in the dialog and says why'
     'Lagoon 2',
     'You have the most saved themes an account can keep. Delete one before creating another.',
   );
+  h.fake.failNext(operation, {
+    status: 409,
+    code: 'SETTINGS_UNREADABLE',
+    uncheckedData: undefined,
+  });
+  await refused('Lagoon full', 'Couldn’t create this theme. Try again.');
   h.fake.failNext(operation, { answer: 'none', applied: false });
   h.fake.failEvery('me.settings.themes.list', { answer: 'none', applied: false });
   await refused('Lagoon 3', 'There was a problem creating this theme. It may have been saved.');

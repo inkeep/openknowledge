@@ -18,6 +18,7 @@ const key = brainKey(
 const links = 'validation.links';
 const folder = 'content.attachmentFolderPath';
 let path: string;
+let rootStore: ReturnType<typeof settingsFileStore>;
 let service: ReturnType<typeof createSettingsService<typeof BRAIN_SETTINGS>>;
 
 beforeEach(async () => {
@@ -26,6 +27,7 @@ beforeEach(async () => {
   await mkdir(paths.stateRoot);
   const file = thisComputersSettingsFile(paths);
   path = file.path;
+  rootStore = settingsFileStore(file);
   service = createSettingsService({
     settings: BRAIN_SETTINGS,
     store: settingsFileStore(file, { sectionPath: ['brains', key] }),
@@ -214,9 +216,80 @@ test.each([
       kind: 'unreadable',
       unreadable: place,
     });
+    expect(
+      await rootStore.removeSections(['brains'], (candidate) => candidate === key),
+    ).toMatchObject({
+      kind: 'unreadable',
+      unreadable: place,
+    });
     expect(await readFile(path, 'utf8')).toBe(before);
   },
 );
+
+test('removing the last brain section is refused at an alias to the brains key, which goes with it, and removing one of several is not', async () => {
+  const last = `&group brains:\n  ${key}:\n    validation:\n      links: off\nmirror: *group\n`;
+  await writeFile(path, last);
+  expect(
+    await rootStore.removeSections(['brains'], (candidate) => candidate === key),
+  ).toMatchObject({
+    kind: 'unreadable',
+    unreadable: { file: path, line: 5, column: 1 },
+  });
+  expect(await readFile(path, 'utf8')).toBe(last);
+
+  await writeFile(
+    path,
+    `&group brains:\n  ${key}:\n    validation:\n      links: off\n  ${otherKey}: {}\nmirror: *group\n`,
+  );
+  expect(await rootStore.removeSections(['brains'], (candidate) => candidate === key)).toEqual({
+    kind: 'stored',
+  });
+  expect(parseDocument(await readFile(path, 'utf8')).toJSON()).toEqual({
+    brains: { [otherKey]: {} },
+    mirror: 'brains',
+  });
+});
+
+test('removing a brain section through an aliased brains group is refused at the group and leaves the file untouched', async () => {
+  const before = `shared: &all\n  ${key}:\n    validation:\n      links: off\nbrains: *all\n`;
+  await writeFile(path, before);
+
+  expect(
+    await rootStore.removeSections(['brains'], (candidate) => candidate === key),
+  ).toMatchObject({
+    kind: 'unreadable',
+    unreadable: { file: path, line: 5, column: 1 },
+  });
+  expect(await readFile(path, 'utf8')).toBe(before);
+});
+
+test('removing brain sections still succeeds when aliases are unrelated or live only inside the removed sections', async () => {
+  const before = [
+    'other: &kept',
+    '  value: 1',
+    'copy: *kept',
+    'brains:',
+    `  ${key}: &removed`,
+    '    validation:',
+    '      links: &choice off',
+    '    mirror: *choice',
+    `  ${otherKey}: *removed`,
+    '',
+  ].join('\n');
+  await writeFile(path, before);
+
+  expect(
+    await rootStore.removeSections(
+      ['brains'],
+      (candidate) => candidate === key || candidate === otherKey,
+    ),
+  ).toEqual({ kind: 'stored' });
+  const after = await readFile(path, 'utf8');
+  expect(parseDocument(after).toJSON()).toEqual({
+    other: { value: 1 },
+    copy: { value: 1 },
+  });
+});
 
 test('an anchor in the section that no alias names stays writable', async () => {
   const before = `brains:\n  ${key}: &solo\n    validation:\n      links: off\n`;

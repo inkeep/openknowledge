@@ -1113,7 +1113,12 @@ export async function runBackgroundHost(
                 const result = await forgetCloudBrainSettings(store, server);
                 if (result.kind === 'unreadable')
                   logger.warn(
-                    { ...notForgotten, outcome: 'unreadable', code: result.code },
+                    {
+                      ...notForgotten,
+                      outcome: 'unreadable',
+                      code: result.code,
+                      detail: result.unreadable.message,
+                    },
                     message,
                   );
               })

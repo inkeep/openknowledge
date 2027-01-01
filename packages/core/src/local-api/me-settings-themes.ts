@@ -157,7 +157,7 @@ export const createLocalMySettingsTheme = procedure(
     path: LOCAL_ME_SETTINGS_THEMES_PATH,
     operationId: 'local_me_settings_themes_create',
     summary: 'Create a custom theme',
-    description: `Returns the created theme (\`201\`) or \`409\` when the name or its ID is taken (\`NAME_TAKEN\`) or the signed-in account’s theme limit is reached (\`ACCOUNT_LIMIT\`).\n\n${WHERE_THEMES_ARE} ${LOCAL_WRITE_FAILED}\n\n${signedInWrite('the theme may already exist')}`,
+    description: `Returns the created theme (\`201\`) or \`409\`: name or ID taken (\`NAME_TAKEN\`), account theme limit reached (\`ACCOUNT_LIMIT\`), or local folder full or theme unreadable (\`SETTINGS_UNREADABLE\`).\n\n${WHERE_THEMES_ARE} ${LOCAL_WRITE_FAILED}\n\n${signedInWrite('the theme may already exist')}`,
     tags: ['Me'],
     successStatus: 201,
   },

@@ -15294,7 +15294,7 @@
       "post": {
         "operationId": "local_me_settings_themes_create",
         "summary": "Create a custom theme",
-        "description": "Returns the created theme (`201`) or `409` when the name or its ID is taken (`NAME_TAKEN`) or the signed-in account’s theme limit is reached (`ACCOUNT_LIMIT`).\n\nThemes are local when signed out and in the Cloud when signed in. A failed local folder write returns `503`.\n\nSigned in, `503` (`cloud_unreachable`) means nothing was sent or the first read timed out, `504` (`outcome_unknown`) means the theme may already exist, so list your themes before retrying, and `401` (`signed_out`) leaves local themes unchanged.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
+        "description": "Returns the created theme (`201`) or `409`: name or ID taken (`NAME_TAKEN`), account theme limit reached (`ACCOUNT_LIMIT`), or local folder full or theme unreadable (`SETTINGS_UNREADABLE`).\n\nThemes are local when signed out and in the Cloud when signed in. A failed local folder write returns `503`.\n\nSigned in, `503` (`cloud_unreachable`) means nothing was sent or the first read timed out, `504` (`outcome_unknown`) means the theme may already exist, so list your themes before retrying, and `401` (`signed_out`) leaves local themes unchanged.\n\n### Required permissions\n\nRequires the desktop background process. The local brain server returns `404`.",
         "tags": ["Me"],
         "responses": {
           "201": {

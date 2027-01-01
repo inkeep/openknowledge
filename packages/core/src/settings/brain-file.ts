@@ -294,6 +294,52 @@ export interface SettingsFile extends SettingsSource {
   ): StoredSettings;
   read(names: readonly string[], sectionPath?: readonly string[]): Promise<SettingsFileRead>;
   load(names: readonly string[], sectionPath?: readonly string[]): Promise<StoredSettings>;
+  sectionRemovalRefusal(
+    text: string,
+    parentPath: readonly string[],
+    select: (key: string) => boolean,
+  ): UnreadableStoredSettings | undefined;
+}
+
+function refuseSharedSectionRemoval(
+  text: string,
+  file: SettingsFileDescription,
+  parentPath: readonly string[],
+  select: (key: string) => boolean,
+): UnreadableStoredSettings | undefined {
+  const lineCounter = new LineCounter();
+  const document = parseDocument(text, { lineCounter });
+  let node: unknown = document.contents;
+  let parentPair: Pair<Scalar> | undefined;
+  const path: PathStep[] = [{ written: document.contents }];
+  for (const [index, segment] of parentPath.entries()) {
+    const pair = pairNamed(node, segment);
+    if (pair === undefined) return undefined;
+    parentPair = pair;
+    const written = pair.value;
+    const held = isAlias(written) ? written.resolve(document) : written;
+    if (!isMap(held)) return undefined;
+    const place = { path: parentPath.slice(0, index + 1).join('.'), offset: pair.key.range?.[0] };
+    path.push({ written, aliasedGroup: isAlias(written) ? place : undefined });
+    node = held;
+  }
+  if (!isMap(node)) return undefined;
+  const replaced: unknown[] = [];
+  for (const pair of node.items) {
+    if (isScalar(pair.key) && typeof pair.key.value === 'string' && select(pair.key.value))
+      replaced.push(pair);
+  }
+  if (replaced.length === 0) return undefined;
+  const emptiesParent = replaced.length === node.items.length;
+  if (emptiesParent && parentPair !== undefined) replaced.push(parentPair);
+  const blocker = blockingAlias(sharedNodes(document), path, replaced);
+  if (blocker === undefined) return undefined;
+  const place = blocker.offset === undefined ? undefined : lineCounter.linePos(blocker.offset);
+  return unreadable(
+    file,
+    blocker.problem,
+    place === undefined ? undefined : { line: place.line, column: place.col },
+  );
 }
 
 export type BrainSettingsFile = SettingsFile;
@@ -346,6 +392,8 @@ export function settingsFile(file: SettingsFileDescription): SettingsFile {
       storedSettingsInFileText(text, names, file, sectionPath).stored,
     read: (names, sectionPath) => readSettingsFile(file, names, sectionPath),
     load: async (names, sectionPath) => (await readSettingsFile(file, names, sectionPath)).stored,
+    sectionRemovalRefusal: (text, parentPath, select) =>
+      refuseSharedSectionRemoval(text, file, parentPath, select),
   };
 }
 

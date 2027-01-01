@@ -459,11 +459,11 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
           return { ok: true, id: result.snapshot.id };
         }
         warnSavedThemeRequestFailure('create', result.reason, result.status);
-        const nameTaken = result.status === 409 && result.refusal?.reason !== 'account_limit';
-        if (result.reason === 'unconfirmed' || (nameTaken && !heldBefore)) {
+        const conflicted = result.status === 409 && result.refusal?.reason !== 'account_limit';
+        if (result.reason === 'unconfirmed' || (conflicted && !heldBefore)) {
           const listed = await refresh();
           if (ownerEnded(requestOwner)) return SUPERSEDED;
-          if (!listed && !nameTaken) return { ok: false, reason: 'unconfirmed' };
+          if (!listed && !conflicted) return { ok: false, reason: 'unconfirmed' };
           if (named.ok && !heldBefore) {
             const stored = snapshotOf(client).schemes.get(named.id);
             if (stored !== undefined)
@@ -472,7 +472,11 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
                 : { ok: false, reason: 'name-taken' };
           }
         }
-        if (nameTaken) return { ok: false, reason: 'name-taken' };
+        if (conflicted)
+          return {
+            ok: false,
+            reason: result.refusal?.reason === 'settings_unreadable' ? 'unexpected' : 'name-taken',
+          };
         if (result.status === 409) return { ok: false, reason: 'limit-reached' };
         if (result.status === 400) return { ok: false, reason: 'name-invalid' };
         return { ok: false, reason: 'unexpected' };

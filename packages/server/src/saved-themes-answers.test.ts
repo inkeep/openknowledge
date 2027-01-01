@@ -1,11 +1,19 @@
-import { mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BASE16_SLOTS } from '@inkeep/openknowledge-core';
 import { savedThemeSchemeToSave } from '@inkeep/openknowledge-core/schemas/api';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { savedThemesInFolder } from './saved-themes-answers.ts';
-import { savedThemesDir } from './saved-themes-store.ts';
+import { SAVED_THEME_DIRECTORY_ENTRY_CAP, savedThemesDir } from './saved-themes-store.ts';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -174,4 +182,61 @@ describe('listing the saved themes a page at a time', () => {
         refusal: { code: 'BAD_REQUEST', message: expect.any(String) },
       });
   });
+});
+
+test('creating a theme at the folder entry cap is refused before adding entry 2,001 so existing themes stay listable and readable', async () => {
+  const dir = savedThemesDir(home);
+  const themes = savedThemesInFolder({ home });
+  const ocean = themes.lookup('saved-ocean');
+  if (!ocean.ok) throw new Error('the initial theme did not load');
+  const scheme = savedThemeSchemeToSave(ocean.value.scheme);
+  for (let index = 0; index < SAVED_THEME_DIRECTORY_ENTRY_CAP - 2; index += 1) {
+    writeFileSync(join(dir, `note-${index}.txt`), 'x');
+  }
+
+  expect(themes.list({ limit: 50 }).ok).toBe(true);
+  expect(themes.lookup('saved-ocean').ok).toBe(true);
+
+  const duplicateAtCap = await themes.create({
+    schemaVersion: ocean.value.schemaVersion,
+    name: 'Ocean',
+    scheme,
+  });
+  expect(duplicateAtCap).toMatchObject({
+    ok: false,
+    refusal: { code: 'NAME_TAKEN' },
+  });
+
+  const atCap = await themes.create({
+    schemaVersion: ocean.value.schemaVersion,
+    name: 'Dawn',
+    scheme,
+  });
+  expect(atCap).toMatchObject({
+    ok: false,
+    refusal: { code: 'SETTINGS_UNREADABLE', message: expect.stringMatching(/too many files/i) },
+  });
+  expect(existsSync(join(dir, 'dawn.yaml'))).toBe(false);
+  expect(themes.list({ limit: 50 }).ok).toBe(true);
+  expect(themes.lookup('saved-ocean').ok).toBe(true);
+
+  rmSync(join(dir, 'note-0.txt'));
+  const afterFreeingSlot = await themes.create({
+    schemaVersion: ocean.value.schemaVersion,
+    name: 'Dawn',
+    scheme,
+  });
+  expect(afterFreeingSlot).toMatchObject({ ok: true, value: { id: 'saved-dawn' } });
+
+  writeFileSync(join(dir, 'overflow.txt'), 'x');
+  const overCap = await themes.create({
+    schemaVersion: ocean.value.schemaVersion,
+    name: 'Dusk',
+    scheme,
+  });
+  expect(overCap).toMatchObject({
+    ok: false,
+    refusal: { code: 'SETTINGS_UNREADABLE', message: expect.stringMatching(/too many files/i) },
+  });
+  expect(existsSync(join(dir, 'dusk.yaml'))).toBe(false);
 });
