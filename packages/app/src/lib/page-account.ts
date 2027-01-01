@@ -105,6 +105,10 @@ export function pageAccountSigningOut(): boolean {
   return current.signOut.kind === 'signing-out';
 }
 
+export function pageAccountOutOfReach(): boolean {
+  return pageAccountGone() || pageAccountSigningOut();
+}
+
 export function beginPageAccountSignOut(): boolean {
   return dispatch({ kind: 'sign-out-began' });
 }

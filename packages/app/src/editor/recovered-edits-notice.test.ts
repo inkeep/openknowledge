@@ -267,6 +267,7 @@ test('a failed save keeps the copy, gives its buttons back and lets the person r
   pressSave();
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
+      scope: 'account',
       title:
         'Could not save a new document. Your recovery copy is still on this device. Try again when connected.',
       tone: 'error',
@@ -370,6 +371,7 @@ test.each([
 
     await vi.waitFor(() =>
       expect(shownMessages()).toContainEqual({
+        scope: 'account',
         title: `Could not save a new document. Your recovery copy is still on this device. ${detail}`,
         tone: 'error',
       }),
@@ -387,6 +389,7 @@ test('a save whose brain changed says so, and the copy can still be saved', asyn
 
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
+      scope: 'account',
       title: 'The destination changed. Your recovery copy is still on this device.',
       tone: 'error',
     }),
@@ -425,6 +428,7 @@ test('a copy that cannot be removed after its save says the document was saved, 
 
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
+      scope: 'account',
       title: 'A new document was saved. Your recovery copy is still on this device.',
       tone: 'error',
     }),
@@ -467,6 +471,7 @@ test('a save that could not be marked on this device warns that saving again can
 
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
+      scope: 'account',
       title:
         'A new document was saved, but its recovery copy could not be marked as saved. Download it before leaving. Saving again after a reload can create another document.',
       tone: 'error',
@@ -492,7 +497,9 @@ test.each([null, 3])(
 
     const id = toastId(`recovered-edit:${edit.id}`);
     await vi.waitFor(() =>
-      expect(shownMessages().slice(2)).toEqual([{ title: 'Saved', tone: 'success' }]),
+      expect(shownMessages().slice(2)).toEqual([
+        { scope: 'account', title: 'Saved', tone: 'success' },
+      ]),
     );
     expect(shownMessages().map((notice) => notice.id)).toEqual([id, id, undefined]);
     expect(noticeToast.clear).toHaveBeenCalledWith(id);

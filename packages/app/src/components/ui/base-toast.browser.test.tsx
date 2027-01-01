@@ -6,6 +6,13 @@ import { dynamicActivate } from '@/lib/activate-locale';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { installOnboardingToastListener } from '@/lib/install-onboarding-toast';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  cancelPageAccountSignOut,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
 import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { startupWarning } from '@/lib/retired-env-vars-toast.test-helper';
 import { type NoticeGroup, toast, toastId } from '@/lib/toast';
@@ -598,6 +605,64 @@ test('a failure that joins a group buried under newer notices brings the group b
   await expect.element(uploads).toBeVisible();
   expect(lines(uploads.element())).toEqual(['d.png is too large', 'b.png is too large']);
   expect(saves.element()).toBeVisible();
+});
+
+test('a notice of the account goes when its session ends and comes no more, while the others stay', async () => {
+  onTestFinished(() => {
+    endPageAccountSession();
+    resetPageAccountForTests();
+    toast.clearAll();
+  });
+  bindPageAccount('member-a');
+  renderWithI18n(<BaseToaster />);
+  const tell = (scope: 'account' | undefined, title: string) =>
+    act(() => void toast.show({ scope, title, lifetime: { kind: 'until-closed' } }));
+  await tell('account', 'Your writing for Field Notes is still here');
+  await tell(undefined, 'Keep this window open');
+  const named = tray.getByRole('dialog', { name: 'Your writing for Field Notes is still here' });
+  const open = tray.getByRole('dialog', { name: 'Keep this window open' });
+  await expect.element(open).toBeVisible();
+
+  const saved = toast.show({ title: 'Saved', lifetime: { kind: 'until-closed' } });
+  const passing = tray.getByRole('dialog', { name: 'Saved' });
+  await expect.element(passing).toBeVisible();
+  act(() => void beginPageAccountSignOut());
+  act(() => void cancelPageAccountSignOut());
+  act(() => toast.clear(saved));
+  await expect.element(passing).not.toBeInTheDocument();
+  await expect.element(named).toBeVisible();
+
+  act(() => void endPageAccountSession());
+  await expect.element(named).not.toBeInTheDocument();
+  await tell('account', 'Your writing for Field Notes is still here');
+  await expect.element(open).toBeVisible();
+  expect(tray.getByRole('dialog').elements()).toHaveLength(1);
+});
+
+test('failures of one kind count the account apart from the rest, which stay when it has signed out', async () => {
+  onTestFinished(() => {
+    resetPageAccountForTests();
+    toast.clearAll();
+  });
+  renderWithI18n(<BaseToaster />);
+  const linksNotAdded: NoticeGroup = {
+    kind: 'link-not-added',
+    summary: (count) => `${count} links weren't added`,
+  };
+  const tell = (scope: 'account' | undefined, title: string) =>
+    toast.show({ group: linksNotAdded, scope, title, lifetime: { kind: 'until-closed' } });
+  act(() => {
+    tell('account', 'a.png');
+    tell(undefined, 'b.png');
+    tell('account', 'c.png');
+  });
+  const ofAccount = tray.getByRole('dialog', { name: "2 links weren't added", exact: true });
+  await expect.element(ofAccount).toBeVisible();
+  expect(lines(ofAccount.element())).toEqual(['c.png', 'a.png']);
+
+  act(() => void endPageAccountSession());
+  await expect.element(ofAccount).not.toBeInTheDocument();
+  await expect.element(tray.getByRole('dialog', { name: 'b.png', exact: true })).toBeVisible();
 });
 
 test('an open group follows a language switch, restarts in the next brain, and shares one line for identical failures', async () => {

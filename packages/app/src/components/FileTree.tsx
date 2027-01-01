@@ -423,7 +423,7 @@ import {
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
 import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
-import { type NoticeGroup, toast } from '@/lib/toast';
+import { type Notice, type NoticeGroup, noticeScopeOf, toast } from '@/lib/toast';
 import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { advertisedOrCompiledUploadLimits, useUploadLimits } from '@/lib/upload-limits-store';
 import { useFolderArrival } from '@/lib/use-first-folder-sync';
@@ -4045,15 +4045,23 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
     if (stoppedCount > 0 && scopeSignal.aborted) noteUploadsStoppedOnLeave();
     const uploadedTo = left ? brainNameOf(requestScope.brain) : null;
+    const scope = noticeScopeOf(requestScope.brain);
     reportExternalUploads(drop.parentDir, {
+      scope,
       ...(uploadedTo === null ? {} : { uploadedTo }),
       uploadedCount,
       addedCount,
       renames,
     });
     if (drop.summarized)
-      showFolderDropSummary(drop.parentDir, existingCount, failedFiles, drop.unreadableFolders);
-    else showFailedFiles(failedFiles);
+      showFolderDropSummary(
+        drop.parentDir,
+        existingCount,
+        failedFiles,
+        drop.unreadableFolders,
+        scope,
+      );
+    else showFailedFiles(failedFiles, scope);
   }
 
   function showDropCancelled(requestScope: BrainRequestScope) {
@@ -4068,6 +4076,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     existingCount: number,
     failures: readonly FailedFile[],
     unreadableFolders: readonly string[],
+    scope: Notice['scope'],
   ) {
     const where = parentDir ? renderFilePath(parentDir) : <Trans>Brain root</Trans>;
     if (existingCount > 0) {
@@ -4083,7 +4092,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         description: where,
       });
     }
-    showFailedFiles(failures);
+    showFailedFiles(failures, scope);
     if (unreadableFolders.length > 0) {
       toast.show({
         title: renderOnLocaleChange(() =>
@@ -4103,10 +4112,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
   }
 
-  function showFailedFiles(failures: readonly FailedFile[]) {
+  function showFailedFiles(failures: readonly FailedFile[], scope: Notice['scope']) {
     const failedCount = failures.length;
     if (failedCount === 0) return;
     toast.show({
+      scope,
       title: renderOnLocaleChange(() =>
         plural(failedCount, {
           one: '1 file failed to upload',
@@ -4245,17 +4255,19 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   function reportExternalUploads(
     parentDir: string,
     report: {
+      readonly scope: Notice['scope'];
       readonly renames: Parameters<typeof renderListedNotices>[0];
       readonly uploadedCount: number;
       readonly addedCount: number;
       readonly uploadedTo?: string;
     },
   ) {
-    const { uploadedCount, addedCount, uploadedTo, renames } = report;
+    const { scope, uploadedCount, addedCount, uploadedTo, renames } = report;
     const fileCount = uploadedCount + addedCount;
     if (fileCount === 0) return;
     emitDocumentsChanged(['files', 'backlinks', 'graph'], { dirs: [parentDir] });
     toast.show({
+      scope,
       title:
         addedCount > 0
           ? addedFilesTitle(fileCount, uploadedTo)

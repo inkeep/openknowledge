@@ -1,5 +1,6 @@
 import { t } from '@lingui/core/macro';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
+import { pageAccountOutOfReach } from '@/lib/page-account';
 import {
   downloadPendingWriting,
   PendingWritingReaderLoadError,
@@ -22,6 +23,7 @@ export function downloadWritingLeftOnDevice(
   brainId: string,
   brainName: string,
 ): void {
+  if (pageAccountOutOfReach()) return;
   void downloadPendingWriting(accountId, brainId, brainName).then(
     (saved) => {
       if (!saved)

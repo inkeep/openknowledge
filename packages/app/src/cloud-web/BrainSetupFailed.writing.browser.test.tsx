@@ -15,6 +15,12 @@ import { pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import {
+  beginPageAccountSignOut,
+  cancelPageAccountSignOut,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
+import {
   markPendingBrainFailed,
   notePendingWriting,
   noteWritingCarryFailed,
@@ -23,6 +29,7 @@ import {
   resetPendingBrainsForTests,
 } from '@/lib/pending-brain-record';
 import {
+  discardPendingWriting,
   downloadPendingWriting,
   listPendingWriting,
   PendingWritingReaderLoadError,
@@ -42,7 +49,11 @@ import { shellQueries } from './shell-data';
 
 vi.mock(import('@/lib/pending-brain-recovery'), async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, downloadPendingWriting: vi.fn(actual.downloadPendingWriting) };
+  return {
+    ...actual,
+    discardPendingWriting: vi.fn(actual.discardPendingWriting),
+    downloadPendingWriting: vi.fn(actual.downloadPendingWriting),
+  };
 });
 
 const ACCOUNT = SETTINGS_API_ACCOUNT.id;
@@ -61,6 +72,7 @@ afterEach(async () => {
   cleanupCloudWeb();
   toast.clearAll();
   vi.restoreAllMocks();
+  vi.mocked(downloadPendingWriting).mockReset();
   resetPendingBrainsForTests();
   localStorage.clear();
   for (const { name } of await indexedDB.databases())
@@ -633,6 +645,42 @@ describe('writing a brain made again could not take', () => {
     expect(within(notice).queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
+  test('the offer to download writing that stayed goes when its account has signed out', async () => {
+    onTestFinished(resetPageAccountForTests);
+    renderWritingNotices();
+    presentWritingMove(
+      { kind: 'not-moved', failure: 'too-large' },
+      { accountId: ACCOUNT, fromBrainId: FAILED.brainId, writingName: FAILED.name },
+      FAILED.name,
+    );
+    await screen.findByRole('button', { name: 'Download' });
+
+    act(() => void endPageAccountSession());
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('its Download waits while the account is signing out, and works once the account stays', async () => {
+    onTestFinished(resetPageAccountForTests);
+    vi.mocked(downloadPendingWriting).mockClear().mockResolvedValueOnce(true);
+    renderWritingNotices();
+    presentWritingMove(
+      { kind: 'not-moved', failure: 'too-large' },
+      { accountId: ACCOUNT, fromBrainId: FAILED.brainId, writingName: FAILED.name },
+      FAILED.name,
+    );
+    const download = await screen.findByRole('button', { name: 'Download' });
+
+    act(() => void beginPageAccountSignOut());
+    await userEvent.click(download);
+    act(() => void cancelPageAccountSignOut());
+    expect(downloadPendingWriting).not.toHaveBeenCalled();
+
+    await userEvent.click(download);
+    expect(downloadPendingWriting).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Download' })).toBeNull());
+  });
+
   test('a failed reader load on a resumed move shows the delivery count with Reload', async () => {
     renderWritingNotices();
     presentWritingMove(
@@ -863,6 +911,28 @@ describe('the notice inside a ready brain made again', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector('[data-slot="shell-content"]')),
     );
+  });
+
+  test('Download and a confirmed Discard do nothing while the account is signing out, and Discard works once the account stays', async () => {
+    onTestFinished(resetPageAccountForTests);
+    vi.mocked(downloadPendingWriting).mockClear();
+    vi.mocked(discardPendingWriting).mockClear();
+    const { notice } = await showNoticeInReadyBrain();
+    await userEvent.click(within(notice).getByRole('button', { name: 'Discard' }));
+    const confirm = await screen.findByRole('alertdialog');
+
+    act(() => void beginPageAccountSignOut());
+    within(notice).getByRole('button', { name: 'Download', hidden: true }).click();
+    within(confirm).getByRole('button', { name: 'Discard writing' }).click();
+
+    expect(downloadPendingWriting).not.toHaveBeenCalled();
+    expect(discardPendingWriting).not.toHaveBeenCalled();
+
+    act(() => void cancelPageAccountSignOut());
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Discard writing' }));
+    expect(discardPendingWriting).toHaveBeenCalledOnce();
+    await vi.mocked(discardPendingWriting).mock.results[0]?.value;
+    await waitFor(() => expect(screen.queryByTestId('setup-writing-notice')).toBeNull());
   });
 
   test('a discard that fails, and a later cancel, return focus to Discard', async () => {

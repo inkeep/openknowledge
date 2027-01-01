@@ -1,5 +1,6 @@
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { getShownBrain, type ShownBrain } from '@/lib/brain-scope';
 import type { DaemonWrite, DaemonWriteRefusal } from '@/lib/daemon-upload-path';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import type { CloudUploadResult } from './cloud-upload-queue.ts';
@@ -40,6 +41,7 @@ export type UploadTarget =
 export interface UploadAttempt {
   readonly id: string;
   readonly startedAt: number;
+  readonly brain: ShownBrain | null;
 }
 
 export function noteUploadAttempt(
@@ -58,7 +60,7 @@ export function noteUploadAttempt(
     type: file.type,
     lastModified: file.lastModified,
   });
-  return { id, startedAt: performance.now() };
+  return { id, startedAt: performance.now(), brain: getShownBrain() };
 }
 
 function elapsedMs(attempt: UploadAttempt): number {

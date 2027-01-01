@@ -22,6 +22,7 @@ export function CancelledImportNotices() {
       void leftCancelledImports().then((left) => {
         if (!mounted || left === undefined) return;
         toast.show({
+          scope: 'account',
           title: cancelledImportsMessage(left.paths),
           tone: 'warning',
           id: toastId(`cancelled-imports:${left.journal}`),

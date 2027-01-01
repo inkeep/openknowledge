@@ -46,6 +46,7 @@ import { WAITING_TO_UPLOAD_MESSAGE } from '@/components/file-status-copy';
 import { noteUploadedAssetLinks } from '@/lib/arriving-asset-links';
 import { recordAssetLinkInserted } from '@/lib/asset-link-telemetry';
 import { waitForCreated, waitForLinkTarget, waitForSettled } from '@/lib/asset-upload-status';
+import type { ShownBrain } from '@/lib/brain-scope';
 import { holdDaemonLinkLease } from '@/lib/daemon-link-lease';
 import { daemonUploadRemovalPending, trackOwnDaemonLink } from '@/lib/daemon-upload-actions';
 import { type DaemonWrite, writeThroughDaemon } from '@/lib/daemon-upload-path';
@@ -966,12 +967,13 @@ async function insertDaemonWrite(
     return;
   }
   if (editor.isDestroyed) {
-    toastLinkNotAdded(written.path, parentPath);
+    toastLinkNotAdded(written.path, parentPath, attempt.brain);
     return;
   }
   const linkTo = (path: string, track: boolean): UploadedLink => ({
     fileName: file.name,
     fileSize: file.size,
+    brain: attempt.brain,
     parentPath,
     assetContentPath: path,
     pagePath: written.page ? pagePathOf(path) : undefined,
@@ -992,7 +994,7 @@ async function insertDaemonWrite(
   const reserved = await waitForLinkTarget(written.path, CLOUD_ASSET_LINK_WAIT_MS, lifetime.signal);
   if (editor.isDestroyed) {
     lifetime.release();
-    toastLinkNotAdded(written.path, parentPath);
+    toastLinkNotAdded(written.path, parentPath, attempt.brain);
     return;
   }
   if (reserved?.deduped === true) {
@@ -1078,6 +1080,7 @@ async function uploadCloudAndInsert(
         editor.insert({
           fileName: file.name,
           fileSize: file.size,
+          brain: attempt.brain,
           parentPath,
           assetContentPath: link.path,
           pagePath: link.documentPath,
@@ -1144,6 +1147,7 @@ async function uploadCloudAndInsert(
 interface UploadedLink {
   readonly fileName: string;
   readonly fileSize: number;
+  readonly brain: ShownBrain | null;
   readonly parentPath: string;
   readonly assetContentPath: string;
   readonly pagePath: string | undefined;
@@ -1349,7 +1353,7 @@ function insertUploadedLink(
     recordUpload(state, uploadId, pending, () => landing.run());
     if (editor.state.doc !== state.doc) return;
     clearSkeleton(editor, uploadId);
-    toastLinkNotAdded(assetContentPath, parentPath);
+    toastLinkNotAdded(assetContentPath, parentPath, link.brain);
   };
 
   if (shape.kind === 'jsx-file') {

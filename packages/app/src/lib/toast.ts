@@ -2,7 +2,8 @@ import type { UseToastManagerReturnValue } from '@base-ui/react/toast';
 import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import type { ReactNode } from 'react';
-import { getBrainScopeGeneration, registerBrainScopeReset } from './brain-scope';
+import { getBrainScopeGeneration, registerBrainScopeReset, type ShownBrain } from './brain-scope';
+import { pageAccountGone, subscribeAccountSession } from './page-account';
 
 export type ToastId = string & { readonly __brand: 'ToastId' };
 
@@ -38,7 +39,7 @@ export type ToastAction =
 export type NoticeTone = 'default' | 'success' | 'info' | 'warning' | 'error';
 
 export interface Notice {
-  readonly scope?: 'brain' | 'window';
+  readonly scope?: 'brain' | 'window' | 'account';
   readonly id?: ToastId;
   readonly title: ReactNode;
   readonly copyDetail?: string;
@@ -60,6 +61,10 @@ export interface Notice {
     | { readonly kind: 'until-closed' | 'until-cleared' | 'loading' };
   readonly onDismiss?: () => void;
   readonly onExpire?: () => void;
+}
+
+export function noticeScopeOf(brain: ShownBrain | null): 'account' | undefined {
+  return brain?.kind === 'cloud' ? 'account' : undefined;
 }
 
 export interface NoticeGroup {
@@ -157,6 +162,7 @@ function publish(notice: Notice, quiet: boolean, lines?: readonly GroupedNoticeL
   const ms = lifetime.kind === 'timed' ? (lifetime.ms ?? DEFAULT_NOTICE_DURATION) : 0;
   if (lifetime.kind === 'timed' && !(Number.isFinite(ms) && ms > 0))
     throw new RangeError('A timed toast needs a positive finite duration');
+  if (notice.scope === 'account' && pageAccountGone()) return id;
   const current: PresentedNotice = { ...notice, id, duration: ms, quiet, lines };
   notices.set(id, current);
   if (host) deliver(host, current);
@@ -174,7 +180,7 @@ function newestNotice(): ToastId | undefined {
 }
 
 function publishGrouped({ group, title, description, tone, scope, lifetime }: GroupedNotice) {
-  const key = `${group.kind}@${getBrainScopeGeneration()}`;
+  const key = `${group.kind}@${getBrainScopeGeneration()}${scope === 'account' ? '@account' : ''}`;
   const open = groups.get(key);
   const previous = open !== undefined && notices.has(open.id) ? open : undefined;
   const count = (previous?.count ?? 0) + 1;
@@ -229,6 +235,13 @@ registerBrainScopeReset(() => {
   groups.clear();
   for (const notice of notices.values()) {
     if (notice.scope === 'brain') toast.clear(notice.id);
+  }
+});
+
+subscribeAccountSession(() => {
+  if (!pageAccountGone()) return;
+  for (const notice of notices.values()) {
+    if (notice.scope === 'account') toast.clear(notice.id);
   }
 });
 

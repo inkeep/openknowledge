@@ -419,11 +419,11 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
               : markdownLinkedAssetPaths(view.state.doc.toString(), documentPath);
             return linkedPaths;
           },
-          insert({ assetContentPath, track }) {
+          insert({ assetContentPath, brain, track }) {
             if (!pictures.has(picture)) return;
             if (!editable()) {
               forget();
-              toastLinkNotAdded(assetContentPath, documentPath);
+              toastLinkNotAdded(assetContentPath, documentPath, brain);
               return;
             }
             noteUploadedAssetLinks([assetContentPath]);

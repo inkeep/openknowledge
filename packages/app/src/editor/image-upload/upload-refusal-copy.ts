@@ -12,11 +12,12 @@ import { msg, plural, t } from '@lingui/core/macro';
 import type { ReactElement } from 'react';
 import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { assetFileName } from '@/lib/asset-file-name';
+import type { ShownBrain } from '@/lib/brain-scope';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { pageTitleOf } from '@/lib/listed-entry';
 import { pathInputError } from '@/lib/path-input-message';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
-import { type NoticeGroup, toast } from '@/lib/toast';
+import { type NoticeGroup, noticeScopeOf, toast } from '@/lib/toast';
 import {
   type StorageRefusedLimit,
   showWorkspaceStorageRefusal,
@@ -144,9 +145,14 @@ const LINKS_NOT_ADDED: NoticeGroup = {
     ),
 };
 
-export function toastLinkNotAdded(storedPath: string, parentPath: string): void {
+export function toastLinkNotAdded(
+  storedPath: string,
+  parentPath: string,
+  brain: ShownBrain | null,
+): void {
   toast.show({
     group: LINKS_NOT_ADDED,
+    scope: noticeScopeOf(brain),
     title: renderLocalizedMessage(
       msg({ message: "The link to {fileName} wasn't added to {pageName}" }),
       {

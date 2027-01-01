@@ -38,6 +38,7 @@ afterEach(async () => {
   toast.clearAll();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.mocked(saveRecoveredEditAsDocument).mockReset();
   for (const edit of await readRecoveredEdits(scope)) await removeRecoveredEdit(scope, edit.id);
 });
 
@@ -118,18 +119,45 @@ test.each(
   expect(await readRecoveredEdits(cloudScope)).toEqual([edit]);
 });
 
-test('a save that fails after its account has left says nothing', async () => {
+async function beginSavingKeptCopy(from: typeof scope | typeof cloudScope = cloudScope) {
   const pending = Promise.withResolvers<never>();
   vi.mocked(saveRecoveredEditAsDocument).mockReturnValueOnce(pending.promise);
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { card } = await showKeptCopy(cloudScope);
+  const { card } = await showKeptCopy(from);
   await card.getByRole('button', { name: 'Save as new document' }).click();
   await vi.waitFor(() => expect(saveRecoveredEditAsDocument).toHaveBeenCalledOnce());
+  return { card, pending, warned };
+}
+
+test('a save that fails while its account is signing out says so until the account has left', async () => {
+  const { pending } = await beginSavingKeptCopy();
+  beginPageAccountSignOut();
+  pending.reject(new TypeError('offline'));
+  const failure = page.getByRole('dialog', { name: /^Could not save a new document/ });
+  await expect.element(failure).toBeVisible();
+  endPageAccountSession();
+  await expect.element(failure).not.toBeInTheDocument();
+});
+
+test('a save that fails after its account has left says nothing', async () => {
+  const { card, pending, warned } = await beginSavingKeptCopy();
   endPageAccountSession();
   pending.reject(new TypeError('offline'));
   await vi.waitFor(() => expect(warned).toHaveBeenCalled());
   await expect.element(card).not.toBeInTheDocument();
   expect(visibleToastTitles()).toEqual([]);
+});
+
+test("a save for a folder's brain that fails once the account has signed out still says so", async () => {
+  const { card, pending } = await beginSavingKeptCopy(scope);
+  endPageAccountSession();
+  pending.reject(new TypeError('offline'));
+  await expect
+    .element(page.getByRole('dialog', { name: /^Could not save a new document/ }))
+    .toBeVisible();
+  await card.getByRole('button', { name: 'Discard recovery copy' }).click();
+  await confirmDiscard();
+  await expect.element(card).not.toBeInTheDocument();
 });
 
 test("a kept copy of a folder's brain can still be discarded once the account has signed out", async () => {

@@ -76,6 +76,7 @@ import {
 } from '@/lib/file-ops-capability-store';
 import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
 import { _resetLocalRender } from '@/lib/local-render';
+import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
 import { brainNameOf } from '@/lib/shown-brain-listing';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { _resetSyncedFolder } from '@/lib/synced-folder';
@@ -1955,7 +1956,8 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     ]);
   });
 
-  test('without a bound folder, a file refused for storage while a page awaits Desktop shows no storage notice once another brain opens, lists it in a failed-files notice that stays until closed, and the stopped page says uploads stopped', async () => {
+  test('without a bound folder, a file refused for storage while a page awaits Desktop shows no storage notice once another brain opens, lists it in a failed-files notice that stays until closed or its account has signed out, and the stopped page says uploads stopped', async () => {
+    onTestFinished(resetPageAccountForTests);
     openDesktopCloudWindow({ bound: false });
     const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
     endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
@@ -2010,6 +2012,9 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     );
     expect(requestsBeyondListing(binderId)).toEqual([]);
     expect(screen.queryByRole('alert')).toBeNull();
+
+    act(() => void endPageAccountSession());
+    await waitFor(() => expect(shownNotices()).toEqual([]));
   });
 
   test('without a bound folder, loose files refused for storage while a page awaits Desktop are listed in one failed-files notice that stays until closed once another brain opens, with no storage notice', async () => {
@@ -2133,6 +2138,44 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  test('files of a Cloud brain that failed, and those that were renamed, are told after it was left, until its account has signed out', async () => {
+    onTestFinished(resetPageAccountForTests);
+    openDesktopCloudWindow({ bound: true });
+    const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
+    endpoint.answerCloud('me.get', () => accountAnswerFor(principal));
+    endpoint.answerCloud('brains.get', () => brainAnswerFor(BRAIN_ID, principal));
+    bindBrowserBrainPrincipal(principal);
+    const cloud = issued(window.okDesktop?.cloud);
+    const reply = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reply.resolve());
+    vi.spyOn(cloud, 'writeAsset').mockImplementation(async (file) => {
+      await reply.promise;
+      return { ok: true, path: file.name.replace('.md', ' 2.md'), deduped: false };
+    });
+    const dropZone = await renderEmptyTree();
+    await folderStateReadAs(true);
+
+    drop(dropZone, [
+      new File(['# Plan\n'], 'plan.md', { type: 'text/markdown' }),
+      new File(['# Notes\n'], 'notes.md', { type: 'text/markdown' }),
+      photoFile('cover.png'),
+    ]);
+    await waitFor(() => expect(cloud.writeAsset).toHaveBeenCalledTimes(2));
+    act(() => switchBrainScope({ brainPath: null }));
+    expect(getShownBrain()).toBeNull();
+    reply.resolve();
+
+    await waitFor(() =>
+      expect(
+        shownNotices()
+          .map(({ title }) => title)
+          .sort(),
+      ).toEqual(['1 file failed to upload', 'Added 2 files to Knowledge']),
+    );
+    act(() => void endPageAccountSession());
+    await waitFor(() => expect(shownNotices()).toEqual([]));
+  });
+
   test('without a bound folder, a loose file refused for storage while a page awaits Desktop shows the one storage notice when its brain is open again by the time the drop settles', async () => {
     openDesktopCloudWindow({ bound: false });
     const principal = brainPrincipalOverStorageLimit('editor', 'assetStorage');
@@ -2198,7 +2241,9 @@ describe('FileTree external file drop in a Desktop window showing a brain on thi
     });
   }
 
-  test('a folder drop of 101 files onto a brain on this computer uploads every file and refuses nothing', async () => {
+  test('a folder drop of 101 files onto a brain on this computer uploads every file, refuses nothing and says so, also once an account has signed out', async () => {
+    onTestFinished(resetPageAccountForTests);
+    endPageAccountSession();
     const localEndpoint = createLocalEndpointStandIn();
     const atlas = lifecycleCloud({ folder: 'Notes' });
     installClients(

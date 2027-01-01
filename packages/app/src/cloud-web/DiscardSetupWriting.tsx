@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
+import { pageAccountOutOfReach } from '@/lib/page-account';
 import type { FailedPendingBrain } from '@/lib/pending-brain-record';
 import { discardPendingWriting } from '@/lib/pending-brain-recovery';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
@@ -40,7 +41,7 @@ export function DiscardSetupWriting({
   const [discarding, setDiscarding] = useState(false);
   const brainName = writing.name;
   const discard = async () => {
-    if (discarding) return;
+    if (discarding || pageAccountOutOfReach()) return;
     setDiscarding(true);
     const id = toastId(`pending-writing-discard:${writing.brainId}`);
     const discarded = await discardPendingWriting(accountId, writing.brainId).then(

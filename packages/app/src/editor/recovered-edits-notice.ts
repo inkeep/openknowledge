@@ -13,8 +13,7 @@ import { pageLabelOf } from '@/lib/listed-entry';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import {
   hasAccountSessionEnded,
-  pageAccountGone,
-  pageAccountSigningOut,
+  pageAccountOutOfReach,
   subscribeAccountSession,
 } from '@/lib/page-account';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
@@ -243,7 +242,7 @@ function recoveredEditMessage(edit: RecoveredEdit, missingWords?: string) {
 }
 
 function isOutOfReach({ accountId }: RecoveryScope): boolean {
-  return accountId !== undefined && (pageAccountGone() || pageAccountSigningOut());
+  return accountId !== undefined && pageAccountOutOfReach();
 }
 
 export function showRecoveredEdit(
@@ -305,9 +304,8 @@ export function showRecoveredEdit(
     if (copies.delete(activeCopy) && copies.size === 0) versionsByPath.delete(pathKey);
     hide();
   };
-  const tell = (notice: Notice) => {
-    if (!isOutOfReach(scope)) toast.show(notice);
-  };
+  const tell = (notice: Notice) =>
+    toast.show({ ...notice, scope: scope.accountId === undefined ? undefined : 'account' });
   const save = async () => {
     if (pending !== null || savedPath !== undefined || recoveryDocumentCreation(scope) === null)
       return;

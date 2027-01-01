@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -187,6 +188,21 @@ test('the next page to show the brain names every import closed pages left cance
   await expect.poll(() => localStorage.getItem(STORED_NAME)).toBeNull();
   await expect.poll(() => screen.queryByText(BOTH_MAY_REMAIN)).toBeNull();
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+});
+
+test('the notice of a cancelled import goes when its account signs out, and is back with that account', async () => {
+  onTestFinished(resetPageAccountForTests);
+  localStorage.setItem(STORED_NAME, JSON.stringify([{ id: 'job-1', path: 'docs/notes.md' }]));
+  renderNotices();
+  showCloudBrainAs('usr_1');
+  await expect.element(page.getByText(MAY_REMAIN)).toBeInTheDocument();
+
+  endPageAccountSession();
+  await expect.element(page.getByText(MAY_REMAIN)).not.toBeInTheDocument();
+
+  resetPageAccountForTests();
+  showCloudBrainAs('usr_1');
+  await expect.element(page.getByText(MAY_REMAIN)).toBeInTheDocument();
 });
 
 test('an import another page still runs is neither named nor removed, and is named once that page is gone', async () => {

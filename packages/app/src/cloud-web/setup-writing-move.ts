@@ -1,5 +1,6 @@
 import { msg, t } from '@lingui/core/macro';
 import { renderEntityName } from '@/components/entity-name';
+import { pageAccountOutOfReach } from '@/lib/page-account';
 import type {
   FailedPendingBrain,
   PendingBrainRecord,
@@ -137,15 +138,21 @@ function writingMoveToastId(fromBrainId: string) {
 
 function writingDownloadOffer({ accountId, fromBrainId, writingName }: WritingStayed) {
   return {
+    scope: 'account',
     lifetime: { kind: 'until-closed' },
     actions: {
       main: {
         kind: 'act',
         label: t`Download`,
-        onSelect: () => downloadWritingLeftOnDevice(accountId, fromBrainId, writingName),
+        completion: 'keep',
+        onSelect: () => {
+          if (pageAccountOutOfReach()) return;
+          toast.clear(writingMoveToastId(fromBrainId));
+          downloadWritingLeftOnDevice(accountId, fromBrainId, writingName);
+        },
       },
     },
-  } satisfies Pick<Notice, 'actions' | 'lifetime'>;
+  } satisfies Pick<Notice, 'actions' | 'lifetime' | 'scope'>;
 }
 
 export function tellWritingStayed(

@@ -1,11 +1,15 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
-import { afterEach, expect, test, vi } from 'vitest';
+import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { yCollab } from 'y-codemirror.next';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import type { ShownBrain } from '@/lib/brain-scope';
+import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
+import { isNoticeActive, toast } from '@/lib/toast';
 import { dropTargetsSlideDeck } from '../sidebar-drop-source';
 import type { uploadAt } from './index';
 import { type PictureForm, sourceUploads, type WebPicture } from './source-upload';
@@ -109,10 +113,11 @@ function openPage(text: string) {
     pasteIntoCell(...pasted: readonly Name[]) {
       takeFiles(pasted, true);
     },
-    arrive: (name: Name) =>
+    arrive: (name: Name, brain: ShownBrain | null = null) =>
       uploadOf(name).insert({
         fileName: `${name}.png`,
         fileSize: 1,
+        brain,
         parentPath: 'docs/note.md',
         assetContentPath: `docs/${name}-1.png`,
         pagePath: undefined,
@@ -540,4 +545,36 @@ test('the sign of a picture that still waits stands behind the one above it and 
   expect(view.contentDOM.textContent).toContain(`${map}(bay waits)`);
   type('Fig. 1');
   expect(view.contentDOM.textContent).toContain(`${map}Fig. 1(bay waits)`);
+});
+
+test('a picture of a Cloud brain that arrives once its page is read-only is told until the account has signed out', () => {
+  onTestFinished(resetPageAccountForTests);
+  onTestFinished(() => toast.clearAll());
+  const show = vi.spyOn(toast, 'show');
+  onTestFinished(() => show.mockRestore());
+  const { view, ytext, paste, arrive } = openPage('Coast‸\n');
+  paste('map');
+  view.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) });
+  const server =
+    parseCloudServer('https://cloud.example') ?? expect.unreachable('the server parses');
+  const brainId =
+    parseCloudBrainId('0195ca00-0000-7000-8000-0000000000d1') ??
+    expect.unreachable('the brain id parses');
+  arrive('map', {
+    kind: 'cloud',
+    brain: {
+      host: 'cloud',
+      account: { server, accountId: 'account-a' },
+      workspaceId: 'workspace-a',
+      brainId,
+    },
+    name: 'Atlas',
+  });
+
+  expect(ytext.toString()).toBe('Coast\n');
+  expect(show).toHaveBeenCalledOnce();
+  const notice = show.mock.results[0]?.value;
+  expect(isNoticeActive(notice, 'until-closed')).toBe(true);
+  endPageAccountSession();
+  expect(isNoticeActive(notice)).toBe(false);
 });

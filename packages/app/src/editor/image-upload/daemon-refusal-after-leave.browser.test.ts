@@ -7,7 +7,7 @@ import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { subscribeAssetUploadStatuses } from '@/lib/asset-upload-status';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
-import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { enterBrain, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -16,7 +16,8 @@ import {
   type DesktopCloudHost,
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
-import { toast } from '@/lib/toast';
+import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
+import { isNoticeActive, toast } from '@/lib/toast';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import {
   __resetCacheForTests,
@@ -41,6 +42,7 @@ function linkNotices() {
   return vi
     .mocked(toast.show)
     .mock.calls.map(([notice]) => ({
+      scope: notice.scope,
       title: renderedMessageText(notice.title),
       description: renderedMessageText(notice.description),
     }))
@@ -268,10 +270,31 @@ describe('a Desktop folder upload saved after the person left the page', () => {
     expect(page.editor.isDestroyed).toBe(true);
     expect(linkNotices()).toEqual([
       {
+        scope: 'account',
         title: `The link to shot.png wasn't added to ${page.name}`,
         description: 'The file is at docs/note.assets/shot.png',
       },
     ]);
+  });
+
+  test('a file whose page and brain were left before its link lands is told until the account has signed out', async () => {
+    onTestFinished(resetPageAccountForTests);
+    const host = showCloudBrainWithSyncedFolder();
+    const page = openPageInTab();
+    host.answer(async () => {
+      await page.pool.renameAndClearPersistence(page.path, `docs/renamed-${page.name}.md`);
+      switchBrainScope({ brainPath: null });
+      return WRITTEN;
+    });
+
+    await uploadAndInsert(png(), page.editor, page.editor.state.selection.from);
+
+    expect(getShownBrain()).toBeNull();
+    expect(linkNotices()).toHaveLength(1);
+    const notice = vi.mocked(toast.show).mock.results.at(-1)?.value;
+    expect(isNoticeActive(notice)).toBe(true);
+    endPageAccountSession();
+    expect(isNoticeActive(notice)).toBe(false);
   });
 
   test('an image dropped in a table cell, which cannot hold one, says where the file is', async () => {
@@ -295,6 +318,7 @@ describe('a Desktop folder upload saved after the person left the page', () => {
     expect(page.editor.view.dom.querySelector('.image-upload-skeleton')).toBeNull();
     expect(linkNotices()).toEqual([
       {
+        scope: 'account',
         title: `The link to shot.png wasn't added to ${page.name}`,
         description: 'The file is at docs/note.assets/shot.png',
       },
