@@ -50,6 +50,10 @@ const LINE_END_RE = /<br\b[^<>]*\bApple-interchange-newline\b[^<>]*>$/i;
 const NO_LINE_OF_TEXT_RE =
   /<(?:(?:h[1-6]|ul|ol|li|pre|table|blockquote|br|hr)\b|math\b[^<>]*\bdisplay\s*=\s*["']?block\b)/i;
 
+export function hasBrowserLineEnd(html: string): boolean {
+  return LINE_END_RE.test(html.replace(CLIPBOARD_WRAPPER_RE, '').trim());
+}
+
 export function copiedWebLine(html: string, plain: string): string | null {
   if (html.length > HTML_MAX_BYTES || /[\r\n]/.test(plain.trimEnd())) return null;
   const fragment = html.replace(CLIPBOARD_WRAPPER_RE, '').trim();

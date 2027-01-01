@@ -10,7 +10,7 @@ import { exitSuggestion } from '@tiptap/suggestion';
 import { X } from 'lucide-react';
 import { fileEntryPathIconToSvgString } from '@/components/file-entry-icon';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import { isCopyOfMarkdownView } from '../clipboard/html-flavor';
+import { hasBrowserLineEnd, withoutLineEnd } from '../clipboard/html-flavor';
 import {
   allowOutsideComposition,
   createTriggerMatcher,
@@ -215,6 +215,9 @@ const ComposerHardBreak = Node.create({
   renderHTML() {
     return ['br'];
   },
+  renderText() {
+    return '\n';
+  },
   addKeyboardShortcuts() {
     return {
       'Shift-Enter': () => this.editor.commands.insertContent({ type: 'hardBreak' }),
@@ -241,6 +244,8 @@ const ComposerHistory = Extension.create({
   },
 });
 
+const OWN_CHIP = /<span\b[^>]*\sdata-composer-(?:mention|command)=/;
+
 const ComposerTextPaste = Extension.create({
   name: 'composerTextPaste',
   addProseMirrorPlugins() {
@@ -251,10 +256,12 @@ const ComposerTextPaste = Extension.create({
             Slice.maxOpen(
               state.schema.nodeFromJSON(composerDocOf(text.replace(/\r\n?/g, '\n'))).content,
             ),
-          handlePaste: (view, { clipboardData }) =>
-            clipboardData !== null &&
-            isCopyOfMarkdownView(clipboardData.getData('text/html')) &&
-            view.pasteText(clipboardData.getData('text/plain')),
+          handlePaste: (view, { clipboardData }) => {
+            const plain = clipboardData?.getData('text/plain') ?? '';
+            const html = clipboardData?.getData('text/html') ?? '';
+            const text = hasBrowserLineEnd(html) ? withoutLineEnd(plain) : plain;
+            return text !== '' && !OWN_CHIP.test(html) && view.pasteText(text);
+          },
         },
       }),
     ];
@@ -271,7 +278,7 @@ const ComposerMention = Node.create({
   addAttributes() {
     return {
       path: { default: '' },
-      label: { default: '' },
+      label: { default: '', parseHTML: (element) => element.getAttribute('path') },
       mentionKind: { default: 'file' as const },
     };
   },

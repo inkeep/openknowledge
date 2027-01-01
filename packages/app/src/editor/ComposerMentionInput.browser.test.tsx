@@ -497,14 +497,7 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
   });
 });
 
-test.each([
-  ['text with Windows line ends', '', { 'text/plain': 'one\r\n\r\n\r\n  two' }],
-  [
-    'formatted text with Shift held',
-    '{Shift>}',
-    { 'text/plain': 'one\n\n\n  two', 'text/html': '<p>one</p><p>two</p>' },
-  ],
-])('a paste of %s keeps its blank lines', async (_what, held, flavors) => {
+async function openAskBox(): Promise<HTMLElement> {
   render(
     <ComposerMentionInput
       ariaLabel="Ask"
@@ -515,16 +508,115 @@ test.each([
   );
   const box = screen.getByRole('textbox', { name: 'Ask' });
   await userEvent.click(box);
-  if (held) await userEvent.keyboard(held);
-  const clipboardData = new DataTransfer();
-  for (const [type, value] of Object.entries(flavors)) clipboardData.setData(type, value);
+  return box;
+}
 
-  box.dispatchEvent(
-    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
-  );
+function clipboardEvent(type: 'copy' | 'paste', flavors: Record<string, string> = {}) {
+  const clipboardData = new DataTransfer();
+  for (const [flavor, value] of Object.entries(flavors)) clipboardData.setData(flavor, value);
+  return new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true });
+}
+
+test.each<[string, string, Record<string, string>]>([
+  ['text with Windows line ends', '', { 'text/plain': 'one\r\n\r\n\r\n  two' }],
+  [
+    'formatted text with Shift held',
+    '{Shift>}',
+    { 'text/plain': 'one\n\n\n  two', 'text/html': '<p>one</p><p>two</p>' },
+  ],
+  [
+    'code from a website',
+    '',
+    { 'text/plain': 'one\n\n\n  two', 'text/html': '<pre><code>one\n\n\n  two</code></pre>' },
+  ],
+  [
+    'code about a chip',
+    '',
+    {
+      'text/plain': 'one\n\n\n  two',
+      'text/html': '<pre><code>one\n\n\n  two &lt;span data-composer-mention="a"&gt;</code></pre>',
+    },
+  ],
+])('a paste of %s keeps its blank lines', async (_what, held, flavors) => {
+  const box = await openAskBox();
+  if (held) await userEvent.keyboard(held);
+
+  box.dispatchEvent(clipboardEvent('paste', flavors));
   if (held) await userEvent.keyboard('{/Shift}');
 
   expect(serializeComposerContent(getComposerEditor(box)).instruction).toBe('one\n\n\n  two');
+});
+
+test('pasted cells of a table stay apart', async () => {
+  const box = await openAskBox();
+
+  box.dispatchEvent(
+    clipboardEvent('paste', {
+      'text/plain': 'Item\tPrice\nPears\t12.50',
+      'text/html':
+        '<table><tr><td>Item</td><td>Price</td></tr><tr><td>Pears</td><td>12.50</td></tr></table>',
+    }),
+  );
+
+  const { instruction } = serializeComposerContent(getComposerEditor(box));
+  expect(instruction).toBe('Item\tPrice\nPears\t12.50');
+});
+
+test('a line triple-clicked on a website joins the sentence it is pasted into', async () => {
+  const box = await openAskBox();
+  await userEvent.keyboard('We saw ');
+
+  box.dispatchEvent(
+    clipboardEvent('paste', {
+      'text/plain': 'red roses\n\n',
+      'text/html': '<p>red roses</p><br class="Apple-interchange-newline">',
+    }),
+  );
+  await userEvent.keyboard(' today.');
+
+  const { instruction } = serializeComposerContent(getComposerEditor(box));
+  expect(instruction).toBe('We saw red roses today.');
+});
+
+test.each<[string, string, Content]>([
+  ['mentions', '@notes/plan.md', mentionNode('notes/plan.md')],
+  ['commands', '/review', { type: 'composerCommand', attrs: { name: 'review' } }],
+])(
+  'lines and %s copied out of the box read as they stand in it, and come back as they were',
+  async (_what, chip, node) => {
+    const box = await openAskBox();
+    const editor = getComposerEditor(box);
+    editor.commands.insertContent([node, { type: 'text', text: ' first' }] as Content);
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}second');
+    box.dispatchEvent(clipboardEvent('paste', { 'text/plain': '\nthird\n\nlast' }));
+    const written = editor.getJSON();
+
+    editor.commands.selectAll();
+    const copy = clipboardEvent('copy');
+    box.dispatchEvent(copy);
+    const plain = copy.clipboardData?.getData('text/plain') ?? '';
+    expect(plain).toBe(`${chip} first\nsecond\nthird\n\nlast`);
+
+    const html = copy.clipboardData?.getData('text/html') ?? '';
+    editor.commands.clearContent();
+    box.dispatchEvent(clipboardEvent('paste', { 'text/plain': plain, 'text/html': html }));
+    expect(editor.getJSON()).toEqual(written);
+  },
+);
+
+test('a pasted mention shows the path it stands for', async () => {
+  const box = await openAskBox();
+
+  box.dispatchEvent(
+    clipboardEvent('paste', {
+      'text/plain': '@notes/plan.md',
+      'text/html':
+        '<span data-composer-mention="notes/plan.md" path="notes/plan.md" label="Plan">@Plan</span>',
+    }),
+  );
+
+  expect(serializeComposerContent(getComposerEditor(box)).mentions).toEqual(['notes/plan.md']);
+  expect(box.textContent).toBe('notes/plan.md');
 });
 
 test('Escape leaves the field when its host has no use for the key', async () => {

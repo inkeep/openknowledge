@@ -148,6 +148,7 @@ export function ComposerMentionInput({
 
   const editor = useEditor({
     extensions: composerMentionExtensions({ placeholder, slashCommands }),
+    coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: '\n' } },
     content: initialDoc ?? undefined,
     immediatelyRender: true,
     editable: !disabled,

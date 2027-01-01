@@ -434,6 +434,34 @@ describe('pasting an image into the Ask AI composer', () => {
     expect(toastMessages).toEqual([]);
     expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
   });
+
+  test.each([
+    ['the web app', () => {}],
+    [
+      'the desktop app',
+      () => installDesktop({ getPathForFile: () => '', chatAttachments: stagingBridge() }),
+    ],
+  ])(
+    'cells copied from a spreadsheet arrive in %s as text, without the picture that comes with them',
+    async (_where, prepare) => {
+      prepare();
+      registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+      await renderComposer();
+      const cells = transferOf([makeImageFile()]);
+      cells.setData('text/plain', 'Pears\t12.50');
+      cells.setData('text/html', '<table><tr><td>Pears</td><td>12.50</td></tr></table>');
+
+      pasteOn(getInput(), cells);
+      pasteOn(getInput(), transferOf([makeImageFile('photo.png')]));
+
+      await waitFor(() => expect(attachmentChipEvidence('photo.png')).not.toBeNull());
+      await waitFor(() =>
+        expect(document.querySelector('[data-testid$="-pending-upload"]')).toBeNull(),
+      );
+      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
+      expect(getInput().textContent).toBe('Pears\t12.50');
+    },
+  );
 });
 
 describe('image drop followed by a target switch', () => {
