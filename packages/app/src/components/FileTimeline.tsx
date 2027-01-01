@@ -10,7 +10,15 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   type ContributorKind,
@@ -55,6 +63,7 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { PanelHeader, PanelTitle } from '@/components/ui/panel';
+import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import { useDocumentAccess } from '@/editor/document-access';
 import { useFocusKeptAfterRemoval } from '@/hooks/use-focus-kept-after-removal';
 import { useMentionNames } from '@/hooks/use-mention-name';
@@ -410,6 +419,8 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
   const onScreenRef = useRef(onScreen);
   const awaitingRelist = useRef(false);
   const poll = useRef<SelfSchedulingPoll | null>(null);
+  const tabs = useOptionalDocumentContext();
+  const beginConfirmation = useEffectEvent(() => tabs?.beginAssetTabConfirmation(path));
   const [pathBinding] = useState(createPathBinding);
   const previewHost = useFileVersionPreviewHost(path);
   const previewFailureId = useId();
@@ -447,7 +458,9 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
         const scope = takeBrainRequestScope();
         const assetIdAtPath = async (): Promise<string> => {
           try {
+            const confirm = beginConfirmation();
             const assetId = await pathBinding.lookUp(path, { signal, scope });
+            if (!signal.aborted && !scope.signal.aborted) confirm?.(assetId);
             sendHistory({ kind: 'binding-observed', reader, assetId });
             return assetId;
           } catch (error) {

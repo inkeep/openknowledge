@@ -1925,6 +1925,51 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
   );
 
   test.for([
+    { named: 'the picture it shows', serverNames: 'old', follows: 'plan 2025.png' },
+    {
+      named: 'the picture it shows, after a click on its own tab',
+      serverNames: 'old',
+      clicksItsTab: true,
+      follows: 'plan 2025.png',
+    },
+    { named: 'the one that has the name now', serverNames: 'new', follows: 'plan.png' },
+  ])(
+    'a picture opened while the list is being read again goes with $follows once the server has named $named',
+    async ({ serverNames, clicksItsTab = false, follows }) => {
+      const { result } = await renderTabs();
+      const list = (ids: Readonly<Record<string, string>>) =>
+        act(() =>
+          result.current.syncOpenTabsWithKnownTargets({
+            pages: new Set(),
+            folderPaths: new Set(),
+            assetPaths: new Set(Object.keys(ids)),
+            index: documentIndexOf(
+              new Set(),
+              true,
+              listedTabItems(
+                Object.entries(ids).map(([path, assetId]) => ({ kind: 'asset', path, assetId })),
+              ),
+            ),
+          }),
+        );
+      list({ 'plan.png': 'old' });
+      beginPageListRefresh();
+      act(() =>
+        result.current.openTarget(
+          { kind: 'asset', target: 'plan.png', assetPath: 'plan.png', mediaKind: 'image' },
+          { itemId: 'old' },
+        ),
+      );
+      const serverAnswers = result.current.beginAssetTabConfirmation('plan.png');
+      if (clicksItsTab) act(() => result.current.activateTab(assetTabId('plan.png')));
+      act(() => serverAnswers(serverNames));
+
+      list({ 'plan 2025.png': 'old', 'plan.png': 'new' });
+      expect(result.current.openTabs).toEqual([assetTabId(follows)]);
+    },
+  );
+
+  test.for([
     { from: 'Files, once the list knows both', opened: null, listed: REPLACED, itemId: 'old' },
     {
       from: 'a link, before the list knows the new one',

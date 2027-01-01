@@ -329,6 +329,7 @@ export interface DocumentContextValue {
   getFocusedRoute: () => string;
   documentViewOf: (documentPath: string) => DocumentView;
   hasCommittedTab: (tabId: string) => boolean;
+  beginAssetTabConfirmation: (assetPath: string) => (assetId: string) => void;
   retainActiveUnkeyedAsset: (assetPath: string, signal: AbortSignal) => (() => void) | null;
   syncOpenTabsWithKnownTargets: (targets: {
     index?: DocumentIndex;
@@ -3020,6 +3021,17 @@ export function DocumentProvider({
     documentViewOf: (documentPath: string) =>
       documentViewOfTarget(recordedDocTarget(documentPath, studioPathsRef.current)),
     hasCommittedTab: (tabId) => flattenWorkspaceTabs(workspaceRef.current).includes(tabId),
+    beginAssetTabConfirmation: (assetPath) => {
+      const address = assetTabId(assetPath);
+      const sequence = navigationSeqRef.current;
+      return (assetId) => {
+        const key = tabItemKey(address, assetId);
+        if (keysRef.current.get(address) !== key) return;
+        unconfirmedTabsRef.current.delete(address);
+        if (navigationSeqRef.current === sequence && clickOnOpenTab.current?.pending.key === key)
+          clickOnOpenTab.current = null;
+      };
+    },
     retainActiveUnkeyedAsset: (assetPath, signal) => {
       const tabId = assetTabId(assetPath);
       const pane = focusedPane(workspaceRef.current);
