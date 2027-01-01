@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { SkillLockEntry } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { mutateSkillsLock, readSkillsLockFile } from './skills-lock-store.ts';
+import { mutateSkillsLock, readSkillsLockFile, skillsLockProblem } from './skills-lock-store.ts';
 
 let base: string;
 let lockPath: string;
@@ -88,5 +88,24 @@ describe('skills lock store', () => {
     const written = JSON.parse(readFileSync(lockPath, 'utf-8'));
     expect(written.skills.beta.futureField).toBe('keep-me');
     expect(written.skills.alpha.source).toBe('/sources/alpha');
+  });
+
+  test('a lock with invalid UTF-8 in one entry keeps its other entries readable and is refused on preflight and mutation, leaving its bytes untouched', async () => {
+    mkdirSync(dirname(lockPath), { recursive: true });
+    const legacy = Buffer.from(
+      JSON.stringify({
+        schema: 1,
+        skills: { alpha: entry, beta: { ...entry, source: '/sources/Café' } },
+      }),
+      'latin1',
+    );
+    writeFileSync(lockPath, legacy);
+
+    expect(readSkillsLockFile(lockPath).skills.alpha).toEqual(entry);
+    expect(skillsLockProblem(lockPath)).toMatch(/UTF-8/);
+    await expect(mutateSkillsLock(lockPath, (lock) => lock)).rejects.toThrow(
+      /Refusing to rewrite .*: it is not valid UTF-8/,
+    );
+    expect(readFileSync(lockPath).equals(legacy)).toBe(true);
   });
 });

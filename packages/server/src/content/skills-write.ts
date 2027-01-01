@@ -7,6 +7,7 @@ import {
   type SkillFrontmatter,
   skillFilePathSegments,
 } from '@inkeep/openknowledge-core';
+import { decodeWholeFileUtf8 } from '@inkeep/openknowledge-core/asset-type';
 import { atomicTempPath, isAtomicTempOf } from '@inkeep/openknowledge-core/server';
 import { isSkillBundleFolderWithheld, isSkillBundlePathWithheld } from '../content-filter.ts';
 import { isAlreadyExistsError } from '../fs-safety.ts';
@@ -226,6 +227,12 @@ export type SkillDirNameSyncResult =
   | { ok: false; stage: 'patch'; error: FmEditError }
   | { ok: false; stage: 'write'; cause: unknown };
 
+export function readSkillMdToRewrite(skillDir: string): string {
+  const text = decodeWholeFileUtf8(readFileSync(join(skillDir, SKILL_FILE)));
+  if (text === undefined) throw new Error('SKILL.md is not valid UTF-8 text.');
+  return text;
+}
+
 export function applySkillDirNameSync(input: {
   skillDir: string;
   toName: string;
@@ -237,7 +244,7 @@ export function applySkillDirNameSync(input: {
     raw = input.skillMd;
   } else {
     try {
-      raw = readFileSync(filePath, 'utf-8');
+      raw = readSkillMdToRewrite(input.skillDir);
     } catch (cause) {
       return { ok: false, stage: 'read', cause };
     }

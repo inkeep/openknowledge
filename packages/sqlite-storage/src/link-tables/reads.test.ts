@@ -1924,6 +1924,49 @@ test('backlink paths and existence include implicit skill references and canonic
   }
 });
 
+test('a skill named references keeps its graph edges and backlinks, including nested references folders', async () => {
+  const skill = storedDocumentPath('.agents/skills/references/SKILL.md');
+  const guide = storedDocumentPath('.agents/skills/references/references/guide.md');
+  const nested = storedDocumentPath('.agents/skills/references/references/deep/references/tips.md');
+  await createPage(skill, '---\nname: references\ndescription: Skill.\n---\nSteps.\n');
+  await createPage(guide, '# Guide');
+  await createPage(nested, '# Tips');
+  await settle();
+
+  const { links, api } = measuredLinkReads();
+  const whole = await links.graph({});
+  const neighborhood = await links.graph({ documentPath: skill, degrees: 1 });
+  const expected = [guide, nested].toSorted();
+
+  expect(
+    whole.links
+      .filter((edge) => edge.from === skill)
+      .map((edge) => edge.to)
+      .toSorted(),
+  ).toEqual(expected);
+  expect(
+    neighborhood.links
+      .filter((edge) => edge.from === skill)
+      .map((edge) => edge.to)
+      .toSorted(),
+  ).toEqual(expected);
+  expect(await linkGraphBacklinks(links)([skill, guide, nested])).toEqual(
+    new Map([
+      [skill, expected],
+      [guide, [skill]],
+      [nested, [skill]],
+    ]),
+  );
+  const page = await api.brains.links.backlinks.list({
+    brainId: 'local',
+    path: skill,
+    limit: 10,
+    includeTotalCount: true,
+  });
+  expect(page.items.map((item) => item.path).toSorted()).toEqual(expected);
+  expect(page.totalCount).toBe(2);
+});
+
 test('backlink pages and their total read only the listed source details', async () => {
   const { target, sources } = await seedBacklinks();
   const { api, stats } = measuredLinkReads();

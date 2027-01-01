@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -116,5 +116,56 @@ describe('rewriteSkillRefsAcrossScope', () => {
       }),
     ).toEqual([]);
     expect(read('grilling')).toContain('/grill-me');
+  });
+
+  test('skips non-UTF-8 sibling markdown files without altering their bytes while rewriting UTF-8 siblings', () => {
+    writeSkill('grilling', 'No ref here.\n', {
+      'notes.md': '\uFEFFCafé /grill-me.\r\n',
+    });
+    writeSkill('grill-me', 'body\n');
+    const legacy = Buffer.from('Café /grill-me.\n', 'latin1');
+    const legacyPath = resolve(
+      contentDir,
+      '.claude',
+      'skills',
+      'grilling',
+      'references',
+      'guide.md',
+    );
+    writeFileSync(legacyPath, legacy);
+
+    const out = rewriteSkillRefsAcrossScope({
+      base: contentDir,
+      scope: 'project',
+      fromName: 'grill-me',
+      toName: 'searing',
+    });
+
+    expect(out.map((r) => r.rel)).toEqual(['references/notes.md']);
+    expect(read('grilling', 'references/notes.md')).toBe('\uFEFFCafé /searing.\r\n');
+    expect(readFileSync(legacyPath).equals(legacy)).toBe(true);
+  });
+
+  test('leaves files alone that a linked references folder reaches outside the skill', () => {
+    writeSkill('grilling', 'Start with /grill-me.\n');
+    writeSkill('grill-me', 'body\n');
+    const outside = resolve(contentDir, 'notes');
+    mkdirSync(outside);
+    writeFileSync(resolve(outside, 'todo.md'), 'Try /grill-me.\n');
+    symlinkSync(
+      outside,
+      resolve(contentDir, '.claude', 'skills', 'grilling', 'references'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+
+    const out = rewriteSkillRefsAcrossScope({
+      base: contentDir,
+      scope: 'project',
+      fromName: 'grill-me',
+      toName: 'searing',
+    });
+
+    expect(out.map((r) => r.rel)).toEqual(['SKILL.md']);
+    expect(readFileSync(resolve(outside, 'todo.md'), 'utf-8')).toBe('Try /grill-me.\n');
   });
 });

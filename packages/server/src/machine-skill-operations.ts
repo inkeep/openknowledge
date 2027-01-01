@@ -37,6 +37,7 @@ import {
   applySkillDirNameSync,
   applySkillMove,
   applySkillWrite,
+  readSkillMdToRewrite,
 } from './content/skills-write.ts';
 import { describeFmEditError, fmEditProblemInWords } from './fm-edit-error.ts';
 import {
@@ -599,7 +600,7 @@ function rewriteRenamedSkillMd(
   }
   let raw: string;
   try {
-    raw = readFileSync(join(skillDir, 'SKILL.md'), 'utf-8');
+    raw = readSkillMdToRewrite(skillDir);
   } catch (cause) {
     return { stage: 'read', cause };
   }
@@ -1624,9 +1625,9 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         ...(cause === undefined ? {} : { cause }),
       };
     }
-    let raw: string;
+    let raw: string | undefined;
     try {
-      raw = readFileSync(join(fromAbs, 'SKILL.md'), 'utf-8');
+      raw = decodeWholeFileUtf8(readFileSync(join(fromAbs, 'SKILL.md')));
     } catch (err) {
       log.error({ err, fromName, toName }, 'a global skill rename could not read SKILL.md');
       return internalError(
@@ -1634,6 +1635,10 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         'READ_ERROR',
       );
     }
+    if (raw === undefined)
+      return invalid(
+        `The SKILL.md of "${fromName}" is not valid UTF-8 text, so the skill was not renamed. Save it as UTF-8, then rename it again.`,
+      );
     const patchable = patchSkillMd(raw, renamePatch(raw, toName, edits));
     if (!patchable.ok) {
       const problem = fmEditProblemInWords(patchable.error, 'cannot take the new name');

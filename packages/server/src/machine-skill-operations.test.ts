@@ -1440,6 +1440,49 @@ describe('renaming a machine skill', () => {
     expect(lstatSync(join(home, '.claude/skills/beta'), { throwIfNoEntry: false })).toBeUndefined();
   });
 
+  test.each([
+    { kind: 'a plain rename', edits: {} },
+    { kind: 'an editing rename', edits: { description: 'Beta.' } },
+  ])(
+    '$kind whose SKILL.md is not valid UTF-8 is refused before anything moves, leaving its bytes untouched',
+    async ({ edits }) => {
+      const skillMd = join(installAlpha('.claude/skills'), 'SKILL.md');
+      const legacy = Buffer.from(`${ALPHA}Café\n`, 'latin1');
+      writeFileSync(skillMd, legacy);
+
+      const renamed = await operations().renameSkill('alpha', 'beta', edits);
+
+      expect(renamed).toMatchObject({
+        ok: false,
+        status: 400,
+        title: expect.stringContaining('is not valid UTF-8'),
+      });
+      expect(readFileSync(skillMd).equals(legacy)).toBe(true);
+      expect(
+        lstatSync(join(home, '.claude/skills/beta'), { throwIfNoEntry: false }),
+      ).toBeUndefined();
+    },
+  );
+
+  test.each([
+    { kind: 'a plain rename', edits: {} },
+    { kind: 'an editing rename', edits: { description: 'Beta.' } },
+  ])(
+    '$kind keeps the bytes of a SKILL.md that another editor saves as Latin-1 while it waits to start',
+    async ({ edits }) => {
+      const skillMd = join(installAlpha('.claude/skills'), 'SKILL.md');
+      const legacy = Buffer.from(`${ALPHA}Café\n`, 'latin1');
+
+      const renaming = operations().renameSkill('alpha', 'beta', edits);
+      writeFileSync(skillMd, legacy);
+      const renamed = await renaming;
+
+      expect(renamed).toMatchObject({ ok: true });
+      expect(readFileSync(join(home, '.claude/skills/beta/SKILL.md')).equals(legacy)).toBe(true);
+      expect(renamed).toMatchObject({ contentEditError: { stage: 'read' } });
+    },
+  );
+
   test('an editing rename whose SKILL.md cannot be written as asked keeps the reason with the failure', async () => {
     installAlpha('.claude/skills');
 

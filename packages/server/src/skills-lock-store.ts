@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { decodeWholeFileUtf8 } from '@inkeep/openknowledge-core/asset-type';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import {
@@ -26,9 +27,9 @@ type LockRead = { ok: true; lock: SkillsLock } | { ok: false; reason: string; ca
 
 function readSkillsLockForMutation(lockPath: string): LockRead {
   if (!existsSync(lockPath)) return { ok: true, lock: emptySkillsLock() };
-  let raw: string;
+  let raw: string | undefined;
   try {
-    raw = readFileSync(lockPath, 'utf-8');
+    raw = decodeWholeFileUtf8(readFileSync(lockPath));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'ENOENT') return { ok: true, lock: emptySkillsLock() };
@@ -38,6 +39,7 @@ function readSkillsLockForMutation(lockPath: string): LockRead {
       cause: err,
     };
   }
+  if (raw === undefined) return { ok: false, reason: 'it is not valid UTF-8' };
   const parsed = parseSkillsLock(raw);
   return parsed === null
     ? { ok: false, reason: 'its contents are not a skills lock this server understands' }

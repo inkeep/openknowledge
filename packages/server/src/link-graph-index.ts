@@ -195,7 +195,9 @@ export function parseSkillBundleDocAnyScope(
   const brain = parseBrainSkillBundleDoc(documentPath);
   if (brain) {
     const skillPath =
-      brain.kind === 'skill' ? documentPath : `${documentPath.split('/references/')[0]}/SKILL.md`;
+      brain.kind === 'skill'
+        ? documentPath
+        : `${documentPath.slice(0, -('references/'.length + brain.rel.length))}SKILL.md`;
     return {
       name: brain.name,
       kind: brain.kind,

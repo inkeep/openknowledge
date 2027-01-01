@@ -1,9 +1,11 @@
 import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { rewriteSkillRefs } from '@inkeep/openknowledge-core';
+import { decodeWholeFileUtf8 } from '@inkeep/openknowledge-core/asset-type';
 import { tracedWriteFileSync } from './fs-traced.ts';
 import {
   type InPlaceSkill,
+  leavesFolder,
   scanGlobalInPlaceSkills,
   scanInPlaceSkills,
 } from './in-place-skills.ts';
@@ -20,7 +22,7 @@ function bundleMarkdownFiles(bundleDir: string): string[] {
   const out: string[] = [];
   if (existsSync(resolve(bundleDir, 'SKILL.md'))) out.push('SKILL.md');
   const refsDir = resolve(bundleDir, 'references');
-  if (!existsSync(refsDir)) return out;
+  if (!existsSync(refsDir) || leavesFolder(bundleDir, refsDir)) return out;
   const walk = (dir: string, prefix: string): void => {
     let entries: Dirent[];
     try {
@@ -63,11 +65,15 @@ export function rewriteSkillRefsAcrossScope(opts: {
     const bundleDir = resolve(base, skill.dir);
     for (const rel of bundleMarkdownFiles(bundleDir)) {
       const absPath = resolve(bundleDir, rel);
-      let before: string;
+      let before: string | undefined;
       try {
-        before = readFileSync(absPath, 'utf-8');
+        before = decodeWholeFileUtf8(readFileSync(absPath));
       } catch (err) {
         log.warn({ err, absPath }, 'unreadable skill markdown; skipped');
+        continue;
+      }
+      if (before === undefined) {
+        log.warn({ absPath }, 'skill markdown is not valid UTF-8; skipped');
         continue;
       }
       const after = rewriteSkillRefs(before, fromName, toName);
