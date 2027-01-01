@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, type Selection, TextSelection } from '@tiptap/pm/state';
+import { AUTOLINK_BEFORE_MOVE_META } from '../gfm-autolink-plugin';
 import { startsLine } from '../selection/marked-lines';
 import { bringsSomebodyElsesChange } from './switched-on-marks';
 
@@ -58,7 +59,12 @@ export const EnterBelowAddedWords = Extension.create({
             if (isAtEndOfLine(selection)) return false;
             const marks = storedMarks ?? selection.$from.marks();
             const behindTheirWords = TextSelection.create(doc, endOfLine(selection));
-            view.dispatch(tr.setSelection(behindTheirWords).setStoredMarks(marks));
+            view.dispatch(
+              tr
+                .setMeta(AUTOLINK_BEFORE_MOVE_META, true)
+                .setSelection(behindTheirWords)
+                .setStoredMarks(marks),
+            );
             return false;
           },
         },

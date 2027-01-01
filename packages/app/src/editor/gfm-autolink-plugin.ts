@@ -27,6 +27,7 @@ const TRAILING_WHITESPACE = new RegExp(`[${WHITESPACE_CLASS}]$`);
 const LINK_MARK = 'link';
 const GFM_AUTOLINK_STYLE: LinkStyle = 'gfm-autolink';
 
+export const AUTOLINK_BEFORE_MOVE_META = 'autolinkBeforeMove';
 export const PREVENT_AUTOLINK_META = 'preventAutolink';
 
 export function restOfAddress(behind: string): string {
@@ -62,10 +63,18 @@ function detectCandidates(
   oldState: EditorState,
   newState: EditorState,
   transform: Transform,
+  beforeMove: boolean,
 ): LinkifyCandidate[] {
   const { doc } = newState;
   const results: LinkifyCandidate[] = [];
-  for (const { newRange } of getChangedRanges(transform)) {
+  const ranges = getChangedRanges(transform).map(({ newRange }) => newRange);
+  if (beforeMove) {
+    const from = oldState.selection.from;
+    const added = doc.textBetween(from, newState.selection.from, undefined, ' ');
+    const space = added.search(WHITESPACE);
+    if (space >= 0) ranges.push({ from, to: from + space + 1 });
+  }
+  for (const newRange of ranges) {
     const nodesInChangedRanges = findChildrenInRange(doc, newRange, (node) => node.isTextblock);
 
     let textBlock: NodeWithPos | undefined;
@@ -101,6 +110,7 @@ function detectCandidates(
 
     const from = textBlock.pos + textBeforeWhitespace.lastIndexOf(lastWord) + 1;
     const to = from + detected.text.length;
+    if (beforeMove && to > oldState.selection.from) continue;
     results.push({ from, to, href: detected.href, text: detected.text });
   }
 
@@ -180,12 +190,13 @@ function gfmAutolinkPlugin(): Plugin {
       if (transactions.some((tr) => tr.getMeta(PREVENT_AUTOLINK_META))) return null;
 
       const docChanged = transactions.some((tr) => tr.docChanged) && !oldState.doc.eq(newState.doc);
-      if (!docChanged) return null;
+      const beforeMove = single?.getMeta(AUTOLINK_BEFORE_MOVE_META) === true;
+      if (!docChanged && !beforeMove) return null;
 
       if (!boundView?.hasFocus()) return null;
 
       const transform = single ?? combineTransactionSteps(oldState.doc, [...transactions]);
-      const candidates = detectCandidates(oldState, newState, transform);
+      const candidates = detectCandidates(oldState, newState, transform, beforeMove);
       if (candidates.length === 0) return null;
 
       pending.push(...candidates);

@@ -80,6 +80,36 @@ test.each([
   },
 );
 
+test.each([
+  ['https://example.org/map', 'https://example.org/map'],
+  ['www.example.org', 'http://www.example.org'],
+  ['info@example.org', 'mailto:info@example.org'],
+])(
+  'Enter links %s above the new line when a colleague adds words after it',
+  async (address, href) => {
+    const { editor, colleagueAdds } = await openPageAt('Visit\n', 'Visit');
+    await userEvent.keyboard(` ${address}`);
+    colleagueAdds(' on Friday', address);
+
+    await userEvent.keyboard('{Enter}Next');
+
+    const link = editor.view.dom.querySelector('[role="link"]');
+    expect.soft(link?.getAttribute('href')).toBe(href);
+    expect.soft(link?.textContent).toBe(address);
+    expect(savedMarkdown(editor)).toBe(`Visit ${address} on Friday\n\nNext\n`);
+  },
+);
+
+test('Enter leaves an address written entirely after the cursor as its author left it', async () => {
+  const { editor, colleagueAdds } = await openPageAt('Visit\n', 'Visit');
+  await userEvent.keyboard(' ');
+  colleagueAdds('https://example.org/map on Friday', 'Visit ');
+
+  await userEvent.keyboard('{Enter}Next');
+
+  expect(savedMarkdown(editor)).toBe('Visit https\\://example.org/map on Friday\n\nNext\n');
+});
+
 test('Enter behind a word one has just typed goes below what a colleague adds to it', async () => {
   const { editor, colleagueAdds } = await openPageAt('Pack\n', 'Pack');
   await userEvent.keyboard(' the tent');

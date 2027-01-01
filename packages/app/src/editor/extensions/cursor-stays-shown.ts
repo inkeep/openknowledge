@@ -1,17 +1,38 @@
 import { Extension } from '@tiptap/core';
+import { selectNodeBackward, selectNodeForward } from '@tiptap/pm/commands';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { NodeSelection, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import {
+  type EditorState,
+  NodeSelection,
+  Plugin,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { shownTextCaretFrom } from '../block-ux/keyboard-nav';
 import { gapCursorAt, isShown, isShownAt, isShownSelection } from '../selection/place-caret';
 import { isYSyncTransaction } from '../ysync-positions';
+import { normalizeCodeLanguage } from './code-block-languages';
+import { shouldShowPreview } from './code-block-meta';
+
+function isPreview(node: ProseMirrorNode | null): boolean {
+  return (
+    node?.type.name === 'codeBlock' &&
+    shouldShowPreview(normalizeCodeLanguage(node.attrs.language), node.attrs.meta)
+  );
+}
 
 function isTabPanel(view: EditorView, pos: number): boolean {
   const { parent } = view.state.doc.resolve(pos);
   const dom = view.nodeDOM(pos);
   const isDrawnAsPanel = dom instanceof Element && dom.matches('.react-renderer');
   return parent.attrs.componentName === 'Tabs' && isDrawnAsPanel;
+}
+
+function isRightBelowPreview({ doc, selection: { $head } }: EditorState): boolean {
+  return isPreview(doc.resolve($head.before()).nodeBefore);
 }
 
 function startOfDeletedBlocks({ doc, steps }: Transaction): number | null {
@@ -28,7 +49,8 @@ function takesTabOrHiddenBlock(view: EditorView, { steps }: Transaction): boolea
   steps[0]?.getMap().forEach((from, to) => {
     view.state.doc.nodesBetween(from, to, (block, pos) => {
       const isWhole = block.isBlock && from <= pos && pos + block.nodeSize <= to;
-      takesOne ||= isWhole && (isTabPanel(view, pos) || !isShown(view, view.nodeDOM(pos)));
+      takesOne ||=
+        isWhole && (isPreview(block) || isTabPanel(view, pos) || !isShown(view, view.nodeDOM(pos)));
       return !takesOne && !block.inlineContent;
     });
   });
@@ -39,6 +61,7 @@ export const CursorStaysShown = Extension.create({
   name: 'cursorStaysShown',
 
   addProseMirrorPlugins() {
+    const { editor } = this;
     let view: EditorView | undefined;
     let isHeldDeletion = false;
     return [
@@ -61,10 +84,27 @@ export const CursorStaysShown = Extension.create({
               return false;
             },
           },
-          handleKeyDown({ state }) {
-            const isBlockSelected = state.selection instanceof NodeSelection;
-            if (!isHeldDeletion || !isBlockSelected || !view) return false;
-            return takesTabOrHiddenBlock(view, state.tr.deleteSelection());
+          handleKeyDown(current, { key }) {
+            const { state } = current;
+            if (state.selection instanceof NodeSelection) {
+              return isHeldDeletion && takesTabOrHiddenBlock(current, state.tr.deleteSelection());
+            }
+            if (key !== 'Backspace' && key !== 'Delete') return false;
+            const { $head } = state.selection;
+            const isEmptyLine = $head.parent.isTextblock && !$head.parent.content.size;
+            if (key === 'Delete' && isEmptyLine) return false;
+            if (key === 'Backspace' && $head.parent.isTextblock) {
+              if (!isRightBelowPreview(state) || editor.can().undoInputRule()) return false;
+            }
+            const select = key === 'Delete' ? selectNodeForward : selectNodeBackward;
+            let selected = false;
+            select(state, (tr) => {
+              if (!(tr.selection instanceof NodeSelection && isPreview(tr.selection.node))) return;
+              if (isEmptyLine) tr.delete($head.before(), $head.after());
+              current.dispatch(tr);
+              selected = true;
+            });
+            return selected;
           },
         },
         filterTransaction(transaction) {
@@ -81,6 +121,12 @@ export const CursorStaysShown = Extension.create({
             isShownSelection(view, before.selection) || isShown(view, view.nodeDOM(start));
           if (!isInSight || isShownAt(view, toBefore.map(selection.from))) return null;
           const $start = doc.resolve(start);
+          if (
+            isPreview($start.nodeAfter) &&
+            (!$start.nodeBefore?.isTextblock || isPreview($start.nodeBefore))
+          ) {
+            return tr.setSelection(new GapCursor($start));
+          }
           const caret =
             shownTextCaretFrom(view, before.doc.resolve(start), -1) ??
             shownTextCaretFrom(view, before.doc.resolve(toBefore.map(start)), 1);

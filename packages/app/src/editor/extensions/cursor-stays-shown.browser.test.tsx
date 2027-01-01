@@ -1,3 +1,4 @@
+import { NodeSelection } from '@tiptap/pm/state';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { textPosition } from '../editor-rig.test-helper';
@@ -5,6 +6,7 @@ import { openMarkdownPage } from '../open-markdown-page.test-helper';
 import { isShownSelection } from '../selection/place-caret';
 
 const CALLOUT = '> [!NOTE]\n> Bring a coat.';
+const PREVIEW = '```html preview\n<h1>Sing</h1>\n```';
 const TABLE = '| Day | Place |\n| --- | --- |\n| Mon | Bern |';
 
 function strip(...panels: string[]): string {
@@ -77,7 +79,11 @@ test.each([
   },
 );
 
+const withPreview = `Above.\n\n${PREVIEW}\n\nBelow.\n`;
+
 test.each([
+  { box: 'an HTML preview', source: withPreview, from: 'Above.', key: 'Delete' },
+  { box: 'an HTML preview', source: withPreview, from: 'Below.', key: 'Backspace' },
   { box: 'tabs', source: tabs('Drive', 'Swim'), from: 'Above.', key: 'Delete' },
   { box: 'tabs', source: tabs('Drive', 'Swim'), from: 'Below.', key: 'Backspace' },
   {
@@ -101,6 +107,39 @@ test.each([
 );
 
 test.each([
+  {
+    line: 'an empty line',
+    below: 'Below.',
+    keys: '{Home}{Enter}{ArrowUp}{Backspace}',
+    becomes: 'Below.',
+    selectsPreview: true,
+  },
+  { line: 'a bullet', below: '- Below.', keys: '{Home}{Backspace}', becomes: 'Below.' },
+  { line: 'a quote', below: '> Below.', keys: '{Home}{Backspace}', becomes: 'Below.' },
+  {
+    line: 'a bullet one has just typed',
+    below: 'Below.',
+    keys: '{Home}- {Backspace}',
+    becomes: '\\- Below.',
+  },
+  {
+    line: 'a heading one has just typed',
+    below: 'Below.',
+    keys: '{Home}# {Backspace}',
+    becomes: '\\# Below.',
+  },
+])(
+  'Backspace right below an HTML preview takes back $line first',
+  async ({ below, keys, becomes, selectsPreview = false }) => {
+    const { editor, saved } = openMarkdownPage(withPreview.replace('Below.', below));
+    await page.getByText('Below.').click();
+    await userEvent.keyboard(keys);
+    expect(saved()).toBe(withPreview.replace('Below.', becomes));
+    expect(editor.state.selection instanceof NodeSelection).toBe(selectsPreview);
+  },
+);
+
+test.each([
   { where: 'in the only line of a tab', line: 'Pack', key: 'Delete', before: '{Home}' },
   { where: 'in the only line of a tab', line: 'Pack', key: 'Backspace', before: '{End}' },
   { where: 'on an empty line above tabs', line: 'Above.', key: 'Delete', before: '{End}{Enter}' },
@@ -117,7 +156,6 @@ test.each([
 );
 
 const CLOSED = '<Accordion title="More">\n\nSing\n\n</Accordion>';
-const PREVIEW = '```html preview\n<h1>Sing</h1>\n```';
 
 test.each([
   {
@@ -221,3 +259,23 @@ test('a tab that somebody else deletes later takes the cursor to no other tabs',
   await userEvent.keyboard('x');
   expect(saved()).toContain(upper);
 });
+
+test.each([
+  ['a divider', '---'],
+  ['another preview', PREVIEW.replace('Sing', 'Dance')],
+])(
+  'Delete stays below %s when a callout above an HTML preview is removed',
+  async (_what, above) => {
+    const { editor, saved } = openMarkdownPage(
+      `Morning\n\n${above}\n\n${CALLOUT}\n\n${PREVIEW}\n\nAfternoon\n`,
+    );
+    editor
+      .chain()
+      .setNodeSelection(textPosition(editor, 'Bring') - 2)
+      .focus()
+      .run();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await userEvent.keyboard('{Delete}{Delete}{Delete}');
+    expect(saved()).toBe(`Morning\n\n${above}\n\nAfternoon\n`);
+  },
+);
