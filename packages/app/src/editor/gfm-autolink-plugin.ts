@@ -13,7 +13,7 @@ import type { Transform } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { isUserIntentOrigin } from './extensions/autonomous-fragment-edit';
 import { plainTextInsertion } from './extensions/plain-text-insertion';
-import { detectGfmLinkToken } from './gfm-link-detector';
+import { detectGfmLinkToken, endOfTypedAddress } from './gfm-link-detector';
 import { isCodeTextblock, rangeHasCodeMark } from './literal-text-context';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
@@ -105,7 +105,7 @@ function detectCandidates(
     const lastWord = words[words.length - 1];
     if (!lastWord) continue;
 
-    const detected = detectGfmLinkToken(lastWord);
+    const detected = detectGfmLinkToken(lastWord.slice(0, endOfTypedAddress(lastWord)));
     if (!detected) continue;
 
     const from = textBlock.pos + textBeforeWhitespace.lastIndexOf(lastWord) + 1;

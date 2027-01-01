@@ -16,7 +16,7 @@ import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/a
 import { labelSpellsHref } from '../clipboard/lone-url';
 import { SPELLING_MARKS } from '../clipboard/pasted-cells';
 import { restOfAddress, WHITESPACE, WRITTEN_WITHOUT_SPACES } from '../gfm-autolink-plugin';
-import { detectGfmLinkToken } from '../gfm-link-detector';
+import { detectGfmLinkToken, endOfTypedAddress } from '../gfm-link-detector';
 import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
 
 interface OpenEnd {
@@ -278,11 +278,16 @@ function extendAddresses(tr: Transaction): void {
   }
 }
 
+function typedRestOfAddress(address: string, typed: string): string {
+  const end = endOfTypedAddress(address + typed) - address.length;
+  return end < 0 ? typed : typed.slice(0, end);
+}
+
 function followAddresses(
   tr: Transaction,
   { from, to }: Range,
   typed: string,
-  isPutRight: boolean,
+  { isTyped, isPutRight }: { readonly isTyped: boolean; readonly isPutRight: boolean },
   addresses: readonly LinkRun[],
 ): void {
   for (const run of linksTouching(tr.doc, { from, to })) {
@@ -291,9 +296,9 @@ function followAddresses(
     const upTo = (end: number) => tr.doc.textBetween(run.from, end, ' ', ' ');
     const before = detectGfmLinkToken(upTo(from));
     const behind = upTo(from).slice(before?.text.length);
-    const typedOn = isPutRight
-      ? typed.split(WHITESPACE, 1)[0]
-      : restOfAddress(behind + typed).slice(behind.length);
+    const rest = restOfAddress(behind + typed).slice(behind.length);
+    const goesOn = isTyped ? typedRestOfAddress(upTo(from), rest) : rest;
+    const typedOn = isPutRight ? typed.split(WHITESPACE, 1)[0] : goesOn;
     const grows = from >= run.to && typedOn && (before?.text.length ?? 0) <= run.words.length;
     const endsInComposedWord =
       before && to === run.to && tr.getMeta('composition') !== undefined && typedOn !== typed;
@@ -390,7 +395,8 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
       WRITTEN_WITHOUT_SPACES.test(gone) ||
       (isComposing && writing.composesOver && gone !== '') ||
       (open?.side === 'nodeBefore' && typed + gone !== '');
-    followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, isPutRight, addresses);
+    const how = { isTyped, isPutRight };
+    followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, how, addresses);
     const bringsItsLink = isLinked && tr.getMeta('paste');
     if (replacesAddress && text && !bringsItsLink) leadWhereItReads(tr, { from, to });
     const isHere = to === tr.selection.from && (written?.size === 0 || !isReplacing);

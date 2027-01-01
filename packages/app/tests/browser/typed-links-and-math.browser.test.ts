@@ -1446,6 +1446,106 @@ describe('the end of a link is closed', () => {
   });
 
   test.each([
+    ['typed', '、次の駅', () => type('、次の駅')],
+    ['composed', '，出发', () => compose('，', '，chu', '，出发')],
+    ['typed after a closing quote', '”then', () => type('”then')],
+  ] as const)('prose %s without a space ends a new address', async (_, suffix, write) => {
+    const { editor } = openPage();
+
+    await type(GUIDE);
+    await write();
+    await type(' next');
+
+    const marked = expect.objectContaining({ text: GUIDE, href: GUIDE });
+    const views = [editor, openPage(saved(editor)).editor].map(shown);
+    expect(views).toEqual([
+      [marked, `${suffix} next`],
+      [marked, `${suffix} next`],
+    ]);
+  });
+
+  test('one Undo takes the link of an address with prose behind it, and leaves the words', async () => {
+    const { editor } = openPage();
+    await type(`${GUIDE}。次の駅 `);
+    expect(shown(editor)).toEqual([address(GUIDE), '。次の駅 ']);
+
+    await undo();
+    putCaretAtEnd(editor);
+    await type('next ');
+
+    expect(shown(editor).join('')).toBe(`${GUIDE}。次の駅 next `);
+  });
+
+  test('a bold address ends where its sentence goes on', async () => {
+    const { editor } = openPage();
+
+    await type(`**${GUIDE}**、次 next`);
+
+    expect(shown(editor)).toEqual([address(GUIDE), '、次 next']);
+  });
+
+  test.each([
+    ['', 'https://rail.example/?stops[]=north', '，次へ'],
+    ['', 'https://rail.example/?stops=north,south', ''],
+    ['', 'https://rail.example/a(b,c)', ''],
+    ['', 'https://rail.example/guide.日本語.pdf', ''],
+    ['', 'https://rail.example/資料（1）.pdf', ''],
+    ['', 'https://rail.example/?stops=Busan,서울', ''],
+    ['', 'https://rail.example/map（公式、英語）', ''],
+    ['', 'https://rail.example/資料〔1、2〕.pdf', '〕へ'],
+    ['', GUIDE, '》を'],
+    ['“', GUIDE, '。”'],
+    ['网址——', GUIDE, '，然后'],
+    ['', 'https://rail.example。jp/map', '。次へ'],
+    ['', 'https://www。例子.com/地图', ''],
+    ['', 'https://www.example。中国/地图', '。次へ'],
+    ['', 'https://docs.example。com:8443', '。次へ'],
+    ['', 'https://www.example。中国:8443', ''],
+    ['(See—', 'https://example.co。jp', ')'],
+    ['', 'https://rail.example', '。次は4/1です'],
+    ['', 'https://rail.example', '。4/1から運休'],
+    ['', 'https://rail.example', '。进入下一页。ID：小明'],
+    ['', 'https://rail.example', '。https://other.example/map'],
+    ['', 'https://rail.example:8080', '。Next'],
+    ['', 'https://www.example。在线/地图', '，然后'],
+    ['', 'https://docs.shop。例子。com/地图', '。次'],
+    ['', 'https://www.example。ｃｏｍ/docs', ''],
+    ['', 'https://例子.中国', '。请查看'],
+    ['', 'https://rail.example', '。次へ'],
+    ['', 'https://rail.example', '。PDF版もあります'],
+    ['', 'https://rail.example:8080', '。次へ'],
+    ['', 'https://rail.example', '，詳しくは後日。PDF版もあります'],
+    ['', GUIDE, '。Next'],
+  ])('a typed address links as far as it goes: %s%s%s', async (prefix, url, suffix) => {
+    const { editor } = openPage();
+
+    await type(`${prefix}${url}${suffix} next`);
+
+    const views = [editor, openPage(saved(editor)).editor].map(({ view }) => ({
+      text: view.dom.textContent,
+      links: [...view.dom.querySelectorAll('[role="link"]')].map((link) => [
+        link.textContent,
+        link.getAttribute('href'),
+      ]),
+    }));
+    const expected = { text: `${prefix}${url}${suffix} next`, links: [[url, url]] };
+    expect(views).toEqual([expected, expected]);
+  });
+
+  test.each([
+    ['https://rail.example/駅、北', 'x'],
+    ['https://rail.example/1', ')map.pdf'],
+  ])('%s goes on with %s typed at its end', async (url, typed) => {
+    const { editor } = openPage(url);
+    putCaretAtEnd(editor);
+
+    await type(`${typed} now`);
+
+    const grown = url + typed;
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: grown, href: grown }), ' now']);
+  });
+
+  test.each([
     ['https://maps.example', '地図'],
     ['https://maps.example/atlas', '，打开'],
     ['https://maps.example/atlas', '。'],
@@ -1705,22 +1805,23 @@ describe('the end of a link is closed', () => {
     expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url }), ' next']);
   });
 
-  test('a pasted path with Japanese in it goes on an address whole', () => {
+  test('a pasted path with Japanese in it goes on an address whole', async () => {
     const { editor } = openPage('https://maps.example');
 
-    pastePlain(editor, '/東京/map');
+    pastePlain(editor, '/東京/資料、案内.pdf');
+    await type(' next');
 
-    const url = 'https://maps.example/東京/map';
-    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url })]);
+    const url = 'https://maps.example/東京/資料、案内.pdf';
+    expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url }), ' next']);
   });
 
   test('a path with Japanese in it joins an address whole when the space between them goes', async () => {
-    const { editor } = openPage('https://maps.example/ wiki/東京');
+    const { editor } = openPage('https://maps.example/ wiki/東京、北');
     editor.commands.setTextSelection(1 + 'https://maps.example/ '.length);
 
     await press('{Backspace}');
 
-    const url = 'https://maps.example/wiki/東京';
+    const url = 'https://maps.example/wiki/東京、北';
     expect(shown(editor)).toEqual([expect.objectContaining({ text: url, href: url })]);
   });
 
@@ -3197,6 +3298,7 @@ test('an address whose link was undone stays plain when a line opens elsewhere o
 
 describe.each<[string, Shown[]]>([
   ['https://example.com ', [address('https://example.com'), ' ']],
+  ['https://example.com/map。次 ', [address('https://example.com/map'), '。次 ']],
   ['[docs](https://example.com)', [link('docs', 'https://example.com')]],
   ['[[Plan|the plan]]', [pageLink('[[Plan|the plan]]')]],
   ['$$x+y$$', [formula('x+y', '$$')]],

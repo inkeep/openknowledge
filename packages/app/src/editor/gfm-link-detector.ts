@@ -105,3 +105,37 @@ export function detectGfmLinkToken(token: string): GfmLinkToken | null {
   if (!token) return null;
   return detectUrl(token) ?? detectEmail(token);
 }
+
+const OPENING_SIGNS = '（「『【《〈［〔〖｛';
+const CLOSING_SIGNS = '）」』】》〉］〕〗｝';
+const PROSE_SIGN = new RegExp(`[${OPENING_SIGNS}${CLOSING_SIGNS}、。｡，；：！？]`, 'g');
+const HOST = new RegExp(`^(?:https?://)?[^/?#${OPENING_SIGNS}${CLOSING_SIGNS}、，；：！？]*`, 'i');
+const DOT = '[.。｡．]';
+const LABEL = '[\\p{L}\\p{M}\\p{N}-]';
+const LATIN = '[a-zａ-ｚ\\d-]';
+const LATIN_NAME = `(?=[\\d-]*[a-zａ-ｚ])${LATIN}+`;
+const LAST_NAME = `(?:${LATIN_NAME}|中国|中國|香港|台湾|台灣|公司|网络|한국)`;
+const NAME_BEFORE_A_PATH_OR_PORT = '\\p{L}[\\p{L}\\p{M}-]*(?=/|:\\d)';
+const PORT_OR_NUMBERED_HOST = /(?::\d+|(?:\d+\.){3}\d+)$/;
+const WHOLE_HOST = new RegExp(`${DOT}${LAST_NAME}$`, 'i');
+const REST_OF_A_HOST = new RegExp(
+  `^(?:(?:${LATIN}+${DOT}|${LABEL}+[.．])*${LAST_NAME}(?!${LABEL}|://)|(?:${LABEL}+${DOT})*${NAME_BEFORE_A_PATH_OR_PORT})`,
+  'iu',
+);
+
+export function endOfTypedAddress(word: string): number {
+  const behindHost = word.replace(HOST, '');
+  const host = word.length - behindHost.length;
+  for (const { index } of word.slice(0, host).matchAll(/[。｡]/g)) {
+    const before = word.slice(0, index);
+    if (PORT_OR_NUMBERED_HOST.test(before)) return index;
+    if (WHOLE_HOST.test(before) && !REST_OF_A_HOST.test(word.slice(index + 1))) return index;
+  }
+  let depth = 0;
+  for (const { 0: sign, index } of behindHost.matchAll(PROSE_SIGN)) {
+    if (OPENING_SIGNS.includes(sign)) depth++;
+    else if (depth === 0) return host + index;
+    else if (CLOSING_SIGNS.includes(sign)) depth--;
+  }
+  return word.length;
+}
