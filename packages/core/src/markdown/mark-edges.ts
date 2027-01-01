@@ -13,7 +13,7 @@ import {
 import { sliceTextWithProvenance } from './promoter-position.ts';
 import { classifyFlank } from './to-markdown-handlers.ts';
 
-type Neighbor = 'letter' | 'gap' | undefined;
+type Neighbor = 'letter' | 'gap' | 'line end' | undefined;
 
 const STAYS_IN_MARK = new Set('*_~`[]<>{}\\$&#');
 const LEAVES_MARK: ReadonlySet<Nodes['type']> = new Set(['inlineCode', 'inlineMath', 'wikiLink']);
@@ -33,7 +33,10 @@ function neighborAt(edge: Edge, node: Nodes | undefined, mark: DelimitedMark): N
     return neighborAt(edge, node.children.at(edge), mark);
   if (node?.type === 'link' && node.data?.sourceStyle === 'gfm-autolink')
     return /^www\./i.test(mdastToString(node)) ? 'gap' : 'letter';
-  return node?.type === 'text' && flankAt(edge, node) === 'other' ? 'letter' : 'gap';
+  if (node?.type === 'break') return 'line end';
+  if (node?.type !== 'text') return 'gap';
+  if (flankAt(edge, node) === 'other') return 'letter';
+  return (edge === 0 ? /^[ \t]*\r?\n/ : /\n[ \t]*$/).test(node.value) ? 'line end' : 'gap';
 }
 
 function withoutSignsAt(edge: Edge, value: string): string {
@@ -96,6 +99,8 @@ function takeEdge(
   return edge === 0 ? moved : moved.reverse();
 }
 
+const goesAtLineEnd = (node: Nodes): boolean => node.type === 'text' && /^[ \t]*$/.test(node.value);
+
 const showsNothing = (node: Nodes): boolean =>
   node.type === 'break' || isPercentNote(node) || (node.type === 'text' && !node.value.trim());
 
@@ -115,8 +120,10 @@ function takeEdges(
   const moved = [...leading, ...trailing];
   const isOpenable =
     !isShut(left, leading, children[0]) && !isShut(right, trailing, children.at(-1));
-  if (children.length ? isOpenable : moved.every(showsNothing) || moved.some(isBracketedLink))
-    return [leading, trailing];
+  const isAtLineEnd = [left, right].some((side) => side === undefined || side === 'line end');
+  const keepsBlank = isAtLineEnd && signOf(mark) !== '_' && moved.every(goesAtLineEnd);
+  const isEmptied = moved.every(showsNothing) || moved.some(isBracketedLink);
+  if (children.length ? isOpenable : isEmptied && !keepsBlank) return [leading, trailing];
   children.splice(0, children.length, ...all);
   return [[], []];
 }

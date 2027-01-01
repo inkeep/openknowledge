@@ -940,15 +940,6 @@ describe('withPreservedFragmentOnlyState returns the derived node untouched', ()
 
     expect(withPreservedFragmentOnlyState(session.fragment, schema, derived, next)).toBe(derived);
   });
-
-  test('when the only trailing whitespace sits inside marked text', () => {
-    const session = seeded('Intro\n\n- Bob: **started**\n- Carol: started\n');
-    typeAtEnd(session, BOB, ' ');
-    const next = 'Intro\n\n- Bob: **started**\n- Carol: started!\n';
-    const derived = parse(next);
-
-    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived, next)).toBe(derived);
-  });
 });
 
 describe('a re-derive keeps a typist trailing space the Y.Text change did not touch', () => {
@@ -3164,6 +3155,68 @@ test.each([
 
   const edited = rederive(session, `${word}${edge}text\n\nDone\n`);
   expectDerivedWins(session, edited);
+});
+
+describe('words being typed in a format at the end of a line', () => {
+  const typed = (words: string, format: string) =>
+    [words, { [format]: schema.marks[format].create().attrs }] as const;
+  const FORMATS = [
+    ['strong', '**'],
+    ['emphasis', '*'],
+    ['strike', '~~'],
+  ];
+
+  test.each(FORMATS)('a blank typed first in %s waits for its word', (format, sign) => {
+    const session = seeded('Spring\n\nOpen\n');
+    const line = xmlTextContaining(session.fragment, 'Spring');
+    line.insert(line.length, ...typed(' ', format));
+
+    const result = rederive(session, session.drained().replace('Open', 'Done'), [line]);
+    line.insert(line.length, ...typed('rain', format));
+
+    expect(result.eventsOn(line)).toBe(0);
+    expect(session.drained()).toBe(`Spring ${sign}rain${sign}\n\nDone\n`);
+  });
+
+  test.each([...FORMATS, ['highlight', '==']])(
+    'a blank typed behind a word in %s waits for the next one',
+    (format, sign) => {
+      const session = seeded('Spring\n\nOpen\n');
+      const line = xmlTextContaining(session.fragment, 'Spring');
+      line.insert(line.length, ' ');
+      line.insert(line.length, ...typed('rain ', format));
+
+      const result = rederive(session, session.drained().replace('Open', 'Done'), [line]);
+      line.insert(line.length, ...typed('now', format));
+
+      expect(result.eventsOn(line)).toBe(0);
+      expect(session.drained()).toBe(`Spring ${sign}rain now${sign}\n\nDone\n`);
+    },
+  );
+
+  test('a blank typed at the end of a line inside a paragraph waits for its word', () => {
+    const session = seeded('Spring\nsummer\n\nOpen\n');
+    const line = xmlTextContaining(session.fragment, 'Spring');
+    line.insert('Spring'.length, ...typed(' ', 'strong'));
+
+    const result = rederive(session, session.drained().replace('Open', 'Done'), [line]);
+    line.insert('Spring '.length, ...typed('rain', 'strong'));
+
+    expect(result.eventsOn(line)).toBe(0);
+    expect(session.drained()).toBe('Spring **rain**\nsummer\n\nDone\n');
+  });
+
+  test('a blank that the file spells anew is spelled so on the page', () => {
+    const session = seeded('Spring\n\nOpen\n');
+    const line = xmlTextContaining(session.fragment, 'Spring');
+    line.insert(line.length, ...typed(' rain ', 'strong'));
+    const respelled = 'Spring **rain&#32;**\n\nOpen\n';
+
+    const edited = rederive(session, respelled);
+
+    expectDerivedWins(session, edited);
+    expect(session.drained()).toBe(respelled);
+  });
 });
 
 const AGENT_WRITES = {

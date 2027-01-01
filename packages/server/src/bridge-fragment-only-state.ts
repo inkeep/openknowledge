@@ -11,6 +11,7 @@ import { setActiveSpanAttributes } from './telemetry-api.ts';
 
 const CARRIABLE_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading']);
 const DELIMITED_MARKS = new Set(['strong', 'emphasis', 'strike']);
+const SPELLING_MARK = 'sourceLiteral';
 const MAX_MIDDLE_EDITS = 64;
 const MAX_CHANGED_ROWS = 512;
 
@@ -32,9 +33,10 @@ function holdsCarriableRun(text: Y.XmlText): boolean {
       ({ insert, attributes }, index) =>
         attributes &&
         typeof insert === 'string' &&
-        ((index > 0 && /^[\s\p{P}\p{S}]/u.test(insert)) ||
-          (index + 1 < runs.length && /[\s\p{P}\p{S}]$/u.test(insert))) &&
-        Object.keys(attributes).some((name) => DELIMITED_MARKS.has(name)),
+        (/^\s|\s$/.test(insert) ||
+          (((index > 0 && /^[\p{P}\p{S}]/u.test(insert)) ||
+            (index + 1 < runs.length && /[\p{P}\p{S}]$/u.test(insert))) &&
+            Object.keys(attributes).some((name) => DELIMITED_MARKS.has(name)))),
     )
   )
     return true;
@@ -248,11 +250,10 @@ function carryChildren(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw
   return out;
 }
 
-function withoutDelimitedMarks(block: PMNode): Fragment {
+function withoutSigns(block: PMNode): Fragment {
+  const isShown = (name: string) => !DELIMITED_MARKS.has(name) && name !== SPELLING_MARK;
   return Fragment.from(
-    block.children.map((node) =>
-      node.mark(node.marks.filter((mark) => !DELIMITED_MARKS.has(mark.type.name))),
-    ),
+    block.children.map((node) => node.mark(node.marks.filter(({ type }) => isShown(type.name)))),
   );
 }
 
@@ -261,7 +262,7 @@ function withCarriableRunOf(own: PMNode, stripped: PMNode, derived: PMNode): PMN
     CARRIABLE_BLOCKS.has(own.type.name) &&
     stripped.sameMarkup(derived) &&
     stripped.textContent === derived.textContent &&
-    withoutDelimitedMarks(stripped).eq(withoutDelimitedMarks(derived)) &&
+    withoutSigns(stripped).eq(withoutSigns(derived)) &&
     serializeBlock(own) === serializeBlock(derived)
   )
     return own;
