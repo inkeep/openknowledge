@@ -99,6 +99,7 @@ import { codeOfOneBlock } from './serialize.ts';
 import { pieceFor, standsAlone } from './touched-headings.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 import { textOfBlocks, type VisibleBlock, visibleBlocks } from './visible-text.ts';
+import { keepWindowsPaths } from './windows-paths.ts';
 
 export type LinkToOwnPage = (address: string, sourcePath: string) => PageLink | null;
 
@@ -369,7 +370,7 @@ function handleDropOrPaste(
       source,
       isFromMarkdownView ? withoutIndent(copied) : plain,
       rebase,
-      isFromMarkdownView ? 'markdown-view' : copiedSlice,
+      isFromMarkdownView ? 'markdown-view' : isFromEditor ? copiedSlice : 'plain-text',
     )
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
@@ -1176,11 +1177,14 @@ function tryBranchMarkdown(
   source: ClipboardSource,
   copied = '',
   rebase?: Rebase,
-  from?: Slice | 'markdown-view',
+  from?: Slice | 'markdown-view' | 'plain-text',
 ): boolean {
   let json: JSONContent;
   try {
     json = deps.mdManager.parse(markdown);
+    if ((branchLabel === 'E' || from === 'plain-text') && markdown.includes('\\')) {
+      keepWindowsPaths(json);
+    }
   } catch (err) {
     logConversionFail({
       view: 'wysiwyg',
@@ -1204,7 +1208,7 @@ function tryBranchMarkdown(
   }
   if (branchLabel === 'E' && json.content?.at(-1)?.type === 'commentBlock')
     json.content.push({ type: 'paragraph' });
-  const slice = keepsLoneSigns ? undefined : from;
+  const slice = typeof from === 'string' ? undefined : from;
   return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase, slice);
 }
 

@@ -90,6 +90,68 @@ const asTyped = (text: string) => [{ type: 'paragraph', content: [{ type: 'text'
 const fromProseMirror = (html: string) => `<div data-pm-slice="0 0 paragraph">${html}</div>`;
 
 describe('a paste into an empty paragraph', () => {
+  test('a Windows path in a numbered list survives paste, reopen and copy', () => {
+    const path = String.raw`C:\Projects\Atlas\.vscode\settings.json`;
+    const editor = editorWith('');
+    paste(editor, { 'text/plain': `1. Edit ${path}\n2. Restart the editor.` });
+    const copy = createClipboardTextSerializer({ mdManager });
+    for (const page of [editor, editorWith(savedMarkdown(editor))]) {
+      const { $from } = Selection.atStart(page.state.doc);
+      expect($from.parent.textContent).toBe(`Edit ${path}`);
+      page.commands.setTextSelection({ from: $from.end() - path.length, to: $from.end() });
+      expect(copy(page.state.selection.content(), page.view)).toBe(path);
+    }
+  });
+
+  test.each([
+    String.raw`C:\Users\<your name>\.ssh, C:\<project>\.env and C:\Users\%USERNAME%\.ssh`,
+    String.raw`"D:\Work, Inc (x86)\.logs" and 'C:\Users\Jane Doe\.ssh'`,
+    String.raw`C:\src\..\config and C:\.\.env`,
+    String.raw`\\files\<name>\.logs, /LOG:\\files\x\run.log and PATH=\\files\bin;\\files\tools`,
+    String.raw`.\.env and ..\.env.local and ~\.config`,
+    String.raw`%TEMP%\.old and $env:APPDATA\.log and $HOME\.ssh`,
+    String.raw`packages\app\.env and node_modules\.bin\tsc`,
+    String.raw`^\d+\.\d+$`,
+  ])('every backslash of a path stays, and those of a search pattern: %s', (path) => {
+    const editor = editorWith('');
+    paste(editor, { 'text/plain': `- Open ${path} now` });
+    expect(editor.state.doc.textContent).toBe(`Open ${path} now`);
+    expect(editorWith(savedMarkdown(editor)).state.doc.textContent).toBe(`Open ${path} now`);
+  });
+
+  test.each([
+    String.raw`C:\Logs\app*.log and C:\src\new.js`,
+    String.raw`C:\Users\<name>\.ssh\config and %USERPROFILE%\.gemini`,
+    String.raw`<DOMAIN\jane> and *DOMAIN\jane* and App\List<User>`,
+    String.raw`^\w.*$ and ^\d{1,3}(\.\d{1,3}){3}$`,
+    String.raw`\\files\share\run.log and C:\bin\sort.exe<in.txt>out.txt`,
+  ])('what the editor itself writes as Markdown reads the same when it is pasted: %s', (text) => {
+    const page = editorWith('- ');
+    page.commands.insertContent({ type: 'text', text });
+    const editor = editorWith('');
+    paste(editor, { 'text/plain': savedMarkdown(page) });
+    expect(editor.state.doc.textContent).toBe(text);
+  });
+
+  test('signs escaped on purpose stay signs, also in the words beside a path', () => {
+    const editor = editorWith('');
+    const code = '`';
+    paste(editor, {
+      'text/plain': String.raw`- **Option A:**\[default\] costs ~\$50 or $5\.00, ~\<5 min, build\_id in C:\src\build\_id. Run C:\bin\curl.exe example\.com \*now\*, then ${code}C:\Build${code}\.env and C:\\Users\\me\\\.ssh.`,
+    });
+    expect(editor.state.doc.textContent).toBe(
+      String.raw`Option A:[default] costs ~$50 or $5.00, ~<5 min, build_id in C:\src\build_id. Run C:\bin\curl.exe example.com *now*, then C:\Build.env and C:\Users\me\.ssh.`,
+    );
+  });
+
+  test('a list dropped with HTML keeps Windows paths from its plain text', () => {
+    const paths = String.raw`"\\files\Build & Test\.logs" $env:APPDATA\.log ~\.keys .\.env`;
+    const text = `- **Check** ${paths}`;
+    const editor = editorWith('');
+    drop(editor, { 'text/plain': text, 'text/html': `<pre><code>${text}</code></pre>` });
+    expect(editor.state.doc.textContent).toBe(`Check ${paths}`);
+  });
+
   test('protects a pasted script from the top until the limit is reached', () => {
     const line = 'cp "$SRC" "$DST"';
     const part = `${line}\n`.repeat(512).trimEnd();
@@ -227,8 +289,11 @@ describe('a paste into an empty paragraph', () => {
     ],
     [
       'the Markdown flavor of a copied Slack message wins over its flat text',
-      { 'text/markdown': '- Soil\n  - Compost\n- Water', 'text/plain': 'Soil\nCompost\nWater' },
-      '- Soil\n  - Compost\n- Water',
+      {
+        'text/markdown': '- Soil\n  - Compost\n- C:\\beds\\.old',
+        'text/plain': 'Soil\nCompost\nC:\\beds.old',
+      },
+      '- Soil\n  - Compost\n- C:\\beds\\.old',
     ],
     [
       'HTML wins over the Markdown flavor beside it',
@@ -1507,8 +1572,8 @@ describe('text that reads as Markdown beside HTML', () => {
     ],
     [
       'lines from the Markdown view',
-      'Water **early**\nand stop.',
-      '<meta charset="utf-8"><pre class="mdx-component"><code>Water **early**\nand stop.</code></pre>',
+      'Water **early**\nin C:\\beds\\.old.',
+      '<meta charset="utf-8"><pre class="mdx-component"><code>Water **early**\nin C:\\beds\\.old.</code></pre>',
     ],
   ])(
     'Markdown copied alone from a block of code is read as Markdown: %s',
