@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   type ComponentProps,
+  type FocusEvent,
   Suspense,
   type SyntheticEvent,
   useEffect,
@@ -369,6 +370,14 @@ export function numberText(value: number): string {
   return usesDecimalComma() ? text.replace('.', ',') : text;
 }
 
+function unfinishedEnd(typed: string, value: number): string {
+  const text = typed.replace(',', '.');
+  const saved = String(value);
+  const end = text.startsWith(saved) ? text.slice(saved.length) : '';
+  if (!/^(?:\.0*|0+)$/.test(end)) return '';
+  return usesDecimalComma() ? end.replace('.', ',') : end;
+}
+
 function stepNumber(value: number, delta: number): number {
   const [mantissa = '', exponent = '0'] = String(value).split('e');
   const places = (mantissa.split('.')[1]?.length ?? 0) - Number(exponent);
@@ -442,6 +451,7 @@ export function NumberWidget({
   const hintId = useId();
   const prior = useRef<number | null>(null);
   const [rejected, setRejected] = useState(false);
+  const [unfinished, setUnfinished] = useState<{ value: number; end: string } | null>(null);
   const shown = value === null ? '' : numberText(value);
   const { field } = usePropertyDraft(
     shown,
@@ -470,10 +480,23 @@ export function NumberWidget({
     },
   );
   const parsed = field.value === shown ? value : parseNumberInput(field.value);
+  const end = unfinished?.value === value ? unfinished.end : '';
   function reject() {
     if (onClear && value !== null) prior.current = value;
     onClear?.();
     setRejected(true);
+  }
+  function leave(event: FocusEvent<HTMLInputElement>) {
+    if (!isLeftForAnotherWindow(event)) {
+      const isInDialog = event.relatedTarget?.closest('[data-slot="dialog-content"]');
+      const typed = event.currentTarget.value;
+      setUnfinished(
+        isInDialog && typeof parsed === 'number'
+          ? { value: parsed, end: unfinishedEnd(typed, parsed) }
+          : null,
+      );
+    }
+    field.onBlur(event);
   }
   return (
     <>
@@ -483,14 +506,16 @@ export function NumberWidget({
         type="text"
         role="spinbutton"
         {...field}
+        value={field.value + end}
         readOnly={readOnly}
         aria-label={t`${keyName} value`}
         aria-valuenow={parsed ?? undefined}
         aria-invalid={rejected || invalid ? true : undefined}
         aria-describedby={`${rejected ? hintId : ''} ${describedBy ?? ''}`.trim() || undefined}
-        onBlur={parsed === undefined ? reject : field.onBlur}
+        onBlur={parsed === undefined ? reject : leave}
         onChange={(e) => {
           setRejected(false);
+          setUnfinished(null);
           if (!e.target.value.trim()) prior.current = null;
           field.onChange(e);
         }}

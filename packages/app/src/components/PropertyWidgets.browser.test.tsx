@@ -4,6 +4,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { CommandDialog, CommandInput, CommandList } from '@/components/ui/command';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { pasteShopPrice } from '@/lib/paste-raised-figures.test-helper';
 import { emulateComputerLocale } from '../../tests/foundation/computer-locale.test-helper';
@@ -48,6 +49,47 @@ function lookAtAnotherWindow() {
   fireEvent.blur(field);
   expect(field).toHaveFocus();
   fireEvent.focus(field);
+}
+
+async function openSearchWindow() {
+  await userEvent.keyboard('{Control>}k{/Control}');
+  await expect.element(page.getByRole('combobox', { name: 'Search' })).toHaveFocus();
+}
+
+async function lookIntoTheSearchWindow() {
+  const field = document.activeElement;
+  await openSearchWindow();
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => document.activeElement).toBe(field);
+}
+
+function WithSearchWindow({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div
+        role="presentation"
+        onKeyDown={(event) => {
+          if (event.ctrlKey && event.key === 'k') setOpen(true);
+        }}
+      >
+        {children}
+      </div>
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Search"
+        description="Search files"
+        label="Search"
+        query=""
+        onQueryChange={() => {}}
+        resetHighlightKey=""
+      >
+        <CommandInput />
+        <CommandList />
+      </CommandDialog>
+    </>
+  );
 }
 
 function lookAtAnotherTab() {
@@ -304,8 +346,10 @@ describe('a property field that you come back to', () => {
 
   function renderPrice() {
     const commits: number[] = [];
+    let arrives: (value: number) => void = () => {};
     function Price() {
       const [value, setValue] = useState(85);
+      arrives = setValue;
       return (
         <NumberWidget
           keyName="price"
@@ -317,8 +361,18 @@ describe('a property field that you come back to', () => {
         />
       );
     }
-    renderWithI18n(<Price />);
-    return { input: page.getByRole('spinbutton', { name: 'price value' }), commits };
+    renderWithI18n(
+      <WithOtherButton>
+        <WithSearchWindow>
+          <Price />
+        </WithSearchWindow>
+      </WithOtherButton>,
+    );
+    return {
+      input: page.getByRole('spinbutton', { name: 'price value' }),
+      commits,
+      arrives: (value: number) => act(() => arrives(value)),
+    };
   }
 
   test.each(elsewhere)(
@@ -354,6 +408,75 @@ describe('a property field that you come back to', () => {
       expect(commits.at(-1)).toBe(saved);
     },
   );
+
+  test.each([
+    { locale: 'en-US', keys: '489.', first: 489, rest: '65', second: 489.65 },
+    { locale: 'de-DE', keys: '489,50', first: 489.5, rest: '6', second: 489.506 },
+    { locale: 'en-US', keys: '62.{ArrowLeft}', first: 62, rest: '75', second: 6275 },
+    { locale: 'en-US', keys: '1,25', first: 1.25, rest: '4', second: 1.254 },
+  ])(
+    'after $keys, two looks into the search and one at another window a price goes on with $rest where the cursor stood',
+    async ({ locale, keys, first, rest, second }) => {
+      await emulateComputerLocale(locale);
+      const { input, commits } = renderPrice();
+      await userEvent.clear(input);
+      await userEvent.keyboard(keys);
+      await openSearchWindow();
+      expect(commits).toEqual([first]);
+      await userEvent.keyboard('{Escape}');
+      await expect.element(input).toHaveFocus();
+      await lookIntoTheSearchWindow();
+      lookAtAnotherWindow();
+
+      await userEvent.keyboard(`${rest}{Enter}`);
+
+      expect(commits).toEqual([first, second]);
+      await expect
+        .element(input)
+        .toHaveValue(second.toLocaleString(locale, { useGrouping: false }));
+    },
+  );
+
+  test.each(['489.', '24'])(
+    "someone else's number shows after %s and a look into the search window",
+    async (typed) => {
+      const { input, commits, arrives } = renderPrice();
+      await userEvent.fill(input, typed);
+      await lookIntoTheSearchWindow();
+      arrives(500);
+      await expect.element(input).toHaveValue('500');
+
+      await leaveField();
+
+      await expect.element(input).toHaveValue('500');
+      expect(commits).toEqual([Number(typed)]);
+    },
+  );
+
+  test('a finished number shows as it is saved after a look into the search window', async () => {
+    await emulateComputerLocale('en-US');
+    const { input, commits } = renderPrice();
+    await userEvent.fill(input, '1,234');
+    await lookIntoTheSearchWindow();
+    await expect.element(input).toHaveValue('1234');
+
+    await userEvent.keyboard('{Backspace}{Enter}');
+
+    expect(commits).toEqual([1234, 123]);
+  });
+
+  test('an unfinished number that you left shows as it is saved when you click into it again', async () => {
+    const { input } = renderPrice();
+    await userEvent.fill(input, '489.');
+    await lookIntoTheSearchWindow();
+    await leaveField();
+    await expect.element(input).toHaveValue('489');
+
+    await input.click();
+
+    await expect.element(input).toHaveFocus();
+    expect(input.element()).toHaveValue('489');
+  });
 
   test('what you add between two looks is saved at the second one', async () => {
     const { input, commits } = renderPrice();
