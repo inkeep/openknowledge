@@ -65,6 +65,15 @@ export function copiedWebLine(html: string, plain: string): string | null {
   return line;
 }
 
+const TAG_IN_LINE_RE =
+  /<\/?(?:a|abbr|b|bdi|bdo|big|cite|code|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?=[\s/>])[^<>]*>/gi;
+
+export function copiedPartOfLine(html: string, plain: string): string | null {
+  if (/[\r\n]/.test(plain)) return null;
+  const part = html.replace(CLIPBOARD_WRAPPER_RE, '').trim();
+  return /<[a-z!]/i.test(part.replace(TAG_IN_LINE_RE, '')) ? null : part;
+}
+
 export function withoutLineEnd(plain: string): string {
   return plain.replace(/[\r\n]+$/, '');
 }

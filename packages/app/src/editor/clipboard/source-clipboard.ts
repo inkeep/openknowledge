@@ -29,6 +29,7 @@ import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scr
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { privateWordsOf } from './hidden-fields.ts';
 import {
+  copiedPartOfLine,
   copiedWebLine,
   htmlSayingMoreThanPlainText,
   imageCountOfImageOnlyTree,
@@ -280,7 +281,10 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
     return false;
   }
 
-  const line = keepsLineEnd(view.state) ? null : copiedWebLine(html, plain);
+  const part = copiedPartOfLine(html, plain);
+  const line = keepsLineEnd(view.state, part !== null)
+    ? null
+    : (part ?? copiedWebLine(html, plain));
   if (plain && html && isMarkdown(plain, source) && !isPageText(plain, html, 'source', source)) {
     const words = line ? withoutLineEnd(plain) : plain;
     const text = source === 'notion' ? asideToCallout(words) : words;
@@ -450,7 +454,7 @@ function tryBranchDHtml(
   let markdown: string;
   try {
     markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
-    if (line) markdown = markdown.trimEnd();
+    if (line) markdown = markdown.trim();
     else if ('field' in view) markdown = withRoomForNextWords(view.state, markdown, mdast);
   } catch (err) {
     logConversionFail({
@@ -544,6 +548,7 @@ const ITEM_OR_HEADING_RE = /^(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{
 const FENCE_RE = /^\s*(?:`{3}|~{3}|\${2,}$)/m;
 const BLOCK_LINE_RE =
   /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%[ \t]*(?:\n|$))/;
+const DIVIDER_OR_QUOTE_RE = /^(?:([-*_])(?:[ \t]*\1){2,}[ \t]*$|>)/;
 
 const LINE_START_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
 
@@ -575,16 +580,21 @@ function isBehindWords({ doc, selection }: EditorState): boolean {
   return /[^\s|]\s*$/.test(before.replace(LINE_START_RE, ''));
 }
 
-function keepsLineEnd({ doc, selection }: EditorState): boolean {
-  if (selection.ranges.length > 1) return true;
-  const { to } = selection.main;
-  const line = doc.lineAt(to);
-  const before = line.text.slice(0, to - line.from);
-  if (/\S/.test(before.replace(LINE_START_RE, ''))) return false;
-  if (/\S/.test(line.text.slice(before.length))) return true;
-  const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
-  const nextWords = next.replace(/^(?:\s*>)*\s*/, '');
-  return nextWords !== '' && !(before.trim() && BLOCK_LINE_RE.test(nextWords));
+function keepsLineEnd({ doc, selection }: EditorState, isPartOfLine = false): boolean {
+  return selection.ranges.some(({ empty, to }) => {
+    const line = doc.lineAt(to);
+    const isOverLineEnd = !empty && to === line.from;
+    const before = line.text.slice(0, to - line.from);
+    if (/\S/.test(before.replace(LINE_START_RE, ''))) return false;
+    const behind = line.text.slice(before.length).trimStart();
+    if (behind) {
+      const isBlock = BLOCK_LINE_RE.test(behind) || DIVIDER_OR_QUOTE_RE.test(behind);
+      return !isPartOfLine || isOverLineEnd || isBlock;
+    }
+    const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
+    const nextWords = next.replace(/^(?:\s*>)*\s*/, '');
+    return nextWords !== '' && !(before.trim() && BLOCK_LINE_RE.test(nextWords));
+  });
 }
 
 function fittedToLine({ state }: PasteTarget, markdown: string): string {

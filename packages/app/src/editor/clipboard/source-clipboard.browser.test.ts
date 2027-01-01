@@ -310,6 +310,83 @@ test.each([
   expect(ytext.toString()).toBe(markdown);
 });
 
+const DRAGGED_WORDS = {
+  'text/html': '<span>nine </span><b>sharp</b>',
+  'text/plain': 'nine sharp',
+};
+
+test.each([
+  ['in a sentence', 'Meet at ‸‸ today.', 'Meet at nine **sharp**| today.'],
+  ['at the end of a line', 'Meet at ‸‸\nNext', 'Meet at nine **sharp**|\nNext'],
+  ['over a word of a heading', '## The ‸old‸ title', '## The nine **sharp**| title'],
+  ['in front of the first word of a line', '‸‸ we meet', 'nine **sharp**| we meet'],
+  ['in front of the first word of a point', '- ‸‸ we meet', '- nine **sharp**| we meet'],
+  ['in front of the mark of a point', '‸‸- We meet', 'nine **sharp**\n|- We meet'],
+  ['in front of a point inside another', '- a\n‸‸    - b', '- a\nnine **sharp**\n|    - b'],
+  ['in front of a divider', '‸‸***\nNext', 'nine **sharp**\n|***\nNext'],
+  ['in front of a quote without a blank', '‸‸>We meet', 'nine **sharp**\n|>We meet'],
+  ['over a line and its end', '‸We saw\n‸Next', 'nine **sharp**\n|Next'],
+  ['on the empty line in front of words', 'One\n‸‸\nNext', 'One\nnine **sharp**\n|\nNext'],
+])('words dragged over on a web page and pasted %s', (_where, page, markdown) => {
+  const [before = '', marked = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + marked + after, {
+    anchor: before.length,
+    head: before.length + marked.length,
+  });
+
+  send(view, 'paste', clipboardWith(DRAGGED_WORDS));
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each([
+  ['<span>nine </span>', 'nine ', 'Meet at nine gate.'],
+  ['<span> by</span><b> nine</b>', ' by nine', 'Meet at  by **nine**gate.'],
+])('the blanks marked with words on a web page come along: %s', (html, plain, markdown) => {
+  const { view, ytext } = openMarkdown('Meet at gate.', { anchor: 8 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html, 'text/plain': plain }));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test('a blank marked in front of an underlined word leaves it in the line', () => {
+  const { view, ytext } = openMarkdown('finish', { anchor: 0 });
+
+  send(
+    view,
+    'paste',
+    clipboardWith({ 'text/html': '<span> </span><u>so</u>', 'text/plain': ' so' }),
+  );
+
+  expect(ytext.toString()).toBe('<u>so</u>finish');
+});
+
+test.each([
+  ['two lines', '<span>nine\nsharp</span>', 'nine\nsharp'],
+  ['a section', '<section>nine</section>', 'nine'],
+])('%s copied on a web page keep the break behind them', (_what, html, plain) => {
+  const { view, ytext } = openMarkdown('Meet at gate.', { anchor: 8 });
+
+  send(view, 'paste', clipboardWith({ 'text/html': html, 'text/plain': plain }));
+
+  expect(ytext.toString()).toMatch(/\ngate\.$/);
+});
+
+test.each([
+  ['words dragged over', DRAGGED_WORDS, 'nine **sharp**'],
+  ['a triple-clicked line', RED_ROSES, 'red **roses**'],
+])('%s on a web page stay in the line at each of two cursors', (_what, copy, markdown) => {
+  const { view, ytext } = openMarkdown('At  we meet, at  we go.', { anchor: 3 });
+  const cursors = [3, 16].map((at) => EditorSelection.cursor(at));
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+
+  send(view, 'paste', clipboardWith(copy));
+
+  expect(ytext.toString()).toBe(`At ${markdown} we meet, at ${markdown} we go.`);
+});
+
 function pasteIntoDraft(draft: string, clipboardData: DataTransfer): string {
   const [before = '', marked = '', after = ''] = draft.split('‸');
   const field = document.body.appendChild(document.createElement('textarea'));
@@ -330,6 +407,10 @@ test('words pasted between those of a draft keep the spaces around them', () => 
 
 test('a triple-clicked line leaves the next words of a draft apart', () => {
   expect(pasteIntoDraft('‸We saw\n‸Next', clipboardWith(RED_ROSES))).toBe('red **roses**\n\nNext');
+});
+
+test('words dragged over on a web page stay in front of the first word of a draft', () => {
+  expect(pasteIntoDraft('‸‸ we meet', clipboardWith(DRAGGED_WORDS))).toBe('nine **sharp** we meet');
 });
 
 test('a sheet pasted above the next words of a draft leaves a free line below its last row', () => {
@@ -467,13 +548,13 @@ test.each([
 );
 
 test.each([
-  ['words', ' at nine ', '<span>&nbsp;at&nbsp;nine&nbsp;</span>', 'Meet at\u00a0nine\n sharp'],
-  ['bold words', ' at nine ', '<b>&nbsp;at nine&nbsp;</b>', 'Meet **at nine**\n sharp'],
+  ['words', ' at nine ', '<span>&nbsp;at&nbsp;nine&nbsp;</span>', 'Meet at\u00a0nine  sharp'],
+  ['bold words', ' at nine ', '<b>&nbsp;at nine&nbsp;</b>', 'Meet **at nine**  sharp'],
   [
     'bold words without their spaces in the HTML',
     ' at nine ',
     '<b>at nine</b>',
-    'Meet **at nine**\n sharp',
+    'Meet **at nine**  sharp',
   ],
   ['words of a heading', ' at nine', '<h2>&nbsp;at nine</h2>', 'Meet at nine\n sharp'],
 ])('%s from a web page keep the space in front of them', (_what, plain, html, markdown) => {
@@ -498,7 +579,7 @@ test.each([
 test.each([
   ['an item', '<ul><li>item</li></ul>', '- item\n\nfinish'],
   ['a quote', '<blockquote><p>so</p></blockquote>', '> so\n\nfinish'],
-  ['an underlined word', '<u>so</u>', '<u>so</u>\nfinish'],
+  ['an underlined word', '<u>so</u>', '<u>so</u>finish'],
   ['a formula with signs of Markdown', mathOf('a*b'), '$$a*b$$\nfinish'],
 ])('%s pasted in front of words does not take them in', (_what, html, markdown) => {
   const { view, ytext } = openMarkdown('finish', { anchor: 0 });
