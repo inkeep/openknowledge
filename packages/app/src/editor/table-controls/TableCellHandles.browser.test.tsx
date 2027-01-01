@@ -18,6 +18,7 @@ import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
 import { createEditorClipboard } from '../clipboard';
 import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
+import { PageHistory } from '../page-history';
 import { undoManagerOf } from '../undo-isolation';
 import { TableCellHandles } from './TableCellHandles';
 import { buildAxisSelection, selectTableAxis } from './table-axis-selection';
@@ -90,7 +91,7 @@ async function mountTasks(document = new Y.Doc(), source = TASKS): Promise<Edito
     <TableEditor
       onReady={(editor) => (mounted = editor)}
       source={null}
-      extensions={[Collaboration.configure({ document })]}
+      extensions={[Collaboration.configure({ document }), PageHistory]}
     />,
   );
   onTestFinished(() => {
@@ -314,6 +315,24 @@ describe.each(MOVES)('a table $axis dragged by its handle', ({ axis, to, moved, 
     expect(tableText(editor)).toEqual(moved);
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
     expect(tableText(editor)).toEqual(before);
+  });
+
+  test('keeps what a colleague has written since when Undo takes it back', async () => {
+    const document = new Y.Doc();
+    const editor = await mountTasks(document);
+    const before = tableText(editor);
+    await placeCaretAfter('Ada');
+    await drag();
+    const colleague = new Y.Doc();
+    Y.applyUpdate(colleague, Y.encodeStateAsUpdate(document));
+    const isIt = (type: unknown) => type instanceof Y.XmlText && type.toString() === 'Ada';
+    const [name] = colleague.getXmlFragment('default').createTreeWalker(isIt);
+    assert(name instanceof Y.XmlText);
+    name.insert('Ada'.length, '!');
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(colleague), 'peer');
+    expect(tableText(editor)).toEqual(typedAfterAda(moved));
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(typedAfterAda(before));
   });
 
   test('keeps the cursor in its cell for the next letter', async () => {

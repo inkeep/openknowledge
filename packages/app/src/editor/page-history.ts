@@ -7,6 +7,7 @@ import {
 } from '@inkeep/openknowledge-core/bridge';
 import { type CommandProps, type Editor, Extension } from '@tiptap/core';
 import { type EditorState, Plugin } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import { flushSync } from 'react-dom';
 import type { UndoManager } from 'yjs';
@@ -14,6 +15,7 @@ import { giveKeyboardToPage } from '@/components/editor-destination-focus';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { historyShortcutDirection } from '@/lib/file-op-shortcut';
 import { newestWaitingBatch, takeBackWaitingBatch } from './image-upload/index.ts';
+import { movesBlocks, rememberMovedBlocks, takeBackMove } from './move-history.ts';
 
 type HistoryDirection = 'undo' | 'redo';
 
@@ -46,12 +48,15 @@ interface HeldEdit {
 
 const heldEdits = new WeakMap<UndoManager, readonly HeldEdit[]>();
 
-function trackPropertyEdits(history: UndoManager): void {
+function trackPageEdits(view: EditorView): void {
+  const history = historyOf(view.state);
   const source = history.doc.getText('source');
   if (history.scope.includes(source)) return;
+  const noteMoves = rememberMovedBlocks(view, history);
   let propertyEdit: FrontmatterEdit | undefined;
   const captures = history.captureTransaction;
   history.captureTransaction = (transaction) => {
+    noteMoves(transaction);
     propertyEdit = frontmatterEditOf(transaction);
     if (propertyEdit !== undefined) history.stopCapturing();
     return captures(transaction);
@@ -111,6 +116,7 @@ function settleUnlessHeld(
 }
 
 function travel(
+  state: EditorState,
   history: UndoManager,
   direction: HistoryDirection,
   options: PageHistoryOptions,
@@ -130,15 +136,19 @@ function travel(
     settleUnlessHeld(history, options);
     return true;
   }
-  const lastPropertyStep = steps.findLastIndex(({ meta }) => meta.has(PROPERTY_EDIT));
-  const earlier = steps.splice(0, Math.max(oldest, lastPropertyStep + 1));
+  const boundary = steps.findLastIndex(
+    (earlier) => earlier !== step && (earlier.meta.has(PROPERTY_EDIT) || movesBlocks(earlier)),
+  );
+  const earlier = steps.splice(0, Math.max(oldest, boundary + 1));
   let stepped = false;
   try {
-    stepped = history[direction]() !== null;
+    stepped =
+      (step !== undefined && takeBackMove(state, history, direction, step)) ||
+      history[direction]() !== null;
   } finally {
     steps.unshift(...earlier);
   }
-  return stepped || travel(history, direction, options, oldest);
+  return stepped || travel(state, history, direction, options, oldest);
 }
 
 const travelCommand =
@@ -150,7 +160,7 @@ const travelCommand =
     if (dispatch) settleUnlessHeld(history, options);
     const waiting = direction === 'undo' ? newestWaitingBatch(state) : undefined;
     if (!waiting && stepsOf(history, direction).length === 0) return false;
-    if (dispatch && !travel(history, direction, options, waiting?.place) && waiting)
+    if (dispatch && !travel(state, history, direction, options, waiting?.place) && waiting)
       takeBackWaitingBatch(view, waiting.batch);
     return true;
   };
@@ -174,7 +184,7 @@ export const PageHistory = Extension.create<PageHistoryOptions>({
     return [
       new Plugin({
         view(view) {
-          trackPropertyEdits(historyOf(view.state));
+          trackPageEdits(view);
           return {};
         },
         props: {

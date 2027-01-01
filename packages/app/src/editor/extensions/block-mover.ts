@@ -2,10 +2,10 @@ import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
 import { Fragment, type Node as PmNode, type ResolvedPos } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
-import { ReplaceStep, StepMap } from '@tiptap/pm/transform';
+import { ReplaceAroundStep, ReplaceStep, StepMap } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
+import { rememberAsMove, runAsMove } from '../move-history.ts';
 import { isSomebodyElseIn, lastWrittenByOthers, noteWritingOfOthers } from '../others-on-page.ts';
-import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { writeBeforeDispatch, writeToSharedPage } from '../ysync-positions.ts';
 import { listItemIntersectsSelection, normalizeList } from './list-editing-helpers.ts';
 import { isInTabs } from './tab-selection.ts';
@@ -188,7 +188,7 @@ function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): Dis
   return (tr, swap) => {
     const { state } = view;
     const between = swap && pageWithOnlyTheKeptSide(state, swap);
-    runAsOwnUndoStep(undoManagerOf(state), () => {
+    runAsMove(state, () => {
       if (between) writeToSharedPage(state, [between, tr.doc]);
       view.dispatch(tr.setMeta(blockMoveAnnouncementKey, direction));
     });
@@ -198,7 +198,6 @@ function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): Dis
 
 function pageBetweenDrop(state: EditorState, transaction: Transaction): PmNode | null {
   const [taken, put] = transaction.steps;
-  if (transaction.getMeta('uiEvent') !== 'drop') return null;
   if (!(taken instanceof ReplaceStep && put instanceof ReplaceStep)) return null;
   const { from, to, slice } = taken;
   const $from = state.doc.resolve(from);
@@ -225,9 +224,17 @@ export const BlockMover = Extension.create({
 
   dispatchTransaction({ transaction, next }) {
     const { state } = this.editor;
-    const between = pageBetweenDrop(state, transaction);
-    if (between) writeBeforeDispatch(state, transaction, between);
-    next(transaction);
+    if (transaction.getMeta('uiEvent') !== 'drop') {
+      const keepsContent = transaction.steps.some((step) => step instanceof ReplaceAroundStep);
+      if (keepsContent) rememberAsMove(state, () => next(transaction));
+      else next(transaction);
+      return;
+    }
+    runAsMove(state, () => {
+      const between = pageBetweenDrop(state, transaction);
+      if (between) writeBeforeDispatch(state, transaction, between);
+      next(transaction);
+    });
   },
 
   onTransaction: ({ transaction }) => noteWritingOfOthers(transaction),

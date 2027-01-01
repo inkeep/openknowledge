@@ -85,6 +85,7 @@ import {
   selectionInside,
   sourceHash,
 } from '../mdx-fallback-diagnostics.ts';
+import { dispatchAsMove } from '../move-history.ts';
 import { getDescriptor, hasEditableChildren } from '../registry/index.ts';
 import {
   resolveDescriptorPlaceholder,
@@ -1220,7 +1221,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                   const cur = editor.state.doc.slice(p, p + node.nodeSize);
                   const pre = editor.state.doc.slice(from, p);
                   tr.replaceWith(from, to, cur.content.append(pre.content));
-                  editor.view.dispatch(tr.scrollIntoView());
+                  dispatchAsMove(editor.view, tr.scrollIntoView());
                 } catch (err) {
                   if (!(err instanceof RangeError)) throw err;
                   incrementJsxMoveFailed('up');
@@ -1259,7 +1260,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                   const cur = editor.state.doc.slice(p, p + node.nodeSize);
                   const nxt = editor.state.doc.slice(p + node.nodeSize, to);
                   tr.replaceWith(from, to, nxt.content.append(cur.content));
-                  editor.view.dispatch(tr.scrollIntoView());
+                  dispatchAsMove(editor.view, tr.scrollIntoView());
                 } catch (err) {
                   if (!(err instanceof RangeError)) throw err;
                   incrementJsxMoveFailed('down');

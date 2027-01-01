@@ -3,6 +3,7 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { TableMap } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { dispatchAsMove } from '../move-history.ts';
 
 type Axis = 'row' | 'column';
 
@@ -254,7 +255,7 @@ function commitReorder(
   const cellStart = tablePos + 1 + map.positionAt(row, column, newTable) + 1;
   const offsetInCell = $from.pos - $from.start(tableDepth + 2);
   tr.setSelection(TextSelection.near(tr.doc.resolve(cellStart + offsetInCell)));
-  view.dispatch(tr);
+  dispatchAsMove(view, tr);
 }
 
 function rowIndexOf(cell: HTMLTableCellElement): number {
