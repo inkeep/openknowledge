@@ -107,7 +107,12 @@ test.each([
   expect(Array.from(container.querySelectorAll('li'), (point) => point.value)).toEqual(numbers);
 });
 
-async function copyOf(container: HTMLElement): Promise<{ html: string; words: string }> {
+function markingEnds() {
+  const marking = getSelection();
+  return [marking?.anchorNode, marking?.anchorOffset, marking?.focusNode, marking?.focusOffset];
+}
+
+async function copyOf(marked: Range): Promise<{ html: string; words: string }> {
   const field = document.body.appendChild(document.createElement('textarea'));
   onTestFinished(() => field.remove());
   const { promise, resolve } = Promise.withResolvers<{ html: string; words: string }>();
@@ -117,8 +122,11 @@ async function copyOf(container: HTMLElement): Promise<{ html: string; words: st
     );
     resolve({ html, words });
   });
-  getSelection()?.selectAllChildren(container);
+  getSelection()?.removeAllRanges();
+  getSelection()?.addRange(marked);
+  const ends = markingEnds();
   await userEvent.copy();
+  await expect.poll(markingEnds).toEqual(ends);
   field.focus();
   await userEvent.paste();
   return promise;
@@ -128,8 +136,64 @@ test.each([
   ['checklist', '- [x] Draft\n- [ ] Ship\n  - [x] Tell Eve\n'],
   ['numbered checklist', '1. [x] Draft\n2. [ ] Ship\n'],
 ])('a copied %s of a posted comment is one in a page', async (_, list) => {
-  const { html } = await copyOf(renderPosted(list));
+  const whole = document.createRange();
+  whole.selectNodeContents(renderPosted(list));
+  const { html } = await copyOf(whole);
   expect(mdastToMarkdown(htmlToMdast(html))).toBe(list);
+});
+
+test.each([
+  ['a task without its list', '- [x] Pack bags\n  - [ ] Tent', '', 'bags', 'Pack bags'],
+  ['the first words of a task', '- [ ] Pack maps soon', '', 'maps', 'Pack maps'],
+  ['the last words of a task', '- [x] Pack bags soon', 'bags', 'soon', 'bags soon'],
+  [
+    'a task and a point of its list',
+    '- [x] Pack\n  - [ ] Tent\n  - Map',
+    '',
+    'Tent',
+    'Pack\n\n- [ ] Tent',
+  ],
+  ['a whole task', '- [ ] Ship\n- [x] Pack bags', '', 'bags', '- [x] Pack bags'],
+  [
+    'a task and the next one',
+    '- [x] Pack bags\n- [ ] Ship',
+    '',
+    'Ship',
+    '- [x] Pack bags\n- [ ] Ship',
+  ],
+])('a copy of %s reads in a page as it was marked', async (_, list, first, last, copied) => {
+  renderPosted(list);
+  const placeOf = (word: string): [Node, number] => {
+    const [words] = screen.getByText(new RegExp(word)).childNodes;
+    return [words, String(words.textContent).indexOf(word)];
+  };
+  const marked = document.createRange();
+  if (first) marked.setStart(...placeOf(first));
+  else marked.setStartBefore(page.getByRole('checkbox', { name: /^Pack/ }).element());
+  const [words, at] = placeOf(last);
+  marked.setEnd(words, at + last.length);
+  const { html } = await copyOf(marked);
+  expect(mdastToMarkdown(htmlToMdast(html)).trimEnd()).toBe(copied);
+});
+
+test('the first words of a task, marked from their end to the box, stay marked that way after a copy', async () => {
+  renderPosted('- [x] Pack bags soon');
+  const box = page.getByRole('checkbox').element();
+  const [words] = screen.getByText('Pack bags soon').childNodes;
+  if (!box.parentNode) throw new Error('Expected a task');
+  getSelection()?.setBaseAndExtent(words, 'Pack bags'.length, box.parentNode, 0);
+  const ends = markingEnds();
+  let isMarkedAnew = false;
+  document.addEventListener(
+    'copy',
+    () => {
+      isMarkedAnew = !getSelection()?.containsNode(box);
+    },
+    { once: true },
+  );
+  await userEvent.copy();
+  await expect.poll(markingEnds).toEqual(ends);
+  expect(isMarkedAnew).toBe(true);
 });
 
 test('a copied part of a posted checklist holds only the words that were marked', () => {

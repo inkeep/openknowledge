@@ -1,6 +1,6 @@
 import { useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
-import { Fragment, type ReactNode, Suspense, useId } from 'react';
+import { type ClipboardEvent, Fragment, type ReactNode, Suspense, useId } from 'react';
 import { ChunkFailureFallback } from '@/components/ChunkFailureFallback';
 import { CloudPagePreview } from '@/editor/link-preview/CloudPagePreview';
 import { isSafeNavigationUrl } from '@/editor/safe-navigation-url';
@@ -63,6 +63,21 @@ function TaskWords({ task, children }: { task: JSONContent; children: ReactNode 
       <span id={wordsId}>{children}</span>
     </p>
   );
+}
+
+function copyBoxOnlyWithItsTask({ currentTarget: task }: ClipboardEvent<HTMLLIElement>) {
+  const selection = getSelection();
+  const box = task.querySelector(':scope > p > input');
+  if (selection?.rangeCount !== 1 || !box) return;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (!anchorNode || !focusNode) return;
+  const marked = selection.getRangeAt(0).cloneRange();
+  if (!task.contains(marked.commonAncestorContainer) || !marked.intersectsNode(box)) return;
+  if (marked.toString() === task.textContent) marked.setStartBefore(task);
+  else marked.setStartAfter(box);
+  selection.removeAllRanges();
+  selection.addRange(marked);
+  setTimeout(() => selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset));
 }
 
 type ContentMark = NonNullable<JSONContent['marks']>[number];
@@ -180,6 +195,7 @@ export function CommentMarkdown({
           <li
             value={typedNumber(node, parent)}
             className={cn(isTask(node) && 'ps-6 [ul>&]:list-none')}
+            onCopy={isTask(node) ? copyBoxOnlyWithItsTask : undefined}
           >
             {children}
           </li>
