@@ -25,6 +25,10 @@ vi.mock('@/editor/recovered-edits', async (importOriginal) => {
   };
   return { ...actual, saveRecoveredEdit };
 });
+vi.mock('@/editor/recovered-edits-notice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/editor/recovered-edits-notice')>()),
+  showRecoveredEdit: () => {},
+}));
 
 const ABOVE = 'Somebody else types here. ';
 const BELOW = 'Somebody else adds this.';
@@ -655,7 +659,6 @@ test.each(['clicking another line', 'following the outline'])(
     });
     await userEvent.keyboard(' one');
     const reopened = anotherEditorTakesFocus(surface(editor).element());
-    holdSafetyCopies();
     renameElsewhere(opened, editor);
     await reopened;
     if (action === 'following the outline') {
