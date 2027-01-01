@@ -79,6 +79,7 @@ import { codeFenceInfo } from './code-fence.ts';
 import {
   type AuthoredJsxSourceReader,
   createAuthoredJsxSourceReader,
+  hasDirtyDescendant,
   plainJsxFlowElement,
 } from './jsx-authored-body.ts';
 import {
@@ -450,23 +451,6 @@ function destructureAttrs(
   }
 
   return result;
-}
-
-function hasDirtyDescendant(node: PmNode): boolean {
-  let found = false;
-  node.descendants((child) => {
-    if (found) return false;
-    if (child.type.name === 'jsxInline') {
-      if (child.attrs.sourceDirty) found = true;
-      return false;
-    }
-    if (child.type.name === 'jsxComponent' && child.attrs.sourceDirty) {
-      found = true;
-      return false;
-    }
-    return true;
-  });
-  return found;
 }
 
 function effectiveDirty(node: PmNode, freshnessChecker?: StructuralFreshnessChecker): boolean {
@@ -1648,13 +1632,14 @@ function buildPmToMdastHandlers(
   }
 
   if (n.jsxComponent) {
-    nodeHandlers.jsxComponent = (pmNode: PmNode, _parent: PmNode | undefined, state) => {
-      if (pmNode.attrs.kind === 'expression') {
+    nodeHandlers.jsxComponent = (component: PmNode, _parent: PmNode | undefined, state) => {
+      if (component.attrs.kind === 'expression') {
         return {
           type: 'html' as const,
-          value: (pmNode.attrs.sourceRaw as string) ?? '',
+          value: (component.attrs.sourceRaw as string) ?? '',
         };
       }
+      const pmNode = authoredJsxSource.withoutOpenedLines(component);
       const storedName = (pmNode.attrs.componentName as string) || null;
       const meta = registry.getOrWildcard(storedName ?? '*');
       const componentName = meta.name === '*' ? storedName : meta.name;

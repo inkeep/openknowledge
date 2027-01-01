@@ -795,18 +795,19 @@ test('a space being typed on the first task below a break stays with that task',
 });
 
 describe('an empty line that somebody has just opened', () => {
-  const withLineBelow = (block: PMNode, words: string): PMNode =>
+  const withLineAt = (side: 'above' | 'below', block: PMNode, words: string): PMNode =>
     block.isTextblock
       ? block
       : block.copy(
           Fragment.from(
-            block.children.flatMap((child) =>
-              child.isTextblock && child.textContent === words
-                ? [child, emptyLine]
-                : [withLineBelow(child, words)],
-            ),
+            block.children.flatMap((child) => {
+              if (!child.isTextblock || child.textContent !== words)
+                return [withLineAt(side, child, words)];
+              return side === 'above' ? [emptyLine, child] : [child, emptyLine];
+            }),
           ),
         );
+  const withLineBelow = (block: PMNode, words: string) => withLineAt('below', block, words);
   const opened = (markdown: string, words = 'Rope') =>
     seeded(withLineBelow(parse(markdown), words));
 
@@ -871,13 +872,34 @@ describe('an empty line that somebody has just opened', () => {
   );
 
   test.each([
-    ['a callout tag', '<Callout type="note">\n\nRope\n\n</Callout>'],
-    ['a tab', '<Tabs>\n<Tab title="Bags">\n\nRope\n\n</Tab>\n</Tabs>'],
-    ['a folded section', '<details>\n<summary>Bags</summary>\n\nRope\n\n</details>'],
-  ])('goes from %s, whose Markdown would get blank lines for it', (_where, block) => {
-    const page = opened(`Start\n\n${block}\n\nEnd\n`);
+    ['a callout tag', '<Callout type="note">\n\nWater\n\n</Callout>'],
+    ['a tab', '<Tabs>\n<Tab title="Bags">\n\nWater\n\n</Tab>\n</Tabs>'],
+    ['a folded section', '<details>\n<summary>Bags</summary>\n\nWater\n\n</details>'],
+    ['a compact alert', '>[!NOTE]\n> Water'],
+    ['an accordion', '<Accordion title="Gear">\n\nWater\n\n</Accordion>'],
+    ['a tag in a list', '- Gear\n\n  <Callout type="tip">\n\n  Water\n\n  </Callout>'],
+  ])('stays in %s without adding blank lines to the file', (_where, block) => {
+    const page = opened(`Start\n\n${block}\n\nEnd\n`, 'Water');
+    const next = `The start\n\n${block}\n\nEnd\n`;
 
-    expectDerivedWins(page, rederive(page, `The start\n\n${block}\n\nEnd\n`));
+    rederive(page, next);
+
+    expect(page.projected().eq(withLineBelow(parse(next), 'Water'))).toBe(true);
+    expect(page.drained()).toBe(next);
+  });
+
+  test.each([
+    ['a callout tag', '<Callout type="note">\nWater\n</Callout>'],
+    ['the second of two tabs', '<Tabs>\n<Tab>\nBread\n</Tab>\n<Tab>\nWater\n</Tab>\n</Tabs>'],
+    ['a folded section', '<details>\n<summary>Bags</summary>\n\nWater\n\n</details>'],
+  ])('stays above the words in %s', (_where, block) => {
+    const page = seeded(withLineAt('above', parse(`Start\n\n${block}\n\nEnd\n`), 'Water'));
+    const next = `The start\n\n${block}\n\nEnd\n`;
+
+    rederive(page, next);
+
+    expect(page.projected().eq(withLineAt('above', parse(next), 'Water'))).toBe(true);
+    expect(page.drained()).toBe(next);
   });
 
   test.each([

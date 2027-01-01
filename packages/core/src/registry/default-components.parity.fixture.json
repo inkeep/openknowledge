@@ -224,7 +224,7 @@
         }
       ],
       "clean": "<Tabs>\n<Tab label=\"One\">\nA\n</Tab>\n<Tab label=\"Two\">\nB\n</Tab>\n</Tabs>\n",
-      "dirty": "<Tabs>\n<Tab label=\"One\">\nA\n</Tab>\n\n<Tab label=\"Two\">\nB\n</Tab>\n</Tabs>\n"
+      "dirty": "<Tabs>\n<Tab label=\"One\">\nA\n</Tab>\n<Tab label=\"Two\">\nB\n</Tab>\n</Tabs>\n"
     },
     {
       "source": "<Math formula=\"x^2\" />",

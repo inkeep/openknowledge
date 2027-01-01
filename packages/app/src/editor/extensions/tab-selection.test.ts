@@ -166,9 +166,13 @@ test.each([
     start: 14,
     to: 'bread.',
     toEnd: 6,
-    remove: press,
+    remove: (editor: Editor) => {
+      press(editor);
+      const kitchen = editor.state.doc.child(1).child(1);
+      expect(kitchen.child(0).eq(editor.schema.nodes.paragraph.create())).toBe(true);
+    },
     line: 'Morning plans.Later',
-    left: tabs.replace('    Bake bread.', `\n\n${innerTabs}`),
+    left: tabs.replace('    Bake bread.', innerTabs),
   },
   {
     what: 'from the end of a line to the end of a callout, all that a tab holds, with a component in it',
