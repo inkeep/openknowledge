@@ -10,6 +10,7 @@ import { queryClient } from '@/lib/data/query-client';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { sendFileDelete } from '@/lib/keyed-file-change';
 import { KEYED_FILE_CHANGE_TIMING } from '@/lib/keyed-file-change-timing';
+import { isNoticeActive, toastId } from '@/lib/toast';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import {
@@ -51,7 +52,7 @@ async function openTwoPages(options: Pick<BrainWindowOptions, 'answerRequest'> =
   return { files, editor, provider, deleteElsewhere };
 }
 
-test('a page deleted elsewhere is named, and what is typed then stays out of the page that takes its place', async () => {
+test('a page deleted elsewhere is named until one closes the notice, and what is typed then stays out of the page that takes its place', async () => {
   const { editor, deleteElsewhere } = await openTwoPages();
   await page.getByRole('button', { name: 'stay.md', exact: true }).click();
   await expect.element(editor).toHaveTextContent('stay.md');
@@ -64,17 +65,18 @@ test('a page deleted elsewhere is named, and what is typed then stays out of the
 
   await expect.element(editor).toHaveTextContent('stay.md');
   await expect.poll(shownNotices).toEqual([{ title: MESSAGE, type: 'info', description: null }]);
+  expect(isNoticeActive(toastId('closed-elsewhere:gone.md'), 'until-closed')).toBe(true);
   expect(document.activeElement?.closest('[data-editor-region]')).toBeNull();
   await userEvent.keyboard('Next');
   expect(editor.element().textContent).toBe('stay.md');
 });
 
-test('switching to another brain takes the message away', async () => {
+test('the message stays when one goes to another brain', async () => {
   const { deleteElsewhere } = await openTwoPages();
   deleteElsewhere();
   await expect.poll(shownNotices).toHaveLength(1);
   act(() => switchBrainScope(getBrainScope()));
-  expect(shownNotices()).toEqual([]);
+  expect(shownNotices()).toHaveLength(1);
 });
 
 test('a file list without the page that arrives before its copy is cleared still leaves one message', async () => {

@@ -68,7 +68,7 @@ import {
   getCloudBrain,
   useCollaborationBrainId,
 } from '@/lib/brain-capabilities';
-import { getBrainScopeSignal } from '@/lib/brain-scope';
+import { getBrainScopeSignal, getShownBrain } from '@/lib/brain-scope';
 import { bindCollaborationIdentity } from '@/lib/collaboration-identity';
 import { getCollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
@@ -126,7 +126,7 @@ import {
   resetTabSessionRestoreSuppression,
   shouldSuppressTabSessionRestore,
 } from '@/lib/tab-session-restore-suppression';
-import { toast, toastId } from '@/lib/toast';
+import { noticeScopeOf, toast, toastId } from '@/lib/toast';
 import { useUnresolvedPageAddress } from '@/lib/unresolved-page-address';
 import { type CollabUrlError, useCollabUrl } from '@/lib/use-collab-url';
 import { editorMenuWithheld } from '@/lib/view-menu-state-store';
@@ -2205,9 +2205,11 @@ export function DocumentProvider({
               explainDeletionRef.current.delete(documentPath);
               if (p.isDisposed || brain.aborted) return;
               toast.show({
+                id: toastId(`closed-elsewhere:${documentPath}`),
                 title: removedElsewhereNotice(documentPath),
                 tone: 'info',
-                scope: 'brain',
+                scope: noticeScopeOf(getShownBrain()),
+                lifetime: { kind: 'until-closed' },
               });
             };
             if (announce) explainDeletionRef.current.set(documentPath, explain);
