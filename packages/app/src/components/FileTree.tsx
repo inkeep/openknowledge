@@ -5658,16 +5658,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     scheduleHoverPrewarm(path, (nextPath) => prewarm(nextPath));
   }
 
-  function startRenamingRow(path: string) {
-    if (filesCover) {
-      suppressSelectionRef.current = true;
-      queueMicrotask(() => {
-        suppressSelectionRef.current = false;
-      });
-    }
-    model.startRenaming(path);
-  }
-
   function handleTreeSelectionKeyDown({ nativeEvent }: ReactKeyboardEvent<HTMLElement>) {
     const mirrored = mirroredSelectionPathRef.current;
     if (nativeEvent.defaultPrevented) return;
@@ -6093,7 +6083,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 model={model}
                 mirroredSelectionPath={mirroredSelectionPathRef.current}
                 onStartCreating={startCreating}
-                onStartRenaming={startRenamingRow}
+                onStartRenaming={(path) => {
+                  if (filesCover) {
+                    suppressSelectionRef.current = true;
+                    queueMicrotask(() => {
+                      suppressSelectionRef.current = false;
+                    });
+                  }
+                  model.startRenaming(path);
+                }}
                 onDuplicate={(targets) =>
                   finishBeforeUndo(
                     duplicateTargets(clipboardTargets(targets, entryByTreePathRef.current)),

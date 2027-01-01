@@ -185,9 +185,16 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
   expect(appMainEffectCallbacks).toHaveLength(1);
 
   const queryRoots = new Map<string, number[]>();
+  let documentContexts = 0;
   for (let index = 0; index < nodeCount; index++) {
     if (nodeType(index) !== 'object') continue;
     const edges = outgoing(index);
+    if (
+      ['recycleDocument', 'focusedPaneId'].every((name) =>
+        edges.some((edge) => edge.type === 'property' && edge.name === name),
+      )
+    )
+      documentContexts++;
     const queryHash = edges.find((edge) => edge.type === 'property' && edge.name === 'queryHash');
     if (!queryHash) continue;
     const hash = nodeName(queryHash.target);
@@ -270,6 +277,7 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
     ]),
   );
   return {
+    documentContexts,
     files: depthFrom(refs),
     docPanelHandle: depthFrom(
       docPanelHandleCallbacks,
@@ -371,6 +379,7 @@ async function fullCycle(page: Page, documentPath: string, paneNumber: number) {
   await page.locator('[data-doc-panel-back]').click();
   await expect(page.locator('[data-doc-panel-cover]')).toHaveCount(0);
   await page.setViewportSize({ width: 2400, height: 900 });
+  await expect(page.locator('[data-editor-pane-projected]')).toHaveCount(0);
   await expect(paneTabs(page)).toHaveCount(4);
   await expect(page.locator('#doc-panel')).toBeVisible();
 }
@@ -573,11 +582,13 @@ test.describe('responsive cycles', () => {
         Math.max(...roots.map(([, { maxDepth }]) => maxDepth)),
         'the heap reader goes on from a scope to the callbacks in it',
       ).toBeGreaterThan(1);
+      expect(before.documentContexts, 'the heap reader finds document contexts').toBeGreaterThan(0);
       const oneQueryPerDoc = Object.fromEntries(docs.map((doc) => [doc.name, 1]));
       expect({
         before: before.pageHeadings.queriesByDoc,
         after: after.pageHeadings.queriesByDoc,
       }).toEqual({ before: oneQueryPerDoc, after: oneQueryPerDoc });
+      expect.soft(after.documentContexts - before.documentContexts).toBeLessThanOrEqual(8);
       expect
         .soft(after.pageHeadings.maxDepth - before.pageHeadings.maxDepth)
         .toBeLessThanOrEqual(8);
