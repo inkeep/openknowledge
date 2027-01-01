@@ -8,6 +8,7 @@ import {
 import {
   LOCAL_SERVER_RETIRE_PATH,
   SERVER_DIAGNOSTICS_PATH,
+  SERVER_PERSON_PATH,
 } from '@inkeep/openknowledge-core/local-api';
 import { createMachineTransitionLog } from '@inkeep/openknowledge-core/machine-transition-log';
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
@@ -20,6 +21,7 @@ import {
   attachIdleShutdown,
   createLocalRetireEndpoint,
   createServerDiagnosticsEndpoint,
+  createServerPersonEndpoint,
   createShellServeMiddleware,
   DESTROY_STEP_TIMEOUT_MS,
   getLogger,
@@ -68,6 +70,7 @@ import { boundShutdown, closeHttpServer, trackHttpConnections } from './shutdown
 
 export interface NodeBrainShell {
   readonly recordingEnabled?: () => boolean;
+  readonly personName: string | undefined;
   readonly collabClients: () => number;
   readonly machineSkills: MachineSkillCatalog;
   readonly serving: Promise<void>;
@@ -86,6 +89,8 @@ export function hostHomeDir(options: {
 export interface ServeNodeBrainOptions<Brain extends RunningNodeBrain> {
   readonly startedByBackgroundProcess?: boolean;
   readonly diagnosticsRecord: DeviceSettingValue<'diagnostics.record'>;
+  readonly personName?: string | undefined;
+  readonly namePerson?: (brain: Brain, name: string | undefined) => Promise<void>;
   readonly start: (shell: NodeBrainShell) => Promise<Brain>;
   readonly lockDir: string;
   readonly releaseLock: () => void;
@@ -221,6 +226,8 @@ async function serveStartedNodeBrain<Brain extends RunningNodeBrain>(
   let swapping: Promise<void> | undefined;
   let lockPin: (() => void) | undefined;
   let shutdown: Promise<void> | undefined;
+  let personName = options.personName;
+  let naming: Promise<void> = Promise.resolve();
   const isClosing = (): boolean => state.kind === 'closing';
   const address = (): ListenerAddress => {
     if (listening === undefined) throw new Error('The host is not listening yet.');
@@ -241,6 +248,7 @@ async function serveStartedNodeBrain<Brain extends RunningNodeBrain>(
       collabClients: () => collabClients.getCount(),
       machineSkills,
       recordingEnabled,
+      personName,
       serving: serving.promise,
       closing: brainClosing.signal,
       ...(listening === undefined ? {} : { listener: listening }),
@@ -489,6 +497,21 @@ async function serveStartedNodeBrain<Brain extends RunningNodeBrain>(
       secret && recordingEnabled
         ? createServerDiagnosticsEndpoint(secret, setRecording)
         : undefined;
+    const { namePerson } = options;
+    const personEndpoint =
+      secret && namePerson
+        ? createServerPersonEndpoint(secret, (name) => {
+            const named = naming.then(async () => {
+              const next = name ?? undefined;
+              if (next === personName) return;
+              await swapping;
+              await namePerson(running, next);
+              personName = next;
+            });
+            naming = named.catch(() => undefined);
+            return named;
+          })
+        : undefined;
     if (onRetireRequested && secret)
       retireEndpoint = createLocalRetireEndpoint({
         secret,
@@ -515,13 +538,19 @@ async function serveStartedNodeBrain<Brain extends RunningNodeBrain>(
         writeHealthResponse(request, response);
         return;
       }
-      if (diagnosticsEndpoint && path === SERVER_DIAGNOSTICS_PATH) {
+      const instanceEndpoint =
+        path === SERVER_DIAGNOSTICS_PATH
+          ? diagnosticsEndpoint
+          : path === SERVER_PERSON_PATH
+            ? personEndpoint
+            : undefined;
+      if (instanceEndpoint) {
         if (isClosing()) {
           response.writeHead(404).end();
           return;
         }
-        void diagnosticsEndpoint(request, response).catch((error: unknown) => {
-          log.warn({ err: error, route: SERVER_DIAGNOSTICS_PATH }, 'The recording request failed');
+        void instanceEndpoint(request, response).catch((error: unknown) => {
+          log.warn({ err: error, route: path }, 'A request to this server instance failed');
           response.destroy();
         });
         return;

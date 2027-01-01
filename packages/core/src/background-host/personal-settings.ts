@@ -184,9 +184,15 @@ export async function readStoredAccountSettingsCopy(
   return text === undefined ? undefined : storedCopy(text);
 }
 
-export function readAccountNameAtStart(paths: BackgroundHostPaths): string | undefined {
+export function readAccountNameAtStart(
+  paths: BackgroundHostPaths,
+  signedInAccountId?: string,
+): string | undefined {
   try {
-    return storedCopy(readFileSync(accountSettingsCopyPath(paths), 'utf8'))?.accountName;
+    const copy = storedCopy(readFileSync(accountSettingsCopyPath(paths), 'utf8'));
+    return signedInAccountId === undefined || copy?.accountId === signedInAccountId
+      ? copy?.accountName
+      : undefined;
   } catch {
     return undefined;
   }

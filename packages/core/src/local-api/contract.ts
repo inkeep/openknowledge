@@ -33,6 +33,7 @@ import {
   replaceLocalMySettingsTheme,
 } from './me-settings-themes.ts';
 import { updateServerDiagnostics } from './server-diagnostics.ts';
+import { updateServerPerson } from './server-person.ts';
 import { retireLocalServer } from './server-retire.ts';
 import { localDetectedSkillsContract, localMachineSkillsContract } from './skills.ts';
 import { getLocalStartAtLogin, updateLocalStartAtLogin } from './start-at-login.ts';
@@ -103,7 +104,11 @@ const submitClientLogs = procedure(
   .output(ClientLogsSuccessSchema);
 
 export const localServerContract = withErrorTypes({
-  server: { retire: retireLocalServer, diagnostics: { replace: updateServerDiagnostics } },
+  server: {
+    retire: retireLocalServer,
+    diagnostics: { replace: updateServerDiagnostics },
+    person: { replace: updateServerPerson },
+  },
   metrics: {
     reconciliation: { get: getReconciliationMetrics },
     agentPresence: { get: getAgentPresenceMetrics },

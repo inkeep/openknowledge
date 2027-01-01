@@ -197,7 +197,11 @@ describe('local API OpenAPI snapshot', () => {
     for (const { route } of listPublicApiProcedures(localServerContract)) {
       const operation = operations.find((entry) => entry.operationId === route.operationId);
       expect(operation?.security, route.operationId).toEqual(
-        ['local_server_diagnostics_replace', 'local_server_retire'].includes(route.operationId)
+        [
+          'local_server_diagnostics_replace',
+          'local_server_person_replace',
+          'local_server_retire',
+        ].includes(route.operationId)
           ? [{ [INSTANCE_SECRET_SCHEME]: [] }]
           : [],
       );
@@ -258,6 +262,7 @@ describe('local API OpenAPI snapshot', () => {
       .filter((id) => !answers[id]?.['429']?.includes('BRAIN_BUSY'));
     expect(unlisted.toSorted()).toEqual([
       'local_server_diagnostics_replace',
+      'local_server_person_replace',
       'local_server_retire',
     ]);
   });

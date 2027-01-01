@@ -33,6 +33,7 @@ import {
   importProgressPath,
   localBrainDirectory,
 } from '@inkeep/openknowledge-core/brain-discovery';
+import type { SignedInAccount } from '@inkeep/openknowledge-core/cloud-auth';
 import {
   LOCAL_ACCOUNT_PATH,
   LOCAL_BRAINS_PATH,
@@ -42,7 +43,9 @@ import {
   LocalEndpointEventSchema,
   type LocalListedBrain,
 } from '@inkeep/openknowledge-core/local-api';
+import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import {
+  accountSettingsCopyPath,
   BRAIN_CHECK_EXIT_WAIT_MS,
   type BrainServerTarget,
   LOCAL_HOST_SANDBOX_MARKER,
@@ -54,6 +57,7 @@ import {
   StartBrainServerProgressSchema,
   SYNC_CHILD_STOP_BUDGET_MS,
   thisComputersSettingsFile,
+  writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { FolderLock } from '@inkeep/openknowledge-daemon';
@@ -122,11 +126,17 @@ import {
 import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 import { ENDPOINT_LOG_LINES_PER_KIND } from './endpoint-log.ts';
 
+const signedInAccountListeners = vi.hoisted(
+  (): ((origin: string, account: SignedInAccount | null) => void)[] => [],
+);
 vi.mock('../auth/host-auth.ts', () => ({
   startHostCloudAuth: async () => ({
     frontDoor: {
       onAccountChange: () => () => undefined,
-      onSignedInAccountChange: () => () => undefined,
+      onSignedInAccountChange: (listener: (typeof signedInAccountListeners)[number]) => {
+        signedInAccountListeners.push(listener);
+        return () => undefined;
+      },
     },
     cloudReachable: async () => ({ reachable: true }),
     keyringService: 'test',
@@ -187,6 +197,7 @@ let heldReads: HeldRead[];
 let releases: (() => void)[];
 
 beforeEach(() => {
+  signedInAccountListeners.length = 0;
   hostHome = createHostHome();
   writeFileSync(join(hostHome.home, LOCAL_HOST_SANDBOX_MARKER), '');
   onTestFinished(() => {
@@ -2876,6 +2887,85 @@ test('a brain the Cloud app starts Off pauses and resumes recording in the same 
     pid: reply.server.pid,
     startedAt: reply.server.startedAt,
   });
+}, 120_000);
+
+test('an open brain calls its person by the name typed on this computer, by the account’s while the app is signed in, and by its own again without either', async () => {
+  const app = await connect(await startAppHost({ env: diagnosticsEnv() }));
+  const page = await openPageSession(await readEndpoint(app));
+  sessions.push(page);
+  const folder = folderWithNote('named');
+  const started = await windowStart(app, 'named-window', { kind: 'folder', folder }).reply;
+  if (started.kind !== 'ready') throw new Error(JSON.stringify(started));
+  const origin = started.server.apiOrigin;
+  const { bootstrap } = createPublicApiClient({
+    connection: { connectionType: 'cli' },
+    origin,
+    validation: 'full',
+  }).brains;
+  const shownName = async () =>
+    (await bootstrap.get({ brainId: 'local' })).localIdentity?.displayName;
+  const saveName = async (change: object) => {
+    const saved = await page.request({
+      method: 'PATCH',
+      path: '/v1/local/device/settings',
+      body: JSON.stringify(change),
+    });
+    expect(saved.status).toBe(200);
+  };
+  const ownName = await shownName();
+
+  const withoutTheSecret = await fetch(`${origin}/v1/local/server/person`, {
+    method: 'PUT',
+    headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Somebody Else' }),
+  });
+  expect(withoutTheSecret.status).toBe(403);
+  expect(await shownName()).toBe(ownName);
+
+  await saveName({ set: { 'person.name': 'Ana Ruiz' } });
+  await expect.poll(shownName, { timeout: 10_000 }).toBe('Ana Ruiz');
+  await saveName({ reset: ['person.name'] });
+  await expect.poll(shownName, { timeout: 10_000 }).toBe(ownName);
+
+  const signedIn = {
+    status: 'signed-in',
+    accountId: 'usr_openbrains',
+    email: null,
+    saved: true,
+  } as const;
+  const announceAccount = (account: SignedInAccount) => {
+    for (const listener of signedInAccountListeners)
+      listener('https://cloud.example.test', account);
+  };
+  writeFederatedMcpPointer(hostHome.home, {
+    resource: 'https://cloud.example.test/mcp',
+    issuer: 'https://cloud.example.test',
+    keyringService: 'openknowledge-test',
+  });
+  mkdirSync(hostHome.paths.dataDir, { recursive: true });
+  writeFileSync(
+    accountSettingsCopyPath(hostHome.paths),
+    JSON.stringify({
+      accountId: signedIn.accountId,
+      accountName: 'Ana Maria Ruiz',
+      readAt: '2026-12-31T20:00:00.000Z',
+      answer: { settings: {} },
+    }),
+  );
+  await saveName({ set: { 'person.name': 'Ana Ruiz' } });
+  await expect.poll(shownName, { timeout: 10_000 }).toBe('Ana Maria Ruiz');
+
+  announceAccount({ ...signedIn, accountId: 'usr_somebodyelse' });
+  await expect.poll(shownName, { timeout: 10_000 }).toBe('Ana Ruiz');
+  announceAccount(signedIn);
+  await expect.poll(shownName, { timeout: 10_000 }).toBe('Ana Maria Ruiz');
+
+  writeFileSync(thisComputersSettingsFile(hostHome.paths).path, 'person: [');
+  writeFederatedMcpPointer(hostHome.home, null);
+  announceAccount({ status: 'signed-out' });
+  await expect.poll(shownName, { timeout: 10_000 }).toBe('Ana Ruiz');
+  writeFileSync(thisComputersSettingsFile(hostHome.paths).path, 'person:\n  name: 42\n');
+  await expect.poll(shownName, { timeout: 10_000 }).toBe(ownName);
 }, 120_000);
 
 test('a save made while a running brain’s check is held past its bound reaches that server once the check answers late', async () => {

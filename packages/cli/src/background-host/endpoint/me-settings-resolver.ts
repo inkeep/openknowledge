@@ -597,7 +597,10 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
           (copy.kind === 'copy'
             ? copy.accountId === current.accountId
             : copy.accountId === undefined || copy.accountId === current.accountId));
-      if (!keep) await rm(copyPath, { force: true }).catch(notCopied);
+      if (!keep)
+        await rm(copyPath, { force: true }).then(() => {
+          lastView = 'copy-removed';
+        }, notCopied);
       await announceInLock();
     });
 
@@ -638,7 +641,11 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
   const writeName = (accountId: string, name: string | undefined): Promise<boolean> =>
     underCopyLock(async () => {
       const copy = await storedCopyOf(accountId);
-      return copy !== undefined && saveCopy({ ...copy, accountName: name });
+      if (copy === undefined) return false;
+      if (copy.accountName === name) return true;
+      const saved = await saveCopy({ ...copy, accountName: name });
+      if (saved) changed();
+      return saved;
     });
 
   const unread = (reason: string) =>

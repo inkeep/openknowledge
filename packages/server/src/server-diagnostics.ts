@@ -13,6 +13,31 @@ import { admitLocalRetireRequest, retireSecretMatches } from './local-retire.ts'
 import { getLogger } from './logger.ts';
 import { createPublicApiPolicyHandler, publicApiRouteNotFound } from './public-api/handler.ts';
 
+export function createInstanceEndpoint(
+  secret: string,
+  path: string,
+  handler: ReturnType<typeof createPublicApiPolicyHandler>,
+  { name, refusal }: { readonly name: string; readonly refusal: string },
+) {
+  const app = new Hono();
+  app.put(
+    path,
+    async (context) => (await handler.handle(context.req.raw, {})) ?? publicApiRouteNotFound(),
+  );
+  const serve = createPublicApiNodeHandler(
+    { app, routeLabel: handler.routeLabel },
+    { log: getLogger(name) },
+  );
+  return async (request: IncomingMessage, response: ServerResponse) => {
+    if (!admitLocalRetireRequest(request, response)) return;
+    if (!retireSecretMatches(secret, request.headers[INSTANCE_SECRET_HEADER])) {
+      respondInstanceSecretRefused(request, response, refusal, { handler: name });
+      return;
+    }
+    await serve(request, response);
+  };
+}
+
 export function createServerDiagnosticsEndpoint(
   secret: string,
   apply: (value: DeviceSettingValue<'diagnostics.record'>) => void,
@@ -22,23 +47,8 @@ export function createServerDiagnosticsEndpoint(
     return input;
   });
   const handler = createPublicApiPolicyHandler({ update });
-  const app = new Hono();
-  app.put(
-    SERVER_DIAGNOSTICS_PATH,
-    async (context) => (await handler.handle(context.req.raw, {})) ?? publicApiRouteNotFound(),
-  );
-  const serve = createPublicApiNodeHandler(
-    { app, routeLabel: handler.routeLabel },
-    { log: getLogger('server-diagnostics') },
-  );
-  return async (request: IncomingMessage, response: ServerResponse) => {
-    if (!admitLocalRetireRequest(request, response)) return;
-    if (!retireSecretMatches(secret, request.headers[INSTANCE_SECRET_HEADER])) {
-      respondInstanceSecretRefused(request, response, 'Recording request refused.', {
-        handler: 'server-diagnostics',
-      });
-      return;
-    }
-    await serve(request, response);
-  };
+  return createInstanceEndpoint(secret, SERVER_DIAGNOSTICS_PATH, handler, {
+    name: 'server-diagnostics',
+    refusal: 'Recording request refused.',
+  });
 }

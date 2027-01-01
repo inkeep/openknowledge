@@ -1,17 +1,56 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { backgroundHostPaths, thisComputersSettingsFile } from '@inkeep/openknowledge-core/server';
+import { DEFAULT_DIAGNOSTICS_RECORD, DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
+import { settingsFileStore } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { deliverServerDiagnostics } from './server-diagnostics.ts';
+import { createDeviceSettings } from '../endpoint/device-settings.ts';
+import { deliverServerSettings, serverSettingsReader } from './server-settings.ts';
 
-test('changes received during a delivery follow its completion with the latest readable choice', async () => {
+test('running brains are told the account’s name, or else the typed one, which stays the last one read while the file is unreadable', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ok-server-settings-'));
+  onTestFinished(() => rm(home, { recursive: true, force: true }));
+  const file = thisComputersSettingsFile(backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home));
+  await mkdir(dirname(file.path), { recursive: true });
+  const deviceSettings = createDeviceSettings({
+    settings: DEVICE_SETTINGS,
+    store: settingsFileStore(file),
+    changed: () => undefined,
+  });
+  let accountName: string | undefined;
+  const read = serverSettingsReader(
+    async () => (await deviceSettings.read()).settings,
+    () => accountName,
+  );
+  const readable = { record: DEFAULT_DIAGNOSTICS_RECORD };
+  const unreadable = { record: undefined };
+
+  await writeFile(file.path, 'person: [');
+  expect(await read()).toEqual({ ...unreadable, personName: null });
+  await writeFile(file.path, 'person:\n  name: Ana Ruiz\n');
+  expect(await read()).toEqual({ ...readable, personName: 'Ana Ruiz' });
+  accountName = 'Ana Maria Ruiz';
+  expect(await read()).toEqual({ ...readable, personName: 'Ana Maria Ruiz' });
+
+  await writeFile(file.path, 'person: [');
+  expect(await read()).toEqual({ ...unreadable, personName: 'Ana Maria Ruiz' });
+  accountName = undefined;
+  expect(await read()).toEqual({ ...unreadable, personName: 'Ana Ruiz' });
+
+  await writeFile(file.path, '');
+  expect(await read()).toEqual({ ...readable, personName: null });
+});
+
+test('changes received during a delivery follow its completion with the latest choice', async () => {
   const first = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const accepted: boolean[] = [];
-  let recording: boolean | undefined = false;
-  const delivery = deliverServerDiagnostics({
+  let recording = false;
+  const delivery = deliverServerSettings({
     findServers: async () => ['brain'],
-    readRecording: async () => recording,
+    read: async () => recording,
     send: async (_lockDir, value) => {
       if (accepted.length === 0) {
         first.resolve();
@@ -23,15 +62,11 @@ test('changes received during a delivery follow its completion with the latest r
   });
   const finished = delivery.changed();
   await first.promise;
-  recording = undefined;
   void delivery.changed();
   recording = true;
   void delivery.changed();
   release.resolve();
   await finished;
-  expect(accepted).toEqual([false, true]);
-  recording = undefined;
-  await delivery.changed();
   expect(accepted).toEqual([false, true]);
   await delivery.close();
 });
@@ -42,7 +77,7 @@ test('a choice saved while servers are being found replaces the choice read befo
   const accepted: boolean[] = [];
   let recording = true;
   let searches = 0;
-  const delivery = deliverServerDiagnostics({
+  const delivery = deliverServerSettings({
     findServers: async () => {
       searches += 1;
       if (searches === 1) {
@@ -51,7 +86,7 @@ test('a choice saved while servers are being found replaces the choice read befo
       }
       return ['brain'];
     },
-    readRecording: async () => recording,
+    read: async () => recording,
     send: async (_lockDir, value) => {
       accepted.push(value);
     },
@@ -75,7 +110,7 @@ test('a failed discovery is reported once before a queued delivery succeeds', as
   const finishSend = Promise.withResolvers<void>();
   const failures: string[] = [];
   let missing = true;
-  const delivery = deliverServerDiagnostics({
+  const delivery = deliverServerSettings({
     findServers: async () => {
       if (missing) {
         missing = false;
@@ -85,7 +120,7 @@ test('a failed discovery is reported once before a queued delivery succeeds', as
       }
       return [directory];
     },
-    readRecording: async () => true,
+    read: async () => true,
     send: async () => {
       nextSend.resolve();
       await finishSend.promise;
@@ -118,9 +153,9 @@ test('an unanswered server releases the next recording change for another server
   const asked = Promise.withResolvers<void>();
   const accepted: boolean[] = [];
   let record = true;
-  const delivery = deliverServerDiagnostics({
+  const delivery = deliverServerSettings({
     findServers: async () => (record ? ['frozen'] : ['healthy']),
-    readRecording: async () => record,
+    read: async () => record,
     send: async (server, value, signal) => {
       if (server === 'healthy') {
         accepted.push(value);

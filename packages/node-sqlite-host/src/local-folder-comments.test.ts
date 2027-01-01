@@ -8,6 +8,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import { sendServerPerson } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
@@ -34,8 +35,11 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function boot(): Promise<LocalFolderHost> {
+async function boot(
+  options: Pick<Parameters<typeof startLocalFolderHost>[0], 'onRetireRequested'> = {},
+): Promise<LocalFolderHost> {
   host = await startLocalFolderHost({
+    ...options,
     diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
     contentDir: folder,
     brainDir: folder,
@@ -81,6 +85,18 @@ async function listenForComments(url: string): Promise<number[]> {
   await expect.poll(() => provider.isSynced, POLL).toBe(true);
   return seqs;
 }
+
+test('a new name for the brain’s person tells open windows to read the comments again', async ({
+  signal,
+}) => {
+  const { url, lockDir } = await boot({ onRetireRequested: () => undefined });
+  const signals = await listenForComments(url);
+  const beforeTheName = signals.length;
+
+  expect(await sendServerPerson(lockDir, 'Ana Ruiz', signal)).toBe('applied');
+
+  await expect.poll(() => signals.length, POLL).toBeGreaterThan(beforeTheName);
+});
 
 function docIdFor(name: DocumentPath): string {
   const id = host?.localBrain.storage.docRegistry.idForPath(name);

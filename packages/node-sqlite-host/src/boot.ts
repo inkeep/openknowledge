@@ -98,6 +98,7 @@ interface BrainCompositionOptions {
   readonly onCloseStep?: CloseStepObserver;
   readonly principalResolver?: BrainRuntimeOptions['principalResolver'];
   readonly localPrincipal?: Principal;
+  readonly currentPrincipal?: () => Principal;
   readonly brainName?: string;
   readonly brain?: BrainNameSource;
   readonly shutdownTimeoutMs?: number;
@@ -209,10 +210,10 @@ function compositionOf(options: BrainCompositionOptions) {
   const maxResidentDocuments = options.maxResidentDocuments ?? 64;
   if (!Number.isSafeInteger(maxResidentDocuments) || maxResidentDocuments < 1)
     throw new Error('maxResidentDocuments must be a positive safe integer');
-  const localPrincipal = options.localPrincipal;
+  const { localPrincipal, currentPrincipal = () => localPrincipal } = options;
   const principalResolver =
     options.principalResolver ??
-    (localPrincipal ? localPinResolver(() => localPrincipal) : undefined);
+    (localPrincipal ? localPinResolver(() => currentPrincipal() ?? null) : undefined);
   if (!principalResolver) throw new Error('A principal resolver or local principal is required');
   const origins = localPrincipal ? localOriginRules() : undefined;
   return {
@@ -267,6 +268,7 @@ export async function composeNodeBrain(
 ): Promise<RunningNodeBrain> {
   const closeSteps = createCloseSteps(options.onCloseStep);
   const { db, brainId, serverInstanceId, localPrincipal, storage } = options;
+  const { currentPrincipal = () => localPrincipal } = options;
   const {
     shutdownTimeoutMs,
     maxResidentDocuments,
@@ -514,11 +516,10 @@ export async function composeNodeBrain(
       ...(localPrincipal === undefined
         ? {}
         : {
-            localIdentity: {
-              id: localPrincipal.id,
-              displayName: localPrincipal.displayName,
-              displayEmail: localPrincipal.displayEmail,
-              source: localPrincipal.source,
+            localIdentity: () => {
+              const { id, displayName, displayEmail, source } =
+                currentPrincipal() ?? localPrincipal;
+              return { id, displayName, displayEmail, source };
             },
           }),
     });

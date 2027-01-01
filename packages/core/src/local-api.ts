@@ -112,6 +112,7 @@ export {
   INSTANCE_SECRET_HEADER,
   SERVER_DIAGNOSTICS_PATH,
 } from './local-api/server-diagnostics.ts';
+export { SERVER_PERSON_PATH } from './local-api/server-person.ts';
 export { LOCAL_SERVER_RETIRE_PATH } from './local-api/server-retire.ts';
 export {
   LOCAL_DEVICE_START_AT_LOGIN_PATH,

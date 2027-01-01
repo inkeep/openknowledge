@@ -103,7 +103,10 @@ import {
   startWatcherDecisionSummary,
 } from '@inkeep/openknowledge-server/watcher-decisions';
 import { recordBrainOpen } from '@inkeep/openknowledge-sqlite-storage/identity/brain-opens';
-import { createCommentsService } from '@inkeep/openknowledge-sqlite-storage/node-storage';
+import {
+  createCommentsService,
+  ensureLocalPrincipal,
+} from '@inkeep/openknowledge-sqlite-storage/node-storage';
 import {
   createFolderAgentThreads,
   type FolderAgentThreadOptions,
@@ -149,7 +152,7 @@ export interface LocalFolderBrainOptions {
   readonly recordingEnabled?: () => boolean;
   readonly diagnosticsRecord: DeviceSettingValue<'diagnostics.record'>;
   readonly initialName?: string;
-  readonly personName?: string;
+  readonly personName?: string | undefined;
   readonly onCloseStep?: CloseStepObserver;
   readonly contentDir: string;
   readonly brainDir?: string;
@@ -199,6 +202,7 @@ export interface LocalFolderBrain extends RunningNodeBrain {
   settleProjection(budgetMs: number): Promise<boolean>;
   settleStoreWrites(): Promise<boolean>;
   switchBranch(expected?: BranchSwitchExpectation): Promise<LocalBranchSwitch>;
+  namePerson(name: string | undefined): Promise<void>;
 }
 
 const PROJECTION_DEADLINE_MS = 5000;
@@ -647,6 +651,7 @@ async function openLocalFolderBrain(
   let search: FolderSearch | undefined;
   let composed: RunningNodeBrain;
   let assetStore: AssetStore;
+  let ownPrincipal: Principal;
   let principal: Principal;
   const persistence = local.storage.collaborationPersistence;
   const projection = createFolderProjection({
@@ -687,8 +692,8 @@ async function openLocalFolderBrain(
     if (failedWrites !== undefined) await documentNotices.observe('write_failed', failedWrites);
     if (unreadableFiles !== undefined) await documentNotices.observe('not_utf8', unreadableFiles);
     await updateNotWrittenNotices();
-    principal =
-      local.principal ?? principalNamed(await loadPrincipal(brainDir), options.personName);
+    ownPrincipal = local.principal ?? (await loadPrincipal(brainDir));
+    principal = principalNamed(ownPrincipal, options.personName);
     if (local.storage.skillImports !== undefined)
       await carryOverSkillsLock(brainDir, local.storage.skillImports);
     removedDocs.restore((path) => local.storage.docRegistry.idForPath(path) !== undefined);
@@ -814,6 +819,7 @@ async function openLocalFolderBrain(
       brainId: local.project.projectId,
       serverInstanceId,
       localPrincipal: principal,
+      currentPrincipal: () => principal,
       brainMcpPath: BRAIN_MCP_PATH,
       singleFile: options.ephemeral === true,
       brain: async () =>
@@ -1229,7 +1235,15 @@ async function openLocalFolderBrain(
     ...composed,
     brainSettings,
     lockDir,
-    localPrincipal: principal,
+    get localPrincipal() {
+      return principal;
+    },
+    namePerson: async (name) => {
+      const named = principalNamed(ownPrincipal, name);
+      await ensureLocalPrincipal(local.project.db, named);
+      principal = named;
+      composed.runtime.cc1Broadcaster.signal('comments');
+    },
     localBrain: local,
     agentFileClaims,
     switchBranch: (expected) => local.switchBranch(expected),
@@ -1461,7 +1475,9 @@ export async function startLocalFolderHost(
         contentDir: options.contentDir,
         projectDir: brainDir,
         projectId: brain.brainId,
-        principal: brain.localPrincipal,
+        get principal() {
+          return brain.localPrincipal;
+        },
         ...folderBrainOpens(brain),
         acpRegistry,
         mutations: brain.mutations,
@@ -1481,6 +1497,7 @@ export async function startLocalFolderHost(
         brainOpen: { retry: () => retryOpen(brain) },
       }),
     skillsHome: homeDir,
+    namePerson: (brain, name) => brain.namePerson(name),
     start: async (started) => {
       const again = shell !== undefined;
       shell = started;
@@ -1488,6 +1505,7 @@ export async function startLocalFolderHost(
         ...options,
         recordingEnabled: started.recordingEnabled,
         diagnosticsRecord: started.recordingEnabled?.() ?? diagnosticsRecord,
+        personName: started.personName,
         ...(again ? { onInitialImportStart: undefined } : {}),
         configHomeDir: homeDir,
         servesUi: options.reactShellDistDir !== undefined,

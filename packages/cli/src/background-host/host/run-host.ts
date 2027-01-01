@@ -132,6 +132,7 @@ import {
   writeClientInfo,
   writeStartFailure,
 } from '@inkeep/openknowledge-core/server';
+import type { DeviceSettingName } from '@inkeep/openknowledge-core/settings';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { FolderShutdownHeldError, writeFolderMessage } from '@inkeep/openknowledge-daemon/bindings';
 import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
@@ -146,6 +147,7 @@ import {
   RUNTIME_VERSION,
   readProcessLockDetailed,
   sendServerDiagnostics,
+  sendServerPerson,
   settingsFileStore,
   tracedRmSync,
   tracedUnlinkSync,
@@ -188,6 +190,7 @@ import { asBrainCall } from '../../mcp/brain/federated-brains.ts';
 import { createGatewayBrains } from '../../mcp/brain/gateway-brains.ts';
 import { createLocalBrains, liveHost } from '../../mcp/brain/local-brains.ts';
 import { createCloudBrains, refuseOtherChatAccount } from '../../mcp/brain/sqlite-bridge/cloud.ts';
+import { readAccountName } from '../../settings-at-start.ts';
 import { hostUploadFolders } from '../auth/agent-upload-folders.ts';
 import {
   type HostCloudAuth,
@@ -288,7 +291,7 @@ import {
   namesIconSetting,
 } from './icon-setting.ts';
 import { launchIconProgram, packagedAppRoot } from './launch.ts';
-import { deliverServerDiagnostics } from './server-diagnostics.ts';
+import { deliverServerSettings, serverSettingsReader } from './server-settings.ts';
 import {
   createStartAtLoginOperation,
   offeredLoginRegistration,
@@ -696,7 +699,7 @@ export async function runBackgroundHost(
   let menuPushes: MenuPushes | undefined;
   let menuEntries: { readonly at: number; readonly entries: CheckedBrain[] } | undefined;
   let brainsWatch: LocalBrainsWatch | undefined;
-  let reconcileRecording: (() => void) | undefined;
+  let reconcileServerSettings: (() => void) | undefined;
   let sendBrainsEvent: (() => void) | undefined;
   let pruneTemporaryBrains: ((entries: readonly CheckedBrain[]) => void) | undefined;
   let localListChanges = 0;
@@ -728,7 +731,7 @@ export async function runBackgroundHost(
     home: paths.home,
     onServingChange: () => {
       localListMayHaveChanged();
-      reconcileRecording?.();
+      reconcileServerSettings?.();
     },
     onFirstImportChange: () => {
       localListChanges += 1;
@@ -877,7 +880,7 @@ export async function runBackgroundHost(
     if (now === lastListed.get(brainId)) return;
     menuEntriesStale();
     listAgain();
-    reconcileRecording?.();
+    reconcileServerSettings?.();
     menuPushes?.changed();
     sendBrainsEvent?.();
   };
@@ -1127,6 +1130,7 @@ export async function runBackgroundHost(
         ? { server, accountId: account.accountId }
         : null;
     menuPushes?.changed();
+    reconcileServerSettings?.();
     if (account === null) return;
     control?.publish('gateway', {
       kind: 'account',
@@ -1828,44 +1832,63 @@ export async function runBackgroundHost(
   };
   const delivery =
     deviceSettings &&
-    deliverServerDiagnostics({
+    deliverServerSettings({
       findServers: async () =>
         (await brainsFor(false)).flatMap(({ entry: brain }) => {
           if (brain.kind === 'unavailable' || !brain.lockDir) return [];
           const server = liveHost(brain);
           return server ? [brain.lockDir] : [];
         }),
-      readRecording: async () => {
-        const { source, value } = (await deviceSettings.read()).settings['diagnostics.record'];
-        return source === 'chosen' || source === 'default' ? value : undefined;
-      },
-      send: async (server, record, signal) => {
-        try {
-          await sendServerDiagnostics(server, record, signal, channel);
-        } catch (error) {
-          if (signal.reason?.name === 'AbortError' || classifyPublicApiError(error).status === 404)
-            return;
-          logger.warn(
-            {
-              event: 'server-diagnostics-not-applied',
-              lockDir: server,
-              outcome: signal.reason?.name === 'TimeoutError' ? 'timed-out' : 'failed',
-              record,
-              err: error,
-            },
-            'A brain server did not accept the recording choice',
-          );
-        }
+      read: serverSettingsReader(
+        async () => (await deviceSettings.read()).settings,
+        () => readAccountName(paths.home, signedInCloudAccount?.accountId),
+      ),
+      send: async (server, { record, personName }, signal) => {
+        const tell = async (
+          setting: DeviceSettingName,
+          request: () => Promise<unknown>,
+          details: { readonly record?: boolean } = {},
+        ) => {
+          try {
+            await request();
+          } catch (error) {
+            if (
+              signal.reason?.name === 'AbortError' ||
+              classifyPublicApiError(error).status === 404
+            )
+              return;
+            logger.warn(
+              {
+                event: 'server-setting-not-applied',
+                setting,
+                lockDir: server,
+                outcome: signal.reason?.name === 'TimeoutError' ? 'timed-out' : 'failed',
+                ...details,
+                err: error,
+              },
+              'A brain server did not accept a setting',
+            );
+          }
+        };
+        await Promise.all([
+          record !== undefined &&
+            tell(
+              'diagnostics.record',
+              () => sendServerDiagnostics(server, record, signal, channel),
+              { record },
+            ),
+          tell('person.name', () => sendServerPerson(server, personName, signal, channel)),
+        ]);
       },
       onFailure: (error) =>
         logger.warn(
-          { event: 'server-diagnostics-read-failed', err: error },
-          'The recording choice could not be delivered',
+          { event: 'server-settings-read-failed', err: error },
+          'The settings for running brain servers could not be delivered',
         ),
     });
   if (delivery) {
-    reconcileRecording = delivery.changed;
-    reconcileRecording();
+    reconcileServerSettings = delivery.changed;
+    reconcileServerSettings();
   }
   const localEndpoint =
     mySettings && deviceSettings && settingsFile
@@ -1929,7 +1952,7 @@ export async function runBackgroundHost(
       control?.publish('settings', { kind: 'changed' } satisfies SettingsTopicEvent);
     };
     announceSettings = () => {
-      reconcileRecording?.();
+      reconcileServerSettings?.();
       sendSettings?.();
     };
     if (accountSettings)
@@ -2137,7 +2160,7 @@ export async function runBackgroundHost(
         await step('http', () => httpClosed);
         clearTimeout(unfinishedRequestsCut);
         await step('notifications', () => notifications?.close());
-        const recordingClosed = step('server-diagnostics', () => delivery?.close());
+        const deliveryClosed = step('server-settings', () => delivery?.close());
         await step('my-settings', () => mySettings?.close());
         await step('local-endpoint', () => localEndpoint?.close());
         await step('local-endpoint-log', () => endpointLog.close());
@@ -2167,7 +2190,7 @@ export async function runBackgroundHost(
         );
         await step('test-stop-hold', () => stopHold?.());
         await step('brain-checks', () => brainChecks.close());
-        await recordingClosed;
+        await deliveryClosed;
         if (stoppingReason() === 'quit' || closeIconsOnStop)
           await step('registered', async () => {
             const { ended, left } = await endRegisteredProcesses(
@@ -2682,7 +2705,7 @@ export async function runBackgroundHost(
   });
   if (!scanLocalBrainsAtStart && !localBrainStoreIsEmpty(brainsRoot)) {
     localListMayHaveChanged();
-    reconcileRecording?.();
+    reconcileServerSettings?.();
     startRetries.add(brainNaming);
   }
   if (!lock.updatePort(port, url)) {

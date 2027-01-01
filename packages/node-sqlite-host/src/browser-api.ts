@@ -82,7 +82,7 @@ export function createBrowserApi(options: {
   admitOrigin?: BrainRuntimeOptions['admitApiOrigin'];
   localBrain?: LocalBrainIdentity;
   uploads?: LocalUploads;
-  localIdentity?: LocalIdentity;
+  localIdentity?: () => LocalIdentity;
 }): {
   comments: AuthorizedCommentsProviders;
   servedPublicApi: PublicApiServedProcedures;
@@ -117,20 +117,17 @@ export function createBrowserApi(options: {
       broadcaster: options.runtime.cc1Broadcaster,
     }),
   });
-  const identityOf = (principal: ResolvedPrincipal): z.input<typeof LocalIdentitySchema> =>
-    options.localIdentity !== undefined &&
-    principal.source === LOCAL_PIN_PRINCIPAL_SOURCE &&
-    options.localIdentity.id === principal.id
-      ? {
-          ...options.localIdentity,
-          source: StoredPrincipalIdentitySchema.shape.source.parse(options.localIdentity.source),
-        }
+  const identityOf = (principal: ResolvedPrincipal): z.input<typeof LocalIdentitySchema> => {
+    const local = options.localIdentity?.();
+    return principal.source === LOCAL_PIN_PRINCIPAL_SOURCE && local?.id === principal.id
+      ? { ...local, source: StoredPrincipalIdentitySchema.shape.source.parse(local.source) }
       : {
           id: principal.id,
           displayName: principalDisplayName(principal),
           displayEmail: principal.displayEmail ?? '',
           source: 'authenticated',
         };
+  };
   const readBootstrap = (
     request: Request,
     resolved: ResolvedPrincipal | undefined,

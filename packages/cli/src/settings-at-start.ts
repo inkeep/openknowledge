@@ -15,8 +15,6 @@ import {
   type DeviceSettingValue,
 } from '@inkeep/openknowledge-core/settings';
 
-const appSignedIn = (home: string) => existsSync(cloudFederatedMcpPointerPath(home));
-
 const settingsPaths = (home: string) => backgroundHostPaths(currentDesktopProduct(), home);
 
 function readCliSettings<const Names extends readonly (AccountSettingName | DeviceSettingName)[]>(
@@ -37,6 +35,11 @@ export function cliSettingsAtStart<
   return readCliSettings(names, home).values;
 }
 
+export function readAccountName(home = homedir(), signedInAccountId?: string): string | undefined {
+  const appSignedIn = existsSync(cloudFederatedMcpPointerPath(home));
+  return appSignedIn ? readAccountNameAtStart(settingsPaths(home), signedInAccountId) : undefined;
+}
+
 export interface FolderSettingsAtStart {
   readonly diagnosticsRecord: DeviceSettingValue<'diagnostics.record'>;
   readonly skipAgedDiagnosticsCleanup?: true;
@@ -46,8 +49,7 @@ export interface FolderSettingsAtStart {
 export function folderSettingsAtStart(home = homedir()): FolderSettingsAtStart {
   const { device, values } = readCliSettings(['diagnostics.record', 'person.name'], home);
   const entry = device.settings['diagnostics.record'];
-  const accountName = appSignedIn(home) ? readAccountNameAtStart(settingsPaths(home)) : undefined;
-  const personName = accountName ?? values['person.name'] ?? undefined;
+  const personName = readAccountName(home) ?? values['person.name'] ?? undefined;
   return !device.unreadable && (entry?.source === 'chosen' || entry?.source === 'default')
     ? { diagnosticsRecord: entry.value, personName }
     : {

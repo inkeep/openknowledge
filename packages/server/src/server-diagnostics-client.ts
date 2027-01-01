@@ -3,17 +3,20 @@ import {
   desktopOwner,
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core/constants/product';
-import { createLocalApiClient, INSTANCE_SECRET_HEADER } from '@inkeep/openknowledge-core/local-api';
+import {
+  createLocalApiClient,
+  INSTANCE_SECRET_HEADER,
+  type LocalApiClient,
+} from '@inkeep/openknowledge-core/local-api';
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
 import { readRetireSecret } from './local-retire.ts';
 import { lockBaseUrl } from './process-lock.ts';
 import { readServerLock } from './server-lock.ts';
 
-export async function sendServerDiagnostics(
+export async function sendToServerInstance(
   lockDir: string,
-  record: DeviceSettingValue<'diagnostics.record'>,
-  signal: AbortSignal,
-  channel: DesktopProductName = resolveDesktopProductName(),
+  channel: DesktopProductName,
+  send: (client: LocalApiClient) => Promise<unknown>,
 ): Promise<'applied' | 'unavailable'> {
   const owner = desktopOwner(channel);
   const observed = readServerLock(lockDir);
@@ -37,6 +40,16 @@ export async function sendServerDiagnostics(
     headers: { [INSTANCE_SECRET_HEADER]: secret },
     fetch: (url, init) => fetch(url, { ...init, redirect: 'error' }),
   });
-  await client.server.diagnostics.replace({ record }, { signal });
+  await send(client);
   return 'applied';
 }
+
+export const sendServerDiagnostics = (
+  lockDir: string,
+  record: DeviceSettingValue<'diagnostics.record'>,
+  signal: AbortSignal,
+  channel: DesktopProductName = resolveDesktopProductName(),
+) =>
+  sendToServerInstance(lockDir, channel, (client) =>
+    client.server.diagnostics.replace({ record }, { signal }),
+  );

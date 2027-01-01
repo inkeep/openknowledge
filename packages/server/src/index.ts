@@ -795,6 +795,7 @@ export {
   type SetupServerObserversOpts,
   setupServerObservers,
 } from './server-observers.ts';
+export { createServerPersonEndpoint, sendServerPerson } from './server-person.ts';
 export {
   AttachmentPutBackError,
   ContentTrashExcludedPageError,

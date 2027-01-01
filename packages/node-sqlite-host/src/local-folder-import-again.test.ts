@@ -28,6 +28,7 @@ import {
   readRetireSecret,
   readServerLock,
   sendServerDiagnostics,
+  sendServerPerson,
   snapshotServerContentScope,
 } from '@inkeep/openknowledge-server';
 import { setRuntimeLoggerFactory } from '@inkeep/openknowledge-server/runtime-logger';
@@ -242,6 +243,45 @@ test('a write and a read sent while Import again copies the files wait, and the 
   expect(await host.settleProjection(10_000)).toBe(true);
   expect(await onDisk(folder, 'during-copy.md')).toBe('# During\n');
 });
+
+test.for([
+  { sent: 'a name sent before', before: 'Ana Ruiz', during: [], shown: 'Ana Ruiz' },
+  { sent: 'a name sent during', before: null, during: ['Ana Ruiz'], shown: 'Ana Ruiz' },
+  {
+    sent: 'the own name, after another was sent and cleared during',
+    before: null,
+    during: ['Ana Ruiz', null],
+    shown: undefined,
+  },
+])(
+  '$sent the copying of Import again is what the new copy shows for the person',
+  async ({ before, during, shown }, { signal }) => {
+    const { host } = await failedHost({ onRetireRequested: () => undefined });
+    const ownName = host.localPrincipal.displayName;
+    expect(await sendServerPerson(host.lockDir, before, signal)).toBe('applied');
+    const copy = holding(holdImportCopy());
+    const next = nextOpening(host);
+    expect(await retried(host)).toEqual({ started: true });
+    await copy.copying;
+
+    const naming: Promise<unknown>[] = [];
+    for (const name of during) {
+      const reached = arrivals(host, 1);
+      naming.push(sendServerPerson(host.lockDir, name, signal));
+      await reached;
+    }
+    copy.release();
+    await (await next).opening;
+
+    expect(await Promise.all(naming)).toEqual(during.map(() => 'applied'));
+    const bootstrap = await fetch(`${host.url}/v1/brains/local/bootstrap`, {
+      headers: { 'openknowledge-connection-type': 'cli' },
+    });
+    expect(await bootstrap.json()).toMatchObject({
+      localIdentity: { displayName: shown ?? ownName },
+    });
+  },
+);
 
 test('requests held when the server closes while Import again copies the files, and requests sent after it closes, get at once the answers the first open gives requests held when the server closes, and server.lock reads as draining', async () => {
   const windowNotes = await notesFolder();

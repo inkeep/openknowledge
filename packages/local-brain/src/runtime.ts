@@ -78,7 +78,7 @@ import { watcherReportsSavedFolders } from './saved-folder-reports.ts';
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly loadPrincipal?: never;
   readonly projectDir: string;
-  readonly personName?: string;
+  readonly personName?: string | undefined;
   readonly resident: (path: DocumentPath) => Promise<Y.Doc | undefined>;
   readonly residentDocuments?: () => ReadonlyMap<string, Y.Doc> | undefined;
   readonly openPages?: () => readonly DocumentPath[];
@@ -194,9 +194,7 @@ export async function openLocalBrainRuntime(
 ): Promise<LocalBrainRuntime> {
   let principalLoad: ReturnType<typeof loadPrincipal> | undefined;
   const loadLocalPrincipal = (): ReturnType<typeof loadPrincipal> => {
-    principalLoad ??= loadPrincipal(options.projectDir).then((principal) =>
-      principalNamed(principal, options.personName),
-    );
+    principalLoad ??= loadPrincipal(options.projectDir);
     return principalLoad;
   };
   const brain = await openLocalBrain({ ...options, loadPrincipal: loadLocalPrincipal });
@@ -208,7 +206,10 @@ export async function openLocalBrainRuntime(
   let byteJournal: LocalByteJournal | undefined;
   try {
     const loadingPrincipal = loadLocalPrincipal();
-    const comments = await openLocalBrainComments(brain, loadingPrincipal);
+    const comments = await openLocalBrainComments(
+      brain,
+      loadingPrincipal.then((own) => principalNamed(own, options.personName)),
+    );
     const principal = await loadingPrincipal.catch(() => undefined);
     const writerField =
       principal === undefined ? {} : { writer: diskIntakeWriter(principal.id, brain.bindingId) };

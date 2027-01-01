@@ -163,6 +163,24 @@
         },
         "required": ["record"]
       },
+      "LocalServerPerson": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name this server gives its person, or `null` for the brain’s own name for them."
+          }
+        },
+        "required": ["name"]
+      },
       "CommentMentionCandidates": {
         "type": "object",
         "properties": {
@@ -2717,7 +2735,7 @@
               }
             },
             "required": ["value", "source", "capabilities"],
-            "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts."
+            "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Without either, your Git name is used."
           },
           "graph.urlNodesDocked": {
             "x-openknowledge-omitted-when": "not_supported",
@@ -7428,6 +7446,91 @@
         ]
       }
     },
+    "/v1/local/server/person": {
+      "put": {
+        "operationId": "local_server_person_replace",
+        "summary": "Update the name of the person",
+        "description": "Updates the name of this brain’s own person for the current server instance and returns the new value.\n\n### Required permissions\n\nRequires the secret this running server saved when it started.",
+        "tags": ["Server"],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalServerPerson"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "421": {
+            "$ref": "#/components/responses/BrainMismatch"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/UnlistedStatus"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalServerPerson"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OkServerInstanceSecret": []
+          }
+        ],
+        "x-stability-level": "beta",
+        "x-openknowledge": {
+          "effect": "update",
+          "permission": {
+            "requires": {
+              "kind": "local-server",
+              "admission": "managed-instance"
+            },
+            "text": "Requires the secret this running server saved when it started."
+          },
+          "idempotent": true
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ]
+      }
+    },
     "/v1/local/metrics/reconciliation": {
       "get": {
         "operationId": "local_metrics_reconciliation_get",
@@ -11620,7 +11723,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts."
+                        "description": "Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Without either, your Git name is used."
                       },
                       "graph.urlNodesDocked": {
                         "type": "boolean",

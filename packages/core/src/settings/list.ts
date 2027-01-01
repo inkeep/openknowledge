@@ -355,7 +355,7 @@ const emailsSubscribedToMarketing = defineSetting({
     'Whether you signed up for marketing emails in OpenKnowledge. Unsubscribing by email leaves this value unchanged. Editing it does not change your mailing list subscription.',
 });
 
-const personName = defineSetting({
+export const personName = defineSetting({
   name: 'person.name',
   per: ['device'],
   schema: z
@@ -366,7 +366,7 @@ const personName = defineSetting({
     .nullable(),
   default: null,
   description:
-    'Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Reset it to use your Git name. A running brain takes a change when its server next starts.',
+    'Your name in local brains. While the desktop app is signed in, your account’s name is used instead, if it has one. Without either, your Git name is used.',
 });
 
 const graphUrlNodesDocked = defineSetting({
