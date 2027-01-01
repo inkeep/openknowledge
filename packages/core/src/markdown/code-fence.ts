@@ -22,7 +22,7 @@ export function codeFenceInfo(
   return { language: null, meta: meta ? `${lang} ${meta}` : lang };
 }
 
-const TITLE_RE = /(?<![\w-])title=(?:"([^"]*)"|'([^']*)'|(\S+))/;
+const TITLE_RE = /(?<![^\s,;{}"'])title=(?:"([^"]*)"|'([^']*)'|(\S+))/;
 
 export function codeFenceTitle(meta: string | null | undefined): string | null {
   if (!meta) return null;

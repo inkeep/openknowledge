@@ -91,6 +91,12 @@ test.each([
   ['preview title="old" h=300px', null, 'preview h=300px'],
   ['title="old"', null, null],
   ['title="old"', '', 'title=""'],
+  [
+    'caption="GET /books?title=Emma" title="old" preview',
+    'new',
+    'title="new" caption="GET /books?title=Emma" preview',
+  ],
+  ['title=old link=/books?by=x&title=Emma preview', null, 'link=/books?by=x&title=Emma preview'],
   [null, 'a "b"\nc', 'title="a bc"'],
 ])('titling %s with %j gives %s', (meta, title, expected) => {
   expect(setMetaTitle(meta, title)).toBe(expected);
