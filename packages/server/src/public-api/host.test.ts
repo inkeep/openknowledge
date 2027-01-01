@@ -82,4 +82,31 @@ describe('composePublicApiOperations', () => {
       /"writes" is served by more than one composed handler/,
     );
   });
+
+  test('routeLabel reuses the winning label without matching the selected member twice', async () => {
+    const calls: string[] = [];
+    const tracked = (name: string, routes: Readonly<Record<string, string>>) =>
+      Object.assign(async () => new Response(name), {
+        routeLabel: async (method: string, pathname: string) => {
+          calls.push(`${name}:${method}`);
+          return routes[`${method} ${pathname}`];
+        },
+        procedures: new Map([[name, {} as AnyProcedure]]),
+      });
+    const layered = composePublicApiOperations(
+      tracked('writes', { 'POST /v1/brains/p/lint/fix': '/fix' }),
+      tracked('reads', { 'GET /v1/brains/p/lint': '/lint' }),
+    );
+
+    expect(await layered.routeLabel('GET', '/v1/brains/p/lint')).toBe('/lint');
+    expect(calls).toEqual(['writes:GET', 'reads:GET']);
+
+    calls.length = 0;
+    expect(await layered.routeLabel('HEAD', '/v1/brains/p/lint')).toBeUndefined();
+    expect(calls).toEqual(['writes:HEAD', 'writes:GET', 'reads:HEAD', 'reads:GET']);
+
+    calls.length = 0;
+    expect(await layered.routeLabel('OPTIONS', '/v1/brains/p/lint/fix')).toBeUndefined();
+    expect(calls).toEqual(['writes:OPTIONS', 'writes:GET', 'writes:QUERY', 'writes:POST']);
+  });
 });

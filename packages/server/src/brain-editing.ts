@@ -795,7 +795,7 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
           }
           const beforeBlocks = request.flash && !frontmatter ? snapshotBlocks(document) : undefined;
           if (patch) {
-            const full = document.getText('source').toString();
+            const full = beforeSource;
             const textOnly = isTextOnlyDoc(name);
             const bodyStart = textOnly ? 0 : stripFrontmatter(full).frontmatter.length;
             const matches = findMatches(full, patch.find, {
@@ -850,7 +850,7 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
               write,
             );
           } else if (frontmatter) {
-            const live = document.getText('source').toString();
+            const live = beforeSource;
             const { source } = splitDocumentHeadBom(live);
             const { fenced, body: currentBody } = detectFmRegion(source);
             const result = applyPatchToFm(fenced, frontmatter.patch, frontmatter.listChanges);

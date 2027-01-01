@@ -2408,6 +2408,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
               for (const result of unloaded)
                 if (result.status === 'rejected') errors.push(result.reason);
             },
+            () => saveNotices.destroy(),
             () => awarenessUpkeep?.destroy(),
             () => detachSettlement?.(),
             () => admission.destroy(),

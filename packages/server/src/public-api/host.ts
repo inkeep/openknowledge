@@ -106,19 +106,22 @@ export function composePublicApiOperations(
           : [method];
     for (const candidate of present) {
       for (const tried of methods) {
-        if ((await candidate.routeLabel(tried, pathname)) !== undefined) return candidate;
+        const label = await candidate.routeLabel(tried, pathname);
+        if (label !== undefined) return { candidate, label: tried === method ? label : undefined };
       }
     }
     return undefined;
   };
   return Object.assign(
     async (request: Request, authorize?: BrainPublicAuthorizer): Promise<Response> => {
-      const candidate = await answering(request.method, new URL(request.url).pathname);
-      return candidate === undefined ? publicApiRouteNotFound() : candidate(request, authorize);
+      const matched = await answering(request.method, new URL(request.url).pathname);
+      return matched === undefined
+        ? publicApiRouteNotFound()
+        : matched.candidate(request, authorize);
     },
     {
       routeLabel: async (method: string, pathname: string) =>
-        (await answering(method, pathname))?.routeLabel(method, pathname),
+        (await answering(method, pathname))?.label,
       procedures,
     },
   );
