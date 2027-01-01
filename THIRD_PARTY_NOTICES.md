@@ -11862,7 +11862,7 @@ Homepage: https://oxc.rs
 
 Copyright (c) 2024-present VoidZero Inc. & Contributors Copyright (c) 2023 Boshen
 
-### `@oxc-project/types@0.156.0`
+### `@oxc-project/types@0.164.0`
 Homepage: https://oxc.rs
 
 Copyright (c) 2024-present VoidZero Inc. & Contributors Copyright (c) 2023 Boshen
@@ -16871,7 +16871,7 @@ Homepage: https://github.com/mcollina/reusify#readme
 
 Copyright (c) 2015-2024 Matteo Collina
 
-### `rolldown@1.2.19`
+### `rolldown@1.6.0`
 Homepage: https://rolldown.rs/
 
 Copyright (c) 2024-present VoidZero Inc. & Contributors
@@ -17622,7 +17622,7 @@ Homepage: https://github.com/vfile/vfile-message
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
-### `vite@8.3.8`
+### `vite@8.4.6`
 Homepage: https://vite.dev
 
 Copyright (c) 2019-present, VoidZero Inc. and Vite contributors

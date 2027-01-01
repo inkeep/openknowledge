@@ -145,8 +145,10 @@ const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig =
     },
   },
   resolve: {
-    tsconfigPaths: true,
-    alias: rendererShikiShimAliases(import.meta.dirname),
+    alias: [
+      { find: '@', replacement: join(import.meta.dirname, 'src') },
+      ...rendererShikiShimAliases(import.meta.dirname),
+    ],
     // Single source of truth — see `./vite.dedupe.ts` for the full
     // rationale (prosemirror dual-instance, React hook identity, yjs
     // import-guard + dual prosemirror-binding-stack identity-mismatch).

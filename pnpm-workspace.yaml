@@ -288,7 +288,7 @@ overrides:
   # WARN: Keep transitive @types/node requests on the Node 24 line in .node-version
   #   so the app and server share one set of ambient types.
   "@types/node": ^24.7.0
-  '@modelcontextprotocol/inspector>vite': 8.3.8
+  '@modelcontextprotocol/inspector>vite': 8.4.6
   # UPSTREAM(@modelcontextprotocol/inspector@2.7.0): pins client, server and server-legacy exactly at 2.0.0, which carry published advisories. Remove these three when Inspector accepts the fixed releases. Its core stays 2.0.0 and its prebuilt web bundle embeds 2.0.0 code; this dev-only tool is not shipped.
   '@modelcontextprotocol/inspector@2.7.0>@modelcontextprotocol/client': 2.3.0
   '@modelcontextprotocol/inspector@2.7.0>@modelcontextprotocol/server': 2.3.0
