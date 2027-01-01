@@ -262,6 +262,15 @@ function registeredSource() {
   return openPage('old').view.dom;
 }
 
+function inReadingPane(text: HTMLElement): HTMLElement {
+  const pane = document.createElement('section');
+  pane.className = DOCUMENT_SCROLL_HOST_CLASS;
+  pane.tabIndex = -1;
+  text.before(pane);
+  pane.append(text);
+  return pane;
+}
+
 function filesWithTheFocus() {
   const tree = document.createElement('file-tree-container');
   const root = tree.attachShadow({ mode: 'open' });
@@ -358,6 +367,22 @@ describe('rename focus handoff', () => {
       claimRenameFocus('new', 'wysiwyg', true, mount, destination, true, () => source.focus()),
     ).toBe(false);
     expect(document.activeElement).toBe(destination);
+  });
+
+  test('a page that one is reading keeps the keys when somebody else renames it', () => {
+    const before = inReadingPane(registeredSource());
+    const text = editorDom();
+    const after = inReadingPane(text);
+    publishRenameFocusIdentity({ documentPath: 'old', mode: 'wysiwyg' });
+    before.focus();
+
+    beginDomOwnedRenameFocus('old', 'new');
+    before.remove();
+    expect(document.activeElement).toBe(document.body);
+    publishRenameFocusIdentity({ documentPath: 'new', mode: 'wysiwyg' });
+    claimRenameFocus('new', 'wysiwyg', true, {}, text, true, () => text.focus());
+
+    expect(document.activeElement).toBe(after);
   });
 
   test('keeps focus through a transient draft-to-saved TipTap remount and then consumes once', () => {

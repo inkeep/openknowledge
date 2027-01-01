@@ -569,20 +569,20 @@ export function beginDomOwnedRenameFocus(
     return null;
   }
   cancelRenameFocusIntent();
-  if (
-    activeIdentity?.documentPath !== fromDocumentPath ||
-    !containsFocus(fromDocumentPath, activeIdentity.mode)
-  ) {
-    return null;
-  }
+  if (activeIdentity?.documentPath !== fromDocumentPath) return null;
+  const { mode } = activeIdentity;
+  const sourceDom = editingDom(fromDocumentPath, mode);
+  const reading = !!sourceDom && document.activeElement === readingPaneOf(sourceDom);
+  if (!reading && !containsFocus(fromDocumentPath, mode)) return null;
   return setPending({
+    reading,
     fromDocumentPath,
     toDocumentPath,
-    mode: activeIdentity.mode,
+    mode,
     reason: 'dom-owner',
     actionInFlight: false,
-    sourceSelection: captureSourceSelection(fromDocumentPath, activeIdentity.mode),
-    sourceDom: editingDom(fromDocumentPath, activeIdentity.mode),
+    sourceSelection: captureSourceSelection(fromDocumentPath, mode),
+    sourceDom,
   });
 }
 
