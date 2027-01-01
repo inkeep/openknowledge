@@ -1,6 +1,9 @@
-import { assertNeverLinkTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import {
-  resolveWikiLinkAssetTarget,
+  assertNeverLinkTarget,
+  classifyWikiLinkTarget,
+} from '@inkeep/openknowledge-core/utils/link-targets';
+import {
+  createWikiLinkAssetResolver,
   resolveWikiLinkTarget,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { documentEditorKind } from '@/components/document-editor-kind';
@@ -30,22 +33,34 @@ export function resolveWikiLinkIntent(target: string, cache: WikiLinkPages | nul
   });
 }
 
+const fileResolvers = new WeakMap<PageListCacheSnapshot, (name: string) => string | null>();
+
+function listedFile(name: string, cache: PageListCacheSnapshot): string | null {
+  let resolve = fileResolvers.get(cache);
+  if (resolve === undefined) {
+    const { assetPaths = new Set<string>(), filePaths = new Set<string>() } = cache;
+    resolve = createWikiLinkAssetResolver(assetPaths, filePaths);
+    fileResolvers.set(cache, resolve);
+  }
+  return resolve(name);
+}
+
 export function resolveWikiLink(
   { target, anchor }: { readonly target: string; readonly anchor: string | null },
   cache: PageListCacheSnapshot | null,
 ): MarkdownLinkDestination | null {
-  const link = resolveWikiLinkTarget(target, anchor, cache ?? new Set<string>());
+  const named = classifyWikiLinkTarget(target, anchor);
+  const file = named?.kind === 'asset' && cache ? listedFile(named.url, cache) : null;
+  if (named?.kind === 'asset' && file !== null)
+    return { kind: 'file', file: activationTarget(named.url, file, named.ext) };
+  const pages = cache && { ...cache, assetPaths: undefined, filePaths: undefined };
+  const link = resolveWikiLinkTarget(target, anchor, pages ?? new Set<string>());
   if (link === null) return null;
   switch (link.kind) {
     case 'external':
       return link;
-    case 'asset': {
-      const assets = cache?.assetPaths ?? new Set<string>();
-      const file = resolveWikiLinkAssetTarget(link.url, assets, cache?.filePaths);
-      return file === null
-        ? { kind: 'unlisted-file', brainRelPath: link.url.replace(/^\//, '') }
-        : { kind: 'file', file: activationTarget(link.url, file, link.ext) };
-    }
+    case 'asset':
+      return { kind: 'unlisted-file', brainRelPath: link.url.replace(/^\//, '') };
     case 'doc': {
       const intent = cache && resolveWikiLinkIntent(target, cache);
       if (intent?.kind !== 'navigate') return null;

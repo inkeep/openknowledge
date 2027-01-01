@@ -168,6 +168,19 @@ function nameCopiedHtml(clipboard: DataTransfer): string {
   return name;
 }
 
+function rewriteHtmlOnLightPage(clipboard: DataTransfer): void {
+  const root = document.documentElement;
+  const safariAddsPaleText =
+    navigator.vendor.startsWith('Apple') && getComputedStyle(root).colorScheme === 'dark';
+  const html = clipboard.getData('text/html');
+  if (!safariAddsPaleText || !html) return;
+  const { colorScheme } = root.style;
+  root.style.colorScheme = 'light';
+  root.checkVisibility();
+  clipboard.setData('text/html', html);
+  root.style.colorScheme = colorScheme;
+}
+
 function copiesNothing(event: ClipboardEvent): boolean {
   if (event.defaultPrevented) return event.clipboardData?.types.length === 0;
   const field = document.activeElement;
@@ -196,6 +209,7 @@ function settleCopy(event: ClipboardEvent): void {
   if (copiesNothing(event)) return;
   const text = withUnixLineEndings(clipboard?.getData('text/plain') ?? '');
   const name = clipboard ? nameCopiedHtml(clipboard) : undefined;
+  if (clipboard) rewriteHtmlOnLightPage(clipboard);
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
   if (event.type === 'cut' && name) cuts.set(event, { name, text, copiedAt });
   lastCopy =

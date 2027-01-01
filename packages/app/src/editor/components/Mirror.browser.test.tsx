@@ -102,6 +102,20 @@ test('a Mirror shows its source, also when Src leaves out the extension of the p
   }
 });
 
+test("a link that counts from the folder of its own page doesn't open another page of that name from a Mirror", async () => {
+  await openPageWithSource(
+    { path: 'Board.md', markdown: 'Bulletin.\n\n<Mirror src="News/Digest" name="updates" />\n' },
+    {
+      path: 'News/Digest.md',
+      markdown: block('updates', 'See [Weather](Weather.md) on [the site](https://example.org).'),
+    },
+  );
+
+  await expect.element(page.getByText(/^See Weather on/)).toBeVisible();
+  await expect.element(page.getByRole('link', { name: 'the site' })).toBeVisible();
+  expect(page.getByRole('link', { name: 'Weather' }).elements()).toEqual([]);
+});
+
 test('the words a Mirror shows are copied with the page around it', async () => {
   const editor = await openPageWithSource(
     { path: 'page.md', markdown: 'Before.\n\n<Mirror src="status" name="release" />\n\nAfter.\n' },

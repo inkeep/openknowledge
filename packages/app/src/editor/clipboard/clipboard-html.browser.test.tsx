@@ -23,6 +23,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
+import { convertCssColors } from './clipboard-sanitize';
 import { CLOUD_BRAIN_ADDRESS, openCloudBrain } from './cloud-brain.test-helper';
 import {
   OK_COPY_NAME_MIME,
@@ -134,10 +135,19 @@ function pageOf(clipboard: DataTransfer): HTMLElement {
 function mailOf(clipboard: DataTransfer): ShadowRoot {
   const host = document.body.appendChild(document.createElement('div'));
   onTestFinished(() => host.remove());
-  host.style.color = 'black';
+  host.style.cssText = 'color: black; color-scheme: light';
   const mail = host.attachShadow({ mode: 'open' });
   mail.innerHTML = clipboard.getData('text/html');
   return mail;
+}
+
+function ancestorsOf({ parentElement }: Element): Element[] {
+  return parentElement ? [parentElement, ...ancestorsOf(parentElement)] : [];
+}
+
+function lightOf(color: string): number {
+  const [red, green, blue] = (color.match(/[\d.]+/g) ?? []).map((part) => Number(part) / 255);
+  return 0.299 * red + 0.587 * green + 0.114 * blue;
 }
 
 function linesWithoutOurStyles(clipboard: DataTransfer): string[] {
@@ -288,7 +298,7 @@ test('a title on a ground of its own keeps its color where the text around it ha
   );
   editor.view.dom.style.color = 'white';
   editor.view.dom.style.setProperty('--foreground', 'white');
-  editor.view.dom.style.setProperty('--muted-foreground', 'silver');
+  editor.view.dom.style.setProperty('--muted-foreground', 'gray');
   editor.view.dom.style.setProperty('--background', 'navy');
   await expect
     .poll(() => editor.view.dom.querySelector('.accordion-title'))
@@ -297,7 +307,7 @@ test('a title on a ground of its own keeps its color where the text around it ha
 
   const mail = mailOf(take(editor));
 
-  expect(mail.querySelector('blockquote')).toHaveStyle({ color: 'silver' });
+  expect(mail.querySelector('blockquote')).toHaveStyle({ color: 'gray' });
   expect(mail.querySelector('.accordion')).toHaveStyle({ backgroundColor: 'navy' });
   expect(mail.querySelector('.accordion-title')).toHaveStyle({ color: 'white' });
 });
@@ -421,6 +431,35 @@ test('in a Hebrew list they stand on the right, and the task under another one f
   expect(outer.left).toBeGreaterThan(boxOfWords(mail, 'לקנות').right);
   expect(inner.left).toBeGreaterThan(boxOfWords(mail, 'אגסים').right);
   expect(inner.right).toBeLessThan(outer.right);
+});
+
+test('a page copied in dark mode can be read on the white ground of a mail', async () => {
+  document.documentElement.classList.add('dark');
+  onTestFinished(() => document.documentElement.classList.remove('dark'));
+  const editor = await mountClipboardEditor(
+    '[Pier two](https://example.org) by `noon`.\n\n> Nobody waits.\n\n- [x] Boat\n\n> [!warning] Tide\n> The path floods.\n\nOld.[^1]\n\n[^1]: Since 1907.\n',
+  );
+  const quote = editor.view.dom.querySelector('blockquote');
+  assert(quote);
+  expect(lightOf(convertCssColors(getComputedStyle(quote).color))).toBeGreaterThan(0.5);
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+  expect(mail.querySelector('code')?.style.color).not.toBe('');
+
+  const words = ['Pier two', 'noon', 'Nobody waits.', 'Boat', 'Tide', 'Old.', 'Since 1907.'];
+  for (const text of words) {
+    const element = Array.from(mail.querySelectorAll('*')).findLast(({ textContent }) =>
+      textContent?.includes(text),
+    );
+    assert(element);
+    const grounds = [element, ...ancestorsOf(element)].map(
+      (each) => getComputedStyle(each).backgroundColor,
+    );
+    const ground = grounds.find((color) => color.startsWith('rgb(')) ?? 'rgb(255, 255, 255)';
+    const { color } = getComputedStyle(element);
+    expect(Math.abs(lightOf(color) - lightOf(ground)), `${text}: ${color}`).toBeGreaterThan(0.45);
+  }
 });
 
 test('copied tabs stand below one another, each under its name', async () => {
@@ -802,7 +841,8 @@ describe('a link in copied text', () => {
   ])(
     'from table cells $where is read back as it was written, by a page that never heard of the copy',
     async ({ open }) => {
-      const words = '[outline](Plan.md) [details](./Plan.md#Next%20steps)';
+      const words =
+        '[outline](Plan.md) [details](./Plan.md#Next%20steps) [board](http://localhost:3000/d) [index](#tag/garden)';
       const editor = await mountClipboardEditor(inTable(words), 'notes/From.md');
       open();
       cells(editor);

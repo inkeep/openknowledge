@@ -1,7 +1,10 @@
 /** Schema unchanged (precedent #schema-is-add-only add-only). */
 
-import { LinkFidelity, type LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
-import { isRelativeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
+import {
+  isAllowedLinkUri,
+  LinkFidelity,
+  type LinkStyle,
+} from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import type { LoneFileLinkRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
@@ -51,7 +54,7 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
         ...attributes.href,
         parseHTML: (element: HTMLElement) => {
           const own = element.getAttribute(OWN_HREF_ATTR);
-          return own !== null && isRelativeUrl(own) ? own : element.getAttribute('href');
+          return own !== null && isAllowedLinkUri(own) ? own : element.getAttribute('href');
         },
       },
     };
@@ -62,7 +65,7 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
       ...(this.parent?.() ?? []),
       {
         tag: `span[${OWN_HREF_ATTR}]`,
-        getAttrs: (element) => isRelativeUrl(element.getAttribute(OWN_HREF_ATTR) ?? '') && null,
+        getAttrs: (element) => isAllowedLinkUri(element.getAttribute(OWN_HREF_ATTR) ?? '') && null,
       },
     ];
   },

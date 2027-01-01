@@ -1,3 +1,4 @@
+import { isSafeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
 import { Trans } from '@lingui/react/macro';
 import { Copy, FolderOpen, Link2, Link2Off } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
@@ -125,6 +126,9 @@ function MirroredContent({ html, src }: { html: string; src: string }) {
     template.innerHTML = html;
     const showsItsOwnPage = editor !== undefined && getEditorPath(editor) === src;
     nameFootnotesForMirror(template.content, mirrorId, showsItsOwnPage);
+    for (const link of template.content.querySelectorAll('a[href]')) {
+      if (!isSafeUrl(link.getAttribute('href') ?? '')) link.replaceWith(...link.childNodes);
+    }
     if (renderedHtml.current === template.innerHTML) return;
     renderedHtml.current = template.innerHTML;
     const found = [...template.content.querySelectorAll('img[src]')].map((image) => {

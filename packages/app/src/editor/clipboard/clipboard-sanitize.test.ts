@@ -132,6 +132,8 @@ describe('colors are written so that older apps can read them', () => {
     ['oklch(0 none none)', 'rgb(0, 0, 0)'],
     ['oklch(100% 0 0 / 50%)', 'rgba(255, 255, 255, 0.5)'],
     ['oklch(1 0 0 / 0.06)', 'rgba(255, 255, 255, 0.06)'],
+    ['color(srgb 1 0.5 0)', 'rgb(255, 128, 0)'],
+    ['color(srgb 1 1 1 / 0.5)', 'rgba(255, 255, 255, 0.5)'],
     [
       '1px solid oklch(0 0 0), 2px solid oklch(1 0 0)',
       '1px solid rgb(0, 0, 0), 2px solid rgb(255, 255, 255)',

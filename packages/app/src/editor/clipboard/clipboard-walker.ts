@@ -8,6 +8,7 @@ import {
   convertCssColors,
   ICON_GLYPH_ATTR,
   isDangerousEventHandlerAttr,
+  isLegibleOnWhite,
   isSafeWalkerUrl,
   isSrcsetSafe,
   OPT_OUT_ATTR,
@@ -424,12 +425,14 @@ function walkPair(
   const computed = outer.getComputedStyle(live);
   const hasOwnGround = opacityOf(computed.getPropertyValue('background-color')) >= 0.5;
   const env = hasOwnGround ? { ...outer, pageColor: null } : outer;
-  const inheritsColor = computed.getPropertyValue('color') === env.pageColor;
+  const color = computed.getPropertyValue('color');
+  const takesReadersColor =
+    color === env.pageColor || (env.pageColor !== null && !isLegibleOnWhite(color));
   let styleStr = buildInlineStyleFrom(
     computed,
-    inheritsColor ? STYLES_WITHOUT_COLOR : STYLE_ALLOWLIST,
+    takesReadersColor ? STYLES_WITHOUT_COLOR : STYLE_ALLOWLIST,
   );
-  if (inheritsColor && live.matches('hr')) styleStr += ' color: inherit;';
+  if (takesReadersColor && live.matches('hr')) styleStr += ' color: inherit;';
   if (live.matches('td, th, hr')) {
     const border = convertCssColors(computed.getPropertyValue('border-top-color'));
     if (border.startsWith('rgba(255, 255, 255,')) styleStr += ' border-color: currentColor;';

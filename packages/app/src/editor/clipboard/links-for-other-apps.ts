@@ -65,7 +65,7 @@ const LINKS =
   'a.wiki-link, a[href]:not(.footnote-ref-link, .footnote-backref), span[data-link][href]';
 
 export function linksForOtherApps(copied: ParentNode, view: EditorView | null): void {
-  for (const tag of copied.querySelectorAll('a[href^="#tag/"]')) tag.removeAttribute('href');
+  for (const tag of copied.querySelectorAll('a[data-tag]')) tag.removeAttribute('href');
   const isCloud = isCloudHost();
   const page = isCloud ? cloudPageOf(view) : null;
   if (isCloud) applyWikiLinkTransform(copied);

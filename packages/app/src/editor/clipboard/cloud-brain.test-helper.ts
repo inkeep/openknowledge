@@ -2,6 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { expect, onTestFinished, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
@@ -51,13 +52,16 @@ export function openCloudBrain({
     items: knownRows(cloudWorkspaceListAnswer([{ workspaceId, alias: 'team' }]).items),
     nextCursor: null,
   });
-  const pages = new Set(paths);
+  const pages = createTargetNamespace('document', paths);
   setPageListCache({
     pages,
     pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
     pagesByBasename: buildPagesByBasenameIndex(pages, toWikiLinkSlug),
-    folderPaths: new Set(paths.map((path) => path.slice(0, path.lastIndexOf('/')))),
-    assetPaths: new Set(files),
+    folderPaths: createTargetNamespace(
+      'folder',
+      paths.map((path) => path.slice(0, path.lastIndexOf('/'))),
+    ),
+    assetPaths: createTargetNamespace('file', files),
     documentIndex: documentIndexOf(new Set(paths.map(storedDocumentPath)), true),
     confirmed,
   });

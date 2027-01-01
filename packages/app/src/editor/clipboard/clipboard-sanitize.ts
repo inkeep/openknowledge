@@ -23,7 +23,7 @@ const DANGEROUS_STYLE_URL_RE = /url\s*\(\s*['"]?\s*(?:javascript|vbscript|data)\
 const DANGEROUS_STYLE_EXPRESSION_RE = /\bexpression\s*\(/i;
 const MAX_STYLE_SCAN_LEN = 10_000;
 
-const MODERN_COLOR_RE = /(oklch|oklab|lab|lch)\(\s*([^)]+)\s*\)/gi;
+const MODERN_COLOR_RE = /(oklch|oklab|lab|lch|color(?=\(srgb\s))\((?:srgb)?\s*([^)]+)\s*\)/gi;
 const MAX_COLOR_VALUE_LEN = 10_000;
 
 export const OPT_OUT_ATTR = 'data-clipboard-omit' as const;
@@ -143,6 +143,7 @@ function modernColorToRgb(
   c3: number,
 ): [number, number, number] {
   const fnLower = fn.toLowerCase();
+  if (fnLower === 'color') return [toByte(c1), toByte(c2), toByte(c3)];
   let l: number;
   let a: number;
   let b: number;
@@ -170,7 +171,8 @@ export function convertCssColors(value: string): string {
     !lower.includes('oklch') &&
     !lower.includes('oklab') &&
     !lower.includes('lab') &&
-    !lower.includes('lch')
+    !lower.includes('lch') &&
+    !lower.includes('color(')
   ) {
     return value;
   }
@@ -181,6 +183,18 @@ export function convertCssColors(value: string): string {
     const [r, g, b] = modernColorToRgb(fn, c1, c2, c3);
     return alpha === null ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
   });
+}
+
+const LEGIBLE_CONTRAST = 3;
+
+export function isLegibleOnWhite(color: string): boolean {
+  const numbers = convertCssColors(color).match(/[\d.]+/g) ?? [];
+  const [red = 0, green = 0, blue = 0, alpha = 1] = numbers.map(Number);
+  const [r, g, b] = [red, green, blue].map((channel) => {
+    const shown = 1 - alpha + (alpha * channel) / 255;
+    return shown <= 0.04045 ? shown / 12.92 : ((shown + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= LEGIBLE_CONTRAST;
 }
 
 const PORTABLE_NAVIGATION_SCHEMES: ReadonlySet<string> = new Set([
