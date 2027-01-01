@@ -91,6 +91,7 @@ function createManager(
     threadIdEnv?: boolean;
     terminalAuthAvailable?: boolean;
     globalDir?: string | null;
+    threadOwner?: AcpThreadManagerOptions['threadOwner'];
     legacyCwds?: readonly string[];
     testAgentsFile?: string;
     agentCapabilities?: AcpThreadManagerOptions['agentCapabilities'];

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { type FileHandle, open, readdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import {
   FIRST_MESSAGE_UNSEEN,
@@ -14,7 +14,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { resolveExistingNativeAncestor } from '../directory-root.ts';
-import { classifyFilesystemErrno, type FilesystemErrnoClass } from '../fs-errno.ts';
+import { classifyFilesystemErrno, errnoCodeOf, type FilesystemErrnoClass } from '../fs-errno.ts';
 import {
   tracedAppendFile,
   tracedMkdir,
@@ -265,7 +265,12 @@ export class ThreadPersistenceStore {
     const lines = `${events.map((e) => JSON.stringify(e)).join('\n')}\n`;
     this.chain(threadId, entry, APPEND, async () => {
       try {
-        await tracedAppendFile(this.eventsPath(threadId), lines);
+        const path = this.eventsPath(threadId);
+        const afterCutOffLine = await endsMidLine(path);
+        await tracedAppendFile(path, afterCutOffLine ? `\n${lines}` : lines);
+        if (afterCutOffLine) {
+          this.log.warn({ threadId }, '[acp-persist] ended an incomplete trailing line');
+        }
       } catch (err) {
         const failure: ThreadSavedLogFailure = {
           reason: SAVED_LOG_REASON_BY_ERRNO_CLASS[classifyFilesystemErrno(err)],
@@ -498,7 +503,11 @@ export class ThreadPersistenceStore {
     let midTurn = false;
     let lastLine = '';
     let first = FIRST_MESSAGE_UNSEEN;
-    await this.forEachCompleteLine(path, (line) => {
+    await this.forEachLine(path, (line, complete) => {
+      if (!complete && readEventLine(line) === null) {
+        count += 1;
+        return true;
+      }
       lastLine = line;
       const waiting = firstMessageWaiting(first);
       if (line.startsWith('{"kind":"turn_started"')) {
@@ -540,7 +549,7 @@ export class ThreadPersistenceStore {
       chunkFrom += chunk.length;
       chunk = [];
     };
-    await this.forEachCompleteLine(
+    await this.forEachLine(
       path,
       (line) => {
         if (seq >= toSeqExclusive) return false;
@@ -585,9 +594,9 @@ export class ThreadPersistenceStore {
     }
   }
 
-  private async forEachCompleteLine(
+  private async forEachLine(
     path: string,
-    onLine: (line: string) => boolean,
+    onLine: (line: string, complete: boolean) => boolean,
     skip = 0,
   ): Promise<void> {
     let unread = skip;
@@ -603,12 +612,32 @@ export class ThreadPersistenceStore {
           const whole = partial.length === 0 ? rest : Buffer.concat([...partial, rest]);
           const line = whole.toString('utf8');
           partial = [];
-          if (!onLine(line)) return;
+          if (!onLine(line, true)) return;
         }
         start = end + 1;
       }
       if (unread === 0) partial.push(bytes.subarray(start));
     }
+    const cutOff = Buffer.concat(partial);
+    if (cutOff.length > 0) onLine(cutOff.toString('utf8'), false);
+  }
+}
+
+async function endsMidLine(path: string): Promise<boolean> {
+  let file: FileHandle;
+  try {
+    file = await open(path);
+  } catch (err) {
+    if (errnoCodeOf(err) === 'ENOENT') return false;
+    throw err;
+  }
+  try {
+    const { size } = await file.stat();
+    if (size === 0) return false;
+    const { buffer } = await file.read(Buffer.alloc(1), 0, 1, size - 1);
+    return buffer[0] !== LF;
+  } finally {
+    await file.close();
   }
 }
 

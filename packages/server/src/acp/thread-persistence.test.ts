@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getLogger } from '../logger.ts';
+import { makeManager } from './thread-manager.test-helper.ts';
 import {
   acpThreadStoreRoots,
   acpThreadsDir,
@@ -158,15 +159,190 @@ describe('ThreadPersistenceStore', () => {
     await expect(readAll(store, T1, 0, 1)).resolves.toEqual([{ seq: 0, event }]);
   });
 
-  test('a torn final line (crash mid-append) is dropped, not surfaced', async () => {
-    const store = await makeStore();
-    store.appendEvents(T1, [ev(0), ev(1)]);
-    await store.whenIdle(T1);
-    appendFileSync(store.eventsPath(T1), '{"kind":"user_message","content":"tor');
-    const resolved = await store.resolveEventLog(T1);
-    expect(resolved.count).toBe(2);
-    const all = await readAll(store, T1, 0, 100);
-    expect(all).toHaveLength(2);
+  const unreadable: ThreadEvent = { kind: 'agent_stderr', line: '[unreadable log entry]', ts: 0 };
+
+  test.for<[string, { saved: ThreadEvent[]; tail: Buffer; readAs: ThreadEvent }]>([
+    [
+      'cut inside its JSON',
+      {
+        saved: [ev(0), ev(1)],
+        tail: Buffer.from('{"kind":"user_message","content":"tor'),
+        readAs: unreadable,
+      },
+    ],
+    [
+      'the only line in the log',
+      {
+        saved: [],
+        tail: Buffer.from('{"kind":"user_message","content":"tor'),
+        readAs: unreadable,
+      },
+    ],
+    [
+      'several read chunks long and cut inside a character',
+      {
+        saved: [ev(0), ev(1)],
+        tail: Buffer.from(`{"kind":"agent_stderr","line":"${'x'.repeat(200_000)}🪐`).subarray(
+          0,
+          -2,
+        ),
+        readAs: unreadable,
+      },
+    ],
+    [
+      'missing only its newline',
+      { saved: [ev(0), ev(1)], tail: Buffer.from(JSON.stringify(ev(2))), readAs: ev(2) },
+    ],
+  ])(
+    'a last line %s keeps its number, and the next event gets a line of its own',
+    async ([, { saved, tail, readAs }]) => {
+      const dir = tmp();
+      const seed = new ThreadPersistenceStore({ primaryDir: dir, log });
+      await seed.init();
+      const path = seed.eventsPath(T1);
+      const cutOff = Buffer.concat([
+        Buffer.from(saved.map((event) => `${JSON.stringify(event)}\n`).join('')),
+        tail,
+      ]);
+      writeFileSync(path, cutOff);
+
+      const reopened = new ThreadPersistenceStore({ primaryDir: dir, log });
+      await reopened.init();
+      const { count } = await reopened.resolveEventLog(T1);
+      expect(count).toBe(saved.length + 1);
+      const before = [...saved, readAs].map((event, seq) => ({ seq, event }));
+      await expect(readAll(reopened, T1, 0, count)).resolves.toEqual(before);
+
+      const renamed: ThreadEvent = { kind: 'title_changed', title: 'After crash', ts: 3 };
+      reopened.appendEvents(T1, [renamed, ev(4)]);
+      await reopened.whenIdle(T1);
+      const added = `\n${JSON.stringify(renamed)}\n${JSON.stringify(ev(4))}\n`;
+      expect(readFileSync(path).equals(Buffer.concat([cutOff, Buffer.from(added)]))).toBe(true);
+
+      const afterRestart = new ThreadPersistenceStore({ primaryDir: dir, log });
+      await afterRestart.init();
+      expect((await afterRestart.resolveEventLog(T1)).count).toBe(count + 2);
+      const after = [...before, { seq: count, event: renamed }, { seq: count + 1, event: ev(4) }];
+      for (const from of [0, count]) {
+        await expect(readAll(afterRestart, T1, from, count + 2)).resolves.toEqual(
+          after.slice(from),
+        );
+      }
+    },
+  );
+
+  test('an event keeps its own line when another host crashes mid-write after this one read the log', async () => {
+    const dir = tmp();
+    const survivor = new ThreadPersistenceStore({ primaryDir: dir, log });
+    await survivor.init();
+    survivor.appendEvents(T1, [ev(0)]);
+    await survivor.whenIdle(T1);
+    expect((await survivor.resolveEventLog(T1)).count).toBe(1);
+    appendFileSync(survivor.eventsPath(T1), '{"kind":"user_message","content":"tor');
+    survivor.appendEvents(T1, [ev(2)]);
+    survivor.appendEvents(T1, [ev(3)]);
+    await survivor.whenIdle(T1);
+
+    const afterRestart = new ThreadPersistenceStore({ primaryDir: dir, log });
+    await afterRestart.init();
+    await expect(readAll(afterRestart, T1, 0, 10)).resolves.toEqual([
+      { seq: 0, event: ev(0) },
+      { seq: 1, event: unreadable },
+      { seq: 2, event: ev(2) },
+      { seq: 3, event: ev(3) },
+    ]);
+  });
+
+  test('an append keeps every event and an open log if the torn file was completed or removed after it was read', async () => {
+    const dir = tmp();
+    const seed = new ThreadPersistenceStore({ primaryDir: dir, log });
+    await seed.init();
+    seed.appendEvents(T1, [ev(0)]);
+    await seed.whenIdle(T1);
+    const fromOther = ev(1);
+    const otherLine = `${JSON.stringify(fromOther)}\n`;
+    appendFileSync(seed.eventsPath(T1), otherLine.slice(0, 20));
+
+    const broken: string[] = [];
+    const reopened = new ThreadPersistenceStore({
+      primaryDir: dir,
+      log,
+      onSavedLogBroken: (_id, failure) => broken.push(failure.reason),
+    });
+    await reopened.init();
+    await reopened.resolveEventLog(T1);
+    appendFileSync(reopened.eventsPath(T1), otherLine.slice(20));
+    reopened.appendEvents(T1, [ev(2)]);
+    await reopened.whenIdle(T1);
+
+    expect(broken).toEqual([]);
+    expect(reopened.savedLogState(T1).kind).toBe('open');
+    const afterChanged = new ThreadPersistenceStore({ primaryDir: dir, log });
+    await afterChanged.init();
+    await expect(readAll(afterChanged, T1, 0, 10)).resolves.toEqual([
+      { seq: 0, event: ev(0) },
+      { seq: 1, event: fromOther },
+      { seq: 2, event: ev(2) },
+    ]);
+
+    const unlinkedDir = tmp();
+    const seed2 = new ThreadPersistenceStore({ primaryDir: unlinkedDir, log });
+    await seed2.init();
+    writeFileSync(seed2.eventsPath(T1), '{"kind":"user_message","content":"tor');
+    const reopened2 = new ThreadPersistenceStore({
+      primaryDir: unlinkedDir,
+      log,
+      onSavedLogBroken: (_id, failure) => broken.push(failure.reason),
+    });
+    await reopened2.init();
+    await reopened2.resolveEventLog(T1);
+    rmSync(reopened2.eventsPath(T1));
+    reopened2.appendEvents(T1, [ev(0)]);
+    await reopened2.whenIdle(T1);
+
+    expect(broken).toEqual([]);
+    expect(reopened2.savedLogState(T1).kind).toBe('open');
+    await expect(readAll(reopened2, T1, 0, 10)).resolves.toEqual([{ seq: 0, event: ev(0) }]);
+  });
+
+  test('two managers sharing a global threads directory keep all titles after a torn tail without marking the log broken', async () => {
+    const globalDir = tmp();
+    const folder = tmp();
+    const seed = new ThreadPersistenceStore({ primaryDir: globalDir, log });
+    await seed.init();
+    await seed.writeMeta(T1, {
+      ...metaCwd(T1, folder),
+      owner: 'folder:one',
+      info: { ...info(T1), lastSeq: 1, archived: true },
+    });
+    seed.appendEvents(T1, [ev(0), ev(1)]);
+    await seed.whenIdle(T1);
+    appendFileSync(seed.eventsPath(T1), '{"kind":"user_message","content":"tor');
+
+    const desktop = makeManager(folder, tmp(), { globalDir, threadOwner: 'folder:one' });
+    const server = makeManager(folder, tmp(), { globalDir });
+    try {
+      await desktop.init();
+      await server.init();
+      await desktop.subscribe(T1, 0, () => {});
+      await server.subscribe(T1, 0, () => {});
+      await desktop.renameThread(T1, 'desktop title');
+      await server.renameThread(T1, 'server title 1');
+      await server.renameThread(T1, 'server title 2');
+      expect(desktop.getInfo(T1)?.savedLog).toBeUndefined();
+      expect(server.getInfo(T1)?.savedLog).toBeUndefined();
+    } finally {
+      await desktop.destroy();
+      await server.destroy();
+    }
+
+    const afterRestart = new ThreadPersistenceStore({ primaryDir: globalDir, log });
+    await afterRestart.init();
+    const { count } = await afterRestart.resolveEventLog(T1);
+    const saved = await readAll(afterRestart, T1, 2, count);
+    expect(
+      saved.map(({ event }) => (event.kind === 'title_changed' ? event.title : event.kind)),
+    ).toEqual(['agent_stderr', 'desktop title', 'server title 1', 'server title 2']);
   });
 
   test('resolveEventLog reports when the turn a log leaves open last wrote', async () => {
@@ -186,6 +362,8 @@ describe('ThreadPersistenceStore', () => {
       },
     ]);
     await store.whenIdle(T1);
+    expect((await store.resolveEventLog(T1)).openTurn).toEqual({ lastTs: 7 });
+    appendFileSync(store.eventsPath(T1), '{"kind":"turn_ended","stopRe');
     expect((await store.resolveEventLog(T1)).openTurn).toEqual({ lastTs: 7 });
     store.appendEvents(T1, [{ kind: 'turn_ended', stopReason: 'cancelled', ts: 8 }]);
     await store.whenIdle(T1);
@@ -208,23 +386,8 @@ describe('ThreadPersistenceStore', () => {
     expect((await store.resolveEventLog(T1)).firstMessageUnsettled).toBe(false);
   });
 
-  test('resolveEventLog reports an open turn whose last entry a torn write left unreadable', async () => {
-    const store = await makeStore();
-    store.appendEvents(T1, [ev(0), { kind: 'turn_started', ts: 1 }]);
-    await store.whenIdle(T1);
-    appendFileSync(store.eventsPath(T1), '{"kind":"session_update","update":{"sessionUp');
-    store.appendEvents(T1, [{ kind: 'title_changed', title: 'Renamed', ts: 3 }]);
-    await store.whenIdle(T1);
-
-    const resolved = await store.resolveEventLog(T1);
-    await expect(readAll(store, T1, 2, 3)).resolves.toEqual([
-      { seq: 2, event: { kind: 'agent_stderr', line: '[unreadable log entry]', ts: 0 } },
-    ]);
-    expect(resolved.count).toBe(3);
-    expect(resolved.openTurn).toEqual({ lastTs: null });
-  });
-
   test.for([
+    ['an unreadable entry', '{"kind":"session_update","update":{"sessionUp'],
     ['a bare null', 'null'],
     ['an entry with no time', '{"kind":"session_update"}'],
     ['an entry whose time is not a number', '{"kind":"session_update","ts":"5"}'],
