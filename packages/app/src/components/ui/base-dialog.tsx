@@ -11,7 +11,6 @@ import { cn } from '@/lib/utils';
 import { DismissOnCloseRequest } from './dismiss-on-close-request';
 import { SURFACE_EDGE_CLASSES } from './surface-edge';
 import { TOAST_ROOM_CLASSES } from './toast-room';
-import { usePopupFocus } from './use-popup-focus';
 
 type DialogStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -36,7 +35,6 @@ function DialogContent({
   readonly overlayClassName?: string;
 }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
-  const focus = usePopupFocus(props);
   return (
     <DialogPrimitive.Portal data-slot="dialog-portal" container={parkedOverlayContainer}>
       <DialogPrimitive.Backdrop
@@ -61,7 +59,6 @@ function DialogContent({
           className,
         )}
         {...props}
-        {...focus}
       >
         {children}
         {showCloseButton ? (

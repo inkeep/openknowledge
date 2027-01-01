@@ -567,18 +567,6 @@ test('typing in an inline callout’s properties edits its title and Done contin
   expect(saved()).toBe('Bring <Callout type="tip" title="Kit">Water</Callout> too today.\n');
 });
 
-test('pressing the component whose properties are open keeps it, and typing goes on behind it', async () => {
-  const { saved } = openPropertyPage(
-    'trip.md',
-    'Bring <Callout title="Kit">water</Callout> today.\n',
-  );
-  const panel = await openProperties('Callout');
-  await page.getByText('water', { exact: true }).click();
-  await expect.element(panel).not.toBeInTheDocument();
-  await userEvent.keyboard(', too');
-  expect(saved()).toBe('Bring <Callout title="Kit">water</Callout>, too today.\n');
-});
-
 const PICTURE = '<img src="/photo.png" alt="Bay" />';
 test.each([
   [

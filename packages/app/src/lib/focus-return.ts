@@ -68,17 +68,13 @@ export function captureFocusReturn(): (() => boolean) | null {
   return remembered === null || remembered === document.body ? null : focusReturnTo(remembered);
 }
 
-function isLost(element: HTMLElement | null): boolean {
+function isNowhere(element: HTMLElement | null): boolean {
   return (
     element === null ||
     element === document.body ||
-    element.hasAttribute('data-base-ui-focus-guard') ||
+    element.hasAttribute('data-editor-region') ||
     !element.checkVisibility()
   );
-}
-
-function isNowhere(element: HTMLElement | null): boolean {
-  return isLost(element) || element?.hasAttribute('data-editor-region') === true;
 }
 
 export function useRegionFocusReturn(region: () => HTMLElement | null): () => boolean {
@@ -114,11 +110,6 @@ export function focusShownPage(): void {
 
 export function focusIsDropped(): boolean {
   return isNowhere(deepActiveElement());
-}
-
-export function canReturnFocusFrom(host: HTMLElement | null): boolean {
-  const focused = deepActiveElement();
-  return isLost(focused) || (host !== null && containsComposed(host, focused));
 }
 
 const keyboardReturnFromDialog = new WeakMap<Element, (() => boolean) | null>();

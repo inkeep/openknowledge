@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -363,25 +363,6 @@ test.for(['0.5', '1.5'])(
     await expect.poll(() => blankSpaceBelow('Brain 09')).toBeCloseTo(0, 0);
   },
 );
-
-test('leaving Find a brain lets the next field keep the keyboard', async () => {
-  await showNumberedBrains();
-  await openFindABrain();
-  const field = document.body.appendChild(document.createElement('input'));
-  onTestFinished(() => field.remove());
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
-
-  await userEvent.keyboard('{Escape}');
-  field.focus();
-  await act(async () => vi.runOnlyPendingTimersAsync());
-  vi.useRealTimers();
-  await expect.element(findToggle).toHaveAttribute('aria-pressed', 'false');
-  await userEvent.keyboard('jade');
-  expect(field).toHaveValue('jade');
-});
 
 test('a Find with no matches shows no brains under No brains match, to sight or to a screen reader', async () => {
   await showNumberedBrains();

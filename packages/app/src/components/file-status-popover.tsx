@@ -4,7 +4,6 @@ import { isReportableFileStatus } from '@/components/file-status-copy';
 import type { FileRowStatus } from '@/components/file-tree-status';
 import { Popover, PopoverContent } from '@/components/ui/base-popover';
 import { Separator } from '@/components/ui/base-separator';
-import { containsComposed, deepActiveElement } from '@/lib/focus-return';
 
 interface MarkTarget {
   mark: HTMLElement;
@@ -20,6 +19,12 @@ function markTarget(event: Event) {
     );
   const path = mark?.closest<HTMLElement>('[data-item-path]')?.dataset.itemPath;
   return mark && path ? { mark, path } : null;
+}
+
+function deepActiveElement(doc: Document) {
+  let active = doc.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
 }
 
 function inHoverBridge(slot: DOMRect, box: DOMRect, event: PointerEvent) {
@@ -44,6 +49,8 @@ export function FileStatusPopover({
 }) {
   const titleId = useId();
   const popup = useRef<HTMLDivElement>(null);
+  const focusBeforeOpen = useRef<Element | null>(null);
+  const focusInside = useRef(false);
   const markPress = useRef<number | null>(null);
   const [target, setTarget] = useState<
     (MarkTarget & { mode: 'waiting' | 'hover' | 'pinned' }) | null
@@ -128,6 +135,23 @@ export function FileStatusPopover({
   }, [target, hasCard]);
 
   const open = target !== null && target.mode !== 'waiting';
+  useLayoutEffect(() => {
+    if (!open) return;
+    focusBeforeOpen.current = deepActiveElement(document);
+    focusInside.current = false;
+    const track = (event: FocusEvent) => {
+      focusInside.current = !!popup.current && event.composedPath().includes(popup.current);
+    };
+    document.addEventListener('focusin', track, true);
+    return () => document.removeEventListener('focusin', track, true);
+  }, [open]);
+
+  function returnFocus() {
+    const before = focusBeforeOpen.current;
+    return focusInside.current && before instanceof HTMLElement && before.isConnected
+      ? before
+      : false;
+  }
 
   function pointerTarget(event: Event) {
     if (
@@ -202,9 +226,7 @@ export function FileStatusPopover({
             align="end"
             aria-labelledby={titleId}
             initialFocus={false}
-            finalFocus={() =>
-              popup.current !== null && containsComposed(popup.current, deepActiveElement())
-            }
+            finalFocus={returnFocus}
             className="subtle-scrollbar max-h-(--available-height) w-80 overflow-y-auto overscroll-contain"
           >
             {states.map((state, index) => (

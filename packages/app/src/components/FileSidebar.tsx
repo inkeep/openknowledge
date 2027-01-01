@@ -399,8 +399,17 @@ function FileSidebarInner() {
   const [treeOptionsOpen, setTreeOptionsOpen] = useState(false);
   if (treeOptionsOpen && treeOptionsEmpty) setTreeOptionsOpen(false);
   const filesHeadingRef = useRef<HTMLButtonElement>(null);
+  const suppressTreeMenuFocusRestoreRef = useRef(false);
+  const suppressCreateMenuFocusRestoreRef = useRef(false);
   const menuOpeningTouch = useRef<number | null>(null);
   const treeBeforeMenu = useRef<ShadowRoot | null>(null);
+  const handleCreateMenuFinalFocus = () => {
+    if (!suppressCreateMenuFocusRestoreRef.current)
+      return (treeBeforeMenu.current && activeFileTreeRow(treeBeforeMenu.current)) || true;
+    suppressCreateMenuFocusRestoreRef.current = false;
+    return false;
+  };
+
   const handleSidebarSurfaceContextMenu: MouseEventHandler<HTMLDivElement> = (event) => {
     if (optsOutOfSidebarContextMenu(event.target)) {
       event.preventDefault();
@@ -421,10 +430,12 @@ function FileSidebarInner() {
 
   const handleEmptySpaceCreateFile = () => {
     if (!fileOps.createPage) return;
+    suppressCreateMenuFocusRestoreRef.current = true;
     treeInView()?.startCreating('file', '');
   };
   const handleEmptySpaceCreateFolder = () => {
     if (!fileOps.createFolder) return;
+    suppressCreateMenuFocusRestoreRef.current = true;
     treeInView()?.startCreating('folder', '');
   };
   const handleEmptySpaceReveal = () => {
@@ -664,7 +675,15 @@ function FileSidebarInner() {
                           align="end"
                           className="min-w-52"
                           data-testid="tree-options-menu"
-                          finalFocus={treeOptionsEmpty ? filesHeadingRef : undefined}
+                          finalFocus={
+                            treeOptionsEmpty
+                              ? filesHeadingRef
+                              : () => {
+                                  if (!suppressTreeMenuFocusRestoreRef.current) return true;
+                                  suppressTreeMenuFocusRestoreRef.current = false;
+                                  return false;
+                                }
+                          }
                         >
                           {showExpandAll ? (
                             <DropdownMenuItem onClick={() => tree?.expandAll()}>
@@ -844,6 +863,7 @@ function FileSidebarInner() {
                                 <DropdownMenuItem
                                   data-files-hide=""
                                   onClick={() => {
+                                    suppressTreeMenuFocusRestoreRef.current = true;
                                     setOpen(false);
                                     dismissCover();
                                   }}
@@ -924,9 +944,7 @@ function FileSidebarInner() {
         <ContextMenuContent
           aria-label={t`Files`}
           className="min-w-52"
-          finalFocus={() =>
-            (treeBeforeMenu.current && activeFileTreeRow(treeBeforeMenu.current)) || true
-          }
+          finalFocus={handleCreateMenuFinalFocus}
         >
           {canEdit ? (
             <>

@@ -62,12 +62,6 @@ import {
 } from './file-tree-namespace.test-helper';
 import { holdPendingTreeRemoval } from './file-tree-pending-removals';
 import { SyncStatusIndicator } from './SyncStatusDot';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from './ui/base-dropdown-menu';
 import { BaseToaster } from './ui/base-toast';
 import { shownNotices } from './ui/base-toast.test-helper';
 
@@ -428,50 +422,6 @@ test('a pointer that is no longer on the status mark when its rest delay ends op
   });
   await act(async () => vi.advanceTimersByTimeAsync(200));
   expect(page.getByRole('dialog').query()).toBeNull();
-});
-
-test('a status box that opens and closes under the pointer leaves the keyboard alone', async () => {
-  host.relay.observe(
-    BRAIN,
-    {
-      kind: 'upload-status',
-      relPath: 'Paused.pdf',
-      status: { kind: 'leg-paused', cause: 'storage-full' },
-    },
-    'folder',
-  );
-  const client = createQueryClient();
-  onTestFinished(() => client.clear());
-  renderWithI18n(
-    <>
-      {fixture(client)}
-      <DropdownMenu>
-        <DropdownMenuTrigger>Share</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Copy link</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>,
-  );
-  const share = page.getByRole('button', { name: 'Share' });
-  const menu = page.getByRole('menu');
-  await share.click();
-  await expect.element(menu).toBeVisible();
-  await userEvent.keyboard('{Escape}');
-  await expect.element(menu).not.toBeInTheDocument();
-  await expect.element(share).toHaveFocus();
-  share.element().blur();
-  const file = page.getByRole('treeitem', { name: 'Paused.pdf, Waiting to upload' });
-  const mark = issued(
-    file.element().querySelector<HTMLElement>('[data-ok-status-mark]') ?? undefined,
-  );
-  await userEvent.hover(mark);
-  const box = page.getByRole('dialog');
-  await expect.element(box).toBeVisible();
-
-  await userEvent.hover(share);
-  await expect.element(box).not.toBeInTheDocument();
-  expect(document.body).toHaveFocus();
 });
 
 test('Chromium exposes the actual file name and the reason its sync failed', async () => {

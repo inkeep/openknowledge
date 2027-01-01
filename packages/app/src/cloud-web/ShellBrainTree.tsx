@@ -60,7 +60,6 @@ import {
 import { DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
 import { useShellSidebar } from '@/components/ui/shell-sidebar';
 import { brainCapabilities } from '@/lib/brain-capabilities';
-import { canReturnFocusFrom } from '@/lib/focus-return';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { switchToBrain } from './brain-switch';
 import { brainTreeRows } from './brain-tree-rows';
@@ -490,11 +489,7 @@ export function ShellBrainTree<Row>({
         if (fromFindField) dismissDrawerOnPick(picked);
       }, 0);
     }
-    if (event.key === 'Escape') {
-      setTimeout(() => {
-        if (canReturnFocusFrom(host.current)) findToggle.current?.focus();
-      }, 0);
-    }
+    if (event.key === 'Escape') setTimeout(() => findToggle.current?.focus(), 0);
   };
 
   const shownRows = filtering ? search.matchingPaths.length : paths.length;

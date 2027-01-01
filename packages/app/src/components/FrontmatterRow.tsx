@@ -626,6 +626,16 @@ export function AddPropertyRow({
   const isAddDisabled =
     draft.name.trim() === '' || (isFrontmatterValueEmpty(draft.value) && !holdsTypedValue);
 
+  function restoreNameFocus(): false {
+    queueMicrotask(() => {
+      const input = nameInputRef.current;
+      if (input && input.ownerDocument.activeElement === input.ownerDocument.body) {
+        input.focus({ preventScroll: true });
+      }
+    });
+    return false;
+  }
+
   return (
     <div
       className="mt-1 rounded border border-dashed bg-background/40 p-1 @container/prow"
@@ -637,7 +647,7 @@ export function AddPropertyRow({
           keyName={label}
           type={draft.type}
           onChangeType={onChangeType}
-          finalFocus={nameInputRef}
+          finalFocus={restoreNameFocus}
         />
         <AddPropertyNameField
           rowId={rowId}

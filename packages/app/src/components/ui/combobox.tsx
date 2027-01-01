@@ -15,7 +15,6 @@ import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 import { SURFACE_EDGE_CLASSES } from './surface-edge';
-import { usePopupFocus } from './use-popup-focus';
 
 type ComboboxStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -71,7 +70,6 @@ function ComboboxContent({
     | 'sticky'
   > & { positionerClassName?: string }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
-  const focus = usePopupFocus(props);
   return (
     <ComboboxPrimitive.Portal container={container ?? parkedOverlayContainer}>
       <ComboboxPrimitive.Positioner
@@ -96,7 +94,6 @@ function ComboboxContent({
             className,
           )}
           {...props}
-          {...focus}
         />
       </ComboboxPrimitive.Positioner>
     </ComboboxPrimitive.Portal>

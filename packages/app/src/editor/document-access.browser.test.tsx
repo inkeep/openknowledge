@@ -817,7 +817,7 @@ test.each(BLOCKS_WITH_TEXT.slice(0, 7))(
   },
 );
 
-async function openFormulaProperties() {
+test('Inline Math Properties closes when a brain permission change makes the page read-only', async () => {
   await openPageWithBlocks('Euler wrote $x^2$ once.');
   const formula = await waitFor(() => {
     const element = window.document.querySelector<HTMLElement>('.math-inline-trigger');
@@ -825,11 +825,8 @@ async function openFormulaProperties() {
     return element as HTMLElement;
   });
   await userEvent.click(formula);
-  return screen.findByRole('dialog', { name: 'Inline Math Properties' });
-}
+  await screen.findByText('Inline Math Properties');
 
-test('Inline Math Properties closes when a brain permission change makes the page read-only', async () => {
-  await openFormulaProperties();
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(screen.queryByText('Inline Math Properties')).toBeNull());
 
@@ -839,24 +836,6 @@ test('Inline Math Properties closes when a brain permission change makes the pag
   act(() => workspaceBecomesEditable());
   await waitFor(() => expect(editor.isEditable).toBe(true));
   expect(screen.queryByText('Inline Math Properties')).toBeNull();
-});
-
-test('a read-only change clears the formula selection even if focus leaves during close', async () => {
-  const panel = await openFormulaProperties();
-  const field = window.document.body.appendChild(window.document.createElement('input'));
-  onTestFinished(() => field.remove());
-  const exit = panel.animate({ opacity: [1, 0] }, 1000);
-  exit.pause();
-  onTestFinished(() => exit.cancel());
-
-  act(() => workspaceBecomesReadOnly());
-  await waitFor(() => expect(panel).toHaveAttribute('data-closed'));
-  field.focus();
-  expect(field).toHaveFocus();
-  exit.finish();
-  await waitFor(() => expect(panel).not.toBeInTheDocument());
-  expect(mountedEditor().state.selection.empty).toBe(true);
-  expect(field).toHaveFocus();
 });
 
 async function pointAtBlock(selector: string) {

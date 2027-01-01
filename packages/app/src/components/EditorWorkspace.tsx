@@ -633,6 +633,7 @@ export function EditorWorkspace({
   const [parkingHost, setParkingHost] = useState<HTMLElement | null>(null);
   const [workspaceElement, setWorkspaceElement] = useState<HTMLDivElement | null>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const groupTabFocusRequestedRef = useRef(false);
   const exclusive = useSyncExternalStore(
     paneVisibilityStore.subscribe,
     paneVisibilityStore.isExclusive,
@@ -1045,6 +1046,7 @@ export function EditorWorkspace({
         const pane = panes.find((candidate) => candidate.id === paneId);
         const tabId = pane?.activeTabId ?? pane?.activeNewTabId;
         if (!tabId) return;
+        groupTabFocusRequestedRef.current = true;
         requestTabFocus(paneId, tabId);
       }}
     >
@@ -1056,7 +1058,14 @@ export function EditorWorkspace({
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align="start">
+      <SelectContent
+        align="start"
+        finalFocus={() => {
+          const requested = groupTabFocusRequestedRef.current;
+          groupTabFocusRequestedRef.current = false;
+          return !requested;
+        }}
+      >
         {paneChoices.map((choice) => (
           <SelectItem key={choice.value} value={choice.value}>
             {choice.label}

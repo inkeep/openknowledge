@@ -434,28 +434,6 @@ describe('keyboard focus after a restore confirmed in the file Timeline', () => 
     await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(RESTORED));
   });
 
-  test('a restore finishes without taking focus back from a row chosen during the exit', async () => {
-    listed = [...LISTED];
-    renderTimeline();
-    const dialog = await openRestoreDialog(OLDER);
-    const lists = holdListsForThisTest();
-    const exit = holdDialogExit();
-    await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-    await exit.reached;
-    expect(exit.heldAnimations()).toBeGreaterThan(0);
-    const chosen = versionIdOf('v2');
-    rowButton(chosen)?.focus();
-    expect(focusedElement()).toEqual(focusOnRow(chosen));
-
-    exit.release();
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    lists.release();
-    await waitFor(() => expect(currentVersion()).toBe(RESTORED));
-    await afterTimersAlreadyScheduled();
-    expect(screen.getByTestId('file-restore-status').textContent).toBe(RESTORED_COPY);
-    expect(focusedElement()).toEqual(focusOnRow(chosen));
-  });
-
   test('when focus moves to another row before the list refreshes, focus stays on that row', async () => {
     listed = [...LISTED];
     renderTimeline();

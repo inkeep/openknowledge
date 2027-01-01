@@ -64,6 +64,12 @@ function reportDestination(origin: Element | null) {
   };
 }
 
+function focusAfterReport(destination: () => HTMLElement | null) {
+  const current = document.activeElement;
+  if (current && current !== document.body && !current.closest('[role="dialog"]')) return false;
+  return destination() ?? false;
+}
+
 export function ReportBugHost({
   subscribe,
   children,
@@ -237,7 +243,7 @@ export function ReportBugHost({
                   : previous,
               );
             }}
-            finalFocus={launch?.openerId ? () => launch.destination() ?? false : undefined}
+            finalFocus={launch?.openerId ? () => focusAfterReport(launch.destination) : undefined}
             systemWide={shown === null}
             crashContext={draft.crashContext}
             prefill={launch?.prefill?.text}

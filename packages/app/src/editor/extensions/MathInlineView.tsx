@@ -2,8 +2,6 @@ import { Trans } from '@lingui/react/macro';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEditorState } from '@tiptap/react';
-import { useRef } from 'react';
-import { canReturnFocusFrom } from '@/lib/focus-return';
 import { Button } from '../../components/ui/base-button.tsx';
 import { Popover, PopoverContent, PopoverTitle } from '../../components/ui/base-popover.tsx';
 import { copyClickedItem } from '../clipboard/copy-through-editor.ts';
@@ -37,7 +35,6 @@ type FormulaProps = Pick<NodeViewRendererProps, 'editor' | 'getPos'> & {
 
 export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps) {
   const editable = useEditorTakesEdits(editor);
-  const panel = useRef<HTMLDivElement>(null);
   const isCleared = useEditorState({
     editor,
     selector: () => {
@@ -59,7 +56,13 @@ export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps
   }
 
   function closeForOutsidePress() {
-    close(canReturnFocusFrom(panel.current) ? 'after' : 'outside');
+    const focused = document.activeElement;
+    const moved =
+      focused instanceof HTMLElement &&
+      focused !== document.body &&
+      focused !== editor.view.dom &&
+      !focused.closest('[data-inline-math-panel]');
+    close(moved ? 'outside' : 'after');
   }
 
   return (
@@ -70,18 +73,15 @@ export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps
         if (details.reason === 'outside-press') closeForOutsidePress();
         else close(details.event.type === 'focusout' ? 'outside' : 'after');
       }}
-      onOpenChangeComplete={(open) => {
-        if (!open && !editable && !editor.isDestroyed) closeForOutsidePress();
-      }}
     >
       <PopoverContent
-        ref={panel}
         anchor={anchor}
         positionerClassName="z-[60]"
         className="block w-72 p-3"
         side="bottom"
         align="start"
         initialFocus={false}
+        data-inline-math-panel=""
         onCopy={(event) => {
           const field = event.target;
           if (!(field instanceof HTMLInputElement) || field.selectionStart !== field.selectionEnd)
@@ -91,7 +91,10 @@ export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps
             return;
           if (copyClickedItem(editor.view.dom, event.clipboardData)) event.preventDefault();
         }}
-        finalFocus={false}
+        finalFocus={() => {
+          if (!editable && !editor.isDestroyed) closeForOutsidePress();
+          return false;
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Tab' && event.shiftKey && event.target instanceof HTMLInputElement) {
             event.preventDefault();

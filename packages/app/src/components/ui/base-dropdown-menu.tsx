@@ -16,7 +16,6 @@ import {
   menuMarks,
 } from './menu-surface';
 import { SEPARATOR_LINE_CLASSES } from './separator-line';
-import { usePopupFocus } from './use-popup-focus';
 
 type MenuStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -52,7 +51,6 @@ function DropdownMenuContent({
   }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
   const inheritedMarks = use(InheritedMenuMarksContext);
-  const focus = usePopupFocus(props);
   return (
     <MenuPrimitive.Portal
       keepMounted={keepMounted}
@@ -74,7 +72,6 @@ function DropdownMenuContent({
           className={cn(MENU_POPUP_CLASS, className)}
           {...inheritedMarks}
           {...props}
-          {...focus}
         >
           <InheritedMenuMarksContext value={menuMarks(inheritedMarks, props)}>
             {children}
