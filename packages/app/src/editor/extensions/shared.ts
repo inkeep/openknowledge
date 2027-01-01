@@ -71,6 +71,7 @@ import { keepingSyncedTableShape } from './table-synced-shape';
 import { TagClickPlugin } from './tag-click-plugin';
 import { Tag } from './tag-view';
 import { TrailingAffordance } from './trailing-affordance';
+import { TypedNotes } from './typed-note';
 import { UserMention } from './user-mention';
 import { WikiLink } from './wiki-link';
 import { WikiLinkEmbed } from './wiki-link-embed';
@@ -109,6 +110,7 @@ export const sharedExtensions = [
     }
     return ext;
   }),
+  TypedNotes,
   EnterBelowAddedWords,
   MentionSuggestionExtension,
   CellInsertionGate,

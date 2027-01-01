@@ -120,6 +120,30 @@ test('Enter behind a word one has just typed goes below what a colleague adds to
   expect(savedMarkdown(editor)).toBe('Pack the tent and the stove\n\nMine\n');
 });
 
+test.each([
+  [
+    'that close a note one has begun',
+    ' %%the tent',
+    ' and the stove%% today',
+    'Pack %%the tent and the stove%% today\n\nMine\n',
+  ],
+  [
+    'in an upper line of a note one has just typed',
+    ' %%the tent{Shift>}{Enter}{/Shift}today%%',
+    ' and the stove',
+    'Pack %%the tent and the stove\\\nMine\\\ntoday%%\n',
+  ],
+])('Enter goes below words of a colleague %s', async (_where, keys, added, expected) => {
+  const { editor, putCaretBehind, colleagueAdds } = await openPageAt('Pack\n', 'Pack');
+  await userEvent.keyboard(keys);
+  putCaretBehind('the tent');
+  colleagueAdds(added, 'the tent');
+
+  await userEvent.keyboard('{Enter}Mine');
+
+  expect(savedMarkdown(editor)).toBe(expected);
+});
+
 test('Enter goes below also when both have typed on in the meantime', async () => {
   const { editor, colleagueAdds } = await openPageAt('Pack\n', 'Pack');
   colleagueAdds(' the');
