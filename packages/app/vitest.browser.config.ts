@@ -102,7 +102,7 @@ const WEBGL_BROWSER_FILES = [
   'src/components/TerminalPanel.webgl.browser.test.tsx',
   'src/components/SessionsHost.terminal-reload-screen.browser.test.tsx',
 ];
-const PARK_POINTER_SETUP_FILE = fileURLToPath(
+export const PARK_POINTER_SETUP_FILE = fileURLToPath(
   new URL('./tests/foundation/park-pointer.setup.ts', import.meta.url),
 );
 const BROWSER_TEST_EXCLUDES = [

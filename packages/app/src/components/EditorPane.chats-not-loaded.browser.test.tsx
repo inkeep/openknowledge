@@ -28,7 +28,7 @@ test('typing right after asking about Markdown leaves the marked text, also befo
   const source = page.getByRole('textbox', { name: 'Markdown source' });
   await source.getByText(PASSAGE).click();
   await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
-  await expect.poll(() => commands.servedPathsRequested()).toContain(CHATS);
+  await expect.poll(() => commands.servedPathsRequested(), { timeout: 10_000 }).toContain(CHATS);
   expect(holdsSelection(source.element())).toBe(true);
 
   await userEvent.keyboard('{ControlOrMeta>}l{/ControlOrMeta}');

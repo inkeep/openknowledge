@@ -94,6 +94,8 @@ export function dispatchClipboardEvent(
   clipboardData: DataTransfer,
 ) {
   const event = new ClipboardEvent(kind, { clipboardData, bubbles: true, cancelable: true });
+  if (event.clipboardData !== clipboardData)
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData });
   editor.view.dom.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
 }

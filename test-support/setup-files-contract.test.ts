@@ -28,6 +28,7 @@ const REQUIRED_BASE_SETUP_FILES = ['no-net-connect.ts', 'read-declarations.ts'];
 const BROWSER_PROJECT_SETUP_FILES: Readonly<Record<string, readonly string[]>> = {
   'packages/app/tests/foundation/fixtures/browser-guards/vitest.config.ts': ['browser-setup.ts'],
   'packages/app/vitest.browser.config.ts': ['browser-setup.ts'],
+  'packages/app/vitest.engines.config.ts': ['browser-setup.ts'],
 };
 
 const isBrowserProject = (relPath: string): boolean =>

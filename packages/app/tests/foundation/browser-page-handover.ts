@@ -1,11 +1,21 @@
 import { aroundAll } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, server } from 'vitest/browser';
 
 const { caches, navigator } = window;
 const { serviceWorker, storage } = navigator;
 
 async function keptByThePage(): Promise<string[]> {
-  const files = await Array.fromAsync((await storage.getDirectory()).keys());
+  const directory = await storage.getDirectory().catch((error: unknown) => {
+    // UPSTREAM(playwright@1.66.1): WebKit exposes the private file system in an ephemeral context but rejects opening it.
+    if (
+      server.browser === 'webkit' &&
+      error instanceof DOMException &&
+      error.name === 'UnknownError'
+    )
+      return null;
+    throw error;
+  });
+  const files = directory === null ? [] : await Array.fromAsync(directory.keys());
   const workers = await serviceWorker.getRegistrations();
   const cookies = document.cookie === '' ? [] : document.cookie.split('; ');
   return [
@@ -22,7 +32,7 @@ const touchPoints = navigator.maxTouchPoints;
 aroundAll(async (runFile) => {
   await runFile();
   await commands.stopServingPathBytes();
-  await commands.endPageOverrides();
+  if (server.browser === 'chromium') await commands.endPageOverrides();
   if (navigator.maxTouchPoints !== touchPoints)
     throw new Error(
       'This file switched the touch screen itself, and the next test file in the same page is left without one. The pages of *.touch.browser.test files have a touch screen from the start. A test that has to switch it belongs in a file without .touch. in its name.',

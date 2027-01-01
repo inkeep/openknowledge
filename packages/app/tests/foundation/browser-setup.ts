@@ -14,10 +14,10 @@ import './animation-speed';
 import '@/lib/data/unanswered-public-api.test-helper';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, server } from 'vitest/browser';
 import { installOwnLinkHandOffInThisPage } from '@/lib/own-link-hand-off';
 
-await commands.collectGarbageEveryFiftyFiles();
+if (server.browser === 'chromium') await commands.collectGarbageEveryFiftyFiles();
 
 installOwnLinkHandOffInThisPage({ fileNotOpened: () => {}, linkNotOpened: () => {} });
 
