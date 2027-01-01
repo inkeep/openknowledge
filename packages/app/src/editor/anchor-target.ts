@@ -102,11 +102,20 @@ export function shownLinkNamer(view: EditorView) {
   };
 }
 
-export function namesOfNotedHeadings(view: EditorView): Map<string, string | null> {
+function namesOfNotedHeadings(view: EditorView): Map<string, string | null> {
   const nameOf = shownLinkNamer(view);
   return new Map(
     headingAnchorTargets(view.state.doc)
       .filter(({ node }) => shownHeading(node) !== null)
       .map((target) => [target.id, nameOf(target)]),
   );
+}
+
+export interface LinkedPlaces {
+  readonly names: ReadonlyMap<string, string | null>;
+  readonly find: (anchor: string) => HTMLElement | null;
+}
+
+export function linkedPlaces(view: EditorView): LinkedPlaces {
+  return { names: namesOfNotedHeadings(view), find: linkedAnchorFinder(view) };
 }

@@ -568,6 +568,11 @@ test('links in the PDF lead to headings that are named by the words they show', 
     'map-old',
     'costs_ask_ana',
     'fares-ask-ana',
+    'buses-late',
+    'paid',
+    'map',
+    'trains',
+    'draft-notes',
   ];
   openEditor(
     'trip',
@@ -603,7 +608,15 @@ Ferry
 
 ## Trains %%ask Ana%%
 
-## Trains %%ask Ana 1%%`,
+## Trains %%ask Ana 1%%
+
+## Buses %%late%%
+
+## Buses late
+
+%%
+## Draft notes
+%%`,
   );
   const printed = catchPrints();
   mountExport('trip', { source: '' });
@@ -614,12 +627,59 @@ Ferry
   const paper = printed[0].contentDocument?.body;
   if (!paper) throw new Error('Missing print copy');
   const places = [...paper.querySelectorAll('h2, [id*="ask"]')];
-  const opens = [...paper.querySelectorAll('p > a')].map((link) =>
-    places.findIndex(({ id }) => link.getAttribute('href') === `#${id}`),
-  );
-  expect(opens).toEqual([1, 2, 3, 4, 5, 6, 8, 0]);
+  const opens = [...paper.querySelectorAll('p > a')].map((link) => {
+    const href = link.getAttribute('href');
+    return href && places.findIndex(({ id }) => href === `#${id}`);
+  });
+  expect(opens).toEqual([1, 2, 3, 4, 5, 6, 8, 0, 12, 5, 6, 9, null]);
   const names = Array.from(paper.querySelectorAll('h2'), ({ id }) => id);
   expect(names.join()).not.toMatch(/ana|old/);
+});
+
+test('in the PDF a link within the page jumps to its heading and a name without an address looks like the words around it', async () => {
+  const editor = openEditor(
+    'trip',
+    'Read [[Atlas]] and **[the map](map.md)**, [[#High tide|here]], [there](#High%20tide), [[#Lost]], [gone](#nowhere), #boats or [[https://example.com/tides|the tables]]. [Up](#top) or [again](#).\n\n## High tide',
+  );
+  await expect.poll(() => editor.textContent).toContain('#boats');
+  const printed = catchPrints();
+  await printPageContent(editor, 'Trip', () => null);
+  const paper = printed[0].contentDocument;
+  const line = paper?.querySelector('p');
+  if (!paper || !line) throw new Error('Missing print copy');
+
+  expect(line.textContent).toBe(
+    'Read Atlas and the map, here, there, Lost, gone, #boats or the tables. Up or again.',
+  );
+  const heading = `#${paper.querySelector('h2')?.id}`;
+  expect(Array.from(paper.links, (link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['here', heading],
+    ['there', heading],
+    ['the tables', 'https://example.com/tides'],
+    ['Up', '#top'],
+    ['again', '#'],
+  ]);
+  const lookOf = (element: Element) => {
+    const { color, opacity, textDecorationLine, fontWeight } = getComputedStyle(element);
+    return { color, opacity, textDecorationLine, fontWeight };
+  };
+  const names = [
+    ...line.querySelectorAll('[data-link], [data-wiki-link], a:not([href]), .node-tag'),
+  ];
+  expect(names.map((name) => name.textContent)).toEqual([
+    'Atlas',
+    'the map',
+    'Lost',
+    'gone',
+    '#boats',
+  ]);
+  for (const name of names)
+    expect(lookOf(name.querySelector('[data-resolution-state]') ?? name), name.textContent).toEqual(
+      {
+        ...lookOf(name.parentElement ?? line),
+        textDecorationLine: 'none',
+      },
+    );
 });
 
 test('the PDF opens folded sections and labels every tab without changing the editor', async () => {
@@ -729,12 +789,13 @@ test('a board in a folded section finishes drawing before the print copy is take
   const board = (busy: boolean) => (
     <details>
       <summary>Route</summary>
-      <div data-component-type="excalidraw" aria-busy={busy}>
+      <div className="excalidraw-embed" data-component-type="excalidraw" aria-busy={busy}>
         {busy ? null : (
           <svg>
             <title>Map</title>
           </svg>
         )}
+        <a href="#/route.excalidraw">Open board</a>
       </div>
     </details>
   );
@@ -743,7 +804,9 @@ test('a board in a folded section finishes drawing before the print copy is take
   await new Promise(requestAnimationFrame);
   view.rerender(board(false));
   await printing;
-  expect(printed[0].contentDocument?.querySelector('details svg title')?.textContent).toBe('Map');
+  const section = printed[0].contentDocument?.querySelector('details');
+  expect(section?.querySelector('svg title')?.textContent).toBe('Map');
+  expect(section?.textContent).not.toContain('Open board');
 });
 
 test('narrow screen cell sizes do not set the print scale', async () => {

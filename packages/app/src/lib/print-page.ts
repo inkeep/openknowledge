@@ -5,8 +5,9 @@ import {
 import { withoutCommentsInText } from '@inkeep/openknowledge-core/markdown/raw-html';
 import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
+import { classifyWikiLinkTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
-import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { findAnchorTarget, type LinkedPlaces } from '@/editor/anchor-target';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
@@ -16,8 +17,6 @@ import { localPageAssetServer } from '@/lib/brain-scope';
 import { pdfPrintPictures } from '@/lib/pdf-print-picture';
 import { printJpeg } from '@/lib/print-image';
 import { headingTitle } from '@/lib/publish/page-summary';
-
-type HeadingNames = () => ReadonlyMap<string, string | null>;
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
@@ -49,6 +48,7 @@ const CHROME = [
   '.ProseMirror-gapcursor',
   '.ProseMirror-separator',
   'button',
+  '.excalidraw-embed > a',
   '.tabs-strip',
 ].join(', ');
 const SCREEN_CLASSES = [
@@ -59,6 +59,7 @@ const SCREEN_CLASSES = [
   'ProseMirror-selectednode',
 ];
 const COMMENTED = '[style*="--ok-comment"]';
+const LINKS_WITHOUT_ADDRESS = ':is([data-link], [data-wiki-link], a:not([href]))';
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const SCREEN_ATTRS = [
   'data-selected',
@@ -76,6 +77,7 @@ const PRINT_STYLE = [
   ':root .tiptap-editor { display: block; height: auto; overflow: visible; }',
   ':root .tiptap-editor > .ProseMirror { margin: 0; padding: 0; width: auto; height: auto; outline: none; }',
   '.ProseMirror :is(input[type="checkbox"]:checked, mark) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
+  `:root .ProseMirror ${LINKS_WITHOUT_ADDRESS}, :root .ProseMirror ${LINKS_WITHOUT_ADDRESS} [data-resolution-state] { color: inherit; font: inherit; opacity: 1; text-decoration: none; }`,
   ':root .ProseMirror a[href] { text-decoration: underline; text-underline-offset: 2px; }',
   ':root .tabs-content > .component-children > [data-node-view-content-react] > .react-renderer { display: block; }',
   ':root .tab-panel > strong { display: block; break-after: avoid; }',
@@ -183,11 +185,17 @@ function isSignedAsset(url: URL) {
   );
 }
 
+function addressOfWikiLink({ target = '', anchor = '' }: DOMStringMap) {
+  if (!target) return `#${encodeURIComponent(anchor)}`;
+  const linked = classifyWikiLinkTarget(target, anchor);
+  return linked?.kind === 'external' ? linked.url : undefined;
+}
+
 function printableCopy(
   content: HTMLElement,
   into: Document,
   title: string,
-  headingNames: HeadingNames,
+  { names, find }: LinkedPlaces,
 ) {
   const copy = into.implementation.createHTMLDocument().importNode(content, true);
   const viewers = content.querySelectorAll<HTMLElement>('.ok-pdf');
@@ -211,7 +219,7 @@ function printableCopy(
     copy.removeAttribute(attr);
   for (const chrome of copy.querySelectorAll(CHROME)) chrome.remove();
   const printedNames = new Map<string, string>();
-  for (const [id, shown] of headingNames()) {
+  for (const [id, shown] of names) {
     const name = shown ?? `heading_${printedNames.size + 1}`;
     printedNames.set(id, name);
     for (const heading of copy.querySelectorAll(`:is(${HEADINGS})[id="${CSS.escape(id)}"]`))
@@ -270,12 +278,21 @@ function printableCopy(
     heading.textContent = title;
     copy.prepend(heading);
   }
+  for (const tag of copy.querySelectorAll('.tag[data-tag]')) tag.replaceWith(...tag.childNodes);
+  for (const shown of copy.querySelectorAll<HTMLElement>('[data-wiki-link]')) {
+    const address = addressOfWikiLink(shown.dataset);
+    if (!address) continue;
+    shown.setAttribute('href', address);
+    shown.setAttribute('data-link', '');
+  }
   restorePortableLinks(copy);
   for (const link of copy.querySelectorAll('a[href^="#"]')) {
     const anchor = decodeHrefAnchor(link.getAttribute('href')?.slice(1) ?? '');
-    const isExact = copy.querySelector(`[id="${CSS.escape(anchor)}"]`) !== null;
-    const name = isExact ? undefined : printedNames.get(toWikiLinkSlug(anchor));
-    if (name) link.setAttribute('href', `#${name}`);
+    const place = anchor ? find(anchor) : null;
+    const name = place && ((place.matches(HEADINGS) && printedNames.get(place.id)) || place.id);
+    if (name && copy.querySelector(`[id="${CSS.escape(name)}"]`))
+      link.setAttribute('href', `#${name}`);
+    else if (!/^(?:top)?$/i.test(anchor)) link.removeAttribute('href');
   }
   for (const link of copy.querySelectorAll('a[href]')) {
     const url = URL.parse(link.getAttribute('href') ?? '', document.baseURI);
@@ -457,7 +474,7 @@ async function preparePage(
   content: HTMLElement,
   page: Document,
   title: string,
-  headingNames: HeadingNames,
+  places: LinkedPlaces,
 ) {
   page.title = title;
   page.documentElement.lang = document.documentElement.lang;
@@ -471,7 +488,7 @@ async function preparePage(
   const style = page.createElement('style');
   style.textContent = PRINT_STYLE;
   page.head.append(style);
-  const { wrapper, missing, pdfs } = printableCopy(content, page, title, headingNames);
+  const { wrapper, missing, pdfs } = printableCopy(content, page, title, places);
   const loading = new AbortController();
   const images = loadPrintImages(content, wrapper, page, loading.signal);
   page.body.append(wrapper);
@@ -509,7 +526,7 @@ export async function printPageContent(
   content: HTMLElement,
   title: string,
   resolveTrigger: () => HTMLElement | null,
-  headingNames: HeadingNames = () => new Map(),
+  places: () => LinkedPlaces | undefined = () => undefined,
 ): Promise<(SavePagePdfResult & { missingImages: number }) | undefined> {
   const desktop = window.okDesktop;
   const restoreFocus = desktop ? undefined : focusRestorer(resolveTrigger);
@@ -537,7 +554,12 @@ export async function printPageContent(
     const view = frame.contentWindow;
     const page = frame.contentDocument;
     if (!view || !page) throw new Error('the print frame has no document');
-    const missingImages = await preparePage(content, page, title, headingNames);
+    const missingImages = await preparePage(
+      content,
+      page,
+      title,
+      places() ?? { names: new Map(), find: (anchor) => findAnchorTarget(content, anchor) },
+    );
     if (!frame.isConnected) return;
     fitToPaper(page);
     if (desktop) return { ...(await desktop.shell.savePagePdf(title, frameId)), missingImages };
