@@ -1,5 +1,7 @@
+import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import { Fragment, type Node as PMNode, type Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { type ChangeObject, diffArrays } from 'diff';
 import * as Y from 'yjs';
@@ -10,6 +12,7 @@ import { setActiveSpanAttributes } from './telemetry-api.ts';
 const CARRIABLE_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading']);
 const DELIMITED_MARKS = new Set(['strong', 'emphasis', 'strike']);
 const MAX_MIDDLE_EDITS = 64;
+const MAX_CHANGED_ROWS = 512;
 
 type WhitespaceDropReason = 'budget-exceeded' | 'raw-rejected';
 
@@ -313,9 +316,9 @@ function mapTables(
   if (node.isTextblock || node.isLeaf) return node;
   const raw = insideRaw || isRawPreserving(node);
   const children = childrenOf(node).map((child) => mapTables(child, change, raw));
-  return children.every((child, i) => child === node.child(i))
-    ? node
-    : node.copy(Fragment.from(children));
+  if (children.every((child, i) => child === node.child(i))) return node;
+  const candidate = node.copy(Fragment.from(children));
+  return raw && !insideRaw && serializeBlock(candidate) !== serializeBlock(node) ? node : candidate;
 }
 
 function tablesIn(page: PMNode): PMNode[] {
@@ -331,6 +334,29 @@ function isEmptyCell(cell: PMNode): boolean {
   return cell.childCount === 1 && childrenOf(cell.child(0)).every(isBlankText);
 }
 
+function hasCellBlocks(cell: PMNode): boolean {
+  return cell.childCount > 1 || cell.firstChild?.type.name !== 'paragraph';
+}
+
+const savedCells = new WeakMap<PMNode, string>();
+
+function cellAsSaved(cell: PMNode): string {
+  const known = savedCells.get(cell);
+  if (known !== undefined) return known;
+  const { table, tableRow, tableCell } = cell.type.schema.nodes;
+  const row = tableRow.create(null, tableCell.create(null, cell.content));
+  const saved = JSON.stringify([serializeBlock(table.create(null, row)), resolvedIn([cell])]);
+  savedCells.set(cell, saved);
+  return saved;
+}
+
+function sameCell(left: PMNode, right: PMNode): boolean {
+  return (
+    left.content.eq(right.content) ||
+    ((hasCellBlocks(left) || hasCellBlocks(right)) && cellAsSaved(left) === cellAsSaved(right))
+  );
+}
+
 function sameWords(left: PMNode, right: PMNode): boolean {
   const [longer, shorter] = left.childCount < right.childCount ? [right, left] : [left, right];
   return longer.children.every(
@@ -342,11 +368,9 @@ function pairsInOrder(
   own: readonly PMNode[],
   derived: PMNode[],
   isSame: (left: PMNode, right: PMNode) => boolean,
+  maxEditLength = MAX_MIDDLE_EDITS,
 ): Map<PMNode, PMNode> {
-  const parts = diffArrays([...own], derived, {
-    comparator: isSame,
-    maxEditLength: MAX_MIDDLE_EDITS,
-  });
+  const parts = diffArrays([...own], derived, { comparator: isSame, maxEditLength });
   const pairs = new Map<PMNode, PMNode>();
   let o = 0;
   let d = 0;
@@ -503,6 +527,7 @@ function resolvedIn(nodes: readonly PMNode[]): string {
     const values = [node, ...node.marks].flatMap(({ attrs }) =>
       RESOLVED_ATTRS.flatMap((name) => attrs[name] ?? []),
     );
+    if (node.isText && values.length === 0 && node.textContent.trim() === '') return;
     const resolved = JSON.stringify(values);
     if (resolved !== last) found += resolved;
     last = resolved;
@@ -954,6 +979,155 @@ function withPreservedTableState(
   });
 }
 
+type Comparison = (own: PMNode, derived: PMNode) => boolean;
+
+function pairsFromTheStart(
+  own: readonly PMNode[],
+  derived: readonly PMNode[],
+  isSame: Comparison,
+): Map<PMNode, PMNode> {
+  const shorter = Math.min(own.length, derived.length);
+  let start = 0;
+  while (start < shorter && isSame(own[start], derived[start])) start += 1;
+  let end = 0;
+  const last = (nodes: readonly PMNode[]) => nodes[nodes.length - 1 - end];
+  while (end < shorter - start && isSame(last(own), last(derived))) end += 1;
+  const [ownMiddle, middle] = [own, derived].map((nodes) => nodes.slice(start, nodes.length - end));
+  const pairs = pairsInOrder(ownMiddle, middle, isSame, MAX_CHANGED_ROWS);
+  for (let i = 0; i < start; i += 1) pairs.set(derived[i], own[i]);
+  for (let i = 1; i <= end; i += 1) pairs.set(derived[derived.length - i], own[own.length - i]);
+  return pairs;
+}
+
+function counterpartsOf(
+  own: readonly PMNode[],
+  derived: readonly PMNode[],
+  [isSame, ...looser]: readonly Comparison[],
+): (PMNode | undefined)[] {
+  if (!isSame) return derived.map((_, i) => (own.length === derived.length ? own[i] : undefined));
+  const pairs = pairsFromTheStart(own, derived, isSame);
+  const fromTheEnd = pairsFromTheStart(own.toReversed(), derived.toReversed(), isSame);
+  const nodesFromTheEnd = new Map([...fromTheEnd].map(([node, pair]) => [pair, node]));
+  const counterparts: (PMNode | undefined)[] = [];
+  let next = 0;
+  const closeGap = (ownEnd: number, end: number) => {
+    const gap = derived.slice(counterparts.length, end);
+    counterparts.push(...counterpartsOf(own.slice(next, ownEnd), gap, looser));
+  };
+  for (const [i, node] of derived.entries()) {
+    const pair = pairs.get(node);
+    if (!pair || (fromTheEnd.get(node) ?? pair) !== pair) continue;
+    if ((nodesFromTheEnd.get(pair) ?? node) !== node) continue;
+    const at = own.indexOf(pair, next);
+    closeGap(at, i);
+    counterparts.push(pair);
+    next = at + 1;
+  }
+  closeGap(own.length, derived.length);
+  return counterparts;
+}
+
+function saysTheSame(own: PMNode | null, derived: PMNode | null): boolean {
+  if (own && derived) return sameCell(own, derived);
+  return [own, derived].every((cell) => !cell || isEmptyCell(cell));
+}
+
+function isSameRow(own: PMNode, derived: PMNode): boolean {
+  const { children } = own.childCount < derived.childCount ? derived : own;
+  return children.every((_, i) => saysTheSame(own.maybeChild(i), derived.maybeChild(i)));
+}
+
+function isSameTable(own: PMNode, derived: PMNode): boolean {
+  return (
+    own.childCount === derived.childCount &&
+    own.children.every((row, i) => isSameRow(row, derived.child(i)))
+  );
+}
+
+function hasSameHeadings(own: PMNode, derived: PMNode): boolean {
+  return isSameRow(own.child(0), derived.child(0));
+}
+
+function hasMergedCells(table: PMNode): boolean {
+  return table.children.some((row) =>
+    row.children.some(({ attrs }) => attrs.colspan > 1 || attrs.rowspan > 1),
+  );
+}
+
+function holdsTasks(node: PMNode): boolean {
+  return node.children.some(
+    (child) => typeof child.attrs.checked === 'boolean' || holdsTasks(child),
+  );
+}
+
+function withCellBlocksOf(own: PMNode, table: PMNode): PMNode {
+  const [ownHeader, ...ownRows] = own.children;
+  const [header, ...rows] = table.children;
+  const ownColumns = counterpartsOf(ownHeader.children, header.children, [sameCell]).map(
+    (heading) => (heading ? ownHeader.children.indexOf(heading) : -1),
+  );
+  const name = ownColumns.findIndex((ownColumn) => ownColumn >= 0);
+  const isSameBesideNewColumns: Comparison = (before, row) =>
+    ownColumns.every(
+      (ownColumn, i) =>
+        ownColumn < 0 || saysTheSame(before.maybeChild(ownColumn), row.maybeChild(i)),
+    );
+  const hasSameName: Comparison = (before, row) => {
+    const [own, derived] = [before.maybeChild(ownColumns[name]), row.maybeChild(name)];
+    return own !== null && derived !== null && !isEmptyCell(own) && sameCell(own, derived);
+  };
+  const keepsColumns =
+    ownHeader.childCount === header.childCount && ownColumns.every((own, i) => own === i);
+  const looser = keepsColumns ? [hasSameName] : [isSameBesideNewColumns, hasSameName];
+  const counterparts = [ownHeader, ...counterpartsOf(ownRows, rows, [isSameRow, ...looser])];
+  return table.copy(
+    Fragment.from(
+      table.children.map((row, i) => {
+        const before = counterparts[i];
+        if (!before?.children.some(hasCellBlocks)) return row;
+        const isUntouched = isSameRow(before, row);
+        return row.copy(
+          Fragment.from(
+            row.children.map((cell, column) => {
+              const own = before.maybeChild(isUntouched ? column : ownColumns[column]);
+              const isOwn = own && hasCellBlocks(own) && !holdsTasks(own) && sameCell(own, cell);
+              return isOwn ? cell.copy(own.content) : cell;
+            }),
+          ),
+        );
+      }),
+    ),
+  );
+}
+
+function withPreservedCellBlocks(
+  xmlFragment: Y.XmlFragment,
+  schema: Schema,
+  derived: PMNode,
+): PMNode {
+  const cellsWithBlocks = xmlFragment.createTreeWalker((node) => {
+    if (!(node instanceof Y.XmlElement)) return false;
+    if (node.nodeName !== 'tableCell' && node.nodeName !== 'tableHeader') return false;
+    const first = node.firstChild;
+    return node.length > 1 || (first instanceof Y.XmlElement && first.nodeName !== 'paragraph');
+  });
+  if (cellsWithBlocks.next().done) return derived;
+  const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+  const ownTables = counterpartsOf(tablesIn(page), tablesIn(derived), [
+    isSameTable,
+    hasSameHeadings,
+  ]);
+  let index = -1;
+  const kept = mapTables(derived, (table) => {
+    index += 1;
+    const before = ownTables[index];
+    return before && !hasMergedCells(before) ? withCellBlocksOf(before, table) : table;
+  });
+  const comments = schema.marks[COMMENT_THREAD_MARK_NAME];
+  const { doc: withoutComments } = new Transform(kept).removeMark(0, kept.content.size, comments);
+  return withPreservedCommentThreadMarks(xmlFragment, schema, withoutComments, page);
+}
+
 const BLOCKS_WITH_AN_END: ReadonlySet<string> = new Set([
   'blockquote',
   'commentBlock',
@@ -1221,16 +1395,20 @@ export function withPreservedFragmentOnlyState(
   body?: string,
   bodyBefore?: string,
 ): PMNode {
-  const derived = withPreservedWhitespaceAndListBreaks(
+  const derived = withPreservedCellBlocks(
     xmlFragment,
     schema,
-    withPreservedTableState(
+    withPreservedWhitespaceAndListBreaks(
       xmlFragment,
       schema,
-      withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
+      withPreservedTableState(
+        xmlFragment,
+        schema,
+        withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
+      ),
+      body,
+      bodyBefore,
     ),
-    body,
-    bodyBefore,
   );
   return holdsOpenedLine(xmlFragment)
     ? withOpenedLinesOf(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema), derived)

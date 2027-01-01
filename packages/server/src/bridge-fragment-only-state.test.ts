@@ -1,9 +1,13 @@
 import type { Document } from '@hocuspocus/server';
-import { COMMENT_THREAD_MARK_NAME, findCommentThreadRange } from '@inkeep/openknowledge-core';
+import {
+  COMMENT_THREAD_MARK_NAME,
+  findCommentThreadRange,
+  findCommentThreadRanges,
+} from '@inkeep/openknowledge-core';
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN, applyAgentMarkdownWrite } from './agent-sessions.ts';
 import { withDerivedFragment } from './bash/commit-staged.ts';
@@ -2408,6 +2412,451 @@ describe('through the real observers a source block someone types in', () => {
   });
 });
 
+describe('typing in a table cell during a Markdown edit', () => {
+  function pageWith(source: string, blocks: Record<string, string>): Session {
+    const change = new Transform(parse(source));
+    change.doc.descendants((node, pos) => {
+      const inCell = node.type.name === 'paragraph' ? blocks[node.textContent] : undefined;
+      if (inCell === undefined) return;
+      const start = change.mapping.map(pos);
+      change.replaceWith(start, start + node.nodeSize, parse(inCell).content);
+    });
+    return seeded(change.doc);
+  }
+
+  function withBlocks(blocks: string, extra = ''): Session {
+    return pageWith(`| Task | Day |\n| --- | --- |\n| Draft | Mon |\n\nLater\n${extra}`, {
+      Draft: blocks,
+    });
+  }
+
+  test('a concurrent edit below the table leaves the next words in the private note', () => {
+    const page = withBlocks('Order lunch\n\n%%\nCall Sam\n%%\n');
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(page.doc));
+    const note = xmlTextContaining(peer.getXmlFragment('default'), 'Call Sam');
+    note.insert(note.length, ' first');
+
+    page.doc.transact(() => replaceRawBody(page.doc, page.drained().replace('Later', 'Today')));
+    Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(peer));
+
+    expect(page.drained()).toBe(
+      '| Task | Day |\n| --- | --- |\n| Order lunch<br />%% Call Sam first %% | Mon |\n\nToday\n',
+    );
+  });
+
+  test('the next words are private after clearing a note and an edit below the table', () => {
+    const page = withBlocks('%%\nDraft note\n%%\n');
+    const note = xmlTextContaining(page.fragment, 'Draft note');
+    note.delete(0, note.length);
+    const next = page.drained().replace('Later', 'Soon');
+
+    rederive(page, next);
+    note.insert(0, 'Revised');
+
+    expect(page.drained()).toBe('| Task | Day |\n| --- | --- |\n|  %% Revised %%| Mon |\n\nSoon\n');
+  });
+
+  test('a space already in a note stays there exactly once while the next word arrives', () => {
+    const page = withBlocks('%%\nOrder\n%%\n');
+    const note = typeAtEnd(page, 'Order', ' ');
+    const next = page.drained().replace('Later', 'Soon');
+
+    rederive(page, next);
+    note.insert(note.length, 'lunch');
+
+    expect(page.drained()).toBe(
+      '| Task | Day |\n| --- | --- |\n| %% Order lunch %% | Mon |\n\nSoon\n',
+    );
+  });
+
+  test('one replacement across two tables leaves the notes beside it alone', () => {
+    const page = withBlocks(
+      '%%\nCall Sam\n%%\n',
+      '\n| Meal | Day |\n| --- | --- |\n| Lunch | Mon |\n',
+    );
+    const note = xmlTextContaining(page.fragment, 'Call Sam');
+    const next = page.drained().replaceAll('Mon', 'Wed');
+
+    rederive(page, next);
+    note.insert(note.length, ' soon');
+
+    expect(page.drained()).toBe(next.replace('Call Sam', 'Call Sam soon'));
+  });
+
+  test.each([
+    ['two paragraphs', 'Rice\n\nBeans'],
+    ['a heading', '## Beans'],
+    ['a quote', '> Beans'],
+    ['code', '```\nBeans\n```'],
+    ['a list', '- Rice\n- Beans'],
+    ['a note with two lines', '%%\nRice\nBeans\n%%'],
+    ['a list in an HTML comment', '<!--\n- Rice\n- Beans\n-->'],
+  ])('keeps typing in %s when the next cell changes', (_, blocks) => {
+    const page = withBlocks(`${blocks}\n`);
+    const text = xmlTextContaining(page.fragment, 'Beans');
+    const next = page.drained().replace('Mon', 'Tue');
+
+    rederive(page, next);
+    text.insert(text.length, ' and peas');
+
+    expect(page.drained()).toBe(next.replace('Beans', 'Beans and peas'));
+  });
+
+  test.each([
+    {
+      what: '65 rows are added below',
+      change: (page: string) =>
+        page.replace('\n\nLater', `${'\n| Buy tea | Tue |'.repeat(65)}\n\nLater`),
+    },
+    {
+      what: '100 rows are added, half of them above',
+      change: (page: string) =>
+        page
+          .replace('| %%', `${'| Buy tea | Tue |\n'.repeat(50)}| %%`)
+          .replace('\n\nLater', `${'\n| Buy milk | Tue |'.repeat(50)}\n\nLater`),
+    },
+    {
+      what: 'the next cell changes and another table is added',
+      change: (page: string) => `${page.replace('Mon', 'Tue')}\n| Meal |\n| --- |\n| Lunch |\n`,
+    },
+  ])('keeps typing in a note when $what', ({ change }) => {
+    const page = withBlocks('%%\nOrder lunch\n%%\n');
+    const text = xmlTextContaining(page.fragment, 'Order lunch');
+    const next = change(page.drained());
+
+    rederive(page, next);
+    text.insert(text.length, ' early');
+
+    expect(page.drained()).toBe(next.replace('Order lunch', 'Order lunch early'));
+  });
+
+  const WHO = '| Who | Status |\n| --- | --- |\n';
+
+  test.each<{
+    what: string;
+    page: string;
+    blocks: string;
+    typedIn: [row: number, column: number];
+    saves: string;
+    becomes: string;
+  }>([
+    {
+      what: 'a row that says the same comes above it',
+      page: `${WHO}| Ana | First |\n`,
+      blocks: 'Ready\n\nToday\n',
+      typedIn: [1, 1],
+      saves: `${WHO}| Ben | Ready<br />Today |\n| Ana | Ready<br />Today |\n`,
+      becomes: `${WHO}| Ben | Ready<br />Today |\n| Ana | Ready now<br />Today |\n`,
+    },
+    {
+      what: 'a row comes above two that say the same',
+      page: `${WHO}| Ana | First |\n| Ben | Ready |\n`,
+      blocks: '## Ready\n',
+      typedIn: [2, 1],
+      saves: `${WHO}| Cy | Waiting |\n| Ana | Ready |\n| Ben | Ready |\n`,
+      becomes: `${WHO}| Cy | Waiting |\n| Ana | Ready |\n| Ben | Ready now |\n`,
+    },
+    {
+      what: 'its row changes places with one that says the same',
+      page: `${WHO}| Ana | First |\n| Ben | Ready |\n`,
+      blocks: '## Ready\n',
+      typedIn: [2, 1],
+      saves: `${WHO}| Ben | Ready |\n| Ana | Ready |\n`,
+      becomes: `${WHO}| Ben | Ready now |\n| Ana | Ready |\n`,
+    },
+    {
+      what: 'a column that says the same comes in front of it',
+      page: `${WHO}| Ana | First |\n`,
+      blocks: '## Ready\n',
+      typedIn: [1, 1],
+      saves: '| Who | Stage | Status |\n| --- | --- | --- |\n| Ana | Ready | Ready |\n',
+      becomes: '| Who | Stage | Status |\n| --- | --- | --- |\n| Ana | Ready | Ready now |\n',
+    },
+    {
+      what: 'a column comes in front of its row and another row below it',
+      page: `${WHO}| Ana | First |\n`,
+      blocks: '## Ready\n',
+      typedIn: [1, 1],
+      saves:
+        '| City | Who | Status |\n| --- | --- | --- |\n| Rome | Ana | Ready |\n| Oslo | Ben | Waiting |\n',
+      becomes:
+        '| City | Who | Status |\n| --- | --- | --- |\n| Rome | Ana | Ready now |\n| Oslo | Ben | Waiting |\n',
+    },
+    {
+      what: 'a table that says the same comes above it',
+      page: `${WHO}| Ana | First |\n`,
+      blocks: '## Ready\n',
+      typedIn: [1, 1],
+      saves: `${WHO}| Ben | Ready |\n\nAbove\n\n${WHO}| Ana | Ready |\n`,
+      becomes: `${WHO}| Ben | Ready |\n\nAbove\n\n${WHO}| Ana | Ready now |\n`,
+    },
+    {
+      what: 'a table with the same headings comes above it and its own row changes',
+      page: `${WHO}| Ana | First |\n`,
+      blocks: '## Ready\n',
+      typedIn: [1, 1],
+      saves: `${WHO}| Ben | Ready |\n\nAbove\n\n${WHO}| Ann | Ready |\n`,
+      becomes: `${WHO}| Ben | Ready |\n\nAbove\n\n${WHO}| Ann | Ready |\n`,
+    },
+    {
+      what: 'its words go to somebody else and it says something new',
+      page: '| Ana | Ben |\n| --- | --- |\n| First | Pending |\n',
+      blocks: '## Ready\n',
+      typedIn: [1, 0],
+      saves: '| Ana | Ben |\n| --- | --- |\n| Done | Ready |\n',
+      becomes: '| Ana | Ben |\n| --- | --- |\n| Done | Ready |\n',
+    },
+  ])(
+    'letters on their way reach their own cell or none when $what',
+    ({ page: source, blocks, typedIn: [row, column], saves, becomes }) => {
+      const page = pageWith(source, { First: blocks });
+      const writer = new Y.Doc();
+      Y.applyUpdate(writer, Y.encodeStateAsUpdate(page.doc));
+      const cell = tableCellAt(writer.getXmlFragment('default'), row, column);
+      assert(cell instanceof Y.XmlElement);
+      const [text] = cell.createTreeWalker((node) => node instanceof Y.XmlText);
+      assert(text instanceof Y.XmlText);
+      text.insert(text.length, ' now');
+
+      page.doc.transact(() => replaceRawBody(page.doc, saves));
+      Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(writer));
+
+      expect(page.drained()).toBe(becomes);
+    },
+  );
+
+  test('a note that ends in a link stays a note when the next cell changes', () => {
+    const page = withBlocks('%%\nSee the [plan](plan.md)\n%%\n');
+
+    rederive(page, page.drained().replace('Mon', 'Tue'));
+
+    expect(page.projected().child(0).child(1).child(0).child(0).type.name).toBe('commentBlock');
+  });
+
+  test.each([
+    {
+      merged: 'to the right',
+      page: '| Trip | Who | Ana | Ben |\n| --- | --- | --- | --- |\n| Rome |  | Ready<br />Today | First |\n\nLater\n',
+      span: { colspan: 2 },
+      at: [1, 0],
+      covered: [1, 1],
+    },
+    {
+      merged: 'downwards',
+      page: '| Label | Ana | Ben |\n| --- | --- | --- |\n| Rent | Open | Open |\n|  | Ready<br />Today | First |\n\nLater\n',
+      span: { rowspan: 2 },
+      at: [1, 0],
+      covered: [2, 0],
+    },
+  ])(
+    'beside cells merged $merged nobody gets the lines of a neighbor who says the same',
+    ({ page: source, span, at, covered }) => {
+      const page = pageWith(source, { First: 'Ready\n\nToday\n' });
+      const label = tableCellAt(page.fragment, at[0], at[1]);
+      const row = tablesOf(page.fragment)[0].get(covered[0]);
+      assert(label instanceof Y.XmlElement && row instanceof Y.XmlElement);
+      page.doc.transact(() => {
+        for (const [name, count] of Object.entries(span))
+          label.setAttribute(name, count as unknown as string);
+        row.delete(covered[1], 1);
+      });
+
+      rederive(page, page.drained().replace('Later', 'Soon'));
+
+      const ana = page.projected().child(0).child(covered[0]).children.at(-2);
+      expect(ana?.textContent).toBe('ReadyToday');
+      expect(ana?.childCount).toBe(1);
+    },
+  );
+
+  test.each([
+    {
+      what: 'her row is given to somebody else',
+      before: '| Who | Rent |\n| --- | --- |\n| Ana | First |\n',
+      after: '| Who | Rent |\n| --- | --- |\n| Ben | - Paid |\n',
+    },
+    {
+      what: 'the headings above two equal tables change places',
+      before: '## Ana\n\n| Rent |\n| --- |\n| First |\n\n## Ben\n\n| Rent |\n| --- |\n| Second |\n',
+      after: '## Ben\n\n| Rent |\n| --- |\n| - Paid |\n\n## Ana\n\n| Rent |\n| --- |\n| - Paid |\n',
+    },
+  ])("the box ticked for Ana ticks nobody else's when $what", ({ before, after }) => {
+    const page = pageWith(before, { First: '- [x] Paid\n', Second: '- [ ] Paid\n' });
+    const ticks = () => JSON.stringify(page.projected()).match(/"checked":true/g) ?? [];
+    expect(ticks()).toHaveLength(1);
+
+    rederive(page, after);
+
+    expect(ticks()).toEqual([]);
+  });
+
+  const lookOfRow = (page: Session, row: number) =>
+    page
+      .projected()
+      .child(0)
+      .child(row)
+      .children.map((cell) => cell.child(0).type.name);
+
+  test('a heading, the same word in bold and the same word in a new cell each keep their own look', () => {
+    const page = pageWith(
+      '| Food | Also | Note | Day |\n| --- | --- | --- | --- |\n| First | **Beans** | Beans | Mon |\n',
+      { First: '## Beans\n' },
+    );
+
+    rederive(page, page.drained().replace('Mon', 'Beans'));
+
+    expect(lookOfRow(page, 1)).toEqual(['heading', 'paragraph', 'paragraph', 'paragraph']);
+  });
+
+  test('two equal lists and a cell with two links stay as they are when a row comes above them', () => {
+    const page = pageWith(
+      '| Buy | Who | Day |\n| --- | --- | --- |\n| First | Second | Mon |\n| First | | Tue |\n',
+      { First: '- Rice\n- Beans\n', Second: '[[Ana]]\n\n[[Ben]]\n' },
+    );
+
+    rederive(page, page.drained().replace('| - Rice', '| Tea | | Sun |\n| - Rice'));
+
+    expect([2, 3].map((row) => lookOfRow(page, row))).toEqual([
+      ['list', 'paragraph', 'paragraph'],
+      ['list', 'paragraph', 'paragraph'],
+    ]);
+    expect(page.projected().child(0).child(2).child(1).childCount).toBe(2);
+  });
+
+  test('a comment on a heading in a cell stays there alone when the next cell gets the same word', () => {
+    const page = pageWith('| Plan | Map |\n| --- | --- |\n| First | Pending |\n', {
+      First: '## Ready\n',
+    });
+    const text = xmlTextContaining(page.fragment, 'Ready');
+    const threadId = 'thread-1';
+    text.format(0, text.length, { [COMMENT_THREAD_MARK_NAME]: { threadId } });
+
+    rederive(page, page.drained().replace('Pending', 'Ready'));
+
+    expect(lookOfRow(page, 1)).toEqual(['heading', 'paragraph']);
+    expect(findCommentThreadRanges(page.projected())).toHaveLength(1);
+  });
+
+  test('a comment stays on its word when the row changes places with one that says the same', () => {
+    const said = 'Ready<br />Call Sam.<br />Call Kim.';
+    const page = pageWith(`${WHO}| Dee | ${said} |\n| Bo | First |\n`, {
+      First: 'Ready\n\nCall Sam.\n\nCall Kim.\n',
+    });
+    const [, text] = tablesOf(page.fragment)
+      .flatMap((table) => [...table.createTreeWalker((node) => node instanceof Y.XmlText)])
+      .filter((node): node is Y.XmlText => node instanceof Y.XmlText)
+      .filter((node) => node.toString().includes('Kim'));
+    text.format(5, 'Kim'.length, { [COMMENT_THREAD_MARK_NAME]: { threadId: 'thread-1' } });
+
+    rederive(page, `${WHO}| Bo | ${said} |\n| Dee | ${said} |\n`);
+
+    const saved = page.projected();
+    const commented = findCommentThreadRanges(saved).map(({ from, to }) => [
+      saved.resolve(from).node(2).firstChild?.textContent,
+      saved.textBetween(from, to),
+    ]);
+    expect(commented).toEqual([['Bo', 'Kim']]);
+  });
+
+  test.each([
+    { commented: ['Ready', 'Today'], where: 'a new row', added: '| Cy | Today |\n' },
+    { commented: ['Ready', 'Today'], where: 'a line below the table', added: '\nToday\n' },
+    { commented: ['Ana', 'Ready', 'Today'], where: 'a line below the table', added: '\nToday\n' },
+  ])(
+    'a comment on $commented stays there alone, and typing goes on, when $where says one of them',
+    ({ commented, added }) => {
+      const page = pageWith(`${WHO}| Ana | First |\n`, { First: 'Ready\n\nToday\n' });
+      for (const words of commented) {
+        const text = xmlTextContaining(page.fragment, words);
+        text.format(0, words.length, { [COMMENT_THREAD_MARK_NAME]: { threadId: 'thread-1' } });
+      }
+      const typedIn = xmlTextContaining(page.fragment, 'Today');
+      const next = `${page.drained()}${added}`;
+
+      rederive(page, next);
+
+      const saved = page.projected();
+      const quoted = findCommentThreadRanges(saved).map(({ from, to }) => [
+        saved.resolve(from).node(2).firstChild?.textContent,
+        saved.textBetween(from, to),
+      ]);
+      expect(quoted).toEqual(commented.map((words) => ['Ana', words]));
+      typedIn.insert(typedIn.length, ' at noon');
+      expect(page.drained()).toBe(next.replace('Today', 'Today at noon'));
+    },
+  );
+
+  test('the next words stay in their line of a cell while someone writes below it in the Markdown view', () => {
+    const observed = observedServer('| Task | Day |\n| --- | --- |\n| Rice | Mon |\n\nLater\n');
+    onTestFinished(observed.dispose);
+    observed.editFromReplica('Rice', ({ parent: line }) => {
+      const cell = line?.parent;
+      assert(cell instanceof Y.XmlElement);
+      const added = new Y.XmlElement('paragraph');
+      added.insert(0, [new Y.XmlText('Beans')]);
+      cell.insert(1, [added]);
+    });
+    const writer = new Y.Doc();
+    Y.applyUpdate(writer, Y.encodeStateAsUpdate(observed.server));
+    const beans = xmlTextContaining(writer.getXmlFragment('default'), 'Beans');
+    beans.insert(beans.length, ' and peas');
+
+    const source = observed.server.getText('source');
+    observed.server.transact(
+      () => source.insert(source.toString().indexOf('Later'), 'Not '),
+      'source',
+    );
+    Y.applyUpdate(observed.server, Y.encodeStateAsUpdate(writer), { source: 'connection' });
+
+    expect(observed.source()).toBe(
+      '| Task | Day |\n| --- | --- |\n| Rice<br />Beans and peas | Mon |\n\nNot Later\n',
+    );
+  });
+
+  test('a new row above a note keeps it until the note itself is replaced', () => {
+    const page = withBlocks('%%\nOrder lunch\n%%\n');
+    const text = xmlTextContaining(page.fragment, 'Order lunch');
+    const next = page.drained().replace('| %%', '| Buy tea | Sun |\n| %%');
+
+    rederive(page, next);
+    text.insert(text.length, ' early');
+
+    expect(page.drained()).toBe(next.replace('Order lunch', 'Order lunch early'));
+    expectDerivedWins(page, rederive(page, next.replace('%% Order lunch %%', 'Pick up lunch')));
+  });
+
+  test('a heading stays until its embedded picture resolves to a different file', () => {
+    const page = withBlocks('## Plan ![[map.png]]\n');
+    const next = page.drained().replace('Mon', 'Tue');
+    rederive(page, next);
+    expect(page.projected().child(0).child(1).child(0).child(0).type.name).toBe('heading');
+
+    const moved = parse(next, { resolveEmbed: (name) => `maps/${name}`, sourcePath: 'plan' });
+    applyTarget(
+      page.doc,
+      page.fragment,
+      withPreservedFragmentOnlyState(page.fragment, schema, moved, next),
+    );
+
+    expect(JSON.stringify(page.projected())).toContain('maps/map.png');
+  });
+
+  test('a callout keeps its exact spelling beside a list in another table', () => {
+    const table = '| Task | Day |\n| --- | --- |\n| Draft | Wed |';
+    const callout = `<Callout type="note">\n\n${table}\n\n</Callout>\n`;
+    const page = withBlocks('- Rice\n- Beans\n', `\n${callout}`);
+    const written = callout.replace('Draft', '- Rice<br />- Beans');
+    const next = `| Task | Day |\n| --- | --- |\n| - Rice<br />- Beans | Mon |\n\nSoon\n\n${written}`;
+    const text = xmlTextContaining(page.fragment, 'Beans');
+
+    rederive(page, next);
+    text.insert(text.length, ' and peas');
+
+    expect(page.drained()).toBe(next.replace('Beans', 'Beans and peas'));
+  });
+});
+
 describe('a re-derive keeps column widths on unchanged tables', () => {
   const table = '| Crop | Bed |\n| --- | --- |\n| Peas | East |\n';
   const page = `Garden plans\n\n${table}\nNext week\n`;
@@ -2476,6 +2925,16 @@ describe('a re-derive keeps column widths on unchanged tables', () => {
       if (node.type.name === 'tableRow') widths.push(node.child(0).attrs.colwidth);
     });
     expect(widths).toEqual([[241], [241], null, null]);
+  });
+
+  test('with a space someone just typed in it when a line is added above', () => {
+    const session = seeded(resized(table));
+    const note = typeAtEnd(session, 'East', ' ');
+
+    rederive(session, `Garden plans\n\n${table}`);
+    note.insert(note.length, 'side');
+
+    expect(session.drained()).toBe(`Garden plans\n\n${table.replace('East', 'East side')}`);
   });
 
   test('on the first Markdown edit after inserting a table in the page editor', () => {
