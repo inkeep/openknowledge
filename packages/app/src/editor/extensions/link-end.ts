@@ -370,7 +370,8 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
     const isReplacing = step.from < step.to;
     const isWord = isComposing || LETTERS.test(typed);
     const goesOn = isTyped && (isWord || open?.goesOnWith === 'words');
-    const isOverSelection = isTyped && selection.from <= step.from && step.to <= selection.to;
+    const isOverSelection =
+      isTyped && index === 0 && selection.from <= step.from && step.to <= selection.to;
     const replaced = wholeAddressIn(doc, isOverSelection ? selection : step);
     const replacesAddress = replaced !== undefined || open?.replacesAddress === true;
     const changed = isReplacing ? linkOfWords(doc, step) : undefined;

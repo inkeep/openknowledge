@@ -1627,7 +1627,9 @@ function escapeActiveDelimiterRuns(value: string, info: Info, isAsEarlier: boole
         if (startsBlock || (canClose && comparesValues)) result += '\\';
         else if (canClose && isHighlightOpen) isHighlightOpen = false;
         else if (equals && /\S/.test(value.charAt(j))) {
-          if (/[\w)\]]["'`]?$/.test(value.slice(Math.max(0, i - 2), i))) comparesValues = true;
+          const isBehindWord = /[\w)\]]["'`]?!?$/.test(value.slice(Math.max(0, i - 3), i));
+          const isInQuotes = /^(["'`])==\1$/.test(value.slice(Math.max(0, i - 1), j + 1));
+          if (isBehindWord || isInQuotes) comparesValues = true;
           else isHighlightOpen = true;
         }
         result += value.slice(i, j);

@@ -1,6 +1,6 @@
 import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { Extension, InputRule } from '@tiptap/core';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
@@ -33,6 +33,13 @@ function tryMatch(text: string, re: RegExp, delimiter: MatchedDelimiter): Matche
 const isNextAmount = (delimiter: MatchedDelimiter, formula: string, next: string) =>
   delimiter === '$' && /^\d/.test(formula) && /^\d/.test(next);
 
+const isNextVariable = (delimiter: MatchedDelimiter, formula: string, next: string) =>
+  delimiter === '$' &&
+  /^(?![A-Z]_)[A-Z_][A-Z0-9_]*(?:\/[\w.-]+)*:$/.test(formula) &&
+  /^[A-Z_]/.test(next);
+
+const justMadeKey = new PluginKey<number | null>('formulaJustMade');
+
 function collapseToMath(view: EditorView, from: number, match: MatchedMath): void {
   if (view.isDestroyed || view.composing) return;
   const { state } = view;
@@ -45,6 +52,7 @@ function collapseToMath(view: EditorView, from: number, match: MatchedMath): voi
   if (state.doc.textBetween(from, to) !== literal) return;
   const next = state.doc.resolve(to).nodeAfter?.text ?? '';
   if (isNextAmount(match.delimiter, match.formula, next)) return;
+  if (isNextVariable(match.delimiter, match.formula, next)) return;
 
   let hasNonText = false;
   state.doc.nodesBetween(from, to, (node) => {
@@ -59,7 +67,8 @@ function collapseToMath(view: EditorView, from: number, match: MatchedMath): voi
   });
 
   try {
-    dispatchAsOwnUndoStep(view, state.tr.replaceRangeWith(from, to, atom));
+    const tr = state.tr.replaceRangeWith(from, to, atom).setMeta(justMadeKey, from);
+    dispatchAsOwnUndoStep(view, tr);
   } catch (err) {
     console.warn(
       '[math-input-rule] collapse dispatch failed',
@@ -86,11 +95,15 @@ function makeInputRule(editor: { view: EditorView }, re: RegExp, delimiter: Matc
   });
 }
 
-function turnBackIntoTwoAmounts(view: EditorView, from: number, to: number, typed: string) {
+function restoreLiteralDollars(view: EditorView, from: number, to: number, typed: string) {
   const math = view.state.doc.resolve(from).nodeBefore;
   if (from !== to || math?.type.name !== MATH_INLINE) return false;
   const { formula, sourceDelimiter } = math.attrs;
-  if (!isNextAmount(sourceDelimiter, formula, typed)) return false;
+  const wasJustMade = justMadeKey.getState(view.state) === from - math.nodeSize;
+  const startsAnother =
+    isNextAmount(sourceDelimiter, formula, typed) ||
+    (wasJustMade && isNextVariable(sourceDelimiter, formula, typed));
+  if (!startsAnother) return false;
   view.dispatch(view.state.tr.insertText(`$${formula}$${typed}`, from - math.nodeSize, to));
   return true;
 }
@@ -106,6 +119,20 @@ export const MathInputRule = Extension.create({
   },
 
   addProseMirrorPlugins() {
-    return [new Plugin({ props: { handleTextInput: turnBackIntoTwoAmounts } })];
+    return [
+      new Plugin<number | null>({
+        key: justMadeKey,
+        state: {
+          init: () => null,
+          apply(tr, made) {
+            const now: number | undefined = tr.getMeta(justMadeKey);
+            if (now !== undefined) return now;
+            if (made === null || (tr.selectionSet && !tr.docChanged)) return null;
+            return tr.mapping.map(made);
+          },
+        },
+        props: { handleTextInput: restoreLiteralDollars },
+      }),
+    ];
   },
 });

@@ -1,4 +1,4 @@
-import { getSchema } from '@tiptap/core';
+import { type ExtendedRegExpMatchArray, getSchema, type InputRuleMatch } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
 import { describe, expect, test } from 'vitest';
 import {
@@ -24,20 +24,24 @@ function buildState(text: string): { state: EditorState; from: number; to: numbe
   return { state, from, to };
 }
 
-function fireRule(
-  rule: {
-    handler: (props: {
-      state: EditorState;
-      range: { from: number; to: number };
-      match: RegExpExecArray;
-    }) => unknown;
-  },
-  text: string,
-  re: RegExp,
-) {
+interface TypedRule {
+  readonly find: (text: string) => InputRuleMatch | null;
+  readonly handler: (props: {
+    state: EditorState;
+    range: { from: number; to: number };
+    match: ExtendedRegExpMatchArray;
+  }) => unknown;
+}
+
+function fireRule({ find, handler }: TypedRule, text: string) {
   const { state, from, to } = buildState(text);
-  const match = re.exec(text);
-  if (!match) throw new Error(`regex ${re} did not match ${JSON.stringify(text)}`);
+  const found = find(text);
+  if (!found) throw new Error(`the rule did not find ${JSON.stringify(text)}`);
+  const match = Object.assign([found.text], {
+    index: found.index,
+    input: text,
+    data: found.data,
+  }) as ExtendedRegExpMatchArray;
   const tr = state.tr;
   const wrappedState = new Proxy(state, {
     get(target, prop, recv) {
@@ -45,7 +49,7 @@ function fireRule(
       return Reflect.get(target, prop, recv);
     },
   });
-  rule.handler({ state: wrappedState as EditorState, range: { from, to }, match });
+  handler({ state: wrappedState as EditorState, range: { from, to }, match });
   return tr;
 }
 
@@ -95,26 +99,19 @@ describe('EmphasisFidelity addInputRules wires getAttributes (FR-25)', () => {
     const ctx = { type, editor: { state: EditorState.create({ schema }) } };
     return ((ext.config.addInputRules as undefined | ((this: typeof ctx) => unknown[]))?.call(
       ctx,
-    ) ?? []) as Array<{
-      find: RegExp;
-      handler: (props: {
-        state: EditorState;
-        range: { from: number; to: number };
-        match: RegExpExecArray;
-      }) => unknown;
-    }>;
+    ) ?? []) as TypedRule[];
   }
 
-  test('EmphasisFidelity exposes 2 input rules (star + underscore)', () => {
-    const rules = getRules(EmphasisFidelity, 'emphasis');
-    expect(rules).toHaveLength(2);
-    expect(rules[0].find).toBe(EMPHASIS_STAR_INPUT_RE);
-    expect(rules[1].find).toBe(EMPHASIS_UNDERSCORE_INPUT_RE);
+  test('EmphasisFidelity has one rule for stars and one for underscores', () => {
+    const found = getRules(EmphasisFidelity, 'emphasis').map(({ find }) =>
+      ['*foo*', '_foo_'].filter((typed) => find(typed)),
+    );
+    expect(found).toEqual([['*foo*'], ['_foo_']]);
   });
 
   test('star rule applies sourceDelimiter="*" mark', () => {
     const rules = getRules(EmphasisFidelity, 'emphasis');
-    const tr = fireRule(rules[0], '*foo*', EMPHASIS_STAR_INPUT_RE);
+    const tr = fireRule(rules[0], '*foo*');
     const marks = tr.doc.nodeAt(1)?.marks ?? [];
     const emph = marks.find((m) => m.type.name === 'emphasis');
     expect(emph).toBeDefined();
@@ -123,23 +120,23 @@ describe('EmphasisFidelity addInputRules wires getAttributes (FR-25)', () => {
 
   test('underscore rule applies sourceDelimiter="_" mark', () => {
     const rules = getRules(EmphasisFidelity, 'emphasis');
-    const tr = fireRule(rules[1], '_foo_', EMPHASIS_UNDERSCORE_INPUT_RE);
+    const tr = fireRule(rules[1], '_foo_');
     const marks = tr.doc.nodeAt(1)?.marks ?? [];
     const emph = marks.find((m) => m.type.name === 'emphasis');
     expect(emph).toBeDefined();
     expect(emph?.attrs.sourceDelimiter).toBe('_');
   });
 
-  test('StrongFidelity exposes 2 input rules (star + underscore)', () => {
-    const rules = getRules(StrongFidelity, 'strong');
-    expect(rules).toHaveLength(2);
-    expect(rules[0].find).toBe(STRONG_STAR_INPUT_RE);
-    expect(rules[1].find).toBe(STRONG_UNDERSCORE_INPUT_RE);
+  test('StrongFidelity has one rule for stars and one for underscores', () => {
+    const found = getRules(StrongFidelity, 'strong').map(({ find }) =>
+      ['**foo**', '__foo__'].filter((typed) => find(typed)),
+    );
+    expect(found).toEqual([['**foo**'], ['__foo__']]);
   });
 
   test('star rule applies sourceDelimiter="**" mark', () => {
     const rules = getRules(StrongFidelity, 'strong');
-    const tr = fireRule(rules[0], '**foo**', STRONG_STAR_INPUT_RE);
+    const tr = fireRule(rules[0], '**foo**');
     const marks = tr.doc.nodeAt(1)?.marks ?? [];
     const strong = marks.find((m) => m.type.name === 'strong');
     expect(strong).toBeDefined();
@@ -148,7 +145,7 @@ describe('EmphasisFidelity addInputRules wires getAttributes (FR-25)', () => {
 
   test('underscore rule applies sourceDelimiter="__" mark', () => {
     const rules = getRules(StrongFidelity, 'strong');
-    const tr = fireRule(rules[1], '__foo__', STRONG_UNDERSCORE_INPUT_RE);
+    const tr = fireRule(rules[1], '__foo__');
     const marks = tr.doc.nodeAt(1)?.marks ?? [];
     const strong = marks.find((m) => m.type.name === 'strong');
     expect(strong).toBeDefined();

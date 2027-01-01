@@ -1,8 +1,8 @@
 import Highlight from '@tiptap/extension-highlight';
-import { keepingSignsAroundBlanks } from './typed-marks.ts';
+import { delimiterInputRule } from './typed-marks.ts';
 
 export const HighlightFidelity = Highlight.extend({
   addInputRules() {
-    return (this.parent?.() ?? []).map(keepingSignsAroundBlanks);
+    return [delimiterInputRule(this.editor, this.type, '==')];
   },
 });

@@ -155,6 +155,11 @@ const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/Contro
 describe('typing into a page', () => {
   test.each<[string, string, Shown[]]>([
     ['a web address and a space', 'https://example.com ', [address('https://example.com'), ' ']],
+    [
+      'a web address with signs in it and a space',
+      'https://example.com/a-_b_.pdf ',
+      [address('https://example.com/a-_b_.pdf'), ' '],
+    ],
     ['a file name and a space', 'AGENTS.md ', ['AGENTS.md ']],
     ['a Markdown link', '[docs](https://example.com)', [link('docs', 'https://example.com')]],
     ['a Markdown link to a page', '[guide](/docs/start)', [link('guide', '/docs/start')]],
@@ -173,6 +178,9 @@ describe('typing into a page', () => {
       'it`s [docs](https://example.com)',
       ['it`s ', link('docs', 'https://example.com')],
     ],
+    ['a Markdown link to a file named _draft_', '[x](_draft_.md)', [link('x', '_draft_.md')]],
+    ['a Markdown link to a name with blanks', '[x](<a (_b_).md>)', [link('x', 'a (_b_).md')]],
+    ['one with two pairs of brackets', '[x](<a (b) (_c_).md>)', [link('x', 'a (b) (_c_).md')]],
     ['a Markdown link to nowhere', '[x]()', ['[x]()']],
     ['a Markdown link to a script', '[x](javascript:alert)', ['[x](javascript:alert)']],
     [
@@ -184,6 +192,8 @@ describe('typing into a page', () => {
     ['a page link with its own words', '[[Plan|the plan]]', [pageLink('[[Plan|the plan]]')]],
     ['two page links in a row', '[[Plan]][[Notes]]', [pageLink('[[Plan]]'), pageLink('[[Notes]]')]],
     ['a page link in brackets', '[[[Plan]]]', ['[', pageLink('[[Plan]]'), ']']],
+    ['a link to a page named a (_b_)', '[[a (_b_)]]', [pageLink('[[a (_b_)]]')]],
+    ['a link to a page named a ___b___', '[[a ___b___]]', [pageLink('[[a ___b___]]')]],
     ['a page link to nowhere', '[[ ]]', ['[[ ]]']],
     ['a page embed', '![[Plan]]', ['![[Plan]]']],
     ['a page link with a backslash before it', String.raw`\[[Plan]]`, [String.raw`\[[Plan]]`]],
@@ -199,6 +209,13 @@ describe('typing into a page', () => {
     ],
     ['a formula in double dollars', '$$x+y$$', [formula('x+y', '$$')]],
     ['a formula in single dollars', 'sum: $a+b$', ['sum: ', formula('a+b', '$')]],
+    ['a formula with indexes in brackets', '$P = (_aC_b)$', [formula('P = (_aC_b)', '$')]],
+    ['the same in double dollars', '$$P = (_aC_b)$$', [formula('P = (_aC_b)', '$$')]],
+    ['indexes in braces', '$2 + (_{10}C_{3})$', [formula('2 + (_{10}C_{3})', '$')]],
+    ['indexes behind a product', '$2x + (_nC_{k})$', [formula('2x + (_nC_{k})', '$')]],
+    ['indexes behind a factor', '$2 (_nC_{k})$', [formula('2 (_nC_{k})', '$')]],
+    ['one with blanks inside', '$$ P = (_nC_{k}) $$', [formula(' P = (_nC_{k}) ', '$$')]],
+    ['words right behind a hypothesis', '$H_0:$The means', [formula('H_0:', '$'), 'The means']],
     ['two prices', 'between $5 and $10', ['between $5 and $10']],
     [
       'a sentence between two prices',
@@ -234,6 +251,88 @@ describe('typing into a page', () => {
   });
 
   test.each<[string, string, Formatted[]]>([
+    [
+      'parenthesized italics',
+      'Try (*later*)',
+      [
+        ['Try (', []],
+        ['later', ['emphasis']],
+        [')', []],
+      ],
+    ],
+    [
+      'bold inside Japanese',
+      '今日は**晴れ**です',
+      [
+        ['今日は', []],
+        ['晴れ', ['strong']],
+        ['です', []],
+      ],
+    ],
+    [
+      'struck, highlighted and bold slanted words in brackets',
+      '(~~old~~) (==new==) (***ready***)',
+      [
+        ['(', []],
+        ['old', ['strike']],
+        [') (', []],
+        ['new', ['highlight']],
+        [') (', []],
+        ['ready', ['emphasis', 'strong']],
+        [')', []],
+      ],
+    ],
+    [
+      'folders between equals signs and tildes',
+      '==/docs/== ~~/old/~~',
+      [
+        ['/docs/', ['highlight']],
+        [' ', []],
+        ['/old/', ['strike']],
+      ],
+    ],
+    [
+      'bold words in parentheses',
+      'Bread (**see below**)',
+      [
+        ['Bread (', []],
+        ['see below', ['strong']],
+        [')', []],
+      ],
+    ],
+    ['names in code', 'if (__name__ == "__main__")', [['if (__name__ == "__main__")', []]]],
+    ['a word between stars', 'find . -name "*_old_*"', [['find . -name "*_old_*"', []]]],
+    ['dashes between stars', 'git tag -l "v2-*-*"', [['git tag -l "v2-*-*"', []]]],
+    ['a folder at any depth', '**/dist/** is left out', [['**/dist/** is left out', []]]],
+    ['adjacent file patterns', '*.csv,*.tsv', [['*.csv,*.tsv', []]]],
+    ['arguments in brackets', 'call (*args,**rest)', [['call (*args,**rest)', []]]],
+    ['a number that is partly hidden', 'Call ***-***-1234', [['Call ***-***-1234', []]]],
+    ['one with digits between its stars', 'Call ***-555-***', [['Call ***-555-***', []]]],
+    ['a smiling face', 'Thanks (*^_^*)', [['Thanks (*^_^*)', []]]],
+    ['slanted words between two dots', '*.NET is open.*', [['.NET is open.', ['emphasis']]]],
+    ['a comparison chain', 'a==b==c', [['a==b==c', []]]],
+    ['unequal values', 'if a!==b && c!==d', [['if a!==b && c!==d', []]]],
+    [
+      'a file pattern and bold words behind it',
+      'see src/**/index.ts (**only** this)',
+      [
+        ['see src/**/index.ts (', []],
+        ['only', ['strong']],
+        [' this)', []],
+      ],
+    ],
+    [
+      'a file pattern and slanted words behind it',
+      'see *.ts (*only* this)',
+      [
+        ['see *.ts (', []],
+        ['only', ['emphasis']],
+        [' this)', []],
+      ],
+    ],
+    ['quoted equals signs', '"==" or "=="', [['"==" or "=="', []]]],
+    ['two shell variables', 'echo $SITE:$PORT', [['echo $SITE:$PORT', []]]],
+    ['paths in a command', 'export PATH=$HOME/bin:$PATH', [['export PATH=$HOME/bin:$PATH', []]]],
     ['a sum', 'It is 5 * 3 * 2 now', [['It is 5 * 3 * 2 now', []]]],
     ['a sum with a blank behind one star', 'It is 5 * 3*2 now', [['It is 5 * 3*2 now', []]]],
     ['a sum without blanks', 'It is 5*3*2 now', [['It is 5*3*2 now', []]]],
@@ -290,6 +389,14 @@ describe('typing into a page', () => {
 
     expect(formatted(editor)).toEqual(shows);
     expect(formatted(openPage(saved(editor)).editor)).toEqual(shows);
+  });
+
+  test('comparisons of names in Chinese stay as they are typed', async () => {
+    const { editor } = openPage();
+
+    await type('状态==1 && 类型==2');
+
+    expect(formatted(editor)).toEqual([['状态==1 && 类型==2', []]]);
   });
 
   test('a web address and Enter: the address becomes a link', async () => {
@@ -3348,6 +3455,68 @@ test.each([
   expect(editor.state.doc.eq(formatted)).toBe(true);
   expect(editor.state.doc.lastChild?.lastChild?.marks.map((m) => m.type.name)).toEqual([mark]);
 });
+
+test.each([
+  ['(*ptr', '*'],
+  ['(**ptr', '**'],
+])('a closing sign typed behind inline code leaves the signs in %s alone', async (code, sign) => {
+  const { editor } = openPage(`Read \`${code}\` now\n`);
+  editor.commands.focus('end');
+  await type(sign);
+  expect(formatted(editor)).toEqual([
+    ['Read ', []],
+    [code, ['code']],
+    [` now${sign}`, []],
+  ]);
+});
+
+test.each([
+  ['i', 'call _load_config first', 'emphasis'],
+  ['b', 'call __load__config first', 'strong'],
+])('a name keeps its underscores while Ctrl+%s is on: %s', async (key, typed, mark) => {
+  const { editor } = openPage();
+  await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`);
+  await type(typed);
+  expect(formatted(editor)).toEqual([[typed, [mark]]]);
+});
+
+test.each(['***ready***', '___ready___'])('Undo restores all six signs in %s', async (typed) => {
+  const { editor } = openPage();
+  joinQuickChangesIntoOneUndoStep(editor);
+  await type(typed);
+  expect(formatted(editor)).toEqual([['ready', ['emphasis', 'strong']]]);
+  expect(saved(editor)).toBe(`${typed}\n`);
+  await undo();
+  expect(formatted(editor)).toEqual([[typed, []]]);
+});
+
+test('words typed behind a struck part that gets a new beginning stay as they are', async () => {
+  const { editor } = openPage('~~Friday~~');
+  await userEvent.keyboard('{Home}~~by {End}~~ Monday');
+  expect(formatted(editor)).toEqual([
+    ['by Friday', ['strike']],
+    [' Monday', []],
+  ]);
+});
+
+test('words typed right behind a saved formula leave it as it is', async () => {
+  const { editor } = openPage('Rule $A:$');
+  await userEvent.keyboard('{End}Let x');
+  expect(shown(editor)).toEqual(['Rule ', formula('A:', '$'), 'Let x']);
+});
+
+test.each(['(*draft later)', '*draft later'])(
+  'a closing star typed over marked words of %s takes their place',
+  async (typed) => {
+    const { editor } = openPage();
+    await type(typed);
+    const end = editor.state.doc.content.size - (typed.endsWith(')') ? 2 : 1);
+    editor.commands.setTextSelection({ from: end - ' later'.length, to: end });
+    await type('*');
+    expect(formatted(editor)).toContainEqual(['draft', ['emphasis']]);
+    expect(editor.state.doc.textContent).toBe(typed.replace('*draft later', 'draft'));
+  },
+);
 
 test('Undo restores typed signs even when the word is already bold', async () => {
   const { editor } = openPage();

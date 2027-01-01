@@ -1,5 +1,5 @@
 import Strike from '@tiptap/extension-strike';
-import { keepingSignsAroundBlanks } from './typed-marks.ts';
+import { delimiterInputRule } from './typed-marks.ts';
 
 export const StrikeFidelity = Strike.extend({
   priority: 60,
@@ -12,6 +12,6 @@ export const StrikeFidelity = Strike.extend({
   },
 
   addInputRules() {
-    return (this.parent?.() ?? []).map(keepingSignsAroundBlanks);
+    return [delimiterInputRule(this.editor, this.type, '~~')];
   },
 });
