@@ -23,10 +23,12 @@ import {
   type SettingsApiBrainSeed,
   type SettingsApiFake,
   type SettingsApiWorkspaceSeed,
+  withWorkspaceGrants,
 } from '@/lib/data/settings-api.test-helper';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { ONBOARDING_CARD_STORAGE_KEY } from '@/lib/onboarding-card-store';
+import { controlMinutes } from '@/lib/page-polling.test-helper';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { FileAccess } from './file-access';
@@ -189,6 +191,40 @@ describe('the sidebar Manage team link', () => {
     await workspaceSidebarShown();
 
     expect(screen.queryByRole('link', { name: 'Manage team' })).toBeNull();
+  });
+});
+
+describe('a sidebar that stays open', () => {
+  test('shows Manage team once the person may manage the team, and no longer after that', async () => {
+    const minute = controlMinutes();
+    renderSidebarAt('/acme');
+    await workspaceSidebarShown();
+    const link = () => screen.queryByRole('link', { name: 'Manage team' });
+    expect(link()).toBeNull();
+
+    const api = fake ?? expect.unreachable('the sidebar reads from a server');
+    for (const canManageMembers of [true, false]) {
+      api.workspaces = api.workspaces.map((entry) =>
+        withWorkspaceGrants(entry, { canManageMembers }),
+      );
+      await minute();
+      await waitFor(() => expect(link() !== null).toBe(canManageMembers));
+    }
+  });
+
+  test('does not read the workspaces again for somebody who is in no team', async () => {
+    const minute = controlMinutes();
+    renderSidebarAt('/acme', { workspaces: [{ ...ACME, role: 'owner', kind: 'personal' }] });
+    await workspaceSidebarShown();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const reads = () =>
+      fake?.requests.filter(({ operation }) => operation === 'workspaces.list').length;
+    const before = reads();
+
+    await minute();
+    await minute();
+
+    expect(reads()).toBe(before);
   });
 });
 

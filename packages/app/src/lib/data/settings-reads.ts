@@ -57,6 +57,11 @@ import { pickablePeoplePage } from './workspace-people';
 type AccountClients = Pick<SettingsWriteClients, 'accountApi'>;
 
 export const AUTHORIZED_LIST_FRESH_MS = 60_000;
+
+export function minuteOnceRead({ state }: { readonly state: { readonly data: unknown } }) {
+  return state.data === undefined ? false : AUTHORIZED_LIST_FRESH_MS;
+}
+
 const PLAN_OFFERS_FRESH_MS = 300_000;
 
 function unreadableSettings(procedure: string, fields: readonly string[] = ['settings']): never {

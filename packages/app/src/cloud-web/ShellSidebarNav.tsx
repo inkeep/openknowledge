@@ -19,10 +19,12 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
+import { AUTHORIZED_LIST_FRESH_MS } from '@/lib/data/settings-reads';
 import { containsComposed, deepActiveElement } from '@/lib/focus-return';
 import { useWorkspacesBeingJoined } from '@/lib/invitations-for-you-actions';
 import { rememberThisComputerAsLastPlace } from '@/lib/last-open-brain';
 import { useActivePageAccountId } from '@/lib/page-account';
+import { pollWhileActive } from '@/lib/page-polling';
 import { cn } from '@/lib/utils';
 import { AccountSettingsNav } from './AccountSettingsNav';
 import { isPlainActivation, openShellPage } from './brain-switch';
@@ -231,7 +233,12 @@ function SignedInSidebar({
   const { place, workspaceAlias } = route;
   const queries = shellQueries(accountId);
   const workspacesRead = queries.workspaces();
-  const workspacesQuery = useQuery(workspacesRead);
+  const workspacesQuery = useQuery({
+    ...workspacesRead,
+    refetchInterval: pollWhileActive(({ state }) =>
+      state.data?.items.some(({ kind }) => kind === 'team') ? AUTHORIZED_LIST_FRESH_MS : false,
+    ),
+  });
   useWorkspaceListRecovery(accountId, workspacesQuery.error);
   const joining = useWorkspacesBeingJoined(accountId, workspacesRead.queryKey);
   const workspacesGuidance = useWorkspaceListGuidance(workspacesRead.queryKey, workspacesQuery);

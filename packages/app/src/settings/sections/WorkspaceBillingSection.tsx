@@ -62,7 +62,6 @@ import { SeatBillingInfo } from '@/components/workspace-plan/SeatBillingInfo';
 import { TrialLine } from '@/components/workspace-plan/WorkspacePlan';
 import { CLOUD_LINKS } from '@/lib/cloud-links';
 import { billingTrialChangeOptions } from '@/lib/data/billing-trial-actions';
-import { isTransientFailure } from '@/lib/data/resource-error';
 import { managesWorkspaceBilling } from '@/lib/data/settings-access';
 import {
   type SettingsLayerScope,
@@ -72,6 +71,7 @@ import {
 } from '@/lib/data/settings-keys';
 import type { KnownWorkspace as WorkspaceEntry } from '@/lib/data/settings-reads';
 import {
+  minuteOnceRead,
   planOffersReadOptions,
   planReadOptions,
   workspaceActiveMembersReadOptions,
@@ -82,6 +82,7 @@ import {
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import { useHandFocusOn } from '@/lib/focus-return';
 import { messageContent, type ProseMessage } from '@/lib/named-message';
+import { pollWhileActive } from '@/lib/page-polling';
 import {
   type OfferedPrice,
   offeredPrice,
@@ -250,9 +251,12 @@ export function WorkspaceBillingSection({
   const list = useQuery(workspaceListReadOptions(host, scope));
   const listed = list.data?.items.find((candidate) => candidate.id === scope.workspaceId);
   const offers = useQuery(planOffersReadOptions(host, scope));
+  const refetchInterval =
+    listed?.kind === 'team' && capturedReturn === null ? pollWhileActive(minuteOnceRead) : false;
   const preview = useQuery({
     ...workspaceUsageReadOptions(host, scope),
     enabled: listed !== undefined,
+    refetchInterval,
   });
   const entry = preview.data;
   const managesBilling = entry !== undefined && managesWorkspaceBilling(entry);
@@ -278,6 +282,7 @@ export function WorkspaceBillingSection({
   const members = useQuery({
     ...workspaceActiveMembersReadOptions(async () => host, scope),
     enabled: seatBilled,
+    refetchInterval,
   });
   const canConfirm =
     entry === undefined && listed !== undefined ? managesWorkspaceBilling(listed) : managesBilling;
@@ -295,8 +300,9 @@ export function WorkspaceBillingSection({
     );
   if (listed === undefined) return unavailable({ retry: () => void list.refetch() });
   if (preview.isError) {
-    const { status, source } = classifyPublicApiError(preview.error);
-    if (entry === undefined || !isTransientFailure({ status: status ?? null, source }))
+    const { status } = classifyPublicApiError(preview.error);
+    const isRefused = status !== undefined && status !== 429 && status < 500;
+    if (entry === undefined || isRefused)
       return unavailable({ retry: () => void preview.refetch() });
   }
   if (entry === undefined || offer === undefined)

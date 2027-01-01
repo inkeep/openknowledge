@@ -36,6 +36,7 @@ import {
 } from '@/lib/data/settings-section-harness.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { i18n } from '@/lib/i18n';
+import { controlMinutes } from '@/lib/page-polling.test-helper';
 import { notificationKeys, useNotificationsLive } from '@/notifications/notification-queries';
 import { inboxRow, personCredit } from '@/notifications/notifications-api.test-helper';
 import {
@@ -978,11 +979,40 @@ describe('WorkspaceMembersSection: the members list', () => {
     ).toBeTruthy();
   });
 
-  test('a reader the server refuses the list to sees the unavailable state', async () => {
-    mountMembers({ ...DIRECTORY, role: 'member' });
+  test('a reader the server refuses the list to sees the unavailable state, which stays without another read', async () => {
+    const minute = controlMinutes();
+    const h = mountMembers({ ...DIRECTORY, role: 'member' });
 
-    expect((await screen.findByRole('alert')).textContent).toContain('unavailable');
+    const unavailable = await screen.findByRole('alert');
+    expect(unavailable.textContent).toContain('unavailable');
     expect(screen.queryByRole('table')).toBeNull();
+    const reads = () => requestsFor(h.fake, 'workspaces.members.list').length;
+    const before = reads();
+
+    await minute();
+
+    expect(reads()).toBe(before);
+    expect(unavailable).toBeInTheDocument();
+  });
+
+  test('shows who joined while the page stays open, and leaves an invitation that is being typed alone', async () => {
+    const minute = controlMinutes();
+    const h = mountMembers(DIRECTORY);
+    const table = await screen.findByRole('table', { name: 'Members' });
+    expect(within(table).queryByRole('button', { name: 'Member, role for Jo Park' })).toBeNull();
+    await h.user.click(screen.getByRole('button', { name: 'Invite' }));
+    const field = inviteField(await screen.findByRole('dialog'));
+    await h.user.fill(field, 'tess@');
+    h.fake.members.set(DIRECTORY.workspaceId, [...(DIRECTORY.members ?? []), JO]);
+    h.fake.invitations.set(DIRECTORY.workspaceId, []);
+
+    await minute();
+
+    const joined = { name: 'Member, role for Jo Park', hidden: true };
+    expect(await within(table).findByRole('button', joined)).toBeInTheDocument();
+    await vi.waitFor(() => expect(table).not.toMatchTextContent('Invited'));
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('tess@');
   });
 
   test('the invites list failing on its own still shows the unavailable state', async () => {
@@ -995,6 +1025,15 @@ describe('WorkspaceMembersSection: the members list', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 });
+
+const JO = {
+  userId: 'user_jo',
+  name: 'Jo Park',
+  email: 'jo@acme.test',
+  role: 'member',
+  status: 'active',
+  removedAt: null,
+} as const;
 
 const AS_MEMBER: SettingsApiWorkspaceSeed = {
   ...DIRECTORY,
@@ -1062,6 +1101,17 @@ describe("WorkspaceMemberDirectorySection: a member's view of Members", () => {
     await vi.waitFor(() => expect(left).toHaveBeenCalledTimes(1));
     expect(requestsFor(h.fake, 'workspaces.leave')).toHaveLength(1);
     expect(await screen.findByRole('dialog', { name: 'You left Acme' })).toBeTruthy();
+  });
+
+  test('shows who joined while the page stays open', async () => {
+    const minute = controlMinutes();
+    const h = mountDirectory();
+    await screen.findByRole('table', { name: 'Members' });
+    h.fake.members.set(AS_MEMBER.workspaceId, [...(AS_MEMBER.members ?? []), JO]);
+
+    await minute();
+
+    expect(await screen.findByRole('row', { name: /jo@acme.test/ })).toBeVisible();
   });
 
   test('shows no role for a workspace role this version does not know', async () => {

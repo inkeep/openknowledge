@@ -14,7 +14,7 @@ import {
   type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { type SettingsLayerScope, settingsKeys, workspaceReads } from '@/lib/data/settings-keys';
-import { workspaceListReadOptions } from '@/lib/data/settings-reads';
+import { AUTHORIZED_LIST_FRESH_MS, workspaceListReadOptions } from '@/lib/data/settings-reads';
 import {
   mountSettingsSection,
   type SettingsSectionHarnessOptions,
@@ -1160,6 +1160,45 @@ describe('a subscription', () => {
     await vi.waitFor(() => expect(seats()).toMatchTextContent('4Manage'));
   });
 
+  test('an open page follows the seats and the next bill of a team when nothing is announced', async () => {
+    controlTimers();
+    const h = mountBilling({ billing: TEAM_PAID });
+    const card = within(await planCard());
+    expect(await card.findByText(nextBill('Next billFebruary 1, 2027$30'))).toBeVisible();
+    h.fake.members.set(SCOPE.workspaceId, [...activeMembers(4)]);
+    h.fake.setBilling(SCOPE.workspaceId, {
+      billing: {
+        ...TEAM_PAID.billing,
+        nextCharge: { ...TEAM_PAID.billing.nextCharge, amount: 4000 },
+      },
+    });
+
+    await passTime(AUTHORIZED_LIST_FRESH_MS);
+
+    expect(await card.findByText(nextBill('Next billFebruary 1, 2027$40'))).toBeVisible();
+    const seats = card.getByRole('link', { name: 'Manage' }).parentElement;
+    await vi.waitFor(() => expect(seats).toMatchTextContent('4Manage'));
+  });
+
+  test.each<[string, Parameters<typeof mountBilling>[0]]>([
+    ['for somebody without a team', { kind: 'personal', billing: MAX_PAID }],
+    [
+      'while it tells how a checkout ended',
+      { billing: UNPAID, returned: { kind: 'checkout-cancelled', pricedSeats: 1 } },
+    ],
+  ])('an open page reads nothing again each minute %s', async (_when, seed) => {
+    controlTimers();
+    const h = mountBilling(seed);
+    await planCard();
+    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
+    const before = h.fake.requests.length;
+
+    await passTime(AUTHORIZED_LIST_FRESH_MS);
+    await passTime(AUTHORIZED_LIST_FRESH_MS);
+
+    expect(h.fake.requests.slice(before)).toEqual([]);
+  });
+
   test('a team owner who added a card sees the next bill without trial wording, can think again about cancelling, and cancels in the portal', async () => {
     const h = mountBilling({ billing: CARD_ADDED });
 
@@ -1578,12 +1617,15 @@ describe('a Stripe page that cannot be opened', () => {
     },
   );
 
-  test('leaves the cancel confirmation open when a refresh of Billing loses its connection', async () => {
+  test.each<[string, SettingsApiFailure]>([
+    ['loses its connection', { answer: 'none', applied: false }],
+    ['fails on the server', { status: 500 }],
+  ])('leaves the cancel confirmation open when a refresh of Billing %s', async (_why, failure) => {
     const h = mountBilling({ billing: TEAM_PAID });
     retryReadsAtOnce(h.queries);
     await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
     const dialog = await screen.findByRole('alertdialog');
-    const restore = h.fake.failEvery('workspaces.get', { answer: 'none', applied: false });
+    const restore = h.fake.failEvery('workspaces.get', failure);
     onTestFinished(restore);
     await rereadBilling(h);
     await h.settled();
@@ -1592,6 +1634,17 @@ describe('a Stripe page that cannot be opened', () => {
     expect(dialog).toBeVisible();
     await h.user.click(within(dialog).getByRole('button', { name: 'Cancel in Stripe' }));
     await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+  });
+
+  test('takes the cancel confirmation away when a refresh of Billing is refused', async () => {
+    const h = mountBilling({ billing: TEAM_PAID });
+    await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    h.fake.failNext('workspaces.get', { status: 404 });
+    await rereadBilling(h);
+
+    expect(await screen.findByRole('alert')).toMatchTextContent('unavailable');
+    expect(dialog).not.toBeInTheDocument();
   });
 
   test('says at Manage billing that only owners can, or that a card comes first, and lets the owner try again', async () => {

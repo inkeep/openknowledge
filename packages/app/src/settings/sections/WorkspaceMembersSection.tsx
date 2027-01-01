@@ -59,6 +59,7 @@ import { offersCompanyAccess, workspaceSettingsAccess } from '@/lib/data/setting
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import type { KnownWorkspace as WorkspaceEntry } from '@/lib/data/settings-reads';
 import {
+  minuteOnceRead,
   workspaceActiveMembersReadOptions,
   workspaceBrainsReadOptions,
   workspaceCompanyDomainsReadOptions,
@@ -199,13 +200,16 @@ export function WorkspaceMembersSection({
   const cancellation = useConfirmationRequest<SentInvitationTarget>();
   const members = useQuery({
     ...workspaceRosterReadOptions(host, scope),
-    refetchInterval: pollWhileActive(({ state }) =>
-      membersMembershipPending(state.data?.items)
-        ? settingUpPollInterval(state.status === 'error')
-        : false,
+    refetchInterval: pollWhileActive((read) =>
+      membersMembershipPending(read.state.data?.items)
+        ? settingUpPollInterval(read.state.status === 'error')
+        : minuteOnceRead(read),
     ),
   });
-  const invitations = useQuery(workspaceInvitationsReadOptions(host, scope));
+  const invitations = useQuery({
+    ...workspaceInvitationsReadOptions(host, scope),
+    refetchInterval: pollWhileActive(minuteOnceRead),
+  });
   const access = workspaceSettingsAccess(entry);
   const canManageCompanyAccess = offersCompanyAccess(entry);
   const domains = useQuery({
@@ -395,8 +399,8 @@ export function WorkspaceMemberDirectorySection({
   const options = workspaceActiveMembersReadOptions(async () => host, scope);
   const directory = useQuery({
     ...options,
-    refetchInterval: pollWhileActive(({ state }) =>
-      directoryMembershipPending(state.error) ? SETTING_UP_POLL_MS : false,
+    refetchInterval: pollWhileActive((read) =>
+      directoryMembershipPending(read.state.error) ? SETTING_UP_POLL_MS : minuteOnceRead(read),
     ),
   });
   const key = hashKey(options.queryKey);
