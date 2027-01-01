@@ -3965,28 +3965,34 @@ export class ProviderPool {
   }
 
   private trackLocalCopy(entry: ActivePoolEntry, persistence: ClientPersistenceProvider): void {
+    const isWanted = () =>
+      this._entries.get(entry.documentPath) === entry &&
+      entry.kind === 'active' &&
+      entry.persistence === persistence &&
+      !entry.hasSynced;
+    const unusable = (reason: 'another-lineage' | 'empty' | 'unreadable') => {
+      this.emitStructuredClientBreadcrumb({
+        event: 'ok-pool-local-copy-unusable',
+        documentPath: entry.documentPath,
+        reason,
+      });
+      return false;
+    };
     const ready = persistence.whenSynced.then(
       () => {
-        if (
-          this._entries.get(entry.documentPath) !== entry ||
-          entry.kind !== 'active' ||
-          entry.persistence !== persistence ||
-          entry.hasSynced
-        ) {
-          return false;
-        }
+        if (!isWanted()) return false;
         if (entry.pendingBrainCopy) return true;
         if (entry.lineageEpochRecordAtOpen === null) return false;
         const doc = entry.provider.document;
+        if (!hasMaterializedLocalContent(doc)) return unusable('empty');
         if (doc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY) !== entry.lineageEpochRecordAtOpen) {
-          return false;
+          return unusable('another-lineage');
         }
-        if (!hasMaterializedLocalContent(doc)) return false;
         entry.localLoadedSnapshot = Y.snapshot(doc);
         this.addCarriedEditsTo(entry);
         return true;
       },
-      () => false,
+      () => isWanted() && unusable('unreadable'),
     );
     registerLocalCopy(entry.documentPath, entry.provider, ready);
   }

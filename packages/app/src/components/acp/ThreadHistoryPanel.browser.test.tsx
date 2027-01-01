@@ -1065,6 +1065,7 @@ describe('ThreadHistoryPanel refused delete', () => {
     expect(hitByPointer(explanation.element())).toBe(true);
 
     const warning = dialog.getByRole('group', { name: 'Delete chat?' });
+    await expect.element(warning).toBeVisible();
     const header = warning.element();
     await expect.poll(() => header.scrollHeight > header.clientHeight).toBe(true);
     header.scrollTop = 0;
