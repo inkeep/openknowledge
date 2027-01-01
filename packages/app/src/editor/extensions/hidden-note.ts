@@ -185,6 +185,7 @@ export const HiddenNote = Extension.create({
           const { tr } = after;
           let writtenIn =
             isChanged && !transactions.some(switchesNotesOff) ? switchedOnNote(before) : undefined;
+          let marksOfCut: readonly Mark[] | null = null;
           if (transactions.every(isUserIntentOrigin) && transactions.some(replacesContent)) {
             const isWhole = transactions.some(arrivedWhole);
             if (isWhole) tr.setMeta(ARRIVED_WHOLE_META, true);
@@ -196,14 +197,15 @@ export const HiddenNote = Extension.create({
               const isAtCursor = oldRange.from <= end && start <= oldRange.to;
               const endsAtCursor = to === tr.selection.from;
               const own = composedIn ?? (endsAtCursor ? writtenIn : undefined);
-              const around = noteAround(
-                before.doc.resolve(oldRange.from),
-                before.doc.resolve(oldRange.to),
-              );
+              const $start = before.doc.resolve(oldRange.from);
+              const $end = before.doc.resolve(oldRange.to);
+              const around = noteAround($start, $end);
               const staysIn = isWhole || around?.goesOnBehind || around?.isLeftInFront;
               const note = (isAtCursor && own) || (staysIn ? around?.note : undefined);
               if (note) hide(tr, from, to, note);
               if (around?.isLeftInFront && endsAtCursor) writtenIn = around.note;
+              if (around?.goesOnBehind && endsAtCursor && from === to && $start.sameParent($end))
+                marksOfCut = $start.marksAcross($end);
               unwrapNotesInNote(tr, from, to);
             }
           }
@@ -214,6 +216,8 @@ export const HiddenNote = Extension.create({
             if (!editor.view.composing) tr.setStoredMarks(writtenIn.addToSet(marks));
           } else if (stored && !standsAt(stored, $from)) {
             tr.setStoredMarks(withoutNotes(marks));
+          } else if (marksOfCut && !editor.view.composing && !noteAround($from, $from)) {
+            tr.ensureMarks(marksOfCut);
           }
           return tr.docChanged || tr.storedMarksSet ? tr : null;
         },

@@ -542,7 +542,7 @@ describe('words that replace visible text between two hidden notes stay visible'
   });
 });
 
-describe('what one changes at the end of a hidden note stays in it', () => {
+describe('what one changes at either end of a hidden note stays in it', () => {
   const NOTES = [
     ['%%', (words: string) => `%%${words}%%`],
     ['<!-- -->', (words: string) => `<!-- ${words} -->`],
@@ -581,6 +581,72 @@ describe('what one changes at the end of a hidden note stays in it', () => {
     await userEvent.keyboard('{Backspace}{Backspace}ill now');
 
     expect(saved(editor)).toBe(page('ask Bill now'));
+  });
+
+  test.each(EVERYWHERE)(
+    'a word typed once its first one is marked and deleted, $form $place',
+    async ({ page }) => {
+      const editor = await mounted(page('ask Bob'));
+      select(editor, 'ask');
+
+      await userEvent.keyboard('{Backspace}tell');
+
+      expect(saved(editor)).toBe(page('tell Bob'));
+    },
+  );
+
+  test.each([
+    [
+      'words in front of it that are taken back with that one',
+      'near %%ask Bob%% far',
+      '{Backspace>6/}near ',
+      'near %% Bob%% far',
+    ],
+    [
+      'the words up to the next note once all of its own are gone',
+      'near %%ask%% %%Bob%% far',
+      '{Backspace}{Delete}tell ',
+      'near tell %%Bob%% far',
+    ],
+    [
+      'words in place of all of it and the words up to the next note',
+      'near %%ask%% so %%Bob%% far',
+      `{Shift>}{ArrowRight>${' so '.length}/}{/Shift}{Backspace}tell `,
+      'near tell %%Bob%% far',
+    ],
+    [
+      'words in place of all of it and the end of its line',
+      'near %%ask%%\n\n%%Bob%% far',
+      '{Shift>}{ArrowRight}{/Shift}{Backspace}tell ',
+      'near tell %%Bob%% far',
+    ],
+  ])('but not %s', async (_what, page, keys, becomes) => {
+    const editor = await mounted(page);
+    select(editor, 'ask');
+
+    await userEvent.keyboard(keys);
+
+    expect(saved(editor)).toBe(becomes);
+  });
+
+  test('nor what is typed in another line when its first word goes', async () => {
+    const editor = await mounted('near %%ask Bob%% far\n\nbelow');
+    putCaretBehind(editor, 'below');
+    const ask = textPosition(editor, 'ask');
+
+    editor.view.dispatch(editor.state.tr.delete(ask, ask + 'ask'.length));
+    await userEvent.keyboard(' too');
+
+    expect(saved(editor)).toBe('near %% Bob%% far\n\nbelow too');
+  });
+
+  test('a word typed in place of a bold one in its middle, as plain as those around it', async () => {
+    const editor = await mounted('near %%ask **Bob** now%% far');
+    select(editor, 'Bob');
+
+    await userEvent.keyboard('{Backspace}Eve');
+
+    expect(saved(editor)).toBe('near %%ask Eve now%% far');
   });
 
   test.each(EVERYWHERE)(
