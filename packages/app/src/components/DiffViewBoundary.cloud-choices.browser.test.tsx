@@ -12,7 +12,9 @@ import { getFiletypeFromFileName, getHighlighterOptions, preloadHighlighter } fr
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import type { Notice } from '@/lib/toast';
+import { pierreShadow } from '@/test-utils/pierre-shadow';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -219,6 +221,138 @@ afterEach(() => {
 });
 
 describe('DiffViewBoundary — the cloud conflict source', () => {
+  const trip = '# Field trip\n\nMeet at nine.\nBring a map.\n\n## Route\nFollow the river.\n';
+  const combine = page.getByRole('button', { name: /^Combine both changes/ });
+  const apply = page.getByRole('button', { name: 'Apply changes' });
+
+  test('combining neighbouring edits previews and saves each edit once', async () => {
+    sides = {
+      base: trip,
+      ours: trip.replace('nine', 'ten'),
+      theirs: trip.replace('map', 'compass'),
+    };
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    await combine.click();
+    await expect.element(apply).toBeEnabled();
+    const root = await pierreShadow(document.body);
+    const selection = document.getSelection();
+    const content = root.querySelector('[data-content]');
+    if (!content || !selection) throw new Error('Cannot select the combined page');
+    selection.selectAllChildren(content);
+    const expected =
+      '# Field trip\n\nMeet at ten.\nBring a compass.\n\n## Route\nFollow the river.\n';
+    expect(`${selection}\n`).toBe(expected);
+    selection.removeAllRanges();
+    await apply.click();
+    await expect
+      .poll(() => resolveCalls[0]?.resolution)
+      .toEqual({ strategy: 'content', content: expected });
+  });
+
+  test('a task ticked on one day is combined with a line shortened on another day that has the same task', async () => {
+    const base =
+      '# Monday\n- [ ] Water herbs\n# Tuesday\n- [ ] Water herbs\n- [ ] Buy soil and seeds\n- [ ] Rest\n';
+    sides = {
+      base,
+      ours: base.replace('[ ] Water', '[x] Water'),
+      theirs: base.replace(' and seeds', ''),
+    };
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    await combine.click();
+    await apply.click();
+    await expect
+      .poll(() => resolveCalls[0]?.resolution)
+      .toEqual({
+        strategy: 'content',
+        content:
+          '# Monday\n- [x] Water herbs\n# Tuesday\n- [ ] Water herbs\n- [ ] Buy soil\n- [ ] Rest\n',
+      });
+  });
+
+  test('combining a Windows file with repeated rows keeps the change of each side in its row', async () => {
+    const week = (...people: string[]) => people.map((name) => `1. ${name}`).join('\r\n');
+    sides = {
+      base: `\uFEFF${week('Jo', 'Kim', 'Kim', 'Jo', 'Jo', 'Kim', 'Kim')}`,
+      ours: `${week('Jo', 'Kim', 'Kim', 'Kim', 'Jo', 'Kim', 'Kim')}\r\n`,
+      theirs: `\uFEFF${week('Jo', 'Kim', 'Kim', 'Jo', 'Kim', 'Kim', 'Kim')}`,
+    };
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    await combine.click();
+    await apply.click();
+    await expect
+      .poll(() => resolveCalls[0]?.resolution)
+      .toEqual({
+        strategy: 'content',
+        content: `${week('Jo', 'Kim', 'Kim', 'Kim', 'Kim', 'Kim', 'Kim')}\r\n`,
+      });
+  });
+
+  const badges = '# Field trip\n\n## Ada\n- [ ] Badge\n\n## Ben\n- [ ] Badge\n';
+  const windows = 'Trip\r\n- Passport\r\n- Tickets\r\n- Water';
+  const marked = '\uFEFF- Passport\n- Tickets\n- Water\n';
+  test.each<{ change: string; base?: string; ours: string; between?: string; theirs?: string }>([
+    { change: 'added a line', ours: `${trip}Bring water.\n` },
+    { change: 'cut a line', ours: trip.replace('Meet at nine.\n', '') },
+    {
+      change: 'cut a line and rewrote the one above it',
+      ours: trip.replace('nine.\nBring a map.', 'ten.'),
+    },
+    { change: 'erased the words of a line', ours: trip.replace('Meet at nine.', '') },
+    { change: 'moved a line', ours: `${trip.replace('Meet at nine.\n', '')}Meet at nine.\n` },
+    {
+      change: 'moved a line to another level',
+      base: '- Saturday\n  - Pack boots\n- Sunday\n- Rest\n',
+      ours: '- Saturday\n  - Buy milk\n- Sunday\n- Pack boots\n',
+      theirs: '- Friday\n  - Pack boots\n- Sunday\n- Rest\n',
+    },
+    {
+      change: 'exchanged two names over the same tasks',
+      base: badges,
+      ours: '# Field trip\n\n## Ben\n- [ ] Badge\n\n## Ada\n- [ ] Badge\n',
+      theirs: '# Field trip\n\n## Ada\n- [ ] Badge\n\n## Ben\n- [x] Badge\n',
+    },
+    {
+      change: 'cut the last line of a Windows file and added one above',
+      base: windows,
+      ours: 'Trip\r\n- Passport\r\n- Lunch\r\n- Tickets',
+      between: '\r\n',
+      theirs: windows.replace('Trip', 'Train trip'),
+    },
+    {
+      change: 'moved the first line of a file that begins with a byte order mark',
+      base: marked,
+      ours: '\uFEFF- Tickets\n- Passport\n- Water\n',
+      theirs: marked.replace('Water', 'Juice'),
+    },
+    { change: 'breaks off in its last line', ours: trip.replace(' river.\n', ''), between: '\n' },
+    {
+      change: 'took the last line break away and the other made it a Windows one',
+      ours: trip.replace('nine', 'ten').trimEnd(),
+      between: '\n',
+      theirs: trip.replace('river.\n', 'path.\r\n'),
+    },
+    { change: 'changed nothing', ours: trip },
+  ])(
+    'when one side $change, combining keeps both pages in full',
+    async ({ base = trip, ours, between = '', theirs = trip.replace('Route', 'Walk') }) => {
+      sides = { base, ours, theirs };
+      installCloudWindow('both-modified');
+      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+      await combine.click();
+      await apply.click();
+      await expect
+        .poll(() => resolveCalls[0]?.resolution)
+        .toEqual({ strategy: 'content', content: ours + between + theirs });
+    },
+  );
+
   const FULL_PAGE =
     '# Plan\n\n- ship in October\n- tell the team\n\n## Later\n\n- write the notes\n- thank everybody\n';
   const EDITED_PAGE = FULL_PAGE.replace('tell the team', 'tell them all');

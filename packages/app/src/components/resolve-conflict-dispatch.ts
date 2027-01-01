@@ -29,6 +29,7 @@ export type ConflictSides = {
 } & (
   | {
       texts: Pick<CloudFolderConflictContent, 'base' | 'ours' | 'theirs'>;
+      combined?: string;
       revision: string;
     }
   | { texts: null; revision?: never }
@@ -64,8 +65,43 @@ const REFUSED_MERGE_REASONS: ReadonlySet<string> = new Set([
   'dropped-local-line',
 ]);
 
-function mergeAsksNothing({ base, ours, theirs }: CloudFolderConflictContent): boolean {
-  return synthesiseConflictMarkersWithRegions(ours, base, theirs).regions.length === 0;
+const lastBreakOf = (page: string) => page.match(/\r?\n$/)?.[0] ?? '';
+
+const linesOf = (page: string) => page.slice(0, page.length - lastBreakOf(page).length).split('\n');
+
+function rewroteLinesInPlace(original: readonly string[], side: readonly string[]): boolean {
+  const before = original.map((line) => line.trim());
+  const after = side.map((line) => line.trim());
+  const takenAway = new Set(before.filter((was, at) => was !== after[at]));
+  return (
+    after.length === before.length &&
+    before.every((was, at) => {
+      const is = after[at] ?? '';
+      const endsEarly = at === before.length - 1 && was.startsWith(is);
+      return is === was || !(endsEarly || takenAway.has(is) || (is === '') !== (was === ''));
+    })
+  );
+}
+
+function takeEitherChange(was: string, here: string, there: string): string | undefined {
+  if (here === was || here === there) return there;
+  return there === was ? here : undefined;
+}
+
+function joinRewrittenLines(base: string, ours: string, theirs: string): string | undefined {
+  if (ours === base || theirs === base) return undefined;
+  const original = linesOf(base);
+  const [here, there] = [linesOf(ours), linesOf(theirs)];
+  if (![here, there].every((side) => rewroteLinesInPlace(original, side))) return undefined;
+  const joined = original.map((was, at) => takeEitherChange(was, here[at] ?? '', there[at] ?? ''));
+  const lastBreak = takeEitherChange(lastBreakOf(base), lastBreakOf(ours), lastBreakOf(theirs));
+  if (joined.includes(undefined) || lastBreak === undefined) return undefined;
+  return joined.join('\n') + lastBreak;
+}
+
+function mergeByLines({ base, ours, theirs }: CloudFolderConflictContent) {
+  if (synthesiseConflictMarkersWithRegions(ours, base, theirs).regions.length > 0) return null;
+  return { combined: joinRewrittenLines(base, ours, theirs) };
 }
 
 function cloudResolution(
@@ -117,11 +153,13 @@ export const conflictSource: ConflictSource = {
       if (stuck === undefined) return null;
       return { file: stuck.relPath, texts: null, kind: stuck.shape ?? 'both-modified' };
     }
-    const compareDirectly = REFUSED_MERGE_REASONS.has(content.reason) || mergeAsksNothing(content);
+    const refused = REFUSED_MERGE_REASONS.has(content.reason);
+    const merged = refused ? null : mergeByLines(content);
     return {
       file: content.relPath,
+      combined: merged?.combined,
       texts: {
-        base: compareDirectly ? '' : content.base,
+        base: refused || merged !== null ? '' : content.base,
         ours: content.ours,
         theirs: content.theirs,
       },

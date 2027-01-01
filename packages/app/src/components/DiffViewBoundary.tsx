@@ -707,6 +707,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
         ours={sides.texts.ours}
         base={sides.texts.base}
         theirs={sides.texts.theirs}
+        combined={sides.combined}
         footerActions={wholeFileChoices}
         footerNote={advice}
         onResolve={handleResolve}

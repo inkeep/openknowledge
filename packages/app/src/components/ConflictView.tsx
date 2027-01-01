@@ -32,6 +32,7 @@ interface ConflictViewProps {
   ours: string;
   base: string;
   theirs: string;
+  combined?: string;
   footerActions?: ReactNode;
   footerNote?: ReactNode;
   applyLabel?: string;
@@ -163,6 +164,19 @@ function labelConflictMarkers(
   }
 }
 
+function withLinesOf(snapshot: ConflictSnapshot, contents: string): ConflictSnapshot {
+  const lines = contents.split(/(?<=\n)/);
+  return {
+    ...snapshot,
+    file: { ...snapshot.file, contents },
+    fileDiff: snapshot.fileDiff && {
+      ...snapshot.fileDiff,
+      additionLines: lines,
+      deletionLines: lines,
+    },
+  };
+}
+
 function isSnapshotAllResolved(snapshot: ConflictSnapshot): boolean {
   const { fileDiff } = snapshot;
   if (!fileDiff) return false;
@@ -174,6 +188,7 @@ export function ConflictView({
   ours,
   base,
   theirs,
+  combined,
   footerActions,
   footerNote,
   applyLabel,
@@ -344,7 +359,11 @@ export function ConflictView({
                   .join('\n'),
               };
       }
-      const resolved = inst.resolveConflict(conflict.conflictIndex, resolution);
+      const joined = resolution === 'both' ? combined : undefined;
+      const resolved = inst.resolveConflict(
+        conflict.conflictIndex,
+        joined === undefined ? resolution : 'current',
+      );
       if (!resolved) {
         console.warn(
           JSON.stringify({
@@ -359,15 +378,17 @@ export function ConflictView({
       }
 
       const snapshot: ConflictSnapshot =
-        resolution === 'both'
-          ? preserveUnterminatedBothSeparator(
-              resolved,
-              history.current,
-              conflict,
-              dominantLineEnding(ours, dominantLineEnding(theirs, dominantLineEnding(base))),
-              ours,
-            )
-          : resolved;
+        joined !== undefined
+          ? withLinesOf(resolved, joined)
+          : resolution === 'both'
+            ? preserveUnterminatedBothSeparator(
+                resolved,
+                history.current,
+                conflict,
+                dominantLineEnding(ours, dominantLineEnding(theirs, dominantLineEnding(base))),
+                ours,
+              )
+            : resolved;
       if (eofChoice !== undefined) eofChoices.set(snapshot, eofChoice);
       history.push(snapshot);
 
@@ -442,7 +463,7 @@ export function ConflictView({
       handleApplyRef.current = null;
       setControls([]);
     };
-  }, [fileName, ours, base, theirs, showBase]);
+  }, [fileName, ours, base, theirs, combined, showBase]);
 
   const { session, saving } = resolution;
   const editable = resolutionEditable(resolution);
