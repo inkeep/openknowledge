@@ -133,7 +133,7 @@ export function endOfTypedAddress(word: string): number {
   }
   let depth = 0;
   for (const { 0: sign, index } of behindHost.matchAll(PROSE_SIGN)) {
-    if (OPENING_SIGNS.includes(sign)) depth++;
+    if (OPENING_SIGNS.includes(sign) && index > 0) depth++;
     else if (depth === 0) return host + index;
     else if (CLOSING_SIGNS.includes(sign)) depth--;
   }

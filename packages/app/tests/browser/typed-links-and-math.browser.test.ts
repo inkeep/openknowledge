@@ -1788,6 +1788,8 @@ describe('the end of a link is closed', () => {
     ['', 'https://www.example。ｃｏｍ/docs', ''],
     ['', 'https://例子.中国', '。请查看'],
     ['', 'https://rail.example', '。次へ'],
+    ['参照 ', 'https://rail.example', '（日本語版、無料）で確認'],
+    ['', 'https://rail.example:8080', '「管理画面」へ'],
     ['', 'https://rail.example', '。PDF版もあります'],
     ['', 'https://rail.example:8080', '。次へ'],
     ['', 'https://rail.example', '，詳しくは後日。PDF版もあります'],
