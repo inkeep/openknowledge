@@ -7,6 +7,7 @@ import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 import { SEPARATOR_LINE_CLASSES } from './separator-line';
+import { usePopupFocus } from './use-popup-focus';
 
 type SelectStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -77,6 +78,7 @@ function SelectContent({
   readonly positionerClassName?: string;
 }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
+  const focus = usePopupFocus(props);
   return (
     <SelectPrimitive.Portal container={parkedOverlayContainer}>
       <SelectPrimitive.Positioner
@@ -93,6 +95,7 @@ function SelectContent({
             className,
           )}
           {...props}
+          {...focus}
         >
           <SelectPrimitive.List>{children}</SelectPrimitive.List>
         </SelectPrimitive.Popup>

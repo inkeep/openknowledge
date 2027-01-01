@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { ChromeButton } from '@/components/ui/chrome-button';
+import { canReturnFocusFrom } from '@/lib/focus-return';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Button } from '../../components/ui/base-button.tsx';
@@ -74,6 +75,7 @@ function RegisteredInlineView({
   if (popoverOpen && !editable) setPopoverOpen(false);
   const wasSelected = useRef(false);
   const wasLeftForOutside = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
   const widgetRef = useRef<HTMLSpanElement>(null);
 
   const primitiveProps = extractPrimitiveProps(node.attrs, descriptor);
@@ -206,6 +208,10 @@ function RegisteredInlineView({
           }
           setPopoverOpen(open);
         }}
+        onOpenChangeComplete={(open) => {
+          if (open || !wasLeftForOutside.current || editor.isDestroyed) return;
+          if (editor.view.hasFocus() || canReturnFocusFrom(panel.current)) continueBehind();
+        }}
       >
         <span ref={widgetRef} data-jsx-inline-widget="">
           <ErrorBoundary
@@ -255,28 +261,13 @@ function RegisteredInlineView({
           </span>
         )}
         <PopoverContent
+          ref={panel}
           anchor={editable ? undefined : widgetRef}
           positionerClassName="z-[60]"
           className="block w-72 p-3"
           side="bottom"
           align={editable ? 'end' : 'start'}
-          data-jsx-inline-panel=""
-          finalFocus={() => {
-            const wasLeft = wasLeftForOutside.current;
-            wasLeftForOutside.current = false;
-            if (!wasLeft || editor.isDestroyed || (editable && popoverOpen)) return false;
-            const focused = document.activeElement;
-            if (
-              focused instanceof HTMLElement &&
-              focused !== document.body &&
-              focused !== editor.view.dom &&
-              focused.closest('[data-jsx-inline-panel]') === null
-            ) {
-              return false;
-            }
-            continueBehind();
-            return false;
-          }}
+          finalFocus={false}
         >
           <PopoverTitle render={<div />} className="text-xs text-muted-foreground mb-2">
             <Trans>{propPanelDescriptorLabel} Properties</Trans>

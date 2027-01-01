@@ -453,7 +453,13 @@ function EditorTabContextMenu({
             <>
               <ContextMenuSeparator />
               {target ? (
-                <EditorTabTargetMenuItems target={target} onRename={() => setRenameOpen(true)} />
+                <EditorTabTargetMenuItems
+                  target={target}
+                  onRename={() => {
+                    savedNameRef.current = false;
+                    setRenameOpen(true);
+                  }}
+                />
               ) : null}
               {skillMenuItems}
             </>
@@ -514,11 +520,9 @@ function EditorTabContextMenu({
             savedNameRef.current = true;
             emitFileTreeMenuActionRename(target, nextName);
           }}
-          finalFocus={() => {
-            const isSaved = savedNameRef.current;
-            savedNameRef.current = false;
-            return !isSaved || target.kind !== 'doc' || !focusPageOnShow(target.documentPath);
-          }}
+          finalFocus={() =>
+            !savedNameRef.current || target.kind !== 'doc' || !focusPageOnShow(target.documentPath)
+          }
         />
       ) : null}
     </>

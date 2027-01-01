@@ -1,7 +1,13 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { afterEach, expect, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/base-dropdown-menu';
 import { useHandFocusOn } from './focus-return';
 
 afterEach(cleanup);
@@ -119,4 +125,36 @@ test('nothing else in the same update sees focus as lost when the target is alre
 
   await expect.element(screen.getByRole('list', { name: 'Brains' })).toHaveFocus();
   expect(seen).toBe(screen.getByRole('list', { name: 'Brains' }));
+});
+
+test('a closing menu leaves the keyboard on a page that took it meanwhile', async () => {
+  function Actions() {
+    const button = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <DropdownMenu>
+          <DropdownMenuTrigger ref={button}>Actions</DropdownMenuTrigger>
+          <DropdownMenuContent finalFocus={button}>
+            <DropdownMenuItem>Copy link</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <section aria-label="Page" data-editor-region="" tabIndex={-1} />
+      </>
+    );
+  }
+  render(<Actions />);
+  await page.getByRole('button', { name: 'Actions' }).click();
+  const menu = page.getByRole('menu');
+  await expect.element(menu).toBeVisible();
+  const exit = menu.element().animate({ opacity: [1, 0] }, 1000);
+  exit.pause();
+  onTestFinished(() => exit.cancel());
+  await userEvent.keyboard('{Escape}');
+  await expect.element(menu).toHaveAttribute('data-closed');
+  const openedPage = page.getByRole('region', { name: 'Page' });
+  openedPage.element().focus();
+
+  exit.finish();
+  await expect.element(menu).not.toBeInTheDocument();
+  expect(openedPage.element()).toHaveFocus();
 });

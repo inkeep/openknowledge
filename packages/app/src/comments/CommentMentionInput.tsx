@@ -172,7 +172,7 @@ export function CommentEmojiButton({
     <Popover
       open={open}
       onOpenChange={(next, eventDetails) => {
-        if (!next && eventDetails.reason === 'escape-key') focusAfterEmoji.current = true;
+        focusAfterEmoji.current = eventDetails.reason === 'escape-key';
         setOpen(next);
       }}
     >
@@ -197,9 +197,7 @@ export function CommentEmojiButton({
         aria-label={t`Emoji picker`}
         onClick={(event) => event.stopPropagation()}
         finalFocus={() => {
-          const backToComment = focusAfterEmoji.current;
-          focusAfterEmoji.current = false;
-          if (!backToComment) return true;
+          if (!focusAfterEmoji.current) return true;
           inputRef.current?.focus();
           return false;
         }}

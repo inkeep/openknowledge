@@ -323,6 +323,29 @@ test('for a member who may only view, a code file shows no page actions once the
   expect(actionsOf('build.js').query()).toBeNull();
 });
 
+test('the command palette keeps keyboard input when Share finishes closing', async () => {
+  const { share } = await openShareableCloudPage();
+  await share.click();
+  const dialog = page.getByTestId('share-dialog');
+  await dialog.getByRole('button', { name: 'Copy link' }).click();
+  const exit = dialog.element().animate({ opacity: [1, 0] }, 1000);
+  exit.pause();
+  onTestFinished(() => exit.cancel());
+  await userEvent.keyboard('{Escape}');
+  await expect.element(dialog).toHaveAttribute('data-closed');
+
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const search = palette.getByRole('combobox');
+  await expect.element(palette.getByRole('option').first()).toBeVisible();
+  await expect.element(search).toHaveFocus();
+  expect(dialog.element()).toBeInTheDocument();
+  exit.finish();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await userEvent.keyboard('launch');
+  expect(search.element()).toHaveValue('launch');
+});
+
 test('a tight pane hands keyboard focus to More actions and opens Share from its menu', async () => {
   const { group, share } = await openShareableCloudPage();
   const row = group.element().closest('[data-editor-pane-tabs]');

@@ -80,6 +80,7 @@ import {
   fileRestoreRefusalOf,
   fileRestoreRefusalRelists,
 } from '@/lib/file-restore-refusal';
+import { canReturnFocusFrom } from '@/lib/focus-return';
 import { isUnreadableHistoryAnswer, refusesHistory } from '@/lib/history-refusal';
 import { messageText } from '@/lib/named-message';
 import { pagePollInterval, pagePollingState, subscribeToPollingResume } from '@/lib/page-polling';
@@ -567,6 +568,7 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
   }
 
   function openRestore(target: FileRestoreTarget) {
+    focusPlacedAtClose.current = null;
     dialogOpener.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     sendRestore({ kind: 'opened', target });
@@ -828,23 +830,25 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
         onOpenChange={(open) => {
           if (!open) sendRestore({ kind: 'cancelled' });
         }}
-      >
-        <DialogContent
-          data-testid="file-version-restore-dialog"
-          showCloseButton={restoreCloseButtonShown(restore)}
-          finalFocus={() => {
-            const closing = closingRestoreTarget(restore);
-            if (closing === null) return false;
-            queueMicrotask(() => {
+        onOpenChangeComplete={(open) => {
+          const closing = closingRestoreTarget(restore);
+          if (open || closing === null) return;
+          queueMicrotask(() => {
+            if (canReturnFocusFrom(null)) {
               if (!returnFocus(closing.entry.version)) {
                 const opener = dialogOpener.current ?? undefined;
                 (focusable(opener) ? opener : heading.current)?.focus();
               }
               focusPlacedAtClose.current = document.activeElement;
-              sendRestore({ kind: 'dialog-closed', relistAnswered: listAnswered });
-            });
-            return false;
-          }}
+            }
+            sendRestore({ kind: 'dialog-closed', relistAnswered: listAnswered });
+          });
+        }}
+      >
+        <DialogContent
+          data-testid="file-version-restore-dialog"
+          showCloseButton={restoreCloseButtonShown(restore)}
+          finalFocus={false}
         >
           <DialogHeader>
             <DialogTitle>{t`Restore to this version?`}</DialogTitle>

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { DismissOnCloseRequest } from './dismiss-on-close-request';
 import { SURFACE_EDGE_CLASSES } from './surface-edge';
 import { TOAST_ROOM_CLASSES } from './toast-room';
+import { usePopupFocus } from './use-popup-focus';
 
 type AlertDialogStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -26,6 +27,7 @@ function AlertDialogContent({
   readonly size?: AlertDialogSize;
   readonly portalClassName?: string;
 }) {
+  const focus = usePopupFocus(props);
   return (
     <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" className={portalClassName}>
       <AlertDialogPrimitive.Backdrop
@@ -48,6 +50,7 @@ function AlertDialogContent({
           className,
         )}
         {...props}
+        {...focus}
       />
     </AlertDialogPrimitive.Portal>
   );

@@ -6,6 +6,7 @@ import type * as React from 'react';
 import { useParkedOverlayContainer } from '@/lib/activity-park';
 import { cn } from '@/lib/utils';
 import { keepOpenOnToastPress } from './toast-outside-guard';
+import { usePopupFocus } from './use-popup-focus';
 
 type PopoverStyleProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -50,6 +51,7 @@ function PopoverContent({
     positionerClassName?: string;
   }) {
   const parkedOverlayContainer = useParkedOverlayContainer();
+  const focus = usePopupFocus(props);
   return (
     <PopoverPrimitive.Portal container={parkedOverlayContainer}>
       <PopoverPrimitive.Positioner
@@ -71,6 +73,7 @@ function PopoverContent({
             className,
           )}
           {...props}
+          {...focus}
         />
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>

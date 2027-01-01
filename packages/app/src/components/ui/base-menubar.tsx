@@ -9,6 +9,7 @@ import {
   DropdownMenuSubTrigger,
 } from './base-dropdown-menu';
 import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from './menu-surface';
+import { usePopupFocus } from './use-popup-focus';
 
 type StyledProps<Props> = Omit<Props, 'className'> & { className?: string };
 
@@ -48,6 +49,7 @@ function MenubarContent({
   ...props
 }: StyledProps<Menu.Popup.Props> &
   Pick<Menu.Positioner.Props, 'side' | 'sideOffset' | 'alignOffset'>) {
+  const focus = usePopupFocus(props);
   return (
     <Menu.Portal>
       <Menu.Positioner
@@ -62,6 +64,7 @@ function MenubarContent({
           data-slot="menubar-content"
           className={cn(MENU_POPUP_CLASS, 'min-w-36 data-closed:animate-none', className)}
           {...props}
+          {...focus}
         />
       </Menu.Positioner>
     </Menu.Portal>

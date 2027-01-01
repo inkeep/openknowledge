@@ -174,11 +174,20 @@ function StripRowMenu({
     <ContextMenu
       disabled={disabled}
       onOpenChange={(open) => {
-        if (open) onOpen?.();
+        if (!open) return;
+        if (skipReturnFocusRef) skipReturnFocusRef.current = false;
+        onOpen?.();
+      }}
+      onOpenChangeComplete={(open) => {
+        const isTriggerGone = keyboardTriggerRef.current?.isConnected === false;
+        if (!open && isTriggerGone && !skipReturnFocusRef?.current) focusFallback?.current?.focus();
       }}
     >
       <ContextMenuTrigger
         render={children}
+        onPointerDown={() => {
+          keyboardTriggerRef.current = null;
+        }}
         onKeyDown={(event) => {
           if (disabled || cameFromPortal(event) || !shouldOpenTabContextMenu(event)) return;
           event.preventDefault();
@@ -197,15 +206,9 @@ function StripRowMenu({
       />
       <ContextMenuContent
         finalFocus={() => {
-          if (skipReturnFocusRef?.current === true) {
-            skipReturnFocusRef.current = false;
-            keyboardTriggerRef.current = null;
-            return false;
-          }
+          if (skipReturnFocusRef?.current) return false;
           const trigger = keyboardTriggerRef.current;
-          if (trigger == null) return true;
-          keyboardTriggerRef.current = null;
-          return (trigger.isConnected ? trigger : focusFallback?.current) ?? false;
+          return trigger === null || (trigger.isConnected && trigger);
         }}
       >
         <ContextMenuGroup>{items}</ContextMenuGroup>

@@ -13,11 +13,6 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { formatShortcut } from '@/lib/keyboard-shortcuts';
 
-function keyboardHasMovedOn(): boolean {
-  const { activeElement, body } = document;
-  return activeElement !== body && activeElement?.closest('[role="menu"]') === null;
-}
-
 export function AskAiBoxActions({
   inputRef,
   onAddToDraft,
@@ -51,7 +46,7 @@ export function AskAiBoxActions({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            finalFocus={() => (keyboardHasMovedOn() ? false : (menuButtonRef.current ?? false))}
+            finalFocus={() => menuButtonRef.current ?? false}
             className="w-max min-w-56"
             portalClassName="z-[70] under-modal:z-40"
             aria-label={t`Send options`}

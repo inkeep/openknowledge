@@ -28,6 +28,27 @@ const moveUp = page.getByRole('menuitem', { name: 'Move up', exact: true });
 const moveDown = page.getByRole('menuitem', { name: 'Move down', exact: true });
 
 describe('putting properties in another order', () => {
+  test('renaming a property keeps the keyboard when the move menu finishes closing', async () => {
+    openProperties(PAGE);
+    await grip('cluster').click();
+    const menu = moveMenu('cluster');
+    await expect.element(menu).toBeVisible();
+    const exit = menu.element().animate({ opacity: [1, 0] }, 1000);
+    exit.pause();
+    onTestFinished(() => exit.cancel());
+    await userEvent.keyboard('{Escape}');
+    await expect.element(menu).toHaveAttribute('data-closed');
+    await button(page, 'title').click();
+    const rename = page.getByRole('textbox', { name: 'Rename title' });
+    await expect.element(rename).toHaveFocus();
+    expect(menu.element()).toBeInTheDocument();
+    exit.finish();
+    await expect.element(menu).not.toBeInTheDocument();
+    expect(rename.element()).toHaveFocus();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}subject');
+    await expect.element(rename).toHaveValue('subject');
+  });
+
   test('a renamed property keeps its place', async () => {
     const { source } = openProperties(PAGE);
     expect(shownProperties()).toEqual(['title', 'status', 'cluster']);

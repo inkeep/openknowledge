@@ -74,6 +74,11 @@ export function ComposerAddMenu({
           if (nextOpen) composerFocusActionRef.current = null;
           setOpen(nextOpen);
         }}
+        onOpenChangeComplete={(open) => {
+          if (open) return;
+          if (disabled) setOpen(false);
+          else composerFocusActionRef.current?.();
+        }}
       >
         <Tooltip>
           <TooltipTrigger
@@ -103,17 +108,9 @@ export function ComposerAddMenu({
           className="w-(--anchor-width) min-w-52"
           data-composer-portal=""
           finalFocus={() => {
-            if (disabled) {
-              composerFocusActionRef.current = null;
-              setOpen(false);
-              disabledFocusTargetRef?.current?.focus();
-              return false;
-            }
-            const action = composerFocusActionRef.current;
-            if (action === null) return true;
-            composerFocusActionRef.current = null;
+            if (disabled) return disabledFocusTargetRef?.current ?? false;
+            if (composerFocusActionRef.current === null) return true;
             composerRef.current?.focus();
-            action();
             return false;
           }}
         >

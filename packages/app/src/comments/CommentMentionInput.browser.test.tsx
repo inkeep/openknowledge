@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
+import { Input } from '@/components/ui/input';
 import {
   dispatchClipboardEvent,
   mountClipboardEditor,
@@ -97,6 +98,30 @@ test('the emoji picker opens above the floating comment card with its search foc
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).toBeNull());
   expect(comment.textContent).toContain('🎉');
   await waitFor(() => expect(comment.contains(document.activeElement)).toBe(true));
+});
+
+test('the emoji picker leaves typing in the field clicked while it closes', async () => {
+  renderWithI18n(
+    <>
+      <FloatingCard />
+      <Input aria-label="Find" className="fixed top-0 right-0 z-70 w-32" />
+    </>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Emoji' }));
+  const picker = await screen.findByRole('dialog', { name: 'Emoji picker' });
+  await waitFor(() => expect(screen.getByPlaceholderText('Search emoji')).toHaveFocus());
+  const exit = picker.animate({ opacity: [1, 0] }, 1000);
+  exit.pause();
+  onTestFinished(() => exit.cancel());
+  await userEvent.keyboard('{Escape}');
+  const find = screen.getByRole('textbox', { name: 'Find' });
+  await userEvent.click(find);
+  expect(find).toHaveFocus();
+  expect(picker).toBeInTheDocument();
+  exit.finish();
+  await waitFor(() => expect(picker).not.toBeInTheDocument());
+  await userEvent.keyboard('jade');
+  expect(find).toHaveValue('jade');
 });
 
 test('formats Markdown, line breaks, links and code blocks in the comment composer', async () => {

@@ -66,7 +66,7 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const createNameRef = useRef<HTMLInputElement>(null);
-  const pendingEditThemeIdRef = useRef<string | null>(null);
+  const [createdThemeId, setCreatedThemeId] = useState<string | null>(null);
   const createTileRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     void refresh();
@@ -224,7 +224,7 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
     onAssign(activeSlot, result.id, selection, [...themes, createdTheme]);
     void refresh();
     setCreateName('');
-    pendingEditThemeIdRef.current = result.id;
+    setCreatedThemeId(result.id);
     setCreateOpen(false);
     setIsCreating(false);
   }
@@ -279,16 +279,13 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
         onOpenChange={(open) => {
           if (!isCreating) setCreateOpen(open);
         }}
+        onOpenChangeComplete={(open) => {
+          if (open || createdThemeId === null) return;
+          selectThemeToEdit(createdThemeId);
+          setCreatedThemeId(null);
+        }}
       >
-        <DialogContent
-          finalFocus={() => {
-            const pendingId = pendingEditThemeIdRef.current;
-            if (pendingId === null) return createTileRef.current;
-            pendingEditThemeIdRef.current = null;
-            selectThemeToEdit(pendingId);
-            return false;
-          }}
-        >
+        <DialogContent finalFocus={createdThemeId === null ? createTileRef : false}>
           <DialogHeader className="gap-2">
             <DialogTitle>{t`Name your theme`}</DialogTitle>
             <DialogDescription>{t`Give it a name before editing its colors.`}</DialogDescription>
