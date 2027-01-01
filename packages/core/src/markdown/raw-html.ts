@@ -307,6 +307,27 @@ const TAG_REFERENCE_OR_SRCSET_ATTR_RE = new RegExp(
   'gi',
 );
 
+const attrValue = (name: string, written: string): string =>
+  name.toLowerCase() === 'target' ? written : htmlAttributeUrl(written);
+
+const BARE_VALUE_END = /[\s"'=<>`]/;
+
+export function visitTagReferenceAttrs(
+  tags: string,
+  visit: (attr: Pick<TagAttr, 'name' | 'value'>) => void,
+): void {
+  const re = new RegExp(TAG_REFERENCE_OR_TARGET_ATTR_RE);
+  for (let match = re.exec(tags); match !== null; match = re.exec(tags)) {
+    const [, , name, double, single, curly, bare] = match;
+    visit({ name, value: attrValue(name, double ?? single ?? curly ?? bare) });
+    if (curly?.includes('>')) {
+      const leftOpen = `“${curly.slice(0, curly.search(BARE_VALUE_END))}`;
+      visit({ name, value: attrValue(name, leftOpen) });
+    }
+    re.lastIndex = match.index + 1;
+  }
+}
+
 export function replaceTagReferenceAttrs(
   tag: string,
   replace: TagAttrReplacer,
@@ -321,7 +342,7 @@ export function replaceTagReferenceAttrs(
   return tag.replace(re, (whole, prefix, name: string | undefined, double, single, curly, bare) => {
     if (name === undefined) return whole;
     const written: string = double ?? single ?? curly ?? bare;
-    const value = name.toLowerCase() === 'target' ? written : htmlAttributeUrl(written);
+    const value = attrValue(name, written);
     return (
       replace({ whole, prefix, name, value, quote: attrQuote(double, single, curly) }) ?? whole
     );

@@ -90,6 +90,11 @@ const REFERENCES: readonly Case[] = [
     rename: renamePage,
   },
   {
+    form: 'a tag behind an html comment on its line',
+    markdown: '<!-- note --> <img src="/guides/img/logo.png">',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
     form: 'a wiki link in an html comment',
     markdown: '<!-- [[guides/cafe-notes]] -->',
     rename: renamePage,
@@ -267,6 +272,18 @@ const REFERENCES: readonly Case[] = [
   {
     form: 'a tag inside frontmatter',
     markdown: '---\nsummary: \'<img src="/guides/img/logo.png">\'\n---\n\nbody',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a tag inside another tag in frontmatter',
+    markdown:
+      '---\nsummary: |\n  <a title="<b {"> <img src="/guides/img/logo.png"> }>\n---\n\nbody',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a tag whose curly quote closes in the tag around it in frontmatter',
+    markdown:
+      '---\nsummary: |\n  <a x="<b { src=“/../../guides/img/logo.png"> tail.txt” }>\n---\n\nbody',
     rename: moveAsset(ASSETS.logo),
   },
   {

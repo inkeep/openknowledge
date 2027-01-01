@@ -7,9 +7,8 @@ import {
 } from '@inkeep/openknowledge-core';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import {
-  replaceTagReferenceAttrs,
-  type TagAttr,
   type TagAttrReplacer,
+  visitTagReferenceAttrs,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
 import {
   formatAngleDestination,
@@ -96,10 +95,20 @@ export function opaqueSpanScanner(line: string): (idx: number) => number | null 
   return (idx) => (line[idx] === '\\' && idx + 1 < line.length ? idx + 2 : inlineCodeEndAt(idx));
 }
 
-export function htmlCommentEnd(line: string, idx: number): number | null {
-  if (!line.startsWith('<!--', idx)) return null;
-  const close = line.indexOf('-->', idx + 4);
-  return close === -1 ? line.length : close + 3;
+function commentEndsFrom(line: string): Int32Array {
+  const ends = new Int32Array(line.length + 1).fill(line.length);
+  for (let idx = line.length - 1; idx >= 0; idx--)
+    ends[idx] = line.startsWith('-->', idx) ? idx + 3 : (ends[idx + 1] ?? line.length);
+  return ends;
+}
+
+export function htmlCommentEndScanner(line: string): (idx: number) => number | null {
+  let ends: Int32Array | undefined;
+  return (idx) => {
+    if (!line.startsWith('<!--', idx)) return null;
+    ends ??= commentEndsFrom(line);
+    return ends[idx + 4] ?? line.length;
+  };
 }
 
 export function linkOrImageScanner(
@@ -175,6 +184,7 @@ export function tagEndScanner(
 }
 
 const FILE_EMBED_TAG_RE = /^<WikiEmbedFile(?=[\s/>])/;
+const ANY_FILE_EMBED_TAG_RE = /<WikiEmbedFile(?=[\s/>])/;
 const FILE_EMBED_TARGET_ATTR_RE = /(\starget\s*=\s*)(?:"([^"\n]*)"|'([^'\n]*)')/g;
 
 export function isFileEmbedTag(tag: string): boolean {
@@ -340,6 +350,7 @@ export function rewriteSourceMoveFileSitesInLine(
   const jsxSrcRefTagAt = jsxSrcRefTagScanner(line);
   const linkOrImageAt = linkOrImageScanner(line, sites.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
+  const commentEndAt = htmlCommentEndScanner(line);
 
   while (walk.idx < line.length) {
     const { idx } = walk;
@@ -355,7 +366,7 @@ export function rewriteSourceMoveFileSitesInLine(
       continue;
     }
 
-    const commentEnd = htmlCommentEnd(line, idx);
+    const commentEnd = commentEndAt(idx);
     if (commentEnd !== null) {
       keepUntil(walk, commentEnd);
       continue;
@@ -409,13 +420,14 @@ function assetSiteAt(
   tagEndAt: (start: number) => number | null,
   linkOrImageAt: (idx: number) => MarkdownLinkMatch | null,
   opaqueSpanEndAt: (idx: number) => number | null,
+  commentEndAt: (idx: number) => number | null,
   referenceUses?: ReferenceUses,
 ): AssetSite | null {
   const opaqueEnd = referenceUses?.get(idx)?.end ?? opaqueSpanEndAt(idx);
   if (opaqueEnd !== null) return { kind: 'kept', end: opaqueEnd };
   const wikiLink = readWikiLinkAt(line, idx);
   if (wikiLink) return { kind: 'wiki', match: wikiLink };
-  const commentEnd = htmlCommentEnd(line, idx);
+  const commentEnd = commentEndAt(idx);
   if (commentEnd !== null) return { kind: 'kept', end: commentEnd };
   if (line[idx] === '<' && idx >= tagsFrom) {
     const tagEnd = tagEndAt(idx);
@@ -434,6 +446,7 @@ export function rewriteAssetReferenceSitesInLine(
   const tagEndAt = tagEndScanner(line);
   const linkOrImageAt = linkOrImageScanner(line, sites.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
+  const commentEndAt = htmlCommentEndScanner(line);
 
   while (walk.idx < line.length) {
     const { idx } = walk;
@@ -444,6 +457,7 @@ export function rewriteAssetReferenceSitesInLine(
       tagEndAt,
       linkOrImageAt,
       opaqueSpanEndAt,
+      commentEndAt,
       sites.referenceUses,
     );
     if (site === null || site.kind === 'kept') {
@@ -475,71 +489,65 @@ export function rewriteAssetReferenceSitesInLine(
 interface AssetReferenceVisitor {
   readonly referenceUses?: ReferenceUses;
   readonly wiki: (link: WikiLinkMatch) => void;
-  readonly tag: (tag: string) => void;
+  readonly tags: (tags: string) => void;
   readonly image: (link: MarkdownLinkMatch) => void;
   readonly link: (link: MarkdownLinkMatch) => void;
+}
+
+interface Span {
+  readonly start: number;
+  end: number;
+}
+
+function joinedSpans(spans: readonly Span[]): Span[] {
+  const joined: Span[] = [];
+  for (const { start, end } of spans.toSorted((a, b) => a.start - b.start)) {
+    const last = joined.at(-1);
+    if (last !== undefined && start < last.end) last.end = Math.max(last.end, end);
+    else joined.push({ start, end });
+  }
+  return joined;
 }
 
 function visitAssetReferenceSitesInLine(line: string, visit: AssetReferenceVisitor): void {
   const tagEndAt = tagEndScanner(line);
   const linkOrImageAt = linkOrImageScanner(line, visit.referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
-  const span = line.length + 1;
-  const reachedWithTags = new Uint8Array(line.length);
-  let firstTagWindowReached: Int32Array | undefined;
-  const otherTagWindowsReached = new Set<number>();
-  const linksReached = new Set<number>();
-  const firstReach = (idx: number, tagsFrom: number): boolean => {
-    if (tagsFrom <= idx) {
-      if (reachedWithTags[idx] === 1) return false;
-      reachedWithTags[idx] = 1;
-      return true;
-    }
-    firstTagWindowReached ??= new Int32Array(line.length);
-    const firstTagsFrom = firstTagWindowReached[idx];
-    if (firstTagsFrom === tagsFrom) return false;
-    if (firstTagsFrom === 0) {
-      firstTagWindowReached[idx] = tagsFrom;
-      return true;
-    }
-    const state = idx * span + tagsFrom;
-    if (otherTagWindowsReached.has(state)) return false;
-    otherTagWindowsReached.add(state);
-    return true;
-  };
-  const pending: Array<readonly [number, number]> = [[leadingMarkdownPrefixLength(line), 0]];
+  const commentEndAt = htmlCommentEndScanner(line);
+  const reached = new Uint8Array(line.length);
+  const tags: Span[] = [];
+  const pending = [leadingMarkdownPrefixLength(line)];
 
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    let [idx, tagsFrom] = next;
-    while (idx < line.length) {
-      if (!firstReach(idx, tagsFrom)) break;
+  for (let idx = pending.pop(); idx !== undefined; idx = pending.pop()) {
+    while (idx < line.length && reached[idx] === 0) {
+      reached[idx] = 1;
       const site = assetSiteAt(
         line,
         idx,
-        tagsFrom,
+        0,
         tagEndAt,
         linkOrImageAt,
         opaqueSpanEndAt,
+        commentEndAt,
         visit.referenceUses,
       );
       if (site === null || site.kind === 'kept') {
         idx = site?.end ?? idx + 1;
       } else if (site.kind === 'tag') {
-        visit.tag(line.slice(idx, site.end + 1));
-        pending.push([site.end + 1, site.end + 1]);
-        tagsFrom = site.end + 1;
+        tags.push({ start: idx, end: site.end + 1 });
+        pending.push(site.end + 1);
         idx++;
       } else {
         if (site.kind === 'wiki') visit.wiki(site.match);
         else visit[site.kind](site.match);
-        if (site.kind === 'link' && !linksReached.has(idx)) {
-          linksReached.add(idx);
+        if (site.kind === 'link') {
           visitAssetReferenceSitesInLine(site.match.label, { ...visit, referenceUses: undefined });
         }
         idx = site.match.end;
       }
     }
   }
+  for (const { start, end } of joinedSpans(tags)) visit.tags(line.slice(start, end));
 }
 
 export function rewriteJsxSrcRefSitesInLine(
@@ -800,17 +808,11 @@ function namesDocumentFile(target: string): boolean {
   return (SUPPORTED_DOC_EXTENSIONS as readonly string[]).includes(extension);
 }
 
-function visitTagReferenceAttrs(tag: string, visit: (value: string) => void): void {
-  const fileEmbed = isFileEmbedTag(tag);
-  const collect = (attr: TagAttr) => {
-    visit(attr.value);
-    return null;
-  };
-  replaceTagReferenceAttrs(
-    tag,
-    (attr) => (attr.name.toLowerCase() !== 'target' || fileEmbed ? collect(attr) : null),
-    'target',
-  );
+function visitReferenceAttrs(tags: string, visit: (value: string) => void): void {
+  const holdsFileEmbed = ANY_FILE_EMBED_TAG_RE.test(tags);
+  visitTagReferenceAttrs(tags, ({ name, value }) => {
+    if (name.toLowerCase() !== 'target' || holdsFileEmbed) visit(value);
+  });
 }
 
 export function extractRenameReferences(markdown: string): RenameReference[] {
@@ -858,7 +860,7 @@ export function extractRenameReferences(markdown: string): RenameReference[] {
     rewriteSourceMoveFileSitesInLine(line, {
       referenceUses,
       tag: (tag) => {
-        visitTagReferenceAttrs(tag, addTagAttr);
+        visitReferenceAttrs(tag, addTagAttr);
         return { markdown: tag, rewrites: 0 };
       },
       image: addHref,
@@ -875,7 +877,7 @@ export function extractRenameReferences(markdown: string): RenameReference[] {
     visitAssetReferenceSitesInLine(line, {
       referenceUses,
       wiki: (link) => assetFileOnly('wiki-target', link.target),
-      tag: (tag) => visitTagReferenceAttrs(tag, addTagAttr),
+      tags: (tags) => visitReferenceAttrs(tags, addTagAttr),
       image: (link) => assetFileOnly('markdown-href', link.href),
       link: (link) => assetFileOnly('markdown-href', link.href),
     });

@@ -68,7 +68,7 @@ import {
   formatDestination,
   frontmatterRowCount,
   HTML_TAG_READING,
-  htmlCommentEnd,
+  htmlCommentEndScanner,
   isFileEmbedTag,
   JSX_TAG_READING,
   keepUntil,
@@ -1475,6 +1475,7 @@ function removeAssetReferencesInLine(
   const htmlTagEndAt = tagEndScanner(line, HTML_TAG_READING);
   const linkOrImageAt = linkOrImageScanner(line, referenceUses);
   const opaqueSpanEndAt = opaqueSpanScanner(line);
+  const commentEndAt = htmlCommentEndScanner(line);
 
   while (walk.idx < line.length) {
     const { idx } = walk;
@@ -1495,7 +1496,7 @@ function removeAssetReferencesInLine(
       continue;
     }
 
-    const commentEnd = htmlCommentEnd(line, idx);
+    const commentEnd = commentEndAt(idx);
     if (commentEnd !== null) {
       keepUntil(walk, commentEnd);
       continue;
