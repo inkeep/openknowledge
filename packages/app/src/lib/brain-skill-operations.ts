@@ -10,6 +10,7 @@ import {
   SKILL_COMPANION_TEXT_MAX_BYTES,
 } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
 import { runUpload } from '@inkeep/openknowledge-core/uploads';
+import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { t } from '@lingui/core/macro';
 import { cloudUploadClient } from '@/editor/image-upload/cloud-upload-queue';
 import { linkedAsset } from '@/lib/asset-read';
@@ -20,6 +21,7 @@ import { fetchWithinScope } from '@/lib/client-fetch';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import { folderSyncPausedReason } from '@/lib/folder-sync-refusal';
 import { nextPageQuery } from '@/lib/list-pages';
+import { isOkDesktopHost } from '@/lib/ok-desktop-host';
 import {
   type BrainRequestScope,
   endedScopeInFlight,
@@ -144,7 +146,8 @@ function keyOf(attempt: SkillFileAttempt | undefined) {
   return attempt === undefined ? {} : { idempotencyKey: attempt.idempotencyKey };
 }
 
-function contentPathOf(full: string): string {
+function storedFileAddress(full: string): string {
+  if (isOkDesktopHost()) return assetHref(full);
   return `/${full.split('/').map(encodeURIComponent).join('/')}`;
 }
 
@@ -156,8 +159,8 @@ async function readStoredBytes(
     'link' in source
       ? await fetch(source.link, options)
       : scope === undefined
-        ? await fetch(contentPathOf(source.path), options)
-        : await fetchWithinScope(contentPathOf(source.path), options, scope);
+        ? await fetch(storedFileAddress(source.path), options)
+        : await fetchWithinScope(storedFileAddress(source.path), options, scope);
   const { ok, status } = response;
   if (!ok)
     throw new PageRefusal(status, status === 404 ? 'not-found' : 'internal', `HTTP ${status}`);

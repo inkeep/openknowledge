@@ -178,10 +178,8 @@ test.each([
     expect(response.ok).toBe(true);
     const bytes = new Uint8Array(await response.arrayBuffer());
     const body = { base64: bytes.toBase64() };
-    await commands.servePathBytes(
-      { pathname: `/v1/brains/${BRAIN_ID}/assets/download`, contentType, body },
-      { pathname: `/${SKILL_FOLDER}/${name}`, contentType, body },
-    );
+    const download = `/v1/brains/${BRAIN_ID}/assets/download`;
+    await commands.servePathBytes({ pathname: download, contentType, body });
     onTestFinished(() => commands.stopServingPathBytes());
     const entries = [
       {
@@ -215,6 +213,8 @@ test.each([
           return publicApiError(404, 'NOT_FOUND', 'Document not found', { resource: 'document' });
         if (url.pathname === `/v1/brains/${BRAIN_ID}/skills/${PLAYBACK_SKILL.name}`)
           return Response.json(PLAYBACK_SKILL);
+        if (url.pathname === download)
+          return new Response(bytes, { headers: { 'content-type': contentType } });
         if (isWholeBrainListing(url))
           return filePageAnswer([
             documentItem('Meeting notes.md', {

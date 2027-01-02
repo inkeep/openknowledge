@@ -1,6 +1,10 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { LOCAL_ENDPOINT_CAPABILITY_HEADER } from '@inkeep/openknowledge-core/local-api';
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import {
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import {
   createPublicApiClient,
   listPublicApiProcedures,
@@ -1635,6 +1639,38 @@ describe('brain API operations', () => {
         storedFile: { assetPath: file('logo.bin') },
       });
       expect(fetchSpy).toHaveBeenCalledWith('/.agents/skills/demo/logo.bin', {});
+    });
+
+    it('kept as a stored file is opened and compared in the desktop app at the server of the brain on this computer', async () => {
+      const server = 'http://127.0.0.1:4321';
+      vi.stubGlobal('window', Object.assign(new EventTarget(), { okDesktop: {} }));
+      const brainId =
+        parseDeviceBrainId(generateResourceId('brain')) ?? expect.unreachable('brain id parses');
+      enterBrain({ brain: { host: 'device', brainId }, server });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      const askedAt = () => {
+        const { origin, searchParams } = new URL(String(fetchSpy.mock.lastCall?.[0]), 'file://');
+        return [origin, searchParams.get('path')];
+      };
+
+      brains.documents.content.lookup.mockRejectedValueOnce(await missing('dot.png'));
+      fetchSpy.mockResolvedValueOnce(new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47])));
+      expect(await loadSkillFileText({ ...DEMO, path: 'dot.png' })).toMatchObject({
+        ok: true,
+        storedFile: { assetPath: file('dot.png') },
+      });
+      expect(askedAt()).toEqual([server, file('dot.png')]);
+
+      brains.documents.content.lookup.mockRejectedValueOnce(await missing('mark.svg'));
+      brains.assets.lookup.mockResolvedValueOnce(
+        linkedAssetItem('mark.svg', 'https://files.example/mark.svg', { id: 'ast_1', etag: ETAG }),
+      );
+      fetchSpy.mockResolvedValueOnce(new Response('<svg>one</svg>\n'));
+      stored.runUpload.mockResolvedValueOnce({ kind: 'completed' });
+      const edit = { path: 'mark.svg', content: '<svg>two</svg>\n', base: '<svg>one</svg>\n' };
+      const saved = await writeSkillFile({ ...DEMO, ...edit }, takeBrainRequestScope());
+      expect(saved).toMatchObject({ ok: true });
+      expect(askedAt()).toEqual([server, file('mark.svg')]);
     });
 
     it('is deleted and moved under the document ID its path looks up', async () => {
