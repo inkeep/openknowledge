@@ -93,6 +93,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
     useOpenBlobRunner: () => null,
     useDocumentContext: () => ({
       openTargetTransition,
+      isRenamedSinceListed: () => false,
       activePath: 'notes',
       activeTarget: { kind: 'doc', target: 'notes', documentPath: 'notes' },
     }),

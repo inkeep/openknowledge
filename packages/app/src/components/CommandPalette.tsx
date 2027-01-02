@@ -194,6 +194,7 @@ import {
   hashFromDocOrArtifactName,
   hashFromFolderPath,
   hashFromThreadId,
+  hashNamesDocument,
   pushHashWithoutNavigation,
   urlHasLeftScopedBrain,
 } from '@/lib/doc-hash';
@@ -681,8 +682,13 @@ function CommandPaletteBody({
     activeTarget,
     workspace: editors,
     openTargetTransition,
+    isRenamedSinceListed,
   } = useDocumentContext();
-  const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
+  const pageLeftRef = useRef<{
+    readonly path: string | null;
+    readonly moved: string | undefined;
+    readonly toWrite: boolean;
+  }>(null);
   const searchAvailable = useServerServesSearch();
   const workspace = useBrain();
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
@@ -1139,12 +1145,16 @@ function CommandPaletteBody({
   ) {
     if (urlHasLeftScopedBrain()) return;
     const passage = searchedFor && isPassage(hit, searchedFor);
-    pageLeftRef.current = { path: activePath, toWrite: lastInputWasKeyboard() && !passage };
     const listed = hit.docId ? getPageListCache()?.pagesByDocId?.get(hit.docId) : undefined;
-    const path = listed ?? hit.path;
+    const isServerAnswer = searchedFor && hit.documentPath !== undefined;
+    const isListedLate =
+      isServerAnswer && hit.docId && listed && isRenamedSinceListed(listed, hit.docId);
+    const moved = isListedLate && hit.path !== listed ? hit.path : undefined;
+    const path = moved ?? listed ?? hit.path;
+    pageLeftRef.current = { path: activePath, moved, toWrite: lastInputWasKeyboard() && !passage };
     const hash = path === hit.path ? documentEntryHash(hit) : hashFromDocOrArtifactName(path);
     rememberNavigation({ kind: 'file', path });
-    if (hit.docId && (listed === undefined || pageListRefreshPending())) {
+    if (hit.docId && (path !== listed || pageListRefreshPending())) {
       openTargetTransition(withLargeFileOpenGuard(docNavigationTarget(path, 'plain'), pageMeta), {
         itemId: hit.docId,
         followsItem: true,
@@ -1163,7 +1173,11 @@ function CommandPaletteBody({
     const left = pageLeftRef.current;
     pageLeftRef.current = null;
     if (left === null) return;
-    const opened = documentPathFromHash(currentRoute(), currentDocumentIndex());
+    const route = currentRoute();
+    const opened =
+      left.moved && hashNamesDocument(route, left.moved)
+        ? left.moved
+        : documentPathFromHash(route, currentDocumentIndex());
     if (opened === null || opened === left.path) return;
     const focused = deepActiveElement();
     const host = focused?.closest<HTMLElement>('[data-ok-activity-host]');

@@ -329,6 +329,7 @@ export interface DocumentContextValue {
   getFocusedRoute: () => string;
   documentViewOf: (documentPath: string) => DocumentView;
   hasCommittedTab: (tabId: string) => boolean;
+  isRenamedSinceListed: (listedPath: string, documentId: string) => boolean;
   beginAssetTabConfirmation: (assetPath: string) => (assetId: string) => void;
   retainActiveUnkeyedAsset: (assetPath: string, signal: AbortSignal) => (() => void) | null;
   syncOpenTabsWithKnownTargets: (targets: {
@@ -1003,7 +1004,8 @@ export function DocumentProvider({
         ? createBrainProviderPool(session)
         : new ProviderPool(1, { session, readOnlyDocument });
     const stopWatchingRenames = currentPool.onEvict((path, cause) => {
-      if (cause === 'renamed') leavePage(path);
+      if (cause === 'renamed' && path === providerPathForPane(focusedPane(workspaceRef.current)))
+        leavePage(path);
     });
     const unsubscribeEviction = subscribePoolEviction(currentPool);
     brainPoolRef.current = currentPool;
@@ -3028,6 +3030,14 @@ export function DocumentProvider({
     documentViewOf: (documentPath: string) =>
       documentViewOfTarget(recordedDocTarget(documentPath, studioPathsRef.current)),
     hasCommittedTab: (tabId) => flattenWorkspaceTabs(workspaceRef.current).includes(tabId),
+    isRenamedSinceListed: (listedPath, documentId) => {
+      const address = docTabId(listedPath);
+      const retiredKey = retiredListingKeysRef.current.get(address);
+      return (
+        retiredKey === tabItemKey(address, documentId) ||
+        brainPoolRef.current?.isRenamePending(listedPath) === true
+      );
+    },
     beginAssetTabConfirmation: (assetPath) => {
       const address = assetTabId(assetPath);
       const sequence = navigationSeqRef.current;

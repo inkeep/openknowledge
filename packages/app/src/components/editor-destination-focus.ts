@@ -7,8 +7,6 @@ import type { EditorView } from '@tiptap/pm/view';
 import { type RefObject, useLayoutEffect } from 'react';
 import {
   compareRelativePositions,
-  createAbsolutePositionFromRelativePosition,
-  createRelativePositionFromTypeIndex,
   type Doc,
   decodeStateVector,
   encodeStateVector,
@@ -189,9 +187,9 @@ function sourceLine(doc: SourceLines, head: number) {
 
 type SourceLine = ReturnType<typeof sourceLine>;
 
-function sameLine(before: SourceLine, now: SourceLine, moved = false): boolean {
+function sameLine(before: SourceLine, now: SourceLine): boolean {
   if (now.letters !== before.letters) return false;
-  if (!moved && now.line === before.line) return true;
+  if (now.line === before.line) return true;
   return !before.doc.toJSON().some((line, i) => i + 1 !== before.number && line === now.line);
 }
 
@@ -201,23 +199,19 @@ function visualLetters(doc: PageNode, head: number): string {
   return lettersAround(text(0, parentOffset), text(parentOffset, parent.content.size));
 }
 
-function visualLine(doc: PageNode, head: number): string {
-  const { parent } = doc.resolve(head);
-  const inFull = (leaf: PageNode) => JSON.stringify(leaf.toJSON());
-  return visualLetters(doc, head) + parent.textBetween(0, parent.content.size, '', inFull);
-}
-
 function isShownAt(view: EditorView, head: number): boolean {
   const { node } = view.domAtPos(head);
   const line = node instanceof Element ? node : node.parentElement;
   return line?.checkVisibility({ visibilityProperty: true }) === true;
 }
 
+type PageContent = PageNode | SourceLines;
+
 interface WritingPlace {
   readonly path: string | null;
   readonly key: string;
-  readonly place: SelectionPlace;
-  readonly text: string | SourceLine;
+  readonly head: number;
+  readonly content: PageContent;
 }
 
 const writingPlaces = new Map<string, WritingPlace>();
@@ -271,29 +265,23 @@ export function leavePage(path: string | null): void {
     forgetWritingPlace(path, page);
     return;
   }
-  const kind = viewUsedLast.get(path);
-  if (!kind || !canTypeOnIn(path, view)) return;
+  if (!canTypeOnIn(path, view)) return;
   const writing =
     document.activeElement === view.text
       ? view.holdPlace('paragraph')()
       : leftWithCaretInSight.has(path) && placesLeft.get(view.text)?.();
-  if (!writing) return;
-  const id = page && documentLineageId(page);
-  const caret = pageEditor(path, kind)?.caret();
-  if (!id || !caret?.place) return;
+  const id = writing && page && documentLineageId(page);
+  if (!id) return;
   const key = tabItemKey(path, id);
-  writingPlaces.set(key, { path, key, place: caret.place, text: view.textAt(caret.head) });
+  writingPlaces.set(key, { path, key, head: view.head, content: view.content });
 }
 
 function restoreWritingPlace(path: string, view: WritingView, left: WritingPlace): boolean {
   const page = documentOf(view);
-  if (!page || !view.canTypeOn()) return false;
-  const id = documentLineageId(page);
-  if (!id || tabItemKey(path, id) !== left.key) return false;
-  const at = createAbsolutePositionFromRelativePosition(left.place.head, page);
-  if (!at) return false;
-  const here = createRelativePositionFromTypeIndex(at.type, at.index, at.assoc);
-  return compareRelativePositions(here, left.place.head) && view.restore(left);
+  const id = page && documentLineageId(page);
+  if (!id || tabItemKey(path, id) !== left.key || !view.canTypeOn()) return false;
+  const isAsLeft = JSON.stringify(view.content) === JSON.stringify(left.content);
+  return isAsLeft && view.moveCaretTo(left.head);
 }
 
 async function typePendingLetters(view: WritingView, letters: readonly HeldInput[]): Promise<void> {
@@ -380,8 +368,9 @@ export function goToOpenedPage(
 interface WritingView {
   readonly mode: EditorModeValue;
   readonly text: HTMLElement;
-  readonly textAt: (head: number) => WritingPlace['text'];
-  readonly restore: (left: WritingPlace) => boolean;
+  readonly content: PageContent;
+  readonly head: number;
+  readonly moveCaretTo: (head: number) => boolean;
   readonly holdPlace: (scope: 'paragraph' | 'page') => () => boolean;
   readonly canTypeOn: () => boolean;
   readonly typeOn: () => void;
@@ -400,14 +389,10 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
     return {
       mode,
       text: view.contentDOM,
-      textAt: (head) => sourceLine(view.state.doc, head),
-      restore: ({ place, text }) => {
-        const position = commands?.positionsAt(view, place);
-        if (!position || typeof text === 'string') return false;
-        const now = sourceLine(view.state.doc, position.head);
-        if (now.line !== text.line || !sameLine(text, now, now.number !== text.number))
-          return false;
-        view.dispatch({ selection: { anchor: position.head } });
+      content: view.state.doc,
+      head: view.state.selection.main.head,
+      moveCaretTo: (head) => {
+        view.dispatch({ selection: { anchor: head } });
         return true;
       },
       replay: (letter) => commands?.replayHeldInput(view, [letter]),
@@ -443,15 +428,14 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
   return {
     mode,
     text: view.dom,
-    textAt: (head) => visualLine(view.state.doc, head),
-    restore: ({ place, text }) => {
-      const { state } = view;
-      const head = positionsAt(state, place)?.head;
-      if (head === undefined || visualLine(state.doc, head) !== text) return false;
+    content: view.state.doc,
+    head: view.state.selection.head,
+    moveCaretTo: (head) => {
       if (!isShownAt(view, head)) return false;
-      const caret = TextSelection.create(state.doc, head);
+      const { doc, tr } = view.state;
+      const caret = TextSelection.create(doc, head);
       view.focus();
-      view.dispatch(state.tr.setSelection(caret).scrollIntoView());
+      view.dispatch(tr.setSelection(caret).scrollIntoView());
       return true;
     },
     replay: (letter) => replayIntoProseMirror(view, [letter]),

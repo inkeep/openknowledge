@@ -12,7 +12,6 @@ import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documen
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { toast } from '@/lib/toast';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
-import type {} from '../../../../test-support/known-bug.vitest.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import { eventually, treeRow } from './file-tree-window.test-helper';
 
@@ -184,6 +183,12 @@ function connectionOf(path: string) {
   const provider = window.__providerPool?.peek(path)?.provider;
   if (!provider) throw new Error('The open page has no connection to its server');
   return provider;
+}
+
+function sendEdits(opened: OpenedWindow, path: string): void {
+  const provider = connectionOf(path);
+  const { doc } = servedParts(opened, path).source;
+  if (doc) Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(doc), provider);
 }
 
 function sendToNewName({ from, to }: OpenEditor): void {
@@ -364,12 +369,12 @@ async function lookAtOtherPage(): Promise<void> {
 
 const tab = (path: string) => page.getByRole('button', { name: path, exact: true });
 
-async function expectReading(editor: OpenEditor): Promise<void> {
-  const scrollHost = () => surface(editor).element().closest('.editor-doc-scroll');
+async function expectReading(editor: OpenEditor, text = surface(editor)): Promise<void> {
+  const scrollHost = () => text.element().closest('.editor-doc-scroll');
   await eventually(() => document.activeElement === scrollHost()).toBe(true);
-  const before = shownLines(editor);
+  const before = text.element().textContent;
   await userEvent.keyboard('two');
-  expect(shownLines(editor)).toEqual(before);
+  expect(text.element().textContent).toBe(before);
 }
 
 test.each(
@@ -532,6 +537,11 @@ test.each(
       change: 'typed at the cursor',
       left: ['First paragraph.', 'Middle paragraph.!', 'Last paragraph.'],
     },
+    {
+      ...editor,
+      change: 'typed in another line',
+      left: [`${ABOVE}First paragraph.`, 'Middle paragraph.', 'Last paragraph.'],
+    },
   ]),
 )(
   'the $kind of a renamed page opens for reading when somebody has $change meanwhile',
@@ -540,7 +550,8 @@ test.each(
     await userEvent.keyboard('x{Backspace}');
     await lookAtOtherPage();
     if (change === 'removed the line') removeMiddle(opened, editor.from);
-    else typeBehindMiddle(opened, editor.from);
+    else if (change === 'typed at the cursor') typeBehindMiddle(opened, editor.from);
+    else typeAbove(opened, editor.from);
     renameElsewhere(opened, editor);
 
     await tab(editor.to).click();
@@ -697,15 +708,170 @@ test('returning through Files spends the writing place even if one only reads', 
   await expectReading(editor);
 });
 
-test.skip.each(PAGE_EDITORS)(
-  'a renamed page that one finds in the search window opens for reading in the $kind',
-  {
-    tags: ['quarantine'],
-    meta: {
-      issue: 'https://linear.app/inkeep/issue/PRD-16469',
-      owner: 'known-reds',
+async function openSearchWindow() {
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  await expect.element(page.getByRole('combobox')).toHaveFocus();
+}
+
+async function searchForPage(path: string) {
+  await openSearchWindow();
+  await userEvent.keyboard(path);
+  await expect
+    .element(page.getByTestId(`command-palette-nav-file-${path}`))
+    .toHaveAttribute('aria-selected', 'true');
+}
+
+async function findPageByName(path: string) {
+  await searchForPage(path);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('combobox')).not.toBeInTheDocument();
+}
+
+function fileListThatWaits() {
+  const requested = Promise.withResolvers<void>();
+  const listing = Promise.withResolvers<void>();
+  onTestFinished(() => listing.resolve());
+  let isHeld = false;
+  const answerRequest: Parameters<typeof openBrainWindow>[0]['answerRequest'] = (
+    url,
+    init,
+    files,
+  ) => {
+    if (!isHeld || !url.pathname.endsWith('/files')) return undefined;
+    requested.resolve();
+    return listing.promise.then(
+      () => files.answer(url, init) ?? expect.unreachable('No file list'),
+    );
+  };
+  return {
+    answerRequest,
+    requested: requested.promise,
+    hold: () => {
+      isHeld = true;
     },
+    letCome: () => {
+      isHeld = false;
+      listing.resolve();
+    },
+  };
+}
+
+test.each(
+  PAGE_EDITORS.flatMap((editor) => [
+    { ...editor, when: 'after its tab has the new name' },
+    { ...editor, when: 'while its tab is still being moved' },
+  ]),
+)(
+  'opening a renamed page from search $when in the $kind keeps reading focus when Files catches up',
+  async ({ when, ...editor }) => {
+    const fileList = fileListThatWaits();
+    const opened = await openAtTheMiddle(editor, {
+      documents: [editor.from, 'other.md'],
+      answerRequest: fileList.answerRequest,
+    });
+    await userEvent.keyboard(' one');
+    await lookAtOtherPage();
+    fileList.hold();
+    const cleanup = when.startsWith('while') ? holdCleanupOf(editor.from) : undefined;
+    renameElsewhere(opened, editor);
+    await cleanup?.asked;
+    await expect.element(tab(cleanup ? editor.from : editor.to)).toBeVisible();
+    await fileList.requested;
+
+    await findPageByName(editor.to);
+    cleanup?.answer();
+    await eventually(
+      () =>
+        document.activeElement?.closest<HTMLElement>('[data-ok-activity-host]')?.dataset
+          .okActivityHost,
+    ).toBe(editor.to);
+    expect(decodeURIComponent(location.hash)).toBe(`#/${editor.to}`);
+
+    fileList.letCome();
+    await expect.element(treeRow(editor.to)).toBeVisible();
+    await eventually(activeTab).toContain('renamed');
+    await eventually(() => shownLines(editor)).toContain('Middle paragraph. one');
+    await expectReading(editor);
   },
+);
+
+test('search opens a page that has its first name back and not the page that took the other one', async () => {
+  const editor = EDITORS[0];
+  const fileList = fileListThatWaits();
+  const opened = await openAtTheMiddle(editor, {
+    documents: [editor.from, 'other.md', 'draft.md'],
+    documentText: (path) => (path === editor.from ? 'Middle paragraph.' : `This is ${path}.`),
+    answerRequest: fileList.answerRequest,
+  });
+  await lookAtOtherPage();
+  fileList.hold();
+  renameElsewhere(opened, editor);
+  await expect.element(tab(editor.to)).toBeVisible();
+  await fileList.requested;
+  moveFile(opened, editor.to, editor.from);
+  moveFile(opened, 'draft.md', editor.to);
+
+  await searchForPage(editor.from);
+  await eventually(() => document.querySelector('[data-search-result="true"]')).not.toBeNull();
+  await userEvent.keyboard('{Enter}');
+
+  expect(decodeURIComponent(location.hash)).toBe(`#/${editor.from}`);
+  fileList.letCome();
+  await expect.element(treeRow(editor.to)).toBeVisible();
+  await eventually(activeTab).toContain('note');
+  await eventually(() => shownLines(editor)).toEqual(['Middle paragraph.']);
+});
+
+test('search opens a page under its name in Files while its tab still has the older one', async () => {
+  const editor = EDITORS[0];
+  const opened = await openAtTheMiddle(editor, { documents: [editor.from, 'other.md'] });
+  await userEvent.keyboard(' one');
+  await lookAtOtherPage();
+  const cleanup = holdCleanupOf(editor.from);
+  sendToNewName(editor);
+  await cleanup.asked;
+  renameInFileList(opened, editor.from, editor.to);
+  await expect.element(treeRow(editor.to)).toBeVisible();
+  await expect.element(tab(editor.from)).toBeVisible();
+
+  await findPageByName(editor.to);
+
+  expect(decodeURIComponent(location.hash)).toBe(`#/${editor.to}`);
+  cleanup.answer();
+  await eventually(() => shownLines(editor)).toContain('Middle paragraph. one');
+});
+
+test('a page that somebody changes and renames beside the page in use opens for reading when one comes back to it', async () => {
+  const editor = EDITORS[0];
+  const opened = await openAtTheMiddle(editor, {
+    viewport: { width: 2000, height: 900 },
+    documents: [editor.from, 'third.md', 'other.md'],
+  });
+  for (const path of ['third.md', 'other.md']) await treeRow(path).dblClick();
+  await tab('other.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  const left = page.getByRole('region', { name: 'pane 1', exact: true });
+  const text = left.getByRole('textbox', { name: editor.name });
+  await tab(editor.from).click();
+  await text.getByText('Middle paragraph.').click();
+  await userEvent.keyboard(`${LINE_END} one`);
+  await tab('other.md').click();
+  typeAbove(opened, editor.from);
+  sendEdits(opened, editor.from);
+  await expect.element(text.getByText(`${ABOVE}First paragraph.`)).toBeVisible();
+  renameElsewhere(opened, editor);
+  await expect.element(tab(editor.to)).toBeVisible();
+
+  await tab('third.md').click();
+  await eventually(activeTab).toContain('third');
+  await tab(editor.to).click();
+
+  await expect.element(text.getByText('Middle paragraph. one')).toBeVisible();
+  await expectReading(editor, text);
+});
+
+test.each(PAGE_EDITORS)(
+  'a renamed page that one finds in the search window opens for reading in the $kind',
   async (editor) => {
     const opened = await openAtTheMiddle(editor, { documents: [editor.from, 'other.md'] });
     await userEvent.keyboard(' one');
@@ -800,27 +966,34 @@ test.each(
   },
 );
 
-test('typing about Alice cannot go on in a line that a tool links to Bob before it renames the page', async () => {
-  const editor = EDITORS[0];
-  const opened = await openAtTheMiddle(editor, {
-    documents: [editor.from, 'other.md'],
-    documentText: () => 'Middle paragraph.\n\nEmail [[Alice]] by Friday',
-  });
-  await caretToEndOf('Email Alice by Friday', editor, '.');
-  await lookAtOtherPage();
-  const { source } = servedParts(opened, editor.from);
-  const changed = 'Middle paragraph.\n\nEmail [[Bob]] by Friday.';
-  source.doc?.transact(() => {
-    applyFastDiff(source, source.toString(), changed);
-    if (source.doc) writeBlocks(source.doc, changed);
-  });
-  renameElsewhere(opened, editor);
+test.each([
+  { shown: 'Alice', link: '[[Alice]]', changed: '[[Bob]]' },
+  { shown: 'the client', link: '[the client](Alice.md)', changed: '[the client](Bob.md)' },
+])(
+  'typing about Alice cannot go on in a line whose $link a tool points to Bob before it renames the page',
+  async ({ shown, link, changed }) => {
+    const editor = EDITORS[0];
+    const text = (to: string) => `Middle paragraph.\n\nEmail ${to} by Friday`;
+    const opened = await openAtTheMiddle(editor, {
+      documents: [editor.from, 'other.md'],
+      documentText: () => text(link),
+    });
+    await caretToEndOf(`Email ${shown} by Friday`, editor, '.');
+    await lookAtOtherPage();
+    const { source } = servedParts(opened, editor.from);
+    source.doc?.transact(() => {
+      applyFastDiff(source, source.toString(), `${text(changed)}.`);
+      if (source.doc) writeBlocks(source.doc, `${text(changed)}.`);
+    });
+    renameElsewhere(opened, editor);
 
-  await tab(editor.to).click();
+    await tab(editor.to).click();
 
-  await expect.element(surface(editor).getByText('Bob')).toBeVisible();
-  await expectReading(editor);
-});
+    const content = () => JSON.stringify(getEditorForDoc(editor.to)?.getJSON());
+    await eventually(content).toContain('Bob');
+    await expectReading(editor);
+  },
+);
 
 test.each([
   {
