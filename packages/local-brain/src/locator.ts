@@ -250,7 +250,7 @@ export async function retireBrainLocator(
   const current = await readLocatorFile(root, ceiling);
   if (!current || !isSameBrain(current.locator, locator))
     throw new Error('Project locator changed while retiring it');
-  await setLocatorAside(current);
+  await setLocatorAsideWithShadowed(current, ceiling);
 }
 
 type BrainIdentity = Pick<BrainLocator, 'projectId' | 'generation'>;
@@ -300,9 +300,18 @@ export async function restoreSetAsideLocator(
   if (!aside || !isSameBrain(aside.locator, locator))
     throw new Error('Project locator changed while restoring it');
   const current = await readLocatorFile(root, ceiling);
-  if (current) await setLocatorAside(current);
+  if (current) await setLocatorAsideWithShadowed(current, ceiling);
   await publishBrainLocator(root, aside.locator, ceiling);
   await tracedRm(aside.path, { force: true });
+}
+
+async function setLocatorAsideWithShadowed(
+  current: LocatorFile,
+  ceiling: LocatorVersionCeiling,
+): Promise<void> {
+  await setLocatorAside(current);
+  const shadowed = await readLocatorFileIn(dirname(current.path), ceiling);
+  if (shadowed && isSameBrain(shadowed.locator, current.locator)) await setLocatorAside(shadowed);
 }
 
 async function setLocatorAside({ path, locator }: LocatorFile): Promise<void> {

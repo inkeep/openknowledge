@@ -157,7 +157,10 @@ function retargetLatestProjection(
   return operationId;
 }
 
-type FolderChainStart = { readonly docId: string } | { readonly folderPath: string };
+type FolderChainStart =
+  | { readonly docId: string }
+  | { readonly folderPath: string }
+  | { readonly folderPaths: readonly string[] };
 
 const CHAIN_FROM_DOC = `SELECT f.folder_id, f.parent_folder_id FROM folders f
       JOIN docs d ON d.parent_folder_id = f.folder_id
@@ -166,17 +169,30 @@ const CHAIN_FROM_DOC = `SELECT f.folder_id, f.parent_folder_id FROM folders f
 const CHAIN_FROM_FOLDER = `SELECT f.folder_id, f.parent_folder_id FROM folders f
       JOIN paths ON paths.folder_id = f.folder_id WHERE paths.path = ?`;
 
+const CHAIN_FROM_FOLDERS = `SELECT f.folder_id, f.parent_folder_id FROM folders f
+      JOIN paths ON paths.folder_id = f.folder_id WHERE paths.path IN (SELECT value FROM json_each(?))`;
+
+function hasMissingAncestor(missing: ReadonlySet<string>, relPath: string): boolean {
+  for (let slash = relPath.indexOf('/'); slash !== -1; slash = relPath.indexOf('/', slash + 1))
+    if (missing.has(relPath.slice(0, slash))) return true;
+  return false;
+}
+
 function recordFoldersFoundOnDisk(
   tx: BrainTransaction,
   binding: LocalNamespaceBinding,
   root: string,
   start: FolderChainStart,
 ): void {
+  const isBatch = 'folderPaths' in start;
+  const seed = 'docId' in start ? CHAIN_FROM_DOC : isBatch ? CHAIN_FROM_FOLDERS : CHAIN_FROM_FOLDER;
+  const param =
+    'docId' in start ? start.docId : isBatch ? JSON.stringify(start.folderPaths) : start.folderPath;
   const unrecorded = tx.query<{ folder_id: string; path: string }>(
     `${LIVE_FOLDER_PATHS},
     chain(folder_id, parent_folder_id) AS (
-      ${'docId' in start ? CHAIN_FROM_DOC : CHAIN_FROM_FOLDER}
-      UNION ALL
+      ${seed}
+      ${isBatch ? 'UNION' : 'UNION ALL'}
       SELECT f.folder_id, f.parent_folder_id FROM folders f
       JOIN chain ON f.folder_id = chain.parent_folder_id WHERE f.deleted_at IS NULL
     )
@@ -185,17 +201,17 @@ function recordFoldersFoundOnDisk(
       AND (m.folder_id = paths.folder_id
         OR (m.generation = ? AND m.binding_epoch = ? AND m.rel_path = paths.path)))
     ORDER BY length(paths.path)`,
-    [
-      binding.projectId,
-      'docId' in start ? start.docId : start.folderPath,
-      binding.bindingId,
-      binding.generation,
-      binding.bindingEpoch,
-    ],
+    [binding.projectId, param, binding.bindingId, binding.generation, binding.bindingEpoch],
   ).rows;
+  const missing = isBatch ? new Set<string>() : undefined;
   for (const folder of unrecorded) {
+    if (missing !== undefined && hasMissingAncestor(missing, folder.path)) continue;
     const identity = folderIdentityToRecord(root, folder.path);
-    if (identity === undefined) return;
+    if (identity === undefined) {
+      if (missing === undefined) return;
+      missing.add(folder.path);
+      continue;
+    }
     insertProjectedFolder(tx, {
       bindingId: binding.bindingId,
       generation: binding.generation,
@@ -222,7 +238,15 @@ export function recordFoldersHolding(
       return slash > 0 ? [relPath.slice(0, slash)] : [];
     }),
   );
-  for (const folderPath of parents) recordFoldersFoundOnDisk(tx, binding, root, { folderPath });
+  if (parents.size === 0) return;
+  const folderPaths = [...parents];
+  const [first] = folderPaths;
+  recordFoldersFoundOnDisk(
+    tx,
+    binding,
+    root,
+    folderPaths.length === 1 && first !== undefined ? { folderPath: first } : { folderPaths },
+  );
 }
 
 export type LocalFolderCreate =

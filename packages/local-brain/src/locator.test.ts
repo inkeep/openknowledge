@@ -27,6 +27,7 @@ import {
   readBrainLocator,
   readBrainLocatorSync,
   replaceBrainLocator,
+  restoreSetAsideLocator,
   retireBrainLocator,
   UnreadableBrainMetadataError,
   UnsafeBrainMetadataError,
@@ -373,5 +374,65 @@ describe('a locator an earlier version stored under the project name', () => {
     await adoptBrainLocatorName(root);
     expect(await readdir(localDir())).toEqual(['project.json']);
     await expect(readBrainLocator(root, 2)).rejects.toThrow('unsafe');
+  });
+
+  test('is set aside alongside brain.json when retiring the same brain, and kept for a different brain', async () => {
+    await publishBrainLocator(root, locator, 2);
+    await writeFile(projectFile(), JSON.stringify({ ...locator, formatVersion: 1 }));
+
+    await retireBrainLocator(root, locator, 2);
+    expect(await readBrainLocator(root, 2)).toBeNull();
+    expect((await readdir(localDir())).sort()).toEqual([
+      `brain.orphaned-${locator.projectId}.json`,
+      `project.orphaned-${locator.projectId}.json`,
+    ]);
+
+    const other: BrainLocator = {
+      formatVersion: 1,
+      projectId: randomUUID(),
+      generation: randomUUID(),
+    };
+    const next: BrainLocator = {
+      formatVersion: 1,
+      projectId: randomUUID(),
+      generation: randomUUID(),
+    };
+    await publishBrainLocator(root, next, 2);
+    await writeFile(projectFile(), JSON.stringify(other));
+
+    await retireBrainLocator(root, next, 2);
+    expect(await readBrainLocator(root, 2)).toEqual(other);
+  });
+
+  test('is set aside alongside brain.json when an earlier brain is restored over the one they name', async () => {
+    await publishBrainLocator(root, locator, 2);
+    await retireBrainLocator(root, locator, 2);
+    const occupant: BrainLocator = {
+      formatVersion: 1,
+      projectId: randomUUID(),
+      generation: randomUUID(),
+    };
+    await publishBrainLocator(root, occupant, 2);
+    await writeFile(projectFile(), JSON.stringify(occupant));
+
+    await restoreSetAsideLocator(root, locator, 2);
+
+    expect(await readBrainLocator(root, 2)).toEqual(locator);
+    expect((await readdir(localDir())).sort()).toEqual([
+      'brain.json',
+      `brain.orphaned-${occupant.projectId}.json`,
+      `project.orphaned-${occupant.projectId}.json`,
+    ]);
+  });
+
+  test('refuses to rewrite brain.json when expected generation is stale for the same brain', async () => {
+    await publishBrainLocator(root, locator, 3);
+    const before = await readFile(brainFile(), 'utf8');
+    const stale = { projectId: locator.projectId, generation: randomUUID() };
+
+    await expect(
+      replaceBrainLocator(root, { formatVersion: 3, ...stale }, 3, stale),
+    ).rejects.toThrow('Project locator changed while rewriting it');
+    expect(await readFile(brainFile(), 'utf8')).toBe(before);
   });
 });

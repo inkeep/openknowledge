@@ -547,29 +547,40 @@ describe('an earlier brain with a locator in its folder', () => {
     expect(await binding(reopened)).toEqual([await identityOf(renamed)]);
   });
 
-  test('a folder restored at its old path with a new inode reopens as the same brain', async () => {
-    const brainId = await importedAndClosed();
-    const original = await realpath(folder);
-    const before = await identityOf(original);
-    const backup = await elsewhere('backup');
-    await cp(original, backup, { recursive: true });
-    const lost = await elsewhere('lost');
-    await rename(original, lost);
-    await cp(backup, original, { recursive: true });
-    await rm(lost, { recursive: true });
-    const restored = await identityOf(original);
-    expect(restored.root_inode).not.toBe(before.root_inode);
+  test.each([
+    ['its old path', false],
+    ['its old path after a later open moved its locator out', true],
+  ])(
+    'a folder restored at %s with a new inode reopens as the same brain',
+    async (_case, openedSinceBackup) => {
+      const brainId = await importedAndClosed();
+      const original = await realpath(folder);
+      const before = await identityOf(original);
+      const backup = await elsewhere('backup');
+      await cp(original, backup, { recursive: true });
+      if (openedSinceBackup) {
+        (await open()).close();
+        opened.splice(0);
+        expect(JSON.parse(await readFile(ownLocator(), 'utf8')).projectId).toBe(brainId);
+      }
+      const lost = await elsewhere('lost');
+      await rename(original, lost);
+      await cp(backup, original, { recursive: true });
+      await rm(lost, { recursive: true });
+      const restored = await identityOf(original);
+      expect(restored.root_inode).not.toBe(before.root_inode);
 
-    const reopened = await openAt(original);
+      const reopened = await openAt(original);
 
-    expect(reopened.projectId).toBe(brainId);
-    expect(await binding(reopened)).toEqual([restored]);
-    expect(await identityRecorded(reopened)).toEqual([await identityRead(original)]);
-    expect(readBrainSummary(reopened.stateDirectory)?.rootIdentity).toMatchObject({
-      device: restored.root_device,
-      inode: restored.root_inode,
-    });
-  });
+      expect(reopened.projectId).toBe(brainId);
+      expect(await binding(reopened)).toEqual([restored]);
+      expect(await identityRecorded(reopened)).toEqual([await identityRead(original)]);
+      expect(readBrainSummary(reopened.stateDirectory)?.rootIdentity).toMatchObject({
+        device: restored.root_device,
+        inode: restored.root_inode,
+      });
+    },
+  );
 
   test.skipIf(process.platform === 'win32')(
     'a folder first opened while its second part could not be read records the part when reopened at the same place',
@@ -922,4 +933,43 @@ describe('a brain file an earlier version stored as project.json', () => {
       expect(await readdir(join(stateRoot, 'brains'))).toEqual(stored);
     },
   );
+
+  test('explicitly reimports a missing database on the first attempt when a converged brain.json hides a project.json for the same brain', async () => {
+    await writeFile(join(folder, 'note.md'), '# Retained\n');
+    const { projectId: brainId, locator } = await storedAsProjectJson();
+    const converged = await openLocalBrain({
+      projectDir: folder,
+      folder,
+      stateRoot,
+      converge: { projectDir: folder },
+    });
+    const dbFile = converged.db.file;
+    converged.close();
+    await writeFile(join(localDir(), 'project.json'), locator);
+    expect(JSON.parse(locator)).toMatchObject({ formatVersion: 1, projectId: brainId });
+    expect(JSON.parse(await readFile(join(localDir(), 'brain.json'), 'utf8'))).toMatchObject({
+      formatVersion: 3,
+      projectId: brainId,
+    });
+    await rm(dbFile);
+    await writeFile(join(folder, 'later.md'), '# Later\n');
+
+    const rebuilt = await openLocalBrain({
+      projectDir: folder,
+      folder,
+      stateRoot,
+      converge: { projectDir: folder },
+      reimportMissingDatabase: true,
+    });
+    opened.push(rebuilt);
+    await rebuilt.firstImportCheck?.finish();
+    const pages = (
+      await rebuilt.db.query<{ name: string }>(
+        'SELECT name FROM docs WHERE deleted_at IS NULL ORDER BY name',
+      )
+    ).rows.map((row) => row.name);
+
+    expect(rebuilt.projectId).not.toBe(brainId);
+    expect(pages).toEqual(['later.md', 'note.md']);
+  });
 });
