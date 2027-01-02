@@ -1,9 +1,18 @@
-import { isReservedCatalogPath } from '@inkeep/openknowledge-core';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  DEFAULT_DOC_EXTENSION,
+  type DocumentPath,
+  docExtensionOf,
+  isMarkdownDocFile,
+  isReservedCatalogPath,
+  storedDocumentPath,
+} from '@inkeep/openknowledge-core';
 import { decomposedPathSegment } from '@inkeep/openknowledge-core/asset-naming';
 import type {
   FolderSyncOperationRefusalReason,
   FolderSyncReceipt,
 } from '@inkeep/openknowledge-core/public-api';
+import { brokenLinkRepair } from '@inkeep/openknowledge-server';
 import { cloudEquivalent } from '../asset-model.ts';
 import type { SafetyPermit } from '../binding-safety/safety-model.ts';
 import {
@@ -18,6 +27,7 @@ import {
   PageInReservedPathError,
   PageNameNotComposedError,
 } from '../failure-classes.ts';
+import { outsideFolderTurn } from '../folder-work-queue.ts';
 import { type PageDestination, pageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
 import { type FolderSyncRenameDependency, type FolderSyncSnapshotEntry, failureOf } from './api.ts';
@@ -25,6 +35,7 @@ import type { ContentResult, PlannedOperation } from './executor.ts';
 import type { OperationAttempt } from './journal.ts';
 import {
   documentContentOf,
+  holdsDocumentContent,
   type ItemRef,
   ManifestBuilder,
   ManifestProblemError,
@@ -135,6 +146,27 @@ class FolderSyncDependencyError extends Error {
 
 type DocumentEntry = Extract<FolderSyncSnapshotEntry, { kind: 'document' }>;
 type CompleteDependency = Extract<FolderSyncRenameDependency, { kind: 'complete' }>;
+type Referrer = CompleteDependency['referrers'][number];
+const TRIES_AFTER_SAVES = 8;
+const WAITS_WHILE_BUSY = 2;
+const BUSY_WAIT_MS = 2_000;
+const TRIED_AGAIN: ReadonlySet<string | null> = new Set([
+  'stale_version',
+  'page-busy',
+  'target-busy',
+  'cloud-unavailable',
+]);
+
+interface RepairAttempt {
+  readonly outcome: string | null;
+  readonly endsPass?: true;
+  readonly err?: unknown;
+}
+
+interface KnownPaths {
+  pagePaths(): readonly DocumentPath[];
+  filePaths(): readonly string[];
+}
 
 function decomposedNewName(relPath: string, view: SnapshotIndex): string | undefined {
   const segments = relPath.split('/');
@@ -160,9 +192,16 @@ export class FolderSyncDocuments {
   readonly #session: FolderSyncSession;
   readonly #log: DaemonLogger;
 
-  constructor(session: FolderSyncSession, log: DaemonLogger) {
+  readonly #known: KnownPaths;
+
+  constructor(
+    session: FolderSyncSession,
+    log: DaemonLogger,
+    known: KnownPaths = { pagePaths: () => [], filePaths: () => [] },
+  ) {
     this.#session = session;
     this.#log = log;
+    this.#known = known;
   }
 
   async locate(pageId: string): Promise<DocumentEntry | null> {
@@ -298,6 +337,11 @@ export class FolderSyncDocuments {
     const cloudFromPath = fromPath.normalize('NFC');
     const destination = pageDestination({ sourcePath: fromPath, destinationPath: toPath });
     const cloudToPath = destination?.cloudPath ?? toPath;
+    const extension = docExtensionOf(cloudToPath);
+    const markdownNames =
+      extension && extension !== DEFAULT_DOC_EXTENSION
+        ? [cloudToPath.slice(0, -extension.length) + DEFAULT_DOC_EXTENSION]
+        : [];
     return this.#session.exclusive(async (identity) => {
       const api = this.#session.api;
       const item: ItemRef | undefined =
@@ -306,7 +350,7 @@ export class FolderSyncDocuments {
         (
           await api.snapshot(identity, [
             item ? { kind: 'item', item } : { kind: 'path', path: cloudFromPath },
-            ...pathSubjects([cloudToPath]),
+            ...pathSubjects([cloudToPath, ...markdownNames]),
           ])
         ).entries,
       );
@@ -348,22 +392,114 @@ export class FolderSyncDocuments {
           return { kind: 'occupied' };
         throw error;
       }
-      const sources = addReferrerRepairs(builder, dependency, source.item, cloudToPath, renameId);
-      const repairRefused = (refusal: {
-        readonly operationId: string;
-        readonly reason: string;
-        readonly receipts: readonly unknown[];
-      }): ConditionalRenameOutcome => {
-        const repairsPending = sources.size - (refusal.receipts.length - 1);
-        this.#log.warn(
-          {
-            reason: refusal.reason,
-            renamedPath: toPath,
-            referrerPath: sources.get(refusal.operationId)?.path,
-            repairsPending,
-          },
-          'a page rename applied but a link repair it needed was refused',
+      const freeNames = markdownNames.filter((path) => view.at(path)?.kind === 'absent');
+      const sources = addReferrerRepairs(builder, dependency, source.item, cloudToPath, renameId, [
+        cloudToPath,
+        ...freeNames,
+      ]);
+      const vacant = [...new Set([source.path, ...freeNames])];
+      const paths = [cloudToPath, ...vacant];
+      let repair: ReturnType<typeof brokenLinkRepair> | undefined;
+      const withBrokenLinksRepaired = (text: string, { path }: Referrer) => {
+        repair ??= brokenLinkRepair(
+          [
+            ...this.#known.pagePaths(),
+            ...dependency.referrers.map(({ path }) => storedDocumentPath(path)),
+          ],
+          this.#known.filePaths(),
+          { from: storedDocumentPath(source.path), to: storedDocumentPath(cloudToPath) },
         );
+        return repair(text, storedDocumentPath(path));
+      };
+      const retryRepair = async (referrer: Referrer): Promise<RepairAttempt> => {
+        const snapshot = await api.snapshot(identity, [
+          { kind: 'item', item: referrer.item },
+          ...pathSubjects(paths, false),
+        ]);
+        const fresh = new SnapshotIndex(snapshot.entries);
+        const page = fresh.item(referrer.item);
+        const to = fresh.at(cloudToPath);
+        if (page?.kind === 'missing') return { outcome: null };
+        if (page?.kind === 'unavailable') return { outcome: 'page-busy' };
+        if (paths.some((path) => fresh.at(path)?.kind === 'unavailable'))
+          return { outcome: 'target-busy', endsPass: true };
+        if (
+          page?.kind !== 'document' ||
+          !isMarkdownDocFile(page.path) ||
+          page.path !== (page.item.itemId === source.item.itemId ? cloudToPath : referrer.path)
+        )
+          return { outcome: 'page-moved' };
+        if (
+          vacant.some((path) => fresh.at(path)?.kind !== 'absent') ||
+          to?.kind !== 'document' ||
+          to.item.itemId !== source.item.itemId
+        )
+          return { outcome: 'name-taken' };
+        const saved = page.content.source;
+        const announced = referrer.rewritten.source;
+        let text = announced;
+        let kept: string | null = null;
+        if (!holdsDocumentContent(saved, referrer.current)) {
+          if (withBrokenLinksRepaired(announced, referrer).markdown !== announced)
+            return { outcome: 'links-unknown' };
+          const { markdown, keptLinks } = withBrokenLinksRepaired(saved, referrer);
+          text = markdown;
+          if (keptLinks) kept = 'links-kept';
+        }
+        if (text === saved) return { outcome: kept };
+        const update = new ManifestBuilder(fresh);
+        const content = documentContentOf(text);
+        const guarded = paths.filter((path) => {
+          const entry = fresh.at(path);
+          return entry?.kind !== 'absent' || entry.parent.kind !== 'new_folder';
+        });
+        update.update('document_update', page.path, page.item, page.version, content, [], guarded);
+        const answer = await this.#session.runAutomatic(identity, plan(update), {
+          admit: () => this.#session.gate.require('derived-write', { relPath: page.path }),
+          content: async () => ({
+            kind: 'content',
+            content: { kind: 'document', source: text },
+          }),
+        });
+        return { outcome: answer.kind === 'refused' ? answer.reason : kept };
+      };
+      const attemptRepair = async (referrer: Referrer): Promise<RepairAttempt> => {
+        if (this.#session.stopping || this.#session.identity !== identity)
+          return { outcome: 'stopped', endsPass: true };
+        try {
+          return await retryRepair(referrer);
+        } catch (err) {
+          const isOverloaded = failureOf(err)?.kind === 'unavailable';
+          const outcome = isOverloaded ? 'cloud-unavailable' : failureDetail(err);
+          return { outcome, endsPass: true, err };
+        }
+      };
+      let repairedCount: number | undefined;
+      const repairRefused = async (reason: string): Promise<ConditionalRenameOutcome> => {
+        let repairsPending = 0;
+        let ended: RepairAttempt | undefined;
+        for (const page of dependency.referrers.slice(repairedCount)) {
+          let attempt = ended ?? { outcome: reason };
+          let saves = 0;
+          let waits = 0;
+          while (!ended && TRIED_AGAIN.has(attempt.outcome)) {
+            if (attempt.outcome === 'stale_version') {
+              if (++saves > TRIES_AFTER_SAVES) break;
+            } else {
+              if (++waits > WAITS_WHILE_BUSY) break;
+              await outsideFolderTurn(() => delay(BUSY_WAIT_MS));
+            }
+            attempt = await attemptRepair(page);
+          }
+          if (attempt.endsPass) ended = attempt;
+          const { outcome: repair, err } = attempt;
+          if (repair === null) continue;
+          repairsPending++;
+          this.#log.warn(
+            { reason, repair, renamedPath: toPath, referrerPath: page.path, err },
+            'a page rename applied but a link repair it needed was not made',
+          );
+        }
         return { kind: 'renamed', repairsPending };
       };
       let result: AutomaticResult;
@@ -375,6 +511,9 @@ export class FolderSyncDocuments {
         if (destination !== null) assertDestination(destination.localPath);
         result = await this.#session.runAutomatic(identity, operations, {
           renamedFrom: cloudFromPath,
+          settled: async ({ position }) => {
+            repairedCount = position;
+          },
           assertAdmitted: (op) => {
             if (destination !== null && op.operationId === renameId)
               assertDestination(destination.localPath);
@@ -388,13 +527,14 @@ export class FolderSyncDocuments {
         });
       } catch (error) {
         if (error instanceof FolderSyncUnknownRefusalError && error.operationId !== renameId)
-          return repairRefused(error);
+          return repairRefused(error.reason);
+        if (repairedCount !== undefined) await repairRefused(failureDetail(error));
         throw error;
       }
       if (result.kind === 'applied') return { kind: 'renamed', repairsPending: 0 };
       if (result.operationId === renameId)
         return { kind: refusesThePath(result.reason) ? 'name-refused' : 'stale' };
-      return repairRefused(result);
+      return repairRefused(result.reason);
     });
   }
 
@@ -643,6 +783,7 @@ export function addReferrerRepairs(
   renamed: ItemRef,
   toPath: string,
   renameId: string,
+  targets: readonly string[] = [],
 ): Map<string, ReferrerRepair> {
   const sources = new Map<string, ReferrerRepair>();
   for (const referrer of dependency.referrers) {
@@ -654,6 +795,7 @@ export function addReferrerRepairs(
       self ? null : referrer.version,
       { digest: referrer.rewritten.digest, length: referrer.rewritten.length },
       [renameId],
+      targets,
     );
     sources.set(id, { path: self ? toPath : referrer.path, source: referrer.rewritten.source });
   }

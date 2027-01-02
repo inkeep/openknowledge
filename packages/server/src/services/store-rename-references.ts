@@ -1,5 +1,7 @@
 import {
+  addDocumentFolders,
   asTargetNamespace,
+  createTargetNamespace,
   documentSourceBytes,
   growsPastPageLine,
   resolveName,
@@ -14,6 +16,7 @@ import type {
 } from '@inkeep/openknowledge-core/schemas/api';
 import {
   createWikiEmbedResolver,
+  resolveWikiEmbed,
   resolveWikiLinkTargetPath,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import * as Y from 'yjs';
@@ -39,6 +42,7 @@ import {
   createWikiRenameContext,
   folderLinkDestinations,
   foldersMovedWith,
+  type LinkRepairRule,
   type RenameRewriteResult,
   rewriteAssetLinksForMoves,
   type WikiRenameContext,
@@ -260,6 +264,33 @@ function movedPaths(
   return [...documentPaths, ...renamedAssets.map(({ fromPath }) => fromPath)];
 }
 
+function brokenLinksOnly(
+  ledSomewhere: (path: string) => boolean,
+  now: WikiRenameContext['after'],
+  files: ReadonlySet<string>,
+): LinkRepairRule {
+  const filesNow = asTargetNamespace('file', files);
+  const folders = addDocumentFolders(createTargetNamespace('folder'), [...now.pages, ...files]);
+  const withoutNearNames = { pages: now.pages, pagesBySlug: new Map<string, string>() };
+  const pageAt = (path: string) => resolveWikiLinkTargetPath(path, withoutNearNames);
+  const fileOrFolderAt = (path: string) =>
+    resolveName(filesNow, path) ?? resolveName(folders, path);
+  const wikiLinkOpens = (target: string, source: string) =>
+    resolveWikiLinkTargetPath(target, now) ??
+    now.fileNamed?.(target, source) ??
+    fileOrFolderAt(target);
+  return {
+    pageAt,
+    mayChange: (before, path) =>
+      ledSomewhere(before) &&
+      (path == null || (pageAt(path) ?? fileOrFolderAt(path)) === undefined),
+    opensWiki: (target, source, embed) =>
+      (embed
+        ? resolveWikiEmbed(target, source, now, now.fileNamed)
+        : wikiLinkOpens(target, source)) !== undefined,
+  };
+}
+
 export type ReferenceRewriter = (
   content: string,
   previousName: string,
@@ -272,6 +303,7 @@ export function referenceRewriter(
   renamedFolders: readonly RenamedFolderMapping[],
   filePaths: readonly string[],
   textDocuments: ReadonlySet<string> = new Set(),
+  onlyBrokenLinks = false,
 ): ReferenceRewriter {
   const moves = new Map(renamedAssets.map(({ fromPath, toPath }) => [fromPath, toPath]));
   const storedFiles = new Set([...filePaths, ...moves.keys()].map(foldCatalogName));
@@ -303,27 +335,37 @@ export function referenceRewriter(
     moves,
     names.filter((name) => !pageRenames.has(name)),
   );
-  const { before, after, renames } =
-    textDocuments.size === 0
-      ? wikiContext
-      : createWikiRenameContext(
-          [...wikiContext.before.pages].filter((name) => !textDocuments.has(name)),
-          pageRenames,
-        );
-  const pageContext: WikiRenameContext = {
-    before: { ...before, fileNamed: createWikiEmbedResolver(files) },
-    after: { ...after, fileNamed: createWikiEmbedResolver(context.wikiFilesAfter) },
+  const {
+    before,
+    after: pagesAfter,
     renames,
-  };
+  } = textDocuments.size === 0
+    ? wikiContext
+    : createWikiRenameContext(
+        [...wikiContext.before.pages].filter((name) => !textDocuments.has(name)),
+        pageRenames,
+      );
+  const after = onlyBrokenLinks ? wikiContext.after : pagesAfter;
   let filesBefore: ReadonlySet<string> | undefined;
   function targetPathNow(path: string): string | undefined {
-    const page = resolveName(pageContext.before.pages, path);
-    if (page !== undefined) return pageContext.renames.get(page) ?? page;
+    const page = resolveName(before.pages, path);
+    if (page !== undefined) return renames.get(page) ?? page;
     filesBefore ??= asTargetNamespace('file', context.wikiFilesBefore);
     const file = resolveName(filesBefore, path);
     return file === undefined ? undefined : (moves.get(file) ?? file);
   }
   const hasTargetBefore = (path: string) => targetPathNow(path) !== undefined;
+  const now = { ...after, fileNamed: createWikiEmbedResolver(context.wikiFilesAfter) };
+  const repair = onlyBrokenLinks
+    ? brokenLinksOnly(hasTargetBefore, now, context.wikiFilesAfter)
+    : undefined;
+  const pageContext: WikiRenameContext = {
+    before: { ...before, fileNamed: createWikiEmbedResolver(files) },
+    after: now,
+    renames,
+    repair,
+  };
+  const fileContext = { ...context, repair };
   const folders = folderLinkDestinations(
     folderMoves(renamedFolders),
     movedPaths(wikiContext.renames.keys(), renamedAssets),
@@ -346,7 +388,7 @@ export function referenceRewriter(
         : rewriteAssetLinksForMoves(
             links.markdown,
             { from: name, to: name, wikiFrom: previousName },
-            context,
+            fileContext,
           );
     return assets.markdown === content
       ? { markdown: content, rewrites: 0 }
@@ -1080,6 +1122,31 @@ export async function rewriteStoreRenameReferences(
   } finally {
     await unloadUnsettled(deps, progress.unsettled);
   }
+}
+
+export interface RepairedLinks {
+  readonly markdown: string;
+  readonly keptLinks: boolean;
+}
+
+export function brokenLinkRepair(
+  pages: Iterable<DocumentPath>,
+  files: readonly string[],
+  { from, to }: Pick<DocRenameMapping, 'from' | 'to'>,
+): (content: string, page: DocumentPath) => RepairedLinks {
+  const renames = new Map([[from, to]]);
+  const before = new Set([...pages, from]);
+  const textDocuments = new Set([...before].filter((path) => !isSupportedDocFile(path)));
+  const context = createWikiRenameContext(before, renames);
+  const rewriter = (onlyBrokenLinks: boolean) =>
+    referenceRewriter(context, [], [], files, textDocuments, onlyBrokenLinks);
+  const repairLinks = rewriter(true);
+  const renameLinks = rewriter(false);
+  return (content, page) => {
+    const name = renames.get(page) ?? page;
+    const { markdown } = repairLinks(content, page, name);
+    return { markdown, keptLinks: renameLinks(content, page, name).markdown !== markdown };
+  };
 }
 
 export interface RenameReferencePreview {

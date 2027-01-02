@@ -295,6 +295,7 @@ interface AssetHrefRewrite {
   readonly resolveWikiLinkAfter: ReturnType<typeof createWikiLinkAssetResolver>;
   readonly wikiFilesBefore: ReadonlySet<string>;
   readonly wikiFilesAfter: ReadonlySet<string>;
+  readonly repair?: LinkRepairRule;
 }
 
 function rewriteAssetHrefWithMove(
@@ -306,7 +307,7 @@ function rewriteAssetHrefWithMove(
     literal: options.literal,
   });
   const move = resolved === null ? undefined : rewrite.move(resolved);
-  if (move === undefined) return null;
+  if (move === undefined || rewrite.repair?.mayChange(move.from, move.from) === false) return null;
   const href = buildAssetHrefFromSource(originalHref, rewrite.buildFrom, move.to, options);
   if (href === originalHref) return null;
   rewrite.rewritten.add(move.from);
@@ -365,19 +366,24 @@ function recomputeRelativePageHref(
   originalHref: string,
   sourceDocumentPath: string,
   pagePath: string,
+  pageAt: PageAtPath | undefined,
 ): string {
   const exact = recomputeRelativeDocHref(originalHref, sourceDocumentPath, pagePath, '');
   if (namesPageFile(originalHref)) return exact;
   const linkText = wikiLinkStem(pagePath);
   if (linkText === pagePath || PAGE_PATH_SUFFIX_RE.test(linkText)) return exact;
+  if (pageAt !== undefined && pageAt(linkText) !== pagePath) return exact;
   const bare = recomputeRelativeDocHref(originalHref, sourceDocumentPath, linkText, '');
   return resolveInternalHrefPath(bare, sourceDocumentPath)?.documentPath === linkText
     ? bare
     : exact;
 }
 
-function linkTextFor(authored: string, pagePath: string): string {
-  return PAGE_PATH_SUFFIX_RE.test(authored) ? pagePath : wikiLinkStem(pagePath);
+type PageAtPath = (path: string) => string | undefined;
+
+function linkTextFor(authored: string, pagePath: string, pageAt?: PageAtPath): string {
+  const text = PAGE_PATH_SUFFIX_RE.test(authored) ? pagePath : wikiLinkStem(pagePath);
+  return pageAt === undefined || pageAt(text) === pagePath ? text : pagePath;
 }
 
 function recomputeRelativeFolderHref(
@@ -487,6 +493,8 @@ interface LinkRetargeting {
   readonly destination: RenamedDocDestination;
   readonly containingDocTo: string | undefined;
   readonly folder?: FolderLinkDestination;
+  readonly repair?: LinkRepairRule;
+  readonly pageAt?: PageAtPath;
 }
 
 function singleRenameRetargeting(
@@ -553,11 +561,12 @@ function renamedPageHref(
   source: string,
   destination: RenamedDocDestination,
   folder?: FolderLinkDestination,
+  pageAt?: PageAtPath,
 ) {
   const resolved = resolveInternalHrefPath(href, source);
   if (!resolved) return null;
   const nextPath = destination(resolved.documentPath);
-  if (nextPath !== undefined) return recomputeRelativePageHref(href, source, nextPath);
+  if (nextPath !== undefined) return recomputeRelativePageHref(href, source, nextPath, pageAt);
   const moved = folder?.(href, resolved.documentPath);
   return moved === undefined ? null : recomputeRelativeFolderHref(href, source, moved);
 }
@@ -576,6 +585,7 @@ function rewriteMarkdownLinks(
         sourceDocumentPath,
         (path) => retarget.destination(canonical(path)),
         retarget.folder,
+        retarget.pageAt,
       ),
     (href) =>
       retarget.containingDocTo === undefined
@@ -617,6 +627,7 @@ function rewriteWikiAssetTarget(
     ? rewrite.resolveWikiBefore(value, rewrite.wikiResolveFrom)
     : rewrite.resolveWikiLinkBefore(value);
   if (resolved === null) return null;
+  if (rewrite.repair?.opensWiki(value, rewrite.buildFrom, embed)) return null;
   let move = rewrite.move(resolved);
   if (embed && value.includes('/') && rewrite.wikiResolveFrom !== rewrite.buildFrom) {
     if (rewrite.resolveWikiAfter(value, rewrite.buildFrom) === (move?.to ?? resolved)) return null;
@@ -744,7 +755,8 @@ function computeNextJsxSrcAttrValue(
 ): string | null {
   if (spec.resolution === 'bare-doc-name') {
     const renamed = retarget.destination(canonical(value));
-    return renamed === undefined ? null : linkTextFor(value, renamed);
+    if (renamed === undefined || retarget.repair?.mayChange(value, value) === false) return null;
+    return linkTextFor(value, renamed, retarget.pageAt);
   }
   const resolved = resolveJsxSrcRefTarget(spec, value, sourceDocumentPath);
   if (resolved === null) return null;
@@ -754,6 +766,10 @@ function computeNextJsxSrcAttrValue(
   const anchorPath = retarget.containingDocTo ?? sourceDocumentPath;
   const names = (src: string) => resolveJsxSrcRefTarget(spec, src, anchorPath) === target;
   if (names(value)) return null;
+  if (
+    retarget.repair?.mayChange(resolved, resolveJsxSrcRefTarget(spec, value, anchorPath)) === false
+  )
+    return null;
   const relative = encodeMediaSrcPath(relativeRef(anchorPath, target, value));
   const next =
     !value.startsWith('/') && names(relative) ? relative : encodeMediaSrcPath(`/${target}`);
@@ -782,10 +798,13 @@ export function rewriteJsxSrcRefsForDocumentRename(
   newDocumentPath: string,
   canonical: CanonicalPath = exactPath,
   folder?: FolderLinkDestination,
+  repair?: LinkRepairRule,
 ): RenameRewriteResult {
   const retarget: LinkRetargeting = {
     ...singleRenameRetargeting(sourceDocumentPath, oldDocumentPath, newDocumentPath, true),
     folder,
+    repair,
+    pageAt: repair?.pageAt,
   };
   return rewriteLinesOutsideFences(markdown, (line) =>
     rewriteJsxSrcRefsInLine(line, sourceDocumentPath, retarget, canonical),
@@ -797,10 +816,17 @@ export function rewriteJsxSrcRefsForRenameMap(
   sourceDocumentPath: string,
   destination: RenamedDocDestination,
   canonical: CanonicalPath = exactPath,
+  movedTo: RenamedDocDestination = destination,
+  pageAt?: PageAtPath,
 ): RenameRewriteResult {
-  const retarget: LinkRetargeting = { destination, containingDocTo: undefined };
+  const valueFor = (spec: JsxSrcRefTagSpec, value: string, to: RenamedDocDestination) => {
+    const retarget = { destination: to, containingDocTo: undefined, pageAt };
+    return rewriteJsxSrcAttrValue(spec, value, sourceDocumentPath, retarget, canonical);
+  };
   return rewriteLinesOutsideFences(markdown, (line) =>
-    rewriteJsxSrcRefsInLine(line, sourceDocumentPath, retarget, canonical),
+    rewriteJsxSrcRefSitesInLine(line, (spec, value) =>
+      valueFor(spec, value, movedTo) === null ? null : valueFor(spec, value, destination),
+    ),
   );
 }
 
@@ -808,10 +834,17 @@ interface WikiRenameLookup extends WikiLinkLookupIndex {
   readonly fileNamed?: WikiEmbedFileResolver;
 }
 
+export interface LinkRepairRule {
+  readonly pageAt: PageAtPath;
+  readonly mayChange: (before: string, now: string | null | undefined) => boolean;
+  readonly opensWiki: (target: string, sourceDocumentPath: string, embed: boolean) => boolean;
+}
+
 export interface WikiRenameContext {
   readonly before: WikiRenameLookup;
   readonly after: WikiRenameLookup;
   readonly renames: ReadonlyMap<string, string>;
+  readonly repair?: LinkRepairRule;
 }
 
 export function createWikiRenameContext(
@@ -828,6 +861,16 @@ export function createWikiRenameContext(
 
 export function canonicalPathBeforeRename(context: WikiRenameContext): CanonicalPath {
   return (documentPath) => resolveName(context.before.pages, documentPath) ?? documentPath;
+}
+
+const NO_PAGE = '';
+
+export function canonicalPathOfLinkToChange(context: WikiRenameContext): CanonicalPath {
+  const canonical = canonicalPathBeforeRename(context);
+  const { repair } = context;
+  if (repair === undefined) return canonical;
+  return (documentPath) =>
+    repair.mayChange(documentPath, documentPath) ? canonical(documentPath) : NO_PAGE;
 }
 
 function resolveRenameWikiTarget(
@@ -861,6 +904,7 @@ function renamedWikiTarget(
   const reaches = (name: string) =>
     resolveRenameWikiTarget(name, nextSource, context.after, embed) === desired;
   if (reaches(target)) return null;
+  if (context.repair?.opensWiki(target, nextSource, embed)) return null;
   const names = [linkTextFor(target, desired), desired];
   const nextTarget = [...names, ...names.map((name) => `/${name}`)].find(reaches) ?? desired;
   return { original, desired, nextTarget };
@@ -927,11 +971,13 @@ export function rewriteMarkdownLinksForRenameMap(
   destination: RenamedDocDestination,
   canonical: CanonicalPath = exactPath,
   folder?: FolderLinkDestination,
+  pageAt?: PageAtPath,
 ): RenameRewriteResult {
   const retarget: LinkRetargeting = {
     destination,
     containingDocTo: undefined,
     ...(folder === undefined ? {} : { folder }),
+    pageAt,
   };
   return rewriteMarkdownLinks(markdown, sourceDocumentPath, retarget, canonical);
 }
@@ -970,6 +1016,7 @@ export type AssetMoveRewriteContext = Pick<
   | 'resolveWikiLinkAfter'
   | 'wikiFilesBefore'
   | 'wikiFilesAfter'
+  | 'repair'
 >;
 
 export type AssetMoveCatalogStage = 'before-commit' | 'after-commit';
@@ -1652,6 +1699,7 @@ export interface SourceMoveTargets {
   readonly files?: ReadonlyMap<string, string>;
   readonly folder?: FolderLinkDestination;
   readonly canonical?: CanonicalPath;
+  readonly repair?: LinkRepairRule;
 }
 
 interface MoveLookup {
@@ -1659,6 +1707,7 @@ interface MoveLookup {
   readonly page: (documentPath: string) => string | undefined;
   readonly file: (path: string) => string | undefined;
   readonly folder: FolderLinkDestination;
+  readonly repair: LinkRepairRule | undefined;
 }
 
 const foldedFileMoves = new WeakMap<ReadonlyMap<string, string>, ReadonlyMap<string, string>>();
@@ -1679,6 +1728,7 @@ function moveLookup(targets: SourceMoveTargets): MoveLookup {
     page: (documentPath) => targets.pages?.get(canonical(documentPath)),
     file: (path) => files?.get(foldCatalogName(path)),
     folder: targets.folder ?? (() => undefined),
+    repair: targets.repair,
   };
 }
 
@@ -1686,7 +1736,7 @@ function movedTargetPath(path: string, lookup: MoveLookup): string | undefined {
   const movedFile = lookup.file(path);
   if (movedFile !== undefined) return movedFile;
   const movedPage = lookup.page(path);
-  return movedPage === undefined ? undefined : linkTextFor(path, movedPage);
+  return movedPage === undefined ? undefined : linkTextFor(path, movedPage, lookup.repair?.pageAt);
 }
 
 function isUnmatchedPastedUrl(href: string, path: string, lookup: MoveLookup): boolean {
@@ -1716,6 +1766,7 @@ function rebaseSourceMoveHref(
     literal: options.literal,
   });
   if (fromNewSource !== null && sameBrainPath(fromNewSource, nextTarget)) return null;
+  if (lookup.repair?.mayChange(oldTarget, fromNewSource) === false) return null;
   const next =
     movedFolder !== undefined
       ? recomputeRelativeFolderHref(value, newSourcePath, movedFolder)
@@ -1740,11 +1791,13 @@ function rebaseOutboundMarkdownHref(
   const desired = movedPage ?? movedFolder?.folder ?? resolved.documentPath;
   const fromNewSource = resolveInternalHrefPath(href, newSourcePath);
   if (fromNewSource !== null && sameBrainPath(fromNewSource.documentPath, desired)) return null;
+  if (lookup.repair?.mayChange(resolved.documentPath, fromNewSource?.documentPath) === false)
+    return null;
   const next =
     movedFolder !== undefined
       ? recomputeRelativeFolderHref(href, newSourcePath, movedFolder)
       : movedPage !== undefined
-        ? recomputeRelativePageHref(href, newSourcePath, movedPage)
+        ? recomputeRelativePageHref(href, newSourcePath, movedPage, lookup.repair?.pageAt)
         : recomputeRelativeDocHref(href, newSourcePath, desired, endsWithSlash(href) ? '/' : '');
   return next === href ? null : next;
 }
@@ -1823,7 +1876,7 @@ function propertyTargetEdit(
   }
   const next =
     source === nextSource
-      ? renamedPageHref(segment.url, source, lookup.page, lookup.folder)
+      ? renamedPageHref(segment.url, source, lookup.page, lookup.folder, lookup.repair?.pageAt)
       : resolveInternalHrefPath(segment.url, source) === null
         ? rebaseSourceMoveHref(segment.url, source, nextSource, lookup, { literal: false })
         : rebaseOutboundMarkdownHref(segment.url, source, nextSource, lookup);
@@ -1859,11 +1912,15 @@ export function rewritePropertyLinks(
   files?: Pick<SourceMoveTargets, 'files' | 'hasTargetBefore'>,
 ): RenameRewriteResult {
   const page = mayHoldPropertyLinks(frontmatter) ? readPageProperties(frontmatter) : null;
+  const staysInPlace = source === nextSource;
   const lookup = moveLookup({
     ...files,
-    canonical: canonicalPathBeforeRename(context),
+    canonical: staysInPlace
+      ? canonicalPathOfLinkToChange(context)
+      : canonicalPathBeforeRename(context),
     pages: context.renames,
-    folder: source === nextSource ? folders?.named : folders?.holding,
+    folder: staysInPlace ? folders?.named : folders?.holding,
+    repair: context.repair,
   });
   return editPropertyLinks(frontmatter, page, ({ segment }) =>
     propertyTargetEdit(segment, source, nextSource, context, lookup),

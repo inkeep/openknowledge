@@ -23,6 +23,7 @@ import {
   WRITE_LEASE_LOST_ERROR_NAME,
 } from '../storage/providers.ts';
 import {
+  brokenLinkRepair,
   classifyPageFailure,
   LINK_REWRITE_CHUNK_PAGES,
   previewStoreRenameReferences,
@@ -1662,6 +1663,239 @@ describe('pasted URLs on a page move', () => {
   });
 });
 
+describe('links of a page that was saved while it or the page behind them was renamed', () => {
+  const both = ['draft/Plan.md', 'final/Plan.md'];
+  const repairAfterMove = brokenLinkRepair(
+    ['draft/Index.md', 'draft/Notes.md', ...both].map(storedDocumentPath),
+    [
+      ...['draft/logo.png', 'final/logo.png', 'draft/chart.png', 'draft/board.excalidraw'],
+      ...['draft/img/seal.png', 'final/img/seal.png', 'draft/img/map.png'],
+      ...['draft/sketch.excalidraw', 'final/sketch.excalidraw'],
+    ],
+    { from: storedDocumentPath('draft/Index.md'), to: storedDocumentPath('final/Index.md') },
+  );
+
+  test.each([
+    { link: 'a link', saved: '[Approved](Plan.md)' },
+    { link: 'a link to itself', saved: '[Top](Index.md#top)' },
+    { link: 'a definition in a list', saved: '[Approved][plan]\n\n- [plan]: Plan.md' },
+    { link: 'an address below its name', saved: '[Approved][plan]\n\n[plan]:\n  Plan.md' },
+    { link: 'a label over two lines', saved: '[The\nplan][plan]\n\n[plan]: Plan.md' },
+    { link: 'a picture', saved: '![Logo](logo.png)' },
+    { link: 'a picture in HTML', saved: '<img src="logo.png">' },
+    { link: 'an embedded picture', saved: '![[img/seal.png]]' },
+    { link: 'a drawing', saved: '<Excalidraw src="sketch.excalidraw" />' },
+    { link: 'a link in HTML', saved: '<a href="Plan.md">Approved</a>' },
+    { link: 'a link in a property', saved: '---\nplan: "[Approved](Plan.md)"\n---\n' },
+  ])('$link stays when it leads somewhere from the new place', ({ saved }) => {
+    expect(repairAfterMove(saved, storedDocumentPath('draft/Index.md'))).toEqual({
+      markdown: saved,
+      keptLinks: true,
+    });
+  });
+
+  test.each([
+    ['a link', '[Notes](Notes.md)', '[Notes](../draft/Notes.md)'],
+    ['a link to itself', '[Top](/draft/Index.md)', '[Top](/final/Index.md)'],
+    ['a picture', '![Chart](chart.png)', '![Chart](../draft/chart.png)'],
+    ['a picture in HTML', '<img src="chart.png">', '<img src="../draft/chart.png">'],
+    ['an embedded picture', '![[img/map.png]]', '![[draft/img/map.png]]'],
+    [
+      'a drawing',
+      '<Excalidraw src="board.excalidraw" />',
+      '<Excalidraw src="../draft/board.excalidraw" />',
+    ],
+    [
+      'a link in a property',
+      '---\nnotes: "[Notes](Notes.md)"\n---\n',
+      '---\nnotes: "[Notes](../draft/Notes.md)"\n---\n',
+    ],
+  ])('%s is repaired when it leads nowhere from the new place', (_, saved, markdown) => {
+    expect(repairAfterMove(saved, storedDocumentPath('draft/Index.md'))).toEqual({
+      markdown,
+      keptLinks: false,
+    });
+  });
+
+  test('a broken link is repaired beside one that works, whatever ends the line between them', () => {
+    const saved = '[Notes](Notes.md)\r[Approved](Plan.md)\u2028![Chart](chart.png)';
+    expect(repairAfterMove(saved, storedDocumentPath('draft/Index.md'))).toEqual({
+      markdown: '[Notes](../draft/Notes.md)\r[Approved](Plan.md)\u2028![Chart](../draft/chart.png)',
+      keptLinks: true,
+    });
+  });
+
+  test('a link to something nobody here knows stays as it is', () => {
+    const saved = '[Later](Later.md) ![Pasted](pasted.png)';
+    expect(repairAfterMove(saved, storedDocumentPath('draft/Index.md'))).toEqual({
+      markdown: saved,
+      keptLinks: true,
+    });
+  });
+
+  const repairAfterRename = brokenLinkRepair(
+    ['m/plain.md', 'z/plain.md', 'index.md'].map(storedDocumentPath),
+    [],
+    { from: storedDocumentPath('m/plain.md'), to: storedDocumentPath('m/retired.md') },
+  );
+
+  test.each([
+    {
+      link: 'a link by its path follows',
+      saved: '[Here](/m/plain.md) [[m/plain|Read]]',
+      markdown: '[Here](/m/retired.md) [[m/retired|Read]]',
+      keptLinks: false,
+    },
+    {
+      link: 'a short link stays with the other page of that name',
+      saved: '[[plain]] [[plain#dates]] ![[plain]]',
+      markdown: '[[plain]] [[plain#dates]] ![[plain]]',
+      keptLinks: true,
+    },
+  ])('$link when a page is renamed', ({ saved, markdown, keptLinks }) => {
+    expect(repairAfterRename(saved, storedDocumentPath('index.md'))).toEqual({
+      markdown,
+      keptLinks,
+    });
+  });
+
+  test.each([
+    {
+      opens: 'the index page of a folder',
+      link: '---\nguide: "[Here](Guide)"\n---\n\n[Here](Guide)\n',
+      from: 'Guide.md',
+      beside: 'Guide/index.md',
+    },
+    {
+      opens: 'a folder',
+      link: '[Here](/Guide) [[Guide]]',
+      from: 'Guide.md',
+      beside: 'Guide/Setup.md',
+    },
+    {
+      opens: 'a folder without pages',
+      link: '[Here](/Guide)',
+      from: 'Guide.md',
+      file: 'Guide/logo.png',
+    },
+    {
+      opens: 'a page spelled alike',
+      link: '[Here](Road%20Map.md)',
+      from: 'Road Map.md',
+      beside: 'road-map.md',
+    },
+    {
+      opens: 'a file spelled alike',
+      link: '[[Config YAML|Setup]] ![[Config YAML]]',
+      from: 'Config YAML.md',
+      beside: 'config.yaml',
+    },
+    {
+      opens: 'a page with the name of a file',
+      link: '[Here](Plan.txt)',
+      from: 'Plan.txt',
+      beside: 'Plan.txt.md',
+    },
+    {
+      opens: 'a page named like a file',
+      link: '![[config.yaml]]',
+      from: 'config.yaml',
+      beside: 'Config YAML.md',
+    },
+  ])('a link stays when a click on it opens $opens', ({ link, from, beside, file }) => {
+    const extension = from.slice(from.lastIndexOf('.'));
+    const repair = brokenLinkRepair(
+      ['index.md', from, ...(beside === undefined ? [] : [beside])].map(storedDocumentPath),
+      file === undefined ? [] : [file],
+      { from: storedDocumentPath(from), to: storedDocumentPath(`Retired${extension}`) },
+    );
+    expect(repair(link, storedDocumentPath('index.md'))).toEqual({
+      markdown: link,
+      keptLinks: true,
+    });
+  });
+
+  test('a repaired link names the ending when its short form would open another page', () => {
+    const saved =
+      '---\nplan: "[Here](Source)"\n---\n\n[Here](Source)\n\n<Mirror src="Source" name="dates" />\n';
+    const repairBeside = (...pages: string[]) =>
+      brokenLinkRepair(['Source.mdx', 'index.md', ...pages].map(storedDocumentPath), [], {
+        from: storedDocumentPath('Source.mdx'),
+        to: storedDocumentPath('Plan.mdx'),
+      })(saved, storedDocumentPath('index.md')).markdown;
+    expect(repairBeside('Plan.md')).toBe(saved.replaceAll('Source', 'Plan.mdx'));
+    expect(repairBeside()).toBe(saved.replaceAll('Source', 'Plan'));
+  });
+
+  test('a repaired wiki link names the page when its short form would open a file', () => {
+    const repair = brokenLinkRepair(
+      ['Source.md', 'Plan.txt', 'index.md'].map(storedDocumentPath),
+      [],
+      { from: storedDocumentPath('Source.md'), to: storedDocumentPath('Plan.txt.md') },
+    );
+    expect(repair('[[Source|Plan]]', storedDocumentPath('index.md')).markdown).toBe(
+      '[[Plan.txt.md|Plan]]',
+    );
+  });
+
+  test('a link of a moved page to itself follows the page when a folder of its old name stays behind', () => {
+    const repair = brokenLinkRepair(['m/Plan.md', 'm/Plan/index.md'].map(storedDocumentPath), [], {
+      from: storedDocumentPath('m/Plan.md'),
+      to: storedDocumentPath('archive/Published.md'),
+    });
+    const saved = '---\ntop: "[Dates](Plan#dates)"\n---\n\n[Dates](Plan#dates)\n';
+    expect(repair(saved, storedDocumentPath('m/Plan.md')).markdown).toBe(
+      saved.replaceAll('Plan#', 'Published#'),
+    );
+  });
+
+  test('a link that the app shows as broken is repaired beside a page of the same name in another folder', () => {
+    const repair = brokenLinkRepair(
+      ['Plan.md', 'archive/Plan.md', 'm/index.md'].map(storedDocumentPath),
+      [],
+      { from: storedDocumentPath('Plan.md'), to: storedDocumentPath('Retired.md') },
+    );
+    expect(
+      repair(
+        '[Here](../Plan.md) [[Plan]] [[../Plan|This]] ![[../Plan]]',
+        storedDocumentPath('m/index.md'),
+      ).markdown,
+    ).toBe('[Here](../Retired.md) [[Plan]] [[Retired|This]] ![[../Plan]]');
+  });
+
+  test('a link is repaired when it would lead out of the brain from the new place', () => {
+    const repair = brokenLinkRepair(
+      ['draft/Index.md', 'Top.md'].map(storedDocumentPath),
+      ['seal.png'],
+      { from: storedDocumentPath('draft/Index.md'), to: storedDocumentPath('Index.md') },
+    );
+    expect(
+      repair('[Up](../Top.md) ![Seal](../seal.png)', storedDocumentPath('draft/Index.md')).markdown,
+    ).toBe('[Up](Top.md) ![Seal](seal.png)');
+  });
+
+  test('a link without an ending stays with a page of the same name and another ending', () => {
+    const repair = brokenLinkRepair(
+      ['m/plan.md', 'm/plan.mdx', 'index.md'].map(storedDocumentPath),
+      [],
+      { from: storedDocumentPath('m/plan.md'), to: storedDocumentPath('m/retired.md') },
+    );
+    expect(
+      repair('[Here](/m/plan) [There](/m/plan.md)', storedDocumentPath('index.md')).markdown,
+    ).toBe('[Here](/m/plan) [There](/m/retired.md)');
+  });
+
+  test('a link to a file stays when a page whose name reads the same is renamed', () => {
+    const repair = brokenLinkRepair(
+      ['m/plan-pdf.md', 'index.md'].map(storedDocumentPath),
+      ['m/plan.pdf'],
+      { from: storedDocumentPath('m/plan-pdf.md'), to: storedDocumentPath('m/retired.md') },
+    );
+    const saved = '![[plan.pdf]] [[plan.pdf]] [PDF](/m/plan.pdf)';
+    expect(repair(saved, storedDocumentPath('index.md')).markdown).toBe(saved);
+  });
+});
+
 describe('pages that link to a moved code, config or data file', () => {
   const LINKING_PAGE = [
     '[c](config.yaml)',
@@ -1749,6 +1983,22 @@ describe('pages that link to a moved code, config or data file', () => {
     );
 
     expect(rewrite('[[LICENSE]] [l](docs/LICENSE)\n', 'home.md', 'home.md').markdown).toBe(
+      '[[LICENSE]] [l](docs/Guide)\n',
+    );
+  });
+
+  test('a repair of broken links follows a text file that becomes a page', () => {
+    const moves = new Map([['docs/LICENSE', 'docs/Guide.md']]);
+    const repair = referenceRewriter(
+      createWikiRenameContext(['LICENSE.md', 'docs/LICENSE', 'home.md'], moves),
+      [],
+      [],
+      [],
+      new Set(),
+      true,
+    );
+
+    expect(repair('[[LICENSE]] [l](docs/LICENSE)\n', 'home.md', 'home.md').markdown).toBe(
       '[[LICENSE]] [l](docs/Guide)\n',
     );
   });

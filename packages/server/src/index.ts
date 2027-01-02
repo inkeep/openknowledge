@@ -809,6 +809,7 @@ export {
   isContentTrashPutError,
 } from './services/content-trash.ts';
 export {
+  brokenLinkRepair,
   rewriteStoreRenameReferences,
   storeRenameReferenceDeps,
 } from './services/store-rename-references.ts';

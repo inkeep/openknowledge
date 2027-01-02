@@ -334,6 +334,14 @@ describe('a folder renamed onto the name of a page that stays put', () => {
   });
 });
 
+test('a mirror keeps its source when the new name of the page cannot stand in it', () => {
+  const pages = new Set(['Plan.md', 'hub.md']);
+  const context = createWikiRenameContext(pages, new Map([['Plan.md', "Jane's plan.md"]]));
+  const mirror = '<Mirror src="Plan" name="dates" />';
+  const { markdown } = applyRenameMap(`[Plan](Plan.md)\n\n${mirror}\n`, 'hub.md', context);
+  expect(markdown).toBe(`[Plan](Jane%27s%20plan.md)\n\n${mirror}\n`);
+});
+
 test('a bare folder link keeps naming the folder when a page moved in the same rename takes its new name', () => {
   const renames = new Map([
     ['other/y', 'folders/y'],

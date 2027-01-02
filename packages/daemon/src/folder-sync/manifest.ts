@@ -222,6 +222,7 @@ export class ManifestBuilder {
     version: string | null,
     content: DocumentContent | AssetContent,
     dependsOn: readonly string[] = [],
+    unchangedPaths: readonly string[] = [],
   ): string {
     const deps = new Set(dependsOn);
     const resource = { kind: item.kind, itemId: item.itemId };
@@ -229,7 +230,13 @@ export class ManifestBuilder {
     const base = {
       operationId,
       path,
-      guards: [],
+      guards: unchangedPaths.map((path) => {
+        const entry = this.#view.at(path);
+        if (!entry || !('pathVersion' in entry))
+          throw new ManifestProblemError({ code: 'unobserved', path });
+        const resource: PathResource = { kind: 'path', path, parent: entry.parent };
+        return { resource, expected: this.#expect(resource, deps, entry.pathVersion) };
+      }),
       item: { resource, expected: this.#expect(resource, deps, version) },
     };
     const operation: FolderSyncOperation =

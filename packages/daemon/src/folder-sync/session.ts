@@ -510,6 +510,10 @@ export class FolderSyncSession {
     return this.#stopped;
   }
 
+  get stopping(): boolean {
+    return this.#stopping.signal.aborted;
+  }
+
   endWaits(): void {
     this.#stopping.abort();
   }

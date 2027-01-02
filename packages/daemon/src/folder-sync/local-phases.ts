@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core';
 import type {
   FolderSyncOperation,
   FolderSyncOperationKind,
@@ -150,6 +151,18 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     if (mapping === null) return null;
     const base = custody.readBase({ workspaceId, docId: mapping.docId });
     return base === null ? null : createHash('sha256').update(base.baseBytes).digest('hex');
+  }
+
+  pagePaths(): DocumentPath[] {
+    const { custody, workspaceId } = this.#host;
+    return custody
+      .allMappings(workspaceId)
+      .map(({ relPath }) => storedDocumentPath(relPath.normalize('NFC')));
+  }
+
+  filePaths(): string[] {
+    const { custody, workspaceId } = this.#host;
+    return custody.assets.settlements(workspaceId).map(({ relPath }) => relPath.normalize('NFC'));
   }
 
   assetBase(relPath: string): CloudEtag | null {

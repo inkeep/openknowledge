@@ -115,7 +115,6 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
       ? {}
       : { onApprovedRecovered: input.onApprovedRecovered }),
   });
-  const documents = new FolderSyncDocuments(session, input.logger);
   const assets = new FolderSyncAssets({
     session,
     assertAdmitted: input.assertAdmitted,
@@ -143,6 +142,7 @@ export function createFolderSyncWiring(input: FolderSyncWiringInput): FolderSync
     settleCreatedPage: input.settleCreatedPage,
     settleDiskLink: input.settleDiskLink,
   });
+  const documents = new FolderSyncDocuments(session, input.logger, local);
   const runner = new FolderSyncBatchRunner({
     session,
     boundFolder: input.boundFolder,
