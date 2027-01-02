@@ -2,7 +2,7 @@ import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import { type Editor, Extension, getMarkRange, getMarksBetween, type Range } from '@tiptap/core';
 import { isHistoryTransaction } from '@tiptap/pm/history';
-import { Mark, type Node as PmNode } from '@tiptap/pm/model';
+import { type Fragment, Mark, type Node as PmNode } from '@tiptap/pm/model';
 import {
   type EditorState,
   Plugin,
@@ -50,6 +50,12 @@ const openEndKey = new PluginKey<OpenEnd | null>('linkEnd');
 
 function markIn(marks: readonly Mark[] | null | undefined, name: string): Mark | undefined {
   return marks?.find(({ type }) => type.name === name);
+}
+
+function isNameInPieces(written: Fragment): boolean {
+  const { content, size } = written;
+  const isPlain = content.every(({ isText, marks }) => isText && !markIn(marks, 'link'));
+  return content.length > 1 && isPlain && !addressOf(written.textBetween(0, size));
 }
 
 function codeOfLinkBeside(doc: PmNode, pos: number): Mark | undefined {
@@ -382,7 +388,7 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
       const code = isInserted && codeOfLinkBeside(doc, step.from);
       if (link) tr.addMark(from, to, link);
       else if (code) tr.removeMark(from, to, code);
-    }
+    } else if (link && written && isNameInPieces(written)) tr.addMark(from, to, link);
     const typedOn = isLinked || markIn(text?.marks, 'code') ? '' : typed;
     const isAtCaret = index === last && tr.selection.empty && to === tr.selection.from;
     const belongsBehind = isAtCaret && linkWordAt(tr, to, addresses);

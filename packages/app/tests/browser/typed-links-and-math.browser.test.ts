@@ -1675,6 +1675,13 @@ describe('the end of a link is closed', () => {
     dispatchClipboardEvent(editor, 'paste', clipboard);
   }
 
+  function pasteFromWebPage(editor: Editor, copied: string): void {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/html', `<p>${copied}</p>`);
+    clipboard.setData('text/plain', copied.replace(/<[^>]*>/g, ''));
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+  }
+
   function select(editor: Editor, words: string): void {
     const from = textPosition(editor, words);
     editor.commands.setTextSelection({ from, to: from + words.length });
@@ -2268,6 +2275,48 @@ describe('the end of a link is closed', () => {
       await enter(editor);
 
       await expect.poll(() => shown(editor)).toEqual([link(name, GUIDE), ' today']);
+    });
+
+    test.each([
+      ['brackets', 'Release [beta]', '[Release \\[beta\\]](URL)', '[big Release \\[beta\\]](URL)'],
+      ['stars', '2*3*4 mm', '[2\\*3\\*4 mm](URL)', '[big 2\\*3\\*4 mm](URL)'],
+      ['a bold part', 'Release <b>2</b>', '[Release **2**](URL)', '[big Release **2**](URL)'],
+    ])(
+      'a name with %s, copied from a web page and pasted over them, keeps the link',
+      (_what, copied, whole, oneWord) => {
+        const { editor } = openPage(`the [big guide](${GUIDE}) today`);
+        for (const [words, saves] of [
+          ['big guide', whole],
+          ['guide', oneWord],
+        ]) {
+          select(editor, words);
+          pasteFromWebPage(editor, copied);
+          expect(saved(editor)).toBe(`the ${saves.replace('URL', GUIDE)} today\n`);
+          editor.commands.undo();
+        }
+      },
+    );
+
+    test('an address copied from a web page and pasted over words in code stands outside the link', () => {
+      const { editor } = openPage(`the [\`guide\`](${GUIDE}) today`);
+      select(editor, 'guide');
+
+      pasteFromWebPage(editor, 'https://other.example');
+
+      expect(formatted(editor)).toEqual([['the https://other.example today', []]]);
+    });
+
+    test('a footnote made of one of its words stands outside the link', () => {
+      const { editor } = openPage(`the [big guide](${GUIDE}) today`);
+      select(editor, 'guide');
+
+      editor.chain().deleteSelection().insertFootnoteReference('1').run();
+
+      expect(formatted(editor)).toEqual([
+        ['the ', []],
+        ['big ', ['link']],
+        ['<footnoteReference> today', []],
+      ]);
     });
 
     test('a link pasted over the words takes the place of the link', () => {
