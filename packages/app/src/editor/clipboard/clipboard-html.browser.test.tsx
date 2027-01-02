@@ -179,6 +179,18 @@ test('pasting a type with nested brackets replaces the selected word', async () 
   ]);
 });
 
+test('a footnote copied as a block gets a free number where its own stands for another note', async () => {
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', '[^1]: Count.');
+  clipboard.setData(
+    'text/html',
+    '<aside data-pm-slice="0 0 []" data-footnote-def data-footnote-id="1" identifier="1" label="1"><p>Count.</p></aside>',
+  );
+  const page = 'Ice[^1].\n\n[^1]: Forecast.\n\nHere';
+  const pasted = await pasteInto(page, clipboard, (editor) => selectSpan(editor, 'Here', 'Here'));
+  expect(pasted).toContain('[^2]: Count.');
+});
+
 describe.each(EVERY_WAY)('line breaks copied with %s', (_way, selectEverything) => {
   test.each([
     ['a paragraph', 'alpha\nbeta'],

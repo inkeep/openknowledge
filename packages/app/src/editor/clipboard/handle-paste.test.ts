@@ -14,6 +14,7 @@ import { toast } from '@/lib/toast';
 import { headlessEditor } from '../headless-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub';
 import { createHandleDrop, createHandlePaste } from './handle-paste';
+import { createClipboardMarkdownManager } from './markdown';
 import { resetPasteFailureThrottle } from './paste-failure-toast';
 import { createClipboardTextSerializer } from './serialize';
 
@@ -3814,5 +3815,79 @@ describe('rows with tabs between their values', () => {
     const editor = editorWith('');
     expect(paste(editor, { 'text/plain': list })).toBe(true);
     expect(blocksOf(editor)).toEqual(readAsMarkdown(list));
+  });
+});
+
+describe('pasting a report whose sources have names that the page uses', () => {
+  const page = 'Ice [rink][1].[^1]\n\n[^1]: Forecast.\n\n[1]: https://example.org/ice\n\nHere.';
+
+  test.each(['text/plain', 'text/markdown', 'text/x-gfm'])(
+    'gives them free names together with what cites them, from %s',
+    (type) => {
+      const editor = editorWith(page);
+      selectText(editor, 'Here.');
+      paste(editor, {
+        [type]:
+          '**Birds:** [nest][1] and [egg][2].[^1]\n\n[^1]: Count.\n\n[1]: https://example.org/nest\n[2]: https://example.org/egg',
+      });
+      expect(savedMarkdown(editor)).toBe(
+        page.replace(
+          'Here.',
+          '**Birds:** [nest][3] and [egg][2].[^2]\n\n[^2]: Count.\n\n[3]: https://example.org/nest\n\n[2]: https://example.org/egg\n',
+        ),
+      );
+    },
+  );
+
+  test.each([
+    ['letters', 'Birds'],
+    ['Markdown', '**Birds**'],
+  ])('gives them free names as %s, below a report that came in as letters', (_as, birds) => {
+    const editor = editorWith('Here.\n\nThere.');
+    selectText(editor, 'Here.');
+    paste(editor, { 'text/plain': 'Ice [rink][1].\n\n[1]: https://example.org/ice' });
+    selectText(editor, 'There.');
+    paste(editor, { 'text/plain': `${birds} [nest][1].\n\n[1]: https://example.org/nest` });
+    const links: [string | undefined, string][] = [];
+    editorWith(savedMarkdown(editor)).state.doc.descendants(({ text, marks }) => {
+      const link = marks.find(({ type }) => type.name === 'link');
+      if (link) links.push([text, link.attrs.href]);
+    });
+    expect(links).toEqual([
+      ['rink', 'https://example.org/ice'],
+      ['nest', 'https://example.org/nest'],
+    ]);
+  });
+
+  test.each([
+    ['<Note>\n\n[nest][1]\n\n</Note>\n\n[1]: https://example.org/nest', '[nest][2]'],
+    ['Birds [nest][1].\n\n<Note>\n\n[1]: https://example.org/nest\n\n</Note>', '[2]: https'],
+  ])('gives them free names where a component holds a part of them (#%#)', (report, named) => {
+    const editor = editorWith(page);
+    selectText(editor, 'Here.');
+    const pasteAsInTheApp = createHandlePaste({ mdManager: createClipboardMarkdownManager() });
+    const clipboardData = { types: ['text/plain'], getData: () => report };
+    pasteAsInTheApp(editor.view, { clipboardData } as unknown as ClipboardEvent);
+    expect(savedMarkdown(editor)).toContain(named);
+    expect(savedMarkdown(editor).match(/\[2\]/g)).toHaveLength(2);
+  });
+
+  test('keeps the words of a link and a picture that are named by them', () => {
+    const editor = editorWith('See [map].\n\n[map]: https://example.org/old\n\nHere.');
+    selectText(editor, 'Here.');
+    paste(editor, { 'text/plain': '**Take** the [map]: ![map]\n\n[map]: https://example.org/new' });
+    expect(savedMarkdown(editor)).toContain(
+      '**Take** the [map][map-2]: ![map][map-2]\n\n[map-2]: https://example.org/new',
+    );
+  });
+
+  test.each([
+    ['rows of values', 'Here.', '[1]: 23\nout = row[0][1]'],
+    ['a report that goes into code', 'nest', '[egg][1] [1]: https://example.org/egg'],
+  ])('leaves the names in %s as they are', (_what, place, words) => {
+    const editor = editorWith(`${page}\n\nWrite \`nest\` for it.`);
+    selectText(editor, place);
+    paste(editor, { 'text/plain': words });
+    expect(editor.getText()).toContain(words);
   });
 });

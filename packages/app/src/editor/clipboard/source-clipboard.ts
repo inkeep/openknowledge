@@ -24,6 +24,7 @@ import {
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { buildAbsoluteMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
+import { frontmatterFenceLines } from '../frontmatter-fence-lines.ts';
 import { sourceUploads, type WebPicture } from '../image-upload/source-upload';
 import { refuseUntilPageOpens } from '../image-upload/upload-failure.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
@@ -58,6 +59,7 @@ import {
   lineEndsOfCopy,
   watchClipboardCopies,
 } from './own-clipboard-text.ts';
+import { markdownWithOwnSources } from './own-sources.ts';
 import { isPlainPaste } from './plain-paste-request';
 import { installShiftTracker } from './shift-tracker.ts';
 
@@ -246,6 +248,19 @@ function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   return true;
 }
 
+function keepingSources(state: EditorState, pasted: string, range: SelectionRange): string {
+  return markdownWithOwnSources(pasted, () => {
+    const { doc, selection } = state;
+    const properties = frontmatterFenceLines(doc)?.close.to;
+    const isInProperties = properties !== undefined && range.to <= properties;
+    if (selection.ranges.length > 1 || isInProperties || isInsideCode(state, range)) return null;
+    const body = properties ?? 0;
+    const before = doc.sliceString(body, range.from);
+    const after = doc.sliceString(range.to);
+    return { page: `${before}\n\n${after}`, before, after };
+  });
+}
+
 function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
   if (!dt || dt.types.length === 0) return false;
@@ -270,6 +285,13 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'shift', source });
     return false;
   }
+  const insertUnlessAsCopied = (markdown: string) => {
+    const { state } = view;
+    if (keepingSources(state, markdown, state.selection.main) === plain) return false;
+    event.preventDefault();
+    insertMarkdown(view, markdown);
+    return true;
+  };
 
   if (internal) {
     event.preventDefault();
@@ -307,7 +329,7 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   if (plain && html && isCopyOfMarkdownView(html)) {
     logSourceDetected({ view: 'source', branch: 'B-wrapper', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B-wrapper', source });
-    return false;
+    return insertUnlessAsCopied(plain);
   }
 
   const part = copiedPartOfLine(html, plain);
@@ -316,14 +338,9 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
     : (part ?? copiedWebLine(html, plain));
   if (plain && html && isMarkdown(plain, source) && !isPageText(plain, html, 'source', source)) {
     const words = line ? withoutLineEnd(plain) : plain;
-    const text = source === 'notion' ? asideToCallout(words) : words;
-    if (text !== plain) {
-      event.preventDefault();
-      insertMarkdown(view, text);
-    }
     logSourceDetected({ view: 'source', branch: 'B', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B', source });
-    return text !== plain;
+    return insertUnlessAsCopied(source === 'notion' ? asideToCallout(words) : words);
   }
 
   if (html && /data-pm-slice/i.test(html)) {
@@ -333,7 +350,7 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
       source,
     });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'C', source });
-    return false;
+    return insertUnlessAsCopied(plain);
   }
 
   if (html) {
@@ -366,7 +383,7 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   if (address) insertMarkdown(view, address);
   logSourceDetected({ view: 'source', branch: 'E', source });
   logIfSlow(start, { op: 'paste', view: 'source', branch: 'E', source });
-  return address !== '';
+  return address !== '' || insertUnlessAsCopied(plain);
 }
 
 type TextAt = (range: SelectionRange) => string;
@@ -781,8 +798,10 @@ function insertMarkdown(view: PasteTarget, pasted: Pasted, kind?: 'fitted' | 'li
   const { state } = view;
   const edit = (range: SelectionRange) => {
     const written = typeof pasted === 'string' ? pasted : pasted(range);
-    const text = written.replace(/\r\n?/g, '\n');
-    return { text, ...placeOf(state, range, text, kind !== undefined) };
+    const words = written.replace(/\r\n?/g, '\n');
+    const place = placeOf(state, range, words, kind !== undefined);
+    const text = keepingSources(state, words, EditorSelection.range(place.from, place.to));
+    return { ...place, text, caret: place.caret + text.length - words.length };
   };
   if ('field' in view) {
     const { field } = view;

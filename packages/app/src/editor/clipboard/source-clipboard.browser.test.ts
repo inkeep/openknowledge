@@ -2469,3 +2469,254 @@ test.each([
   dispatchClipboardEvent(page, 'paste', transfer);
   expect(pageMarkdown.serialize(page.getJSON())).toBe(`\`\`\`sh\n${expected}\n`);
 });
+
+test.each([
+  ['a link', 'Read [book][1].\n\n[1]: /new "Title"', 'Read [book][3].\n\n[3]: /new "Title"'],
+  ['a footnote', 'Next[^1].\n\n[^1]: New.', 'Next[^4].\n\n[^4]: New.'],
+  [
+    'the first of two footnotes side by side',
+    'Next[^1][^4].\n\n[^1]: New.\n[^4]: Newer.',
+    'Next[^6][^4].\n\n[^6]: New.\n[^4]: Newer.',
+  ],
+  [
+    'a linked picture',
+    '[![Lake][1]][2]\n\n[1]: /shore.svg\n\n[2]: /atlas',
+    '[![Lake][3]][4]\n\n[3]: /shore.svg\n\n[4]: /atlas',
+  ],
+  [
+    'a footnote of the same words with another address',
+    'Next[^3].\n\n[^3]: See [map](/new.md).',
+    'Next[^4].\n\n[^4]: See [map](/new.md).',
+  ],
+  [
+    'a footnote of the same words that cites another source',
+    'Next[^5].\n\n[^5]: See [the plan][1].\n\n[1]: /new',
+    'Next[^4].\n\n[^4]: See [the plan][3].\n\n[3]: /new',
+  ],
+  ['a footnote that nothing in it cites', '[^1]: New.', '[^4]: New.'],
+  [
+    'a source that nothing in it cites',
+    '[It].\n\n[It]: /it\n[1]: /new',
+    '[It].\n\n[It]: /it\n[3]: /new',
+  ],
+  ['a source in brackets', '[It][1].\n\n[1]: </new>', '[It][3].\n\n[3]: </new>'],
+  ['a file in a folder', 'Read [it][1].\n\n[1]: new/it.pdf', 'Read [it][3].\n\n[3]: new/it.pdf'],
+  ['a page in a folder', 'Read [it][1].\n\n[1]: new/it', 'Read [it][3].\n\n[3]: new/it'],
+  ['a file with a blank', '[It][1].\n\n[1]: <New it.pdf>', '[It][3].\n\n[3]: <New it.pdf>'],
+  [
+    'a link beside a tag with such a name in it',
+    '[It][1] <img src="/plan[1].png" alt="Plan [1]">\n\n[1]: /new',
+    '[It][3] <img src="/plan[1].png" alt="Plan [1]">\n\n[3]: /new',
+  ],
+  ['a page named by its month', 'In [02][1].\n\n[1]: 2026/02', 'In [02][3].\n\n[3]: 2026/02'],
+  [
+    'numbered pictures side by side',
+    '![1][a]![2][map] and [it][map].\n\n[a]: /a.png\n\n[map]: /b.png',
+    '![1][a]![2][map-2] and [it][map-2].\n\n[a]: /a.png\n\n[map-2]: /b.png',
+  ],
+  [
+    'a source cited alone beside a root',
+    'The cube root is $\\sqrt[2]{9}$ [2].\n\n[2]: /new',
+    'The cube root is $\\sqrt[2]{9}$ [2][3].\n\n[3]: /new',
+  ],
+  [
+    'a source beside an example of itself',
+    'See [it][1].\n\n[1]: /new\n\n<pre><code>\n[It][1].\n\n[1]: /new\n</code></pre>',
+    'See [it][3].\n\n[3]: /new\n\n<pre><code>\n[It][1].\n\n[1]: /new\n</code></pre>',
+  ],
+  [
+    'a source beside its number in an address, and behind another link',
+    'Call <https://example.com/?ids=[1]>, see [it][1][2][1].\n\n[1]: /new',
+    'Call <https://example.com/?ids=[1]>, see [it][3][2][3].\n\n[3]: /new',
+  ],
+  [
+    'a footnote that goes on in the next line of a quote',
+    '> Next[^1].\n>\n> [^1]: Same.\n>     Or not.',
+    '> Next[^4].\n>\n> [^4]: Same.\n>     Or not.',
+  ],
+  ['a name in words', 'See [map].\n\n[map]: /new', 'See [map][map-2].\n\n[map-2]: /new'],
+  [
+    'a number, beside a name with signs of its own',
+    'In [it][1] and [that][c\\+\\+].\n\n[1]: /new\n[c\\+\\+]: /newer',
+    'In [it][3] and [that][c\\+\\+].\n\n[3]: /new\n[c\\+\\+]: /newer',
+  ],
+  [
+    'a source between two marks in code',
+    '`<pre>` Read [it][1]. `</pre>`\n\n[1]: /new',
+    '`<pre>` Read [it][3]. `</pre>`\n\n[3]: /new',
+  ],
+  [
+    'a footnote below a mark that is set in',
+    'Write:\n\n    <pre>\n\nNext[^1].\n\n[^1]: New.',
+    'Write:\n\n    <pre>\n\nNext[^4].\n\n[^4]: New.',
+  ],
+  [
+    'a source in slanted words and right behind Chinese ones',
+    'As _[so][2]_, 参见[GitHub][2]、增长[2]。\n\n[2]: /new',
+    'As _[so][3]_, 参见[GitHub][3]、增长[2][3]。\n\n[3]: /new',
+  ],
+  [
+    'a section between two dividers',
+    '---\n\nRead [book][1].\n\n---\n\n[1]: /new',
+    '---\n\nRead [book][3].\n\n---\n\n[3]: /new',
+  ],
+  [
+    'two sources cited in a row',
+    'Later. [1][6]\n\n[1]: /new\n\n[6]: /newer',
+    'Later. [1][6]\n\n[3]: /new\n\n[6]: /newer',
+  ],
+  [
+    'two badges side by side',
+    '[![One][1]][5][![Two][map]][1]\n\n[1]: /one\n\n[5]: /two.svg\n\n[map]: /three.svg',
+    '[![One][3]][5][![Two][map-2]][3]\n\n[3]: /one\n\n[5]: /two.svg\n\n[map-2]: /three.svg',
+  ],
+  [
+    'two sources in a quote',
+    '> Read [one][1] and [two][5].\n>\n> [1]: /one\n> [5]: /two',
+    '> Read [one][3] and [two][5].\n>\n> [3]: /one\n> [5]: /two',
+  ],
+])(
+  'Markdown pasted with %s whose name the page uses gives it a free name',
+  (_what, input, expected) => {
+    const page = `${[
+      'One[^1], three[^3], five[^5] and pending[^2].',
+      '[^1]: Same.',
+      '[^3]: See [map](/old.md).',
+      '[^5]: See [the plan][1].',
+      '[1]: /old',
+      '[2]: /older',
+      '[map]: /places',
+      '[c\\+\\+]: /signs',
+    ].join('\n\n')}\n\n`;
+    const { view, ytext } = openMarkdown(page, { anchor: page.length });
+    send(view, 'paste', clipboardWith({ 'text/plain': input }));
+    expect(ytext.toString()).toBe(page + expected);
+  },
+);
+
+test.each([
+  ['says the same there', 'Read [book][1].\n\n[1]: /old'],
+  ['is free there', 'Read  [book][new] * twice.\n\n[new]: /new'],
+  ['leads there in another spelling', 'Read [book][1].\n\n[1]: </old>'],
+  ['stands there without its words', '[^1]: Moved here.'],
+])('Markdown pasted with a source whose name %s stays as it was copied', (_what, input) => {
+  const page = 'Before[^1].\n\n[^1]:\n\n[1]: /old\n\n';
+  const { view, ytext } = openMarkdown(page, { anchor: page.length });
+  send(view, 'paste', clipboardWith({ 'text/plain': input }));
+  expect(ytext.toString()).toBe(page + input);
+});
+
+test.each([
+  ['on the page', 'Shut </Box> it.', 'Read [book][1].', 'Read [book][2].\n\n[2]: /new'],
+  [
+    'in the copied text',
+    'Shut it.',
+    'Read </Box> [book][1].',
+    'Read </Box> [book][1].\n\n[1]: /new',
+  ],
+])(
+  'Markdown with its own sources can be pasted with an unfinished tag %s',
+  (_where, line, words, expected) => {
+    const page = `${line}\n\n[1]: /old\n\n`;
+    const { view, ytext } = openMarkdown(page, { anchor: page.length });
+    send(view, 'paste', clipboardWith({ 'text/plain': `${words}\n\n[1]: /new` }));
+    expect(ytext.toString()).toBe(page + expected);
+  },
+);
+
+test.each([
+  ['an address behind a mark in a sentence', 'See [the report]', '[1]: /new', ' for more.'],
+  ['an address in a property over lines', '---\nnote: |\n  ', '[1]: /new', '\n---'],
+  ['an address that goes on with the line above', 'Summary\n', '[1]: /new\n\n[It][1].', ''],
+  ['an address in a comment in one line', '<!-- Todo ', '[1]: /new', ' -->'],
+  ['an address in unformatted text', '<pre>\n', '[1]: /new', '\n</pre>'],
+  ['an example in tags for code', '', '<pre><code>\n[It][1].\n\n[1]: /new\n</code></pre>', ''],
+  ['an address for an example in code', '', 'Write `[It][1]`.\n\n[1]: /new', ''],
+  ['an example that is set in', '', 'Write:\n\n    [It][1].\n\n    [1]: /new', ''],
+  ['an address in a formula', '$$\nx\n\n', '[1]: /new', '\n$$'],
+  ['a row of values', '', '[1]: 23\nout = row[0][1]', ''],
+  ['a row of speeds', '', '[1]: 100km/h\ntop = speeds[1]', ''],
+  ['an answer with its question', '', 'Question [1]\n\n[1]: yes/no', ''],
+  ['a list of files with a cell', '', '[1]: src/app.ts\nlast = files[0][1]', ''],
+  ['a list of files with an index', '', '[1]: src/app.ts\nlast = files[1]', ''],
+  ['a value that is set', '', 'items[1] = 7\n\n[1]: https://example.com/new', ''],
+  ['a list beside a link', '', 'ids = [1], see [it][1].\n\n[1]: /new', ''],
+  ['a list of addresses', '', '[0]: /api/users\n[1]: /api/docs', ''],
+  ['a line like a property', '', '---\n\nNote: It fell [1].\n\n---\n\n[It][1].\n\n[1]: /new', ''],
+  ['a formula of two', '', '$x_{i} = \\sqrt[1]{8}$ and $E_{x}[1]$ [1].\n\n[1]: /new', ''],
+  ['a list in quotes and braces', '', '{"ids": [1]}, see [it][1].\n\n[1]: /new', ''],
+  ['signs of a script', '', 'a?.[0][1] + b![1], see [it][1].\n\n[1]: /new', ''],
+  ['a list of values', '', 'rows [0][1] and [...rows][1]\n\n[0]: 15\n[1]: 23', ''],
+  ['a mark right behind a word', '', 'It fell[1], [as told][1].\n\n[1]: https://example.com', ''],
+  ['two marks right behind a word', '', 'It fell[1][6].\n\n[1]: /new\n[6]: /newer', ''],
+  ['a link right behind a word', '', 'Read the[quick start][1].\n\n[1]: /new', ''],
+  ['a cell beside a link', '', 'In a[i][j][1], f(x)[i][1] and b_[0][1], [it][1].\n\n[1]: /new', ''],
+  ['a cell in Chinese letters', '', '数据[i][1]、数据[0][1]，见[表][1]。\n\n[1]: /new', ''],
+  ['an example beside a link', '', 'See [it][1].\n\n[1]: /new\n\nSo:\n\n    [1]: /new', ''],
+])(
+  'Markdown pasted with %s, which may be no source, keeps its names',
+  (_what, start, input, end) => {
+    const rest = `${end}\n\n[1]: /old\n`;
+    const { view, ytext } = openMarkdown(start + rest, { anchor: start.length });
+    send(view, 'paste', clipboardWith({ 'text/plain': input }));
+    expect(ytext.toString()).toBe(start + input + rest);
+  },
+);
+
+test.each([
+  [
+    'a whole line',
+    '|Spot\n|Next one.\n\n[1]: /old\n',
+    '[It][1].\n\n[1]: /new',
+    '[It][2].\n\n[2]: /new\nNext one.\n\n[1]: /old\n',
+  ],
+  [
+    'the lines right above the list of the page',
+    'See [that][1].\n|Spot\n\n|[1]: /old\n',
+    '[It][1].\n\n[1]: /new\n',
+    'See [that][1].\n[It][2].\n\n[2]: /new\n[1]: /old\n',
+  ],
+  [
+    'the properties and the line below them',
+    '|---\ntitle: Old\n---\n\nSpot|\n\n[map]: /old\n',
+    '---\ntags: [atlas]\n---\n\n[It][map].\n\n[map]: /new',
+    '---\ntags: [atlas]\n---\n\n[It][map-2].\n\n[map-2]: /new\n\n[map]: /old\n',
+  ],
+])(
+  'Markdown with its own sources gets free names when it takes the place of %s',
+  (_what, marked, input, expected) => {
+    const [above, old] = marked.split('|');
+    const head = above.length + old.length;
+    const { view, ytext } = openMarkdown(marked.replaceAll('|', ''), {
+      anchor: above.length,
+      head,
+    });
+    send(view, 'paste', clipboardWith({ 'text/plain': input }));
+    expect(ytext.toString()).toBe(expected);
+  },
+);
+
+test('a free name is none that a formula or a link to a heading has', () => {
+  const page = '$x[2]$, [[#Step-2]], [it][1].\n\n[1]: /old\n\n[#step]: /older\n\n';
+  const { view, ytext } = openMarkdown(page, { anchor: page.length });
+  const input = (one: string, step: string) =>
+    `[It][${one}], [that][${step}].\n\n[${one}]: /new\n\n[${step}]: /newer`;
+  send(view, 'paste', clipboardWith({ 'text/plain': input('1', '#step') }));
+  expect(ytext.toString()).toBe(page + input('3', '#step-3'));
+});
+
+test('Markdown with its own sources leaves a link of the page that ends where it begins', () => {
+  const page = 'See [map]\n\n[map]: /old\n';
+  const { view, ytext } = openMarkdown(page, { anchor: page.indexOf('\n') });
+  send(view, 'paste', clipboardWith({ 'text/plain': ' and [this][map].\n\n[map]: /new' }));
+  const pasted = ' and [this][map-2].\n\n[map-2]: /new';
+  expect(ytext.toString()).toBe(page.replace('\n', `${pasted}\n`));
+});
+
+test('Markdown with its own sources stays as it was copied in a code block', () => {
+  const page = '[1]: /old\n\n```md\n\n```\n';
+  const { view, ytext } = openMarkdown(page, { anchor: page.indexOf('\n\n```\n', 12) + 1 });
+  const input = 'Read [book][1].\n\n[1]: /new';
+  send(view, 'paste', clipboardWith({ 'text/plain': input }));
+  expect(ytext.toString()).toBe(page.replace('```md\n', `\`\`\`md\n${input}`));
+});

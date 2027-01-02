@@ -534,6 +534,16 @@ test.each<[string, string, Place, 'copy' | 'cut', string]>([
   },
 );
 
+test('a footnote copied into another folder keeps its link beside one of the same words', async () => {
+  const words = '**See**[^1].\n\n[^1]: Look at [birds](Birds.md).\n';
+  const { page, summary } = await mountFieldNotes(words);
+
+  const clipboard = take(page, everything, 'copy');
+
+  const into = await pasteInto(`${words}\nHere.\n`, from('Here.', 'Here.'), clipboard, summary);
+  expect(saved(into)).toBe(`${words}\n**See**[^2].\n\n[^2]: Look at [birds](../Field/Birds.md).\n`);
+});
+
 test('a link in the same words copied out of a private note somewhere else stays as it was written', async () => {
   const { page, summary } = await mountFieldNotes(PRIVATE_NOTE);
   const here = take(page, from('about', 'today'), 'copy');

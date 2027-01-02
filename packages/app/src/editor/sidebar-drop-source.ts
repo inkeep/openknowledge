@@ -1,8 +1,6 @@
 import { type Extension, StateEffect, StateField } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
-import { getSchema, type JSONContent } from '@tiptap/core';
-import type { Schema } from '@tiptap/pm/model';
+import type { JSONContent } from '@tiptap/core';
 import type * as Y from 'yjs';
 import { droppedThisWindowSidebarDragPayloads, hasSidebarDragType } from '@/lib/sidebar-drag';
 import {
@@ -11,9 +9,7 @@ import {
 } from './image-upload/existing-path-content';
 import { SIDEBAR_DROP_INSERT_ATTRIBUTE, sidebarDropReferences } from './sidebar-drop';
 import { runAsOwnUndoStep } from './undo-isolation';
-import { getSharedMarkdownManager } from './utils/md-singleton';
-
-let insertSchema: Schema | null = null;
+import { getSharedMarkdownManager, getSharedSchema } from './utils/md-singleton';
 
 const setSlideDeck = StateEffect.define<boolean>();
 
@@ -93,8 +89,7 @@ export function sidebarDropSourceText(
 }
 
 function isInlineContent(content: JSONContent): boolean {
-  insertSchema ??= getSchema(sharedExtensions);
-  return insertSchema.nodeFromJSON(content).isInline;
+  return getSharedSchema().nodeFromJSON(content).isInline;
 }
 
 export interface SidebarDropTextPlacement {

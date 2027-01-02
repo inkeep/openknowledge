@@ -100,6 +100,7 @@ import {
   pageOfLastCopy,
   withUnixLineEndings,
 } from './own-clipboard-text.ts';
+import { markdownWithOwnSources, withOwnSources } from './own-sources.ts';
 import { listOfOneItem } from './page-independent-content.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pasteIntoNote, wouldSplitNote } from './paste-into-note.ts';
@@ -414,7 +415,8 @@ function handleDropOrPaste(
       view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
       return true;
     }
-    const content = payload && rebase?.(payload.content);
+    const content =
+      payload && copyKeepingSources(view, rebase?.(payload.content) ?? payload.content);
     if (payload && inNote) {
       const fragment = content ?? payload.content;
       const words =
@@ -509,7 +511,7 @@ function handleDropOrPaste(
     }
     const values = valuesForSelectedCells(view.state, plain);
     if (values) fillCells(view, values, deps);
-    else insertPlainText(view, plain);
+    else insertPlainText(view, wordsKeepingSources(view, plain));
     logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
     return true;
@@ -1213,7 +1215,7 @@ function tryBranchMarkdown(
     json =
       keepsLoneSigns && startsInTable(view.state)
         ? deps.mdManager.parseWithFallback(markdown)
-        : deps.mdManager.parse(markdown);
+        : deps.mdManager.parse(blocksKeepingSources(view, markdown));
     if ((branchLabel === 'E' || from === 'plain-text') && markdown.includes('\\')) {
       keepWindowsPaths(json);
     }
@@ -1354,7 +1356,7 @@ function tryBranchHtml(
   }
   let json: JSONContent;
   try {
-    json = deps.mdManager.parse(keepPastedSigns(markdown, mdast));
+    json = deps.mdManager.parse(blocksKeepingSources(view, keepPastedSigns(markdown, mdast)));
   } catch (err) {
     logConversionFail({
       view: 'wysiwyg',
@@ -2000,6 +2002,36 @@ function buildCellsTr(state: EditorState, rows: readonly Fragment[]): Transactio
   return tr.setSelection(isInLastCell ? lastText : Selection.near($to, -1));
 }
 
+function pageForSources(state: EditorState): string | null {
+  if (startsInTable(state) || isInHiddenNote(state)) return null;
+  const { doc } = state.tr.deleteSelection();
+  return getEditorContentMarkdownManager().serialize(doc.toJSON());
+}
+
+function copyKeepingSources({ state }: EditorView, copied: Fragment): Fragment {
+  return withOwnSources(copied, () => pageForSources(state));
+}
+
+function blocksKeepingSources({ state }: EditorView, pasted: string): string {
+  return markdownWithOwnSources(pasted, () => {
+    const page = pageForSources(state);
+    return page === null ? null : { page, before: '', after: '' };
+  });
+}
+
+function wordsKeepingSources({ state }: EditorView, pasted: string): string {
+  return markdownWithOwnSources(pasted, () => {
+    const page = isInInlineCode(state) ? null : pageForSources(state);
+    if (page === null) return null;
+    const { $from, $to } = state.selection;
+    const start = $from.parent.inlineContent ? $from.start() : $from.pos;
+    const end = $to.parent.inlineContent ? $to.end() : $to.pos;
+    const before = state.doc.textBetween(start, $from.pos, '\n', '\n');
+    const after = state.doc.textBetween($to.pos, end, '\n', '\n');
+    return { page, before, after };
+  });
+}
+
 function applyJsonSlice(
   view: EditorView,
   json: JSONContent,
@@ -2012,7 +2044,8 @@ function applyJsonSlice(
 ): boolean {
   try {
     const doc = view.state.schema.nodeFromJSON(json);
-    const pasted = rebase ? doc.copy(rebase(doc.content)) : doc;
+    const content = rebase?.(doc.content) ?? doc.content;
+    const pasted = content === doc.content ? doc : doc.copy(copyKeepingSources(view, content));
     const node = startsInTable(view.state)
       ? pasted.copy(sliceForCell(new Slice(pasted.content, 0, 0)).content)
       : pasted;

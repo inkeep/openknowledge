@@ -27,6 +27,7 @@ export {
   notesAmong,
   notesInUnclearLines,
   pairsInOrder,
+  singleDollarFormulas,
 };
 
 export interface MaskableLine {
