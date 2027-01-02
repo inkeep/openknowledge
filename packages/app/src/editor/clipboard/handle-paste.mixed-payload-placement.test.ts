@@ -51,6 +51,29 @@ function placeCaret(editor: Editor, item: number, at: 'start' | 'middle' | 'end'
   setCaret(editor, at === 'start' ? start : at === 'end' ? end : Math.floor((start + end) / 2));
 }
 
+test.each([
+  ['![Gull](gull.png)', '\n\n'],
+  ['<img src="gull.png" />', '\n'],
+])('pasting %s into a nested item keeps the following item at the same level', (picture, gap) => {
+  const editor = editorWith('- Birds\n  - Shore\n  - Forest\n- Fish\n');
+  placeCaret(editor, 1, 'end');
+  pasteMarkdown(editor, picture);
+  expect(mdManager.serialize(editor.getJSON())).toBe(
+    `- Birds\n  - Shore${gap}    ${picture}\n\n  - Forest\n- Fish\n`,
+  );
+  editor.destroy();
+});
+
+test('pictures pasted together leave the next paragraph in the same numbered step', () => {
+  const editor = editorWith('1. Fold\n\n   Press firmly\n\n2. Cut\n');
+  placeCaret(editor, 0, 'end');
+  pasteMarkdown(editor, '![Front](a.png)\n\n![[b.png]]');
+  expect(mdManager.serialize(editor.getJSON())).toBe(
+    '1. Fold\n\n   ![Front](a.png)\n\n   ![[b.png]]\n\n\n   Press firmly\n\n2. Cut\n',
+  );
+  editor.destroy();
+});
+
 const LIST = '- alpha\n- beta\n- gamma\n';
 const HEADING_THEN_LIST = '## Section\n\n- one\n- two\n';
 const LIST_THEN_HEADING = '- one\n- two\n\n## Section\n';

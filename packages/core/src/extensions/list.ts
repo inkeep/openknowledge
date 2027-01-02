@@ -471,11 +471,13 @@ function firstLineOf(block: Element): string {
 
 const PICTURES = new Set(['img', 'CommonMarkImage', 'WikiEmbedImage']);
 
-function belongsToLabel({ type, attrs, content }: PmNode): boolean {
-  if (type.name === 'paragraph') return content.size === 0;
-  return (
-    type.name === 'table' || (type.name === 'jsxComponent' && PICTURES.has(attrs.componentName))
-  );
+export function isPicture({ type, attrs }: PmNode): boolean {
+  return type.name === 'jsxComponent' && PICTURES.has(attrs.componentName);
+}
+
+function belongsToLabel(node: PmNode): boolean {
+  if (node.type.name === 'paragraph') return node.content.size === 0;
+  return node.type.name === 'table' || isPicture(node);
 }
 
 function isTask(item: PmNode | null): boolean {

@@ -38,7 +38,7 @@ import { UserMention } from './user-mention.ts';
 import { WikiLink } from './wiki-link.ts';
 import { WikiLinkEmbed } from './wiki-link-embed.ts';
 
-export { type ListItemOptions, selectedListKind } from './list.ts';
+export { isPicture, type ListItemOptions, selectedListKind } from './list.ts';
 export { onlySelectedLines } from './selected-lines.ts';
 
 export const DROP_CURSOR_OPTIONS = {

@@ -5,7 +5,7 @@ import { UploadCreateRequestSchema, type UploadFetch } from '@inkeep/openknowled
 import { Editor, Extension, type JSONContent } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { Plugin } from '@tiptap/pm/state';
+import { AllSelection, Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { EditorContent } from '@tiptap/react';
 import { createElement } from 'react';
@@ -29,6 +29,7 @@ import { sharedExtensions } from '../extensions/shared.ts';
 import { StepsEndAtRestore } from '../extensions/steps-end-at-restore.ts';
 import { PageHistory } from '../page-history.ts';
 import { buildSeededPatternDProvider } from '../pattern-d-provider.test-helper';
+import { placePeerCaret } from '../peer-caret.test-helper.ts';
 import { buildPatternDConstructorOptions } from '../TiptapEditor';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import {
@@ -960,6 +961,76 @@ describe('a dropped file a Desktop cloud window hands to the folder daemon', () 
     editor.destroy();
   });
 
+  test.each(['before', 'behind'])(
+    'a folder upload that is complete %s its preview replaces the selection',
+    async (when) => {
+      host = installDesktopCloudHost({ bound: true });
+      const relPath = 'docs/photo.png';
+      host.answer({ ok: true, path: relPath, deduped: false });
+      const editor = mount(PARAGRAPHS);
+      onTestFinished(() => editor.destroy());
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+      dispatchPaste(editor, {}, [photo()]);
+      await vi.waitFor(() => expect(host.statusListenerCount()).toBe(1));
+      if (when === 'behind') {
+        await vi.advanceTimersByTimeAsync(CLOUD_ASSET_LINK_WAIT_MS);
+        expect(blocksOf(editor)).toEqual(['jsxComponent', 'Northern coast', 'Southern coast']);
+      }
+      host.emit({ kind: 'settled', relPath, finalPath: relPath });
+      await expect
+        .poll(() => blocksOf(editor))
+        .toEqual(['jsxComponent', ' coast', 'Southern coast']);
+    },
+  );
+
+  test('the folder upload replaces a selection only after the preview has a saved file', async () => {
+    host = installDesktopCloudHost({ bound: true });
+    const relPath = 'docs/photo.png';
+    host.answer({ ok: true, path: relPath, deduped: false });
+    const editor = mount(PARAGRAPHS);
+    onTestFinished(() => editor.destroy());
+    editor.commands.setTextSelection({ from: 1, to: 9 });
+    dispatchPaste(editor, {}, [photo()]);
+    await vi.waitFor(() => expect(host.statusListenerCount()).toBe(1));
+    host.emit({
+      kind: 'created',
+      root: 'folder',
+      relPath,
+      reservedPath: relPath,
+      uploadId: 'u1',
+      deduped: false,
+    });
+    await expect
+      .poll(() => blocksOf(editor))
+      .toEqual(['jsxComponent', 'Northern coast', 'Southern coast']);
+    host.emit({ kind: 'settled', relPath, finalPath: relPath });
+    await expect.poll(() => blocksOf(editor)).toEqual(['jsxComponent', ' coast', 'Southern coast']);
+  });
+
+  test('a preview that is dragged below the marked lines replaces nothing', async () => {
+    host = installDesktopCloudHost({ bound: true });
+    const relPath = 'docs/photo.png';
+    host.answer({ ok: true, path: relPath, deduped: false });
+    const editor = mount(PARAGRAPHS);
+    onTestFinished(() => editor.destroy());
+    editor.commands.setTextSelection({ from: 1, to: startOf(editor, 'Southern') + 'South'.length });
+    dispatchPaste(editor, {}, [photo()]);
+    await vi.waitFor(() => expect(host.statusListenerCount()).toBe(1));
+    const upload = { relPath, uploadId: 'u1', deduped: false };
+    host.emit({ kind: 'created', root: 'folder', reservedPath: relPath, ...upload });
+    await expect.poll(() => blocksOf(editor).at(0)).toBe('jsxComponent');
+
+    const picture = editor.state.doc.child(0);
+    const { tr } = editor.state;
+    tr.delete(0, picture.nodeSize).insert(tr.doc.content.size, picture).setMeta('uiEvent', 'drop');
+    editor.view.dispatch(tr);
+    host.emit({ kind: 'settled', relPath, finalPath: relPath });
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+
+    expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast', 'jsxComponent']);
+  });
+
   test('a picture in a table cell linked at its local path follows the different name its file gets', async () => {
     host = installDesktopCloudHost({ bound: true });
     host.answer({ ok: true, path: 'docs/photo.png', deduped: false });
@@ -1189,7 +1260,7 @@ test('the first words in a page with no paragraph go below a picture pasted firs
   expect(savedPage(editor)).toBe('PICTURE\n\nMorning\n');
 });
 
-test.each(PLACES.filter(({ page }) => page.includes('<p></p>')))(
+test.each(PLACES)(
   'words typed while a picture pasted $place waits for the network stand below it',
   async ({ page, saved }) => {
     const network = installQueue(cloudNaming(() => 'docs/photo.png'));
@@ -1207,6 +1278,53 @@ test.each(PLACES.filter(({ page }) => page.includes('<p></p>')))(
     expect(savedPage(editor)).toBe(saved.replace('Harbor', 'Harbor words'));
   },
 );
+
+test('typing in the middle of a line continues below the picture when the upload finishes', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.view.focus();
+  editor.commands.setTextSelection(BEHIND_NORTHERN);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await userEvent.keyboard('Boat');
+  await release(1);
+  await userEvent.keyboard('s');
+  expect(savedPage(editor)).toBe('Northern\n\nPICTURE\n\nBoats coast\n\nSouthern coast\n');
+});
+
+test('a picture stays in its step when Enter opens the next one before it stands', async () => {
+  const page = '<ol><li><p>Fold here</p><p>Glue it</p></li></ol>';
+  const { editor, held, release } = await pageWithHeldUploads(page);
+  editor.view.focus();
+  editor.commands.setTextSelection(startOf(editor, 'Fold') + 'Fold'.length);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.setTextSelection(startOf(editor, 'here') + 'here'.length);
+  await userEvent.keyboard('{Enter}More');
+  await release(1);
+  expect(savedPage(editor)).toBe('1. Fold\n   PICTURE\n   &#x20;here\n2. More\n\n   Glue it\n');
+});
+
+test('a caption typed in a step before Enter opens the next one stands below its picture', async () => {
+  const page = '<ol><li><p>Fold here</p><p>Glue it</p></li></ol>';
+  const { editor, held, release } = await pageWithHeldUploads(page);
+  editor.view.focus();
+  editor.commands.setTextSelection(startOf(editor, 'here') + 'here'.length);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await userEvent.keyboard('Edge{Enter}More');
+  await release(1);
+  expect(savedPage(editor)).toBe('1. Fold here\n   PICTURE\n   Edge\n2. More\n\n   Glue it\n');
+});
+
+test('a picture leaves the letters being composed in their original paragraph', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection(BEHIND_NORTHERN);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.view.dispatch(editor.state.tr.insertText('写').setMeta('composition', 1));
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['Northern写', 'jsxComponent', ' coast', 'Southern coast']);
+});
 
 test('words typed after several pictures were pasted at the end of a line stand below the last one', async () => {
   const paths = ['docs/one.png', 'docs/two.png', 'docs/three.png'];
@@ -1345,7 +1463,7 @@ test.each([
   async (_what, page) => {
     const { editor, savedOnceUploaded } = await pageWithWaitingPicture(page, '{End}');
     joinQuickChangesIntoOneUndoStep(editor);
-    for (const keys of [' today', '{Enter}', 'Dust']) {
+    for (const keys of ['{Enter}', 'Dust']) {
       await userEvent.keyboard(keys);
       undoManagerOf(editor.state)?.stopCapturing();
     }
@@ -1354,7 +1472,7 @@ test.each([
 
     const [label, ...below] = page.split(/\n+/);
     expect((await savedOnceUploaded()).split(/\n+/)).toEqual([
-      `${label} today`,
+      label,
       expect.stringMatching(/^ +PICTURE$/),
       ...below,
     ]);
@@ -1520,7 +1638,9 @@ test.each([
   },
 );
 
-async function pageWithHeldUploads() {
+const POLL = { timeout: 5_000 };
+
+async function pageWithHeldUploads(html = PARAGRAPHS) {
   const cloud = cloudNaming(asAsked);
   const gates = new Map<string, PromiseWithResolvers<void>>();
   onTestFinished(() => {
@@ -1532,19 +1652,300 @@ async function pageWithHeldUploads() {
     await gate.promise;
   };
   const { queue } = installQueue(cloud);
-  const page = mountShared(PARAGRAPHS);
+  const page = mountShared(html);
   const { editor } = page;
   onTestFinished(() => editor.destroy());
   undoManagerOf(editor.state)?.stopCapturing();
   return {
     ...page,
-    held: (count: number) => expect.poll(() => gates.size).toBe(count),
+    held: (count: number) => expect.poll(() => gates.size, POLL).toBe(count),
     release: async (n: number) => {
       gates.get(`${n}.png`)?.resolve();
-      await expect.poll(() => queue.jobForPath(`docs/${n}.png`)?.phase.kind).toBe('done');
+      await expect.poll(() => queue.jobForPath(`docs/${n}.png`)?.phase.kind, POLL).toBe('done');
     },
   };
 }
+
+async function pageWithMarked(source: string, first: string, last: string) {
+  const page = await pageWithHeldUploads('<p></p>');
+  const { editor } = page;
+  editor.commands.setContent(mdManager.parse(source));
+  const [from, to] = [startOf(editor, first), startOf(editor, last) + last.length];
+  editor.commands.setTextSelection({ from, to });
+  return page;
+}
+
+test('a pasted picture replaces the selected words in one undo step', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  const original = pageOf(editor);
+  editor.commands.setTextSelection({ from: 1, to: 1 + 'Northern coast'.length });
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  expect(editor.state.selection.empty).toBe(false);
+  await release(1);
+  const replaced = pageOf(editor);
+  expect(blocksOf(editor)).toEqual(['jsxComponent', '', 'Southern coast']);
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(original);
+  editor.commands.redo();
+  expect(pageOf(editor)).toEqual(replaced);
+});
+
+test.each(['before the paste', 'before the preview', 'behind the preview'])(
+  'marked words stay below a pasted picture when somebody else goes into them %s',
+  async (when) => {
+    const cloud = cloudNaming(() => 'docs/photo.png');
+    const sent = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    onTestFinished(() => resume.resolve());
+    cloud.partAnswer = async () => {
+      sent.resolve();
+      await resume.promise;
+      return undefined;
+    };
+    const network = installQueue(cloud);
+    network.reachable = false;
+    const { provider, cleanup } = buildSeededPatternDProvider('page');
+    const clipboard = createEditorClipboard({});
+    const editor = new Editor(
+      buildPatternDConstructorOptions({ provider, clipboard, ctorStart: 0 }),
+    );
+    onTestFinished(() => {
+      editor.destroy();
+      cleanup();
+    });
+    editor.mount(document.createElement('div'));
+    setEditorPath(editor, 'docs/note.md');
+    const goesIn = () => placePeerCaret({ editor, provider }, 'hel');
+    if (when === 'before the paste') goesIn();
+    editor.commands.setTextSelection({ from: 1, to: 1 + 'hello'.length });
+    dispatchPaste(editor, {}, [photo()]);
+    if (when === 'before the preview') goesIn();
+    network.goOnline();
+    await sent.promise;
+    if (when === 'behind the preview') goesIn();
+    resume.resolve();
+    await expect
+      .poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind, POLL)
+      .toBe('done');
+
+    expect(savedPage(editor)).toBe('PICTURE\n\nhello world\n');
+  },
+);
+
+function lastTextOf(node: Y.XmlFragment): Y.XmlText {
+  const last = node.toArray().at(-1);
+  if (last instanceof Y.XmlText) return last;
+  if (!(last instanceof Y.XmlElement)) throw new Error('no last text');
+  return lastTextOf(last);
+}
+
+test.each([
+  ['a heading above', '## Northern map\n\nSouthern coast\n', 'PICTURE\n\n&#x20;coast today\n'],
+  [
+    'two lines above',
+    'Northern map\n\nMiddle coast\n\nSouthern coast\n',
+    'PICTURE\n\n&#x20;coast today\n',
+  ],
+  [
+    'two steps above',
+    '1. Northern map\n2. Middle coast\n3. Southern coast\n',
+    '1. PICTURE\n\n2. &#x20;coast today\n',
+  ],
+  [
+    'a line above its box',
+    'Northern map\n\n<Callout type="tip">\n\nSouthern coast\n\n</Callout>\n',
+    'PICTURE\n\n<Callout type="tip">\n  &#x20;coast today\n</Callout>\n',
+  ],
+])(
+  'the rest of a line that is marked to its middle, with %s, stays that line for everybody',
+  async (_what, source, expected) => {
+    const page = await pageWithMarked(source, 'Northern', 'Southern');
+    const { editor, doc, held, release } = page;
+    const lines = () => editor.state.doc.textBetween(0, editor.state.doc.content.size, '/');
+    const before = lines();
+    dispatchPaste(editor, {}, [photo('1.png')]);
+    await held(1);
+    const offline = new Y.Doc();
+    Y.applyUpdate(offline, Y.encodeStateAsUpdate(doc));
+    lastTextOf(offline.getXmlFragment('default')).insert('Southern coast'.length, ' today');
+    await release(1);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(offline), PEER);
+    expect(savedPage(editor)).toBe(expected);
+
+    editor.commands.undo();
+    expect(lines()).toBe(before.replace('Southern coast', 'Southern coast today'));
+  },
+);
+
+test.each([
+  ['- Alpha\n- Bravo\n\n1. Delta\n2. Echo\n3. Golf\n', 'Delta', '\n2. Echo\n3. Golf\n'],
+  ['- Alpha\n- Bravo\n\n1. Delta\n2. Echo\n3. Golf\n', 'Del', '\n2. Echo\n3. Golf\n'],
+  ['1. Alpha\n2. Bravo\n\n- [x] Delta\n- [x] Echo\n', 'Delta', '\n- [x] Echo\n'],
+])(
+  'the items below marked ones in another list keep their kind and number (%#)',
+  async (source, last, below) => {
+    const { editor, held, release } = await pageWithMarked(source, 'Bravo', last);
+    dispatchPaste(editor, {}, [photo('1.png')]);
+    await held(1);
+    await release(1);
+    expect(savedPage(editor)).toContain(below);
+    expect(savedPage(editor)).toContain('PICTURE');
+    editor.commands.undo();
+    expect(savedPage(editor)).toBe(source);
+  },
+);
+
+test('a picture that comes without its bytes replaces nothing', async () => {
+  const { editor, held, release } = await pageWithMarked('Fold it.\n', 'Fold', 'Fold');
+  dispatchPaste(editor, {}, [new File([], '1.png', { type: 'image/png' })]);
+  await held(1);
+  await release(1);
+  expect(editor.state.doc.textContent).toBe('Fold it.');
+});
+
+test('the steps below marked ones keep their number while a colleague looks on', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const { provider, cleanup } = buildSeededPatternDProvider('page');
+  const clipboard = createEditorClipboard({});
+  const editor = new Editor(buildPatternDConstructorOptions({ provider, clipboard, ctorStart: 0 }));
+  onTestFinished(() => {
+    editor.destroy();
+    cleanup();
+  });
+  editor.mount(document.createElement('div'));
+  setEditorPath(editor, 'docs/note.md');
+  editor.commands.setContent(
+    mdManager.parse('Notes\n\n- Alpha\n- Bravo\n\n1. Delta\n2. Echo\n3. Golf\n'),
+  );
+  placePeerCaret({ editor, provider }, 'Notes');
+  editor.commands.setTextSelection({
+    from: startOf(editor, 'Bravo'),
+    to: startOf(editor, 'Echo') + 'Echo'.length,
+  });
+  dispatchPaste(editor, {}, [photo()]);
+  await expect
+    .poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind, POLL)
+    .toBe('done');
+
+  expect(savedPage(editor)).toMatch(/^Notes\n\n- Alpha\n- PICTURE\n+3\. Golf\n$/);
+});
+
+test('marked words that become code while the picture uploads stay', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection({ from: 1, to: 1 + 'Northern coast'.length });
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.setCodeBlock();
+  await release(1);
+  expect(pageOf(editor).markdown).toContain('```\nNorthern coast\n```');
+});
+
+test('a pasted picture replaces words together with a hidden note between them, as pasted text does', async () => {
+  const { editor, held, release } = await pageWithHeldUploads('<p></p>');
+  editor.commands.setContent(mdManager.parse('Send %%the draft%% now.\n'));
+  editor.commands.setTextSelection({ from: 1, to: editor.state.doc.content.size - 1 });
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await release(1);
+  expect(savedPage(editor)).toBe('PICTURE\n\n');
+});
+
+test.each([
+  ['in a tip box', 'this', 'this', 'Fold it.Glue  now.'],
+  ['that reach into a tip box', 'it.', 'Glue', 'Fold  this now.'],
+])(
+  'a pasted picture replaces marked words %s, as the page came',
+  async (_where, first, last, left) => {
+    const source = 'Fold it.\n\n<Callout type="tip">\n\nGlue this now.\n\n</Callout>\n';
+    const { editor, held, release } = await pageWithMarked(source, first, last);
+    dispatchPaste(editor, {}, [photo('1.png')]);
+    await held(1);
+    await release(1);
+    expect(editor.state.doc.textContent).toBe(left);
+    expect(savedPage(editor)).toContain('PICTURE');
+  },
+);
+
+test.each([
+  ['a point', '- Fold it\n- Glue it\n', '- PICTURE\n\n- Glue it\n'],
+  ['a to-do', '- [x] Fold it\n- [ ] Glue it\n', '- [x] PICTURE\n\n\n- [ ] Glue it\n'],
+  ['a line above steps', 'Fold it\n\n1. Glue it\n', 'PICTURE\n\n\n1. Glue it\n'],
+  ['a line above code', 'Fold it\n\n```\nGlue it\n```\n', 'PICTURE\n\n\n```\nGlue it\n```\n'],
+])('%s marked to the start of the next one goes alone', async (_what, source, expected) => {
+  const { editor, held, release } = await pageWithMarked(source, 'Fold it', 'Fold it');
+  editor.commands.setTextSelection({ from: startOf(editor, 'Fold'), to: startOf(editor, 'Glue') });
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await release(1);
+  expect(savedPage(editor)).toBe(expected);
+});
+
+test.each([
+  ['code', 'Fold it.\n\n```\nrun now\n```\n'],
+  ['a hidden note', 'Fold it.\n\n%%\nrun now\n%%\n'],
+  ['a hidden note in a line', 'Fold it. %%run now%% Glue.\n'],
+  ['a table cell', 'Fold it.\n\n| run now | B |\n| - | - |\n| one | two |\n'],
+])('marked words that reach into %s stay beside a pasted picture', async (_what, source) => {
+  const { editor, held, release } = await pageWithMarked(source, 'it.', 'run');
+  const words = editor.state.doc.textContent;
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await release(1);
+  expect(editor.state.doc.textContent).toBe(words);
+  expect(savedPage(editor)).toContain('PICTURE');
+});
+
+test('a pasted picture replaces a whole heading, and no empty heading stays', async () => {
+  const { editor, held, release } = await pageWithHeldUploads('<h2>Coast</h2><p>Southern</p>');
+  editor.commands.setTextSelection({ from: 1, to: 1 + 'Coast'.length });
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  await release(1);
+  expect(savedPage(editor)).toBe('PICTURE\n\n\nSouthern\n');
+});
+
+test.each(['<p>East</p><p>West</p>', '<p>East</p><pre><code>run</code></pre><p>West</p>'])(
+  'typing after replacing the whole page leaves the picture above the words (#%#)',
+  async (html) => {
+    const { editor, held, release } = await pageWithHeldUploads(html);
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(editor.state.doc)));
+    dispatchPaste(editor, {}, [photo('1.png')]);
+    await held(1);
+    await release(1);
+    editor.commands.insertContent('Harbor');
+    expect(blocksOf(editor)).toEqual(['jsxComponent', 'Harbor']);
+  },
+);
+
+test.each([
+  { place: 'inside', offset: 5, words: 'west', expected: 'Northwestern coast' },
+  { place: 'outside', offset: 9, words: 'rocky ', expected: ' rocky coast' },
+])(
+  'a collaborator writes $place the selected words before the upload finishes',
+  async ({ offset, words, expected }) => {
+    const cloud = cloudNaming(asAsked);
+    const sent = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    onTestFinished(() => resume.resolve());
+    cloud.partAnswer = async () => {
+      sent.resolve();
+      await resume.promise;
+      return undefined;
+    };
+    const { queue } = installQueue(cloud);
+    const { editor, collaboratorInTheEditor } = mountShared(PARAGRAPHS);
+    onTestFinished(() => editor.destroy());
+    const peer = collaboratorInTheEditor();
+    editor.commands.setTextSelection({ from: 1, to: 9 });
+    dispatchPaste(editor, {}, [photo()]);
+    await sent.promise;
+    peer.commands.insertContentAt(startOf(peer, 'Northern') + offset, words);
+    resume.resolve();
+    await expect.poll(() => queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+    expect(blocksOf(editor)).toEqual(['jsxComponent', expected, 'Southern coast']);
+  },
+);
 
 test.each(['drop', 'paste'] as const)(
   'Undo right after a %s takes it back before the words typed earlier',
@@ -2089,9 +2490,9 @@ const TYPING_ON = {
 test.each([
   {
     file: 'photo.png',
-    doing: 'typing on in front of it',
+    doing: 'typing a caption below it',
     ...TYPING_ON,
-    page: ['Northern sea', 'jsxComponent', ' coast', 'Southern coast and the islands'],
+    page: ['Northern', 'jsxComponent', ' sea coast', 'Southern coast and the islands'],
   },
   {
     file: DROPPED,

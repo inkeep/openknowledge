@@ -12,6 +12,7 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 export interface ReservedAssetPath {
   readonly path: string;
   readonly deduped: boolean;
+  readonly isSettled: boolean;
 }
 
 type Waiter<T> = (value: T | null) => void;
@@ -109,12 +110,16 @@ function apply(event: CloudAssetStatusEvent): void {
         entries.delete(event.relPath);
         noteSettledAssetUploads([event.relPath, event.reservedPath], event.reservedPath);
       } else entries.set(event.relPath, event);
-      settleCreated(event.relPath, { path: event.reservedPath, deduped: event.deduped });
+      settleCreated(event.relPath, {
+        path: event.reservedPath,
+        deduped: event.deduped,
+        isSettled: event.deduped,
+      });
       break;
     case 'settled':
       entries.delete(event.relPath);
       noteSettledAssetUploads([event.relPath, event.finalPath], event.finalPath);
-      settleCreated(event.relPath, { path: event.finalPath, deduped: false });
+      settleCreated(event.relPath, { path: event.finalPath, deduped: false, isSettled: true });
       settleWaiters(settledWaiters, event.relPath, event.finalPath);
       break;
     case 'removed':
@@ -229,7 +234,9 @@ export function currentAssetUploadPaths(): ReadonlySet<string> {
 
 function knownReservation(relPath: string): ReservedAssetPath | null {
   const known = entries.get(relPath);
-  return known?.kind === 'created' ? { path: known.reservedPath, deduped: known.deduped } : null;
+  return known?.kind === 'created'
+    ? { path: known.reservedPath, deduped: known.deduped, isSettled: known.deduped }
+    : null;
 }
 
 export function waitForCreated(

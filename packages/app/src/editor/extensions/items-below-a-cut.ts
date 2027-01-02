@@ -1,4 +1,4 @@
-import type { Node as PmNode } from '@tiptap/pm/model';
+import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
 import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import { isAloneOnPage, isSomebodyElseIn } from '../others-on-page';
@@ -18,8 +18,7 @@ function isCutOut(
   return after.resolve(mapping.map(from, -1)).sameParent(after.resolve(mapping.map(to)));
 }
 
-function mayHoldWordsOfOthers(state: EditorState, depth: number): boolean {
-  const { $to } = state.selection;
+export function mayHoldWordsOfOthers(state: EditorState, $to: ResolvedPos, depth: number): boolean {
   if (isAloneOnPage(state)) return false;
   return (
     $to.node(depth).childCount > 1 || isSomebodyElseIn(state, $to.before(depth), $to.after(depth))
@@ -38,21 +37,35 @@ export function keepItemsBelowCut(
   if (!isCutOut(before, mapping, after.doc)) return null;
   const { $from, $to } = selection;
   const { tr } = after;
+  const isKept = keepItemsBelow(tr, mapping, $from, $to, (depth) =>
+    mayHoldWordsOfOthers(before, $to, depth),
+  );
+  return isKept && tr.docChanged ? tr.setStoredMarks(after.storedMarks) : null;
+}
+
+export function keepItemsBelow(
+  tr: Transaction,
+  cut: Mapping,
+  $from: ResolvedPos,
+  $to: ResolvedPos,
+  mayHoldWords: (depth: number) => boolean,
+): boolean {
+  const stepsOfCut = tr.mapping.maps.length;
   for (let depth = $to.depth - 1; depth > $from.sharedDepth($to.pos); depth--) {
     const list = $to.node(depth);
     if (list.type.name !== 'list') continue;
-    const isUntouched = !mapping.mapResult($to.before(depth + 1)).deletedAfter;
+    const isUntouched = !cut.mapResult($to.before(depth + 1)).deletedAfter;
     const count = isUntouched ? $to.index(depth) : $to.indexAfter(depth);
     const edge = isUntouched ? $to.before(depth + 1) : $to.after(depth + 1);
-    const $gap = tr.doc.resolve(tr.mapping.map(mapping.map(edge)));
+    const $gap = tr.doc.resolve(tr.mapping.slice(stepsOfCut).map(cut.map(edge)));
     const { parent, nodeBefore, nodeAfter } = $gap;
     if (count === list.childCount || parent.type !== list.type || !nodeBefore || !nodeAfter)
       continue;
     if (parent.attrs.ordered === list.attrs.ordered) continue;
-    if (!isUntouched && mayHoldWordsOfOthers(before, depth + 1)) return null;
+    if (!isUntouched && mayHoldWords(depth + 1)) return false;
     const { ordered, start } = list.attrs;
     const attrs = ordered ? { ...list.attrs, start: start + count } : list.attrs;
     tr.split($gap.pos, 1, [{ type: list.type, attrs }]);
   }
-  return tr.docChanged ? tr.setStoredMarks(after.storedMarks) : null;
+  return true;
 }

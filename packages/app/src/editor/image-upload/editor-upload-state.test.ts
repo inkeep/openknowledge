@@ -218,7 +218,7 @@ describe('the editor insert flow of a cloud upload', () => {
       state: linked,
       event: 'done',
       to: { kind: 'settled', outcome: 'done' },
-      effect: { kind: 'release' },
+      effect: { kind: 'release', completedPath: doneUpload.path },
     },
     {
       from: 'a link',

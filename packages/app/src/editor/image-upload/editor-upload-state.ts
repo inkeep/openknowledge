@@ -27,7 +27,7 @@ export type EditorUploadEffect =
   | { readonly kind: 'retarget-link'; readonly from: string; readonly to: string }
   | { readonly kind: 'clear-page'; readonly linkPath?: string }
   | { readonly kind: 'cancel-upload' }
-  | { readonly kind: 'release' }
+  | { readonly kind: 'release'; readonly completedPath?: string }
   | { readonly kind: 'fail-in-page'; readonly failed: FailedUpload; readonly linkPath?: string }
   | { readonly kind: 'fail-off-page'; readonly failed: FailedUpload }
   | { readonly kind: 'tell-cancelled'; readonly cause: EditorTeardownCause };
@@ -136,9 +136,10 @@ function fromLinked(
             ? { kind: 'fail-in-page', failed: result, linkPath: state.path }
             : { kind: 'fail-off-page', failed: result },
         );
+      const completed = result.kind === 'done' ? { completedPath: result.path } : {};
       return step(
         { kind: 'settled', outcome: result.kind },
-        state.attached ? { kind: 'release' } : NONE,
+        state.attached ? { kind: 'release', ...completed } : NONE,
       );
     }
     default:

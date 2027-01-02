@@ -1,5 +1,6 @@
 /** WYSIWYG paste/drop dispatcher — 5-branch router per precedent #mdast-canonical-clipboard(wysiwyg-clipboard-hooks). */
 
+import { isPicture } from '@inkeep/openknowledge-core/extensions/shared';
 import { parseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { asideToCallout, type MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import {
@@ -1681,7 +1682,7 @@ function buildMixedSiblingSpliceTr(
 ): Transaction | null {
   const { selection } = state;
   if (!selection.empty) return null;
-  if (docNode.content.childCount === 0) return null;
+  if (docNode.children.every(isPicture)) return null;
 
   let hasNonList = false;
   docNode.content.forEach((child) => {

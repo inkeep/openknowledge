@@ -8,6 +8,7 @@ import {
   WIKI_EMBED_EXTENSIONS,
 } from '@inkeep/openknowledge-core/constants/upload';
 import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
+import { onlySelectedLines } from '@inkeep/openknowledge-core/extensions/shared';
 import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import type { PropDefString } from '@inkeep/openknowledge-core/registry/types';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
@@ -18,7 +19,7 @@ import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-interna
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type { Editor, JSONContent } from '@tiptap/core';
-import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Mark, Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import {
   type EditorState,
   Plugin,
@@ -28,6 +29,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state';
 import { cellAround } from '@tiptap/pm/tables';
+import { Mapping } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   AbstractType,
@@ -61,10 +63,15 @@ import {
   showWorkspaceStorageRefusal,
 } from '@/lib/workspace-storage-refusal';
 import { type EditorTeardownCause, editorTeardownCause } from '../editor-teardown.ts';
-import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
+import {
+  autonomousFragmentEditAllowed,
+  isLocalUserActivityOrigin,
+} from '../extensions/autonomous-fragment-edit.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
 import { hiddenNoteAround, switchedOnNote } from '../extensions/hidden-note.ts';
+import { keepItemsBelow, mayHoldWordsOfOthers } from '../extensions/items-below-a-cut.ts';
+import { isSomebodyElseIn } from '../others-on-page.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -115,6 +122,7 @@ import {
 const uploadPluginKey = new PluginKey<UploadPluginState>('imageUpload');
 
 interface OwnedUploadLink {
+  readonly replacement?: AnchoredRange | null;
   readonly label: AnchoredRange;
   readonly wrapper: AnchoredRange | null;
   readonly insertedText: string;
@@ -123,6 +131,8 @@ interface OwnedUploadLink {
 type UndoStep = UndoManager['undoStack'][number];
 
 interface PendingUpload {
+  readonly beforeTyping: boolean;
+  readonly replacement: AnchoredRange | null;
   readonly batch: symbol;
   readonly batchesBefore: ReadonlySet<symbol>;
   readonly stepsBefore: WeakSet<UndoStep>;
@@ -176,6 +186,8 @@ function createSkeletonWidget(file?: File): HTMLElement {
 type UploadMeta =
   | {
       type: 'add';
+      beforeTyping: boolean;
+      replacement: AnchoredRange | null;
       batch: symbol;
       stepsBefore: WeakSet<UndoStep>;
       id: string;
@@ -246,6 +258,30 @@ function offsetInDeletedRange(label: AnchoredRange, tr: Transaction): number | n
   return offset;
 }
 
+function unchangedRange(
+  range: AnchoredRange | null,
+  tr: Transaction,
+  state: EditorState,
+): AnchoredRange | null {
+  if (!range) return null;
+  const moved = rangeAfter(range, tr, state);
+  if (!moved || !tr.docChanged) return moved;
+  if (contentOf(tr.before, range) !== contentOf(tr.doc, moved)) return null;
+  return isYSyncTransaction(tr) ? moved : unanchored(moved.from, moved.to);
+}
+
+function contentOf(doc: ProseMirrorNode, { from, to }: AnchoredRange): string {
+  const $from = doc.resolve(from);
+  const block = $from.node($from.sharedDepth(to)).type.name;
+  return JSON.stringify([block, doc.slice(from, to)], (name, value) =>
+    name === 'sourceDirty' ? undefined : value,
+  );
+}
+
+function freeRange(state: EditorState, range: AnchoredRange | null): AnchoredRange | null {
+  return range && !isSomebodyElseIn(state, range.from, range.to) ? range : null;
+}
+
 function ownedLinkAfter(
   owned: OwnedUploadLink,
   tr: Transaction,
@@ -256,6 +292,7 @@ function ownedLinkAfter(
   const wrapper = owned.wrapper === null ? null : rangeAfter(owned.wrapper, tr, oldState);
   return {
     label: withTextTypedAtItsEdges(label, tr, oldState),
+    replacement: unchangedRange(owned.replacement ?? null, tr, oldState),
     wrapper,
     insertedText: owned.insertedText,
   };
@@ -312,8 +349,9 @@ function holdsUnanchoredUpload(state: EditorState): boolean {
   for (const { anchors } of pending.uploads.values()) {
     if (anchors === null) return true;
   }
-  for (const { label, wrapper } of pending.links.values()) {
-    if (label.relative === null || wrapper?.relative === null) return true;
+  for (const { label, wrapper, replacement } of pending.links.values()) {
+    if (label.relative === null || wrapper?.relative === null || replacement?.relative === null)
+      return true;
   }
   return false;
 }
@@ -385,6 +423,7 @@ function pendingUploadsAfter(
     if (undone?.meta.has(pending.batch)) continue;
     const upload = {
       ...pending,
+      replacement: unchangedRange(pending.replacement, tr, oldState),
       isWriterWaiting: pending.isWriterWaiting && !isWriterBusy,
       isCaretBehind: pending.isCaretBehind || (tr.docChanged && pending.pos === landingPos),
     };
@@ -409,7 +448,7 @@ function pendingUploadsAfter(
     if (id === landing) shownBeforeLanding = false;
     const after =
       landed === undefined || pos !== landingPos
-        ? placeAfter(tr, pos)
+        ? placeAfter(tr, pending, isWriterBusy)
         : shownBeforeLanding
           ? landed.from
           : landed.to;
@@ -418,9 +457,20 @@ function pendingUploadsAfter(
   return mapped;
 }
 
-function placeAfter(tr: Transaction, pos: number): number {
+function placeAfter(
+  tr: Transaction,
+  { pos, beforeTyping, isWriterWaiting }: PendingUpload,
+  isWriterBusy: boolean,
+): number {
   const [inLine, behindInsert] = [tr.mapping.map(pos, -1), tr.mapping.map(pos, 1)];
-  return tr.before.childCount === 0 || isLeftAtEndOfLine(tr, pos) ? inLine : behindInsert;
+  if (tr.before.childCount === 0 || isLeftAtEndOfLine(tr, pos)) return inLine;
+  const isCaption =
+    beforeTyping &&
+    isWriterWaiting &&
+    isWriterBusy &&
+    tr.getMeta('composition') === undefined &&
+    tr.doc.resolve(inLine).sameParent(tr.doc.resolve(behindInsert));
+  return isCaption ? inLine : behindInsert;
 }
 
 function isLeftAtEndOfLine({ before, doc, mapping }: Transaction, pos: number): boolean {
@@ -478,6 +528,8 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
       switch (meta?.type) {
         case 'add':
           uploads.set(meta.id, {
+            beforeTyping: meta.beforeTyping,
+            replacement: meta.replacement,
             batch: meta.batch,
             batchesBefore: new Set(
               Array.from(uploads.values(), ({ batch }) => batch).filter((b) => b !== meta.batch),
@@ -813,7 +865,7 @@ interface UploadSite {
   retarget(from: string, to: string): void;
   remove(path: string, undoable: boolean): void;
   clear(): void;
-  forget(): void;
+  forget(completedPath?: string): void;
 }
 
 export async function uploadAndInsert(
@@ -831,6 +883,23 @@ export async function uploadAndInsert(
   return uploadAt(file, parentPath, origin, (id, widget) =>
     pageUploadSite(editor, parentPath, file, insertPos, origin, id, widget),
   );
+}
+
+function pictureReplacement(state: EditorState): AnchoredRange | null {
+  const { selection } = state;
+  if (selection.empty || selection.ranges.length !== 1) return null;
+  const lines = onlySelectedLines(state)?.selection;
+  if (!lines || lines.empty || [lines.$from, lines.$to].some(isInCellCodeOrNote)) return null;
+  return freeRange(state, anchorRange(state, lines.from, lines.to));
+}
+
+function isInCellCodeOrNote($pos: ResolvedPos): boolean {
+  if (hiddenNoteAround($pos, $pos)) return true;
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const { spec, name } = $pos.node(depth).type;
+    if (spec.tableRole || spec.code || name === 'commentBlock') return true;
+  }
+  return false;
 }
 
 function pageUploadSite(
@@ -851,19 +920,31 @@ function pageUploadSite(
   const { doc } = editor.state;
   const $pos = doc.resolve(insertPos);
   const $selectedTo = doc.resolve(origin.selectedTo ?? insertPos);
+  const note =
+    hiddenNoteAround($pos, $pos) ??
+    hiddenNoteAround($pos, $selectedTo) ??
+    ($from.pos === insertPos ? switchedOnNote(editor.state) : undefined);
+  const picture =
+    origin.entry === 'paste' &&
+    !note &&
+    file.size > 0 &&
+    pickInsertShape(file.name).kind === 'jsx-img';
   const history = undoManagerOf(editor.state);
   history?.stopCapturing();
   editor.view.dispatch(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
+      beforeTyping:
+        picture &&
+        selection.empty &&
+        $pos.parent.type.name === 'paragraph' &&
+        $pos.parent.content.size > 0,
+      replacement: picture ? pictureReplacement(editor.state) : null,
       batch: origin.batch ?? Symbol(),
       stepsBefore: new WeakSet(history?.undoStack),
       id: uploadId,
       pos: place,
-      note:
-        hiddenNoteAround($pos, $pos) ??
-        hiddenNoteAround($pos, $selectedTo) ??
-        ($from.pos === insertPos ? switchedOnNote(editor.state) : undefined),
+      note,
       widget: skeletonWidget,
       isAtCaret,
       focusedAtStart: document.activeElement,
@@ -886,7 +967,7 @@ function pageUploadSite(
     remove: (path, undoable) =>
       removeOwnUploadLink(editor, uploadId, parentPath, path, { undoable }),
     clear: () => clearSkeleton(editor, uploadId),
-    forget: () => forgetOwnUploadLink(editor, uploadId),
+    forget: (completed) => forgetOwnUploadLink(editor, uploadId, parentPath, completed),
   };
 }
 
@@ -1021,9 +1102,11 @@ async function insertDaemonWrite(
     return;
   }
   const linked = reserved?.path ?? written.path;
-  editor.insert(linkTo(linked, true));
+  const isSettled = reserved?.isSettled === true;
+  editor.insert(linkTo(linked, !isSettled));
   recordAssetLinkInserted(reserved === null ? 'local' : 'reserved');
-  void followDaemonUpload(editor, written.path, linked, lifetime);
+  if (isSettled) lifetime.release();
+  else void followDaemonUpload(editor, written.path, linked, lifetime);
 }
 
 async function followDaemonUpload(
@@ -1033,6 +1116,7 @@ async function followDaemonUpload(
   lifetime: EditorLifetime,
 ): Promise<void> {
   let linked = linkedPath;
+  let completed: string | null = null;
   const untrack = trackOwnDaemonLink(localPath, {
     remove: () => {
       if (!editor.isDestroyed) editor.remove(linked, true);
@@ -1046,13 +1130,16 @@ async function followDaemonUpload(
   try {
     const reserved = await waitForCreated(localPath, Number.POSITIVE_INFINITY, lifetime.signal);
     follow(reserved?.path ?? null);
-    if (reserved === null || reserved.deduped) return;
-    follow(await waitForSettled(localPath, lifetime.signal));
+    if (reserved === null) return;
+    completed = reserved.isSettled
+      ? reserved.path
+      : await waitForSettled(localPath, lifetime.signal);
+    follow(completed);
   } finally {
     untrack();
     lifetime.release();
     if (!editor.isDestroyed && !daemonUploadRemovalPending(localPath)) {
-      editor.forget();
+      editor.forget(completed ?? undefined);
     }
   }
 }
@@ -1116,7 +1203,7 @@ async function uploadCloudAndInsert(
         handle.cancel();
         return;
       case 'release':
-        editor.forget();
+        editor.forget(effect.completedPath);
         editor.clear();
         return;
       case 'fail-in-page':
@@ -1366,7 +1453,12 @@ function insertUploadedLink(
       const place = isAtCaret ? caretOnLineBelow : caretBehind;
       const selection = kept ?? (owned && place(chainTr, owned.label.to));
       if (selection) chainTr.setSelection(selection);
-      track(chainTr, owned);
+      const marked = freeRange(state, pending?.replacement ?? null);
+      if (owned && shape.kind === 'jsx-img' && marked && autonomousFragmentEditAllowed(editor)) {
+        const replacement = unchangedRange(marked, chainTr, state);
+        if (link.track) track(chainTr, { ...owned, replacement });
+        else if (replacement) replaceWithPicture(chainTr, state, replacement, owned.label.to);
+      } else track(chainTr, owned);
       return true;
     });
     recordUpload(state, uploadId, pending, () => landing.run());
@@ -1635,9 +1727,74 @@ function retargetOwnUploadLink(
   recordUpload(state, uploadId, undefined, () => editor.view.dispatch(tr));
 }
 
-function forgetOwnUploadLink(editor: Editor, uploadId: string): void {
-  if (!uploadPluginKey.getState(editor.state)?.links.has(uploadId)) return;
-  editor.view.dispatch(editor.state.tr.setMeta(uploadPluginKey, { type: 'unlink', id: uploadId }));
+function replaceWithPicture(
+  tr: Transaction,
+  state: EditorState,
+  { from, to }: AnchoredRange,
+  end: number,
+): void {
+  if (from < end) return;
+  if (from === end && to === tr.doc.content.size) {
+    tr.replaceWith(from, to, tr.doc.type.schema.nodes.paragraph.create());
+    return;
+  }
+  const atPicture = tr.selection.empty && tr.selection.from === end;
+  const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];
+  const stepsBefore = tr.mapping.maps.length;
+  const $end = state.doc.resolve(tr.mapping.slice(0, stepsBefore).invert().map(to));
+  tr.delete(from, to);
+  const cut = new Mapping(tr.mapping.maps.slice(stepsBefore));
+  keepItemsBelow(tr, cut, $from, $to, (depth) => mayHoldWordsOfOthers(state, $end, depth));
+  const $gap = tr.doc.resolve(from);
+  if ($gap.parent.type.name === 'heading' && $gap.parent.content.size === 0)
+    tr.setNodeMarkup($gap.before(), tr.doc.type.schema.nodes.paragraph);
+  if (atPicture) {
+    const caret = caretOnLineBelow(tr, end);
+    if (caret) tr.setSelection(caret);
+  }
+}
+
+function forgetOwnUploadLink(
+  editor: Editor,
+  uploadId: string,
+  parentPath: string,
+  completed?: string,
+): void {
+  const { state } = editor;
+  const owned = uploadPluginKey.getState(state)?.links.get(uploadId);
+  if (!owned) return;
+  const tr = state.tr.setMeta(uploadPluginKey, { type: 'unlink', id: uploadId });
+  const marked = freeRange(state, owned.replacement ?? null);
+  if (
+    completed &&
+    marked &&
+    marked.from >= owned.label.to &&
+    editor.isEditable &&
+    autonomousFragmentEditAllowed(editor) &&
+    ownUploadLinkIn(state.doc, owned.label, completed, uploadedFileHref(completed, parentPath))
+      ?.kind === 'jsxComponent'
+  ) {
+    const lines = linesAboveLastOne(state.doc, marked);
+    replaceWithPicture(tr, state, lines ?? marked, owned.label.to);
+    recordUpload(state, uploadId, undefined, () => {
+      editor.view.dispatch(tr);
+      if (!lines) return;
+      const [$to, last] = [state.doc.resolve(marked.to), tr.mapping.map(lines.to)];
+      const words = last - lines.to + $to.start();
+      editor.view.dispatch(editor.state.tr.delete(words, words + $to.parentOffset));
+    });
+  } else editor.view.dispatch(tr);
+}
+
+function linesAboveLastOne(
+  doc: ProseMirrorNode,
+  { from, to }: AnchoredRange,
+): AnchoredRange | null {
+  const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
+  const depth = $from.sharedDepth(to) + 1;
+  if ($from.depth < depth || $from.parentOffset > 0 || to === $to.end()) return null;
+  for (let inside = depth; inside < $to.depth; inside++) if ($to.index(inside) > 0) return null;
+  return unanchored($from.depth === depth ? $from.before() : from, $to.before(depth));
 }
 
 function clearSkeleton(editor: Editor, uploadId: string): void {

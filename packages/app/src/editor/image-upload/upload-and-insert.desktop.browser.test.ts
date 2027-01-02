@@ -372,6 +372,19 @@ describe('an upload whose exact name already holds its bytes', () => {
     expect(markdownOf(editor)).toContain('docs/gate.png');
   });
 
+  test('a pasted picture that is there already takes the place of the marked words', async () => {
+    const host = showCloudBrainWithSyncedFolder();
+    host.answer({ ok: true, path: 'docs/gate.png', deduped: true });
+    const editor = mountUploadEditor();
+    editor.commands.setTextSelection({ from: 1, to: 1 + 'body'.length });
+
+    const file = new File([assetBytes('png')], 'gate.png', { type: 'image/png' });
+    await uploadAndInsert(file, editor, 1, { entry: 'paste' });
+
+    expect(markdownOf(editor)).toContain('docs/gate.png');
+    expect(markdownOf(editor)).not.toContain('body');
+  });
+
   test("the Desktop folder write names the dropping page's document id once the page has one", async () => {
     const host = showCloudBrainWithSyncedFolder();
     host.answer({ ok: true, path: 'docs/gate.png', deduped: true });

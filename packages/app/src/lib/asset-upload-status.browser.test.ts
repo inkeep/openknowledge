@@ -81,7 +81,7 @@ describe('the window’s file upload states', () => {
 
     act(() => host.emit(created('docs/a.png', 'docs/a.png', true)));
 
-    expect(await waiting).toEqual({ path: 'docs/a.png', deduped: true });
+    expect(await waiting).toEqual({ path: 'docs/a.png', deduped: true, isSettled: true });
     expect(result.current).toBeUndefined();
   });
 
@@ -143,6 +143,7 @@ describe('waiting for a file’s reserved path', () => {
     expect(await waitForCreated('docs/a.png', 0)).toEqual({
       path: 'docs/pasted.png',
       deduped: false,
+      isSettled: false,
     });
   });
 
@@ -154,7 +155,7 @@ describe('waiting for a file’s reserved path', () => {
     await vi.advanceTimersByTimeAsync(1_499);
     host.emit(created('docs/a.png', 'docs/a-1.png'));
 
-    expect(await waiting).toEqual({ path: 'docs/a-1.png', deduped: false });
+    expect(await waiting).toEqual({ path: 'docs/a-1.png', deduped: false, isSettled: false });
   });
 
   test('answers the final path when the file settles without a created event seen', async () => {
@@ -164,8 +165,8 @@ describe('waiting for a file’s reserved path', () => {
 
     host.emit({ kind: 'settled', relPath: 'docs/a.png', finalPath: 'docs/a-2.png' });
 
-    expect(await waiting).toEqual({ path: 'docs/a-2.png', deduped: false });
-    expect(await newLink).toEqual({ path: 'docs/a-2.png', deduped: false });
+    expect(await waiting).toEqual({ path: 'docs/a-2.png', deduped: false, isSettled: true });
+    expect(await newLink).toEqual({ path: 'docs/a-2.png', deduped: false, isSettled: true });
   });
 
   test('answers nothing when the file is removed or the waiter gives up', async () => {
@@ -215,7 +216,7 @@ describe('waiting for the path a new link should name', () => {
     await vi.advanceTimersByTimeAsync(1_499);
     host.emit({ ...created('docs/a.png', 'docs/a-1.png'), root: 'staging' });
 
-    expect(await waiting).toEqual({ path: 'docs/a-1.png', deduped: false });
+    expect(await waiting).toEqual({ path: 'docs/a-1.png', deduped: false, isSettled: false });
   });
 });
 

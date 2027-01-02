@@ -93,6 +93,18 @@ test('a title typed in its header is saved in that title and nowhere else, and a
     await expect.element(page.getByText(title, { exact: true })).toBeVisible();
 });
 
+test('a picture without text cannot clear the selected title', async () => {
+  openMarkdownPage(TITLES);
+  const title = titleField.nth(0);
+  await title.click();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File(['image'], 'coast.png', { type: 'image/png' }));
+  const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  title.element().dispatchEvent(paste);
+  expect(paste.defaultPrevented).toBe(true);
+});
+
 test('a shop price pasted into a title keeps its small raised cents and the spaces around it, and one Undo takes it out', async () => {
   const markdown = '> [!NOTE] Setuptoday\n> Fee\n\nAfter.\n';
   const { saved } = openMarkdownPage(markdown);

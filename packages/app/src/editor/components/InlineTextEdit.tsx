@@ -168,7 +168,17 @@ export function InlineTextEdit({
         showValue();
         onDone?.();
       }}
-      onPaste={pasteRaisedFigures}
+      onPaste={(event) => {
+        const { files } = event.clipboardData;
+        if (
+          Array.from(files).some((file) => file.type.startsWith('image/')) &&
+          event.clipboardData.getData('text/plain') === ''
+        ) {
+          event.preventDefault();
+          return;
+        }
+        pasteRaisedFigures(event);
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (isImeCompositionKey(e)) return;
