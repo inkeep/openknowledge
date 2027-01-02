@@ -12,8 +12,10 @@ import {
   isSelfClosingComponent,
   positionOutsideSelfClosingComponent,
 } from '../extensions/self-closing-component-selection.ts';
+import { isTabs } from '../extensions/tab-selection.ts';
 import { textDirectionAt } from '../rename-focus-held-input.ts';
 import { emptyBodyCaret, gapCursorAt, isShownSelection } from '../selection/place-caret.ts';
+import { CELL_NODES } from '../table-cell-context.ts';
 
 type ArrowDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -195,6 +197,17 @@ function dropsMarkingBesideFold(view: EditorView, event: KeyboardEvent): boolean
 function isInRightToLeftBlock(view: EditorView, $pos: ResolvedPos): boolean {
   const block = $pos.depth > 0 ? view.nodeDOM($pos.before()) : view.dom;
   return block instanceof Element && getComputedStyle(block).direction === 'rtl';
+}
+
+function isFirefox(): boolean {
+  return navigator.userAgent.includes('Firefox/');
+}
+
+function isMarkedRightToLeft(view: EditorView, $pos: ResolvedPos, by: 'letter' | 'word'): boolean {
+  const isWindows = navigator.userAgent.includes('Windows');
+  // UPSTREAM(firefox@162): Shift with Left or Right follows the order of the letters in right-to-left text too, by letter except on Windows and by word on a Mac.
+  const followsLetters = isFirefox() && (by === 'letter' ? !isWindows : isMacOS());
+  return !followsLetters && isInRightToLeftBlock(view, $pos);
 }
 
 const CALLOUTS: ReadonlySet<unknown> = new Set(['Callout', 'GFMCallout']);
@@ -471,10 +484,9 @@ function extendToPageEnd({ view }: Editor): boolean {
 function stepBesideBlock(editor: Editor, dir: 'left' | 'right'): boolean {
   const { view } = editor;
   const { doc, selection, tr } = view.state;
-  if (selection instanceof NodeSelection) return tryEnterCompoundJsx(editor, dir, 'folded');
   if (!(selection instanceof GapCursor)) return false;
   const { $head, head } = selection;
-  const forward = (dir === 'right') !== isInRightToLeftBlock(view, $head);
+  const forward = (dir === 'right') !== isMarkedRightToLeft(view, $head, 'letter');
   const block = blockBeside($head, forward);
   if (!block) return true;
   const selected = NodeSelection.create(doc, forward ? head : head - block.nodeSize);
@@ -486,57 +498,161 @@ function isSetApart({ isAtom, type: { spec } }: PMNode): boolean {
   return isAtom || spec.isolating === true || spec.code === true;
 }
 
-function textRightBeside($place: ResolvedPos, step: 1 | -1): ResolvedPos | null {
+function textRightBeside($place: ResolvedPos, step: 1 | -1, $anchor = $place): ResolvedPos | null {
   let $at = $place;
   while (!$at.parent.inlineContent) {
     const block = blockBeside($at, step === 1);
-    if (!block || isSetApart(block)) return null;
+    if (!block) return null;
+    const distance = ($anchor.pos - $at.pos) * step;
+    const holdsAnchor = distance > 0 && distance < block.nodeSize;
+    if (isSetApart(block) && !holdsAnchor) return null;
     $at = $at.doc.resolve($at.pos + step);
   }
   return $at;
 }
 
+interface MarkingStep {
+  readonly view: EditorView;
+  readonly $anchor: ResolvedPos;
+  readonly step: 1 | -1;
+  readonly by: 'letter' | 'word' | 'line';
+  readonly column: number | null;
+}
+
 function markingAfterStep(
-  view: EditorView,
-  $anchor: ResolvedPos,
+  { view, $anchor, step, column }: MarkingStep,
   $next: ResolvedPos,
-  step: 1 | -1,
 ): Selection {
   if (($next.pos - $anchor.pos) * step > 0) return new TextSelection($anchor, $next);
-  const $end = textRightBeside($next, step) ?? $next;
-  const isBackAtStart = ($end.pos - $anchor.pos) * step >= 0;
-  return isBackAtStart ? caretBackAt(view, $anchor) : new TextSelection($anchor, $end);
+  const $text = textRightBeside($next, step, $anchor) ?? $next;
+  const isBackAtStart = ($text.pos - $anchor.pos) * step >= 0;
+  if (isBackAtStart) return caretBackAt(view, $anchor);
+  const keepsColumn = $text !== $next && column !== null;
+  const $end = keepsColumn ? inColumn(view, $text, column) : $text;
+  return markingBetween(view, $anchor, $end.pos);
 }
 
 function enteredTable($from: ResolvedPos, $to: ResolvedPos): number | null {
-  for (let depth = $from.depth + 1; depth < $to.depth; depth++)
+  for (let depth = $from.sharedDepth($to.pos) + 1; depth < $to.depth; depth++)
     if ($to.node(depth).type.spec.tableRole === 'table') return depth;
   return null;
 }
 
-function markOnFromGap(editor: Editor, dir: ArrowDirection): boolean {
-  const { view } = editor;
-  const { doc, selection, tr } = view.state;
-  const { $anchor, anchor, $head, head } = selection;
-  if (!(selection instanceof TextSelection) || $head.parent.inlineContent) return false;
-  const isSideways = dir === 'left' || dir === 'right';
-  const isReversed = isSideways && isInRightToLeftBlock(view, $head);
-  const step = (dir === 'down' || dir === 'right') !== isReversed ? 1 : -1;
-  const block = blockBeside($head, step === 1);
-  if (!block) return $head.depth === 0;
-  const end = head + step * block.nodeSize;
-  const text = shownTextCaretFrom(view, $head, step);
-  const isTextInBlock = text !== null && (end - text.head) * step > 0;
-  let $next = isTextInBlock ? text.$head : doc.resolve(end);
-  const table = enteredTable($head, $next);
-  if (table !== null) {
-    const start = $next.before(table);
-    const behind = $next.after(table);
-    if (anchor > start && anchor < behind) return false;
-    $next = doc.resolve(step === 1 ? behind : start);
+function nextPlace(
+  view: EditorView,
+  $edge: ResolvedPos,
+  step: 1 | -1,
+  passesBlocks: boolean,
+): ResolvedPos {
+  const { doc, pos } = $edge;
+  const size = blockBeside($edge, step === 1)?.nodeSize ?? 0;
+  const text = shownTextCaretFrom(view, $edge, step);
+  const isInBlock = text !== null && (text.head - pos) * step < size;
+  if (!text || !(isInBlock || passesBlocks)) return doc.resolve(pos + step * size);
+  const table = enteredTable($edge, text.$head);
+  if (table === null) return text.$head;
+  return doc.resolve(step === 1 ? text.$head.after(table) : text.$head.before(table));
+}
+
+function isStepForBrowser($from: ResolvedPos, $to: ResolvedPos): boolean {
+  const inCode = $from.parent.type.spec.code === true;
+  // UPSTREAM(firefox@162): Shift+Down on the last line of a block of code stays there.
+  if (inCode && $to.pos > $from.pos && isFirefox()) return false;
+  const depth = $from.sharedDepth($to.pos);
+  const start = $from.start(depth);
+  const [first, last] = [$from.pos, $to.pos].sort((a, b) => a - b);
+  let meetsTitleOrTable = false;
+  const look = ({ attrs, isTextblock, type }: PMNode, pos: number) => {
+    if (isTextblock) return false;
+    const beginsHere = pos >= first;
+    meetsTitleOrTable ||= beginsHere && CALLOUTS.has(attrs.componentName);
+    meetsTitleOrTable ||= type.spec.tableRole === 'table';
+    return !meetsTitleOrTable;
+  };
+  $from.node(depth).nodesBetween(first - start, last - start, look, start);
+  return !meetsTitleOrTable;
+}
+
+function isOnEdgeRow(view: EditorView, pos: number, edge: number, step: 1 | -1): boolean {
+  const here = view.coordsAtPos(pos);
+  if (step === -1) return view.coordsAtPos(edge).bottom > here.top + 1;
+  // UPSTREAM(webkit@27.2): the end of right-to-left text has no place on the screen, so the last letter tells the row too.
+  const lastRow = Math.max(view.coordsAtPos(edge).top, view.coordsAtPos(edge - 1).top);
+  return lastRow < here.bottom - 1;
+}
+
+function inColumn(view: EditorView, $line: ResolvedPos, column: number): ResolvedPos {
+  const line = view.nodeDOM($line.before());
+  if (!(line instanceof Element)) return $line;
+  const { left, right } = line.getBoundingClientRect();
+  const { top, bottom } = view.coordsAtPos($line.pos);
+  const place = { left: Math.min(Math.max(column, left + 1), right - 1), top: (top + bottom) / 2 };
+  const pos = view.posAtCoords(place)?.pos ?? -1;
+  return pos >= $line.start() && pos <= $line.end() ? $line.doc.resolve(pos) : $line;
+}
+
+function headAfterStep(
+  { view, $anchor, step, by, column }: MarkingStep,
+  $head: ResolvedPos,
+): ResolvedPos | null {
+  const { doc } = $head;
+  const isForward = step === 1;
+  const isInText = $head.parent.inlineContent;
+  const lineEdge = isForward ? $head.end() : $head.start();
+  const isAtEdge = !isInText || $head.pos === lineEdge;
+  if (!isAtEdge && by !== 'line') return null;
+  if (!isAtEdge && !isOnEdgeRow(view, $head.pos, lineEdge, step)) return null;
+  let $edge = isInText ? doc.resolve(lineEdge + step) : $head;
+  let isApart = !isInText || isSetApart($head.parent);
+  while (!blockBeside($edge, isForward) || isTabs($edge.parent)) {
+    if ($edge.depth === 0) return isAtEdge ? $head : null;
+    if (CELL_NODES.has($edge.parent.type.name)) return null;
+    isApart ||= isSetApart($edge.parent);
+    $edge = doc.resolve(isForward ? $edge.after() : $edge.before());
   }
-  view.dispatch(tr.setSelection(markingAfterStep(view, $anchor, $next, step)).scrollIntoView());
-  return true;
+  if (!isApart && textRightBeside($edge, step)) return null;
+
+  const isLineStep = isInText && by === 'line';
+  const $next = nextPlace(view, $edge, step, isLineStep && !cellAround($head));
+  if (isLineStep && isStepForBrowser($head, $next)) return null;
+  const passesAnchor = ($anchor.pos - $edge.pos) * ($anchor.pos - $next.pos) < 0;
+  if (passesAnchor) return null;
+  const keepsColumn = isLineStep && $next.parent.inlineContent && column !== null;
+  return keepsColumn ? inColumn(view, $next, column) : $next;
+}
+
+function markOn({ view, storage }: Editor, dir: ArrowDirection, by: MarkingStep['by']): boolean {
+  const { doc, selection, tr } = view.state;
+  const isBlock = selection instanceof NodeSelection && selection.node.isBlock;
+  const isPlace = selection instanceof TextSelection || selection instanceof GapCursor;
+  if (!isBlock && !isPlace) return false;
+  const isReversed = by !== 'line' && isMarkedRightToLeft(view, selection.$head, by);
+  const isForward = (dir === 'down' || dir === 'right') !== isReversed;
+  const isTab = isBlock && isTabs(selection.$from.parent);
+  if (isTab && selection.node.childCount === 0) return true;
+  const inset = isTab ? 1 : 0;
+  const $from = doc.resolve(selection.from + inset);
+  const $to = doc.resolve(selection.to - inset);
+  const [$start, $end] = isForward ? [$from, $to] : [$to, $from];
+  const { $anchor, $head } = isBlock ? { $anchor: $start, $head: $end } : selection;
+  const column = by === 'line' ? (storage.hardBreakArrowDown?.columnX ?? null) : null;
+  const marking: MarkingStep = { view, $anchor, step: isForward ? 1 : -1, by, column };
+
+  const $first = headAfterStep(marking, $head);
+  if (!$first || $first === $head) return $first !== null;
+  const { inlineContent: isText, content } = $first.parent;
+  const isOnlyBesideText = isText && (by === 'word' || !$head.parent.inlineContent);
+  const goesOn = isOnlyBesideText && (by === 'line' || content.size > 0);
+  const readsOn = by === 'line' || isMarkedRightToLeft(view, $first, by) === isReversed;
+  const $next = goesOn && readsOn ? headAfterStep({ ...marking, column: null }, $first) : $first;
+  view.dispatch(tr.setSelection(markingAfterStep(marking, $next ?? $first)).scrollIntoView());
+  if (!$next && storage.hardBreakArrowDown) storage.hardBreakArrowDown.awaitsArrowMove = true;
+  if (goesOn && !readsOn) {
+    const direction = isForward ? 'forward' : 'backward';
+    const unit = by === 'word' ? 'word' : 'character';
+    view.dom.ownerDocument.getSelection()?.modify('extend', direction, unit);
+  }
+  return $next !== null;
 }
 
 export const StartAndEndKeys = Extension.create({
@@ -614,15 +730,15 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
   addKeyboardShortcuts() {
     return {
       'Shift-ArrowLeft': ({ editor }) =>
-        stepBesideBlock(editor, 'left') || markOnFromGap(editor, 'left'),
+        stepBesideBlock(editor, 'left') || markOn(editor, 'left', 'letter'),
       'Shift-ArrowRight': ({ editor }) =>
-        stepBesideBlock(editor, 'right') || markOnFromGap(editor, 'right'),
-      'Ctrl-Shift-ArrowLeft': ({ editor }) => markOnFromGap(editor, 'left'),
-      'Ctrl-Shift-ArrowRight': ({ editor }) => markOnFromGap(editor, 'right'),
-      'Alt-Shift-ArrowLeft': ({ editor }) => markOnFromGap(editor, 'left'),
-      'Alt-Shift-ArrowRight': ({ editor }) => markOnFromGap(editor, 'right'),
-      'Shift-ArrowUp': ({ editor }) => markOnFromGap(editor, 'up'),
-      'Shift-ArrowDown': ({ editor }) => markOnFromGap(editor, 'down'),
+        stepBesideBlock(editor, 'right') || markOn(editor, 'right', 'letter'),
+      'Ctrl-Shift-ArrowLeft': ({ editor }) => markOn(editor, 'left', 'word'),
+      'Ctrl-Shift-ArrowRight': ({ editor }) => markOn(editor, 'right', 'word'),
+      'Alt-Shift-ArrowLeft': ({ editor }) => markOn(editor, 'left', 'word'),
+      'Alt-Shift-ArrowRight': ({ editor }) => markOn(editor, 'right', 'word'),
+      'Shift-ArrowUp': ({ editor }) => markOn(editor, 'up', 'line'),
+      'Shift-ArrowDown': ({ editor }) => markOn(editor, 'down', 'line'),
 
       Backspace: ({ editor }) => takeOutEmptyCallout(editor),
       'Mod-Backspace': ({ editor }) => takeOutEmptyCallout(editor),

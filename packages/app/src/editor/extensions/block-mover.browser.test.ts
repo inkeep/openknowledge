@@ -514,17 +514,17 @@ test('a word half typed in Japanese goes on when somebody else moves the line be
   expect(texts).toEqual(['Theirs\n\nMine 日本\n', 'Theirs\n\nMine 日本\n']);
 });
 
-test('a paragraph passed by one from which Shift+Down reached for a callout stays when one types on', async () => {
-  const { mover } = twoWindows('One\n\nTwo\n\nThree\n\n> [!NOTE]\n> Box\n');
+test('a paragraph passed by a marking that reaches into a callout stays when one types on', async () => {
+  const { mover } = twoWindows('One\n\nTwo\n\nThree\n\n> [!NOTE]\n> I\n');
   const { editor } = mover;
   renderWithI18n(createElement(EditorContent, { editor }));
-  await expect.poll(() => editor.view.dom.textContent).toContain('Box');
+  await expect.poll(() => editor.view.dom.textContent).toContain('I');
 
   const end = textPosition(editor, 'Three') + 'Three'.length;
   await typeAt(editor, end, '{Shift>}{ArrowDown}{/Shift}');
   await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta} more');
 
-  expect(saved(editor)).toBe('One\n\nThree more\n\nTwo\n\n> [!NOTE]\n> Box\n');
+  expect(saved(editor)).toBe('One\n\nThree more\n\nTwo\n');
 });
 
 const CALLOUT = callout('In the callout');
