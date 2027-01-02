@@ -93,6 +93,14 @@ test.each([
   ['a heading and its line end', '‸## Old\n‸Next', `## [Old](${RAIL})|\nNext`],
   ['a heading with closing signs', '‸## Old ##\n‸Next', `## [Old](${RAIL})| ##\nNext`],
   ['an underlined heading', '‸Old\n---\n‸Next', `[Old](${RAIL})|\n---\nNext`],
+  ['a word behind a key', 'Hit <kbd>K</kbd> or ‸Old‸', `Hit <kbd>K</kbd> or [Old](${RAIL})|`],
+  ['a word behind a tag in code', 'Use `<kbd>` for ‸Old‸', `Use \`<kbd>\` for [Old](${RAIL})|`],
+  ['a word behind an anchor', '<a id="top" /> ‸Old‸', `<a id="top" /> [Old](${RAIL})|`],
+  [
+    'a word of a callout behind a tag in code',
+    '<Callout>\nHit `<kbd>` for ‸Old‸\n</Callout>',
+    `<Callout>\nHit \`<kbd>\` for [Old](${RAIL})|\n</Callout>`,
+  ],
   [
     'a word of a callout',
     '<Callout>\n‸Old‸ plan\n</Callout>',
@@ -116,6 +124,22 @@ test.each([
   ['half of a bold word', 'Ask ‸the **o‸ld** one', `Ask ${RAIL}|ld** one`],
   ['two items', '‸- One\n- Two\n‸- Three', `${RAIL}|\n- Three`],
   ['a closed heading and the line below', '‸## Old ##\nNext‸', `${RAIL}|`],
+  ['a key', 'Hit <kbd>‸Old‸</kbd> now', `Hit <kbd>${RAIL}|</kbd> now`],
+  [
+    'the words of an HTML link',
+    'See <a href="/docs">‸Old‸</a>',
+    `See <a href="/docs">${RAIL}|</a>`,
+  ],
+  [
+    'the words of an HTML link without quotes',
+    'See <a href=/docs/>‸Old‸</a>',
+    `See <a href=/docs/>${RAIL}|</a>`,
+  ],
+  [
+    'another one in preformatted HTML',
+    '<pre>\ncurl ‸https://b.example‸ -o x\n</pre>',
+    `<pre>\ncurl ${RAIL}| -o x\n</pre>`,
+  ],
 ])('an address pasted over %s takes its place', (_where, page, markdown) => {
   expect(typedBehindPaste(page, clipboardWith({ 'text/plain': RAIL }))).toBe(markdown);
 });
@@ -147,6 +171,15 @@ test.each<[string, string, [number, number][], string]>([
       [8, 11],
     ],
     `[Old](${RAIL})| or \`${RAIL}|\``,
+  ],
+  [
+    'the end of a line and of a code block',
+    'See old\nand more\n\n~~~\ncode old\n~~~',
+    [
+      [4, 8],
+      [27, 31],
+    ],
+    `See [old](${RAIL})|\nand more\n\n~~~\ncode ${RAIL}|\n~~~`,
   ],
 ])('an address pasted over %s marked at once links each that can be a link', (...row) => {
   const [_what, page, marked, markdown] = row;
@@ -227,6 +260,28 @@ test.each([
 
 test('a line end marked alone gives way to what is pasted', () => {
   expect(typedBehindPaste('One‸\n‸Two', clipboardWith({ 'text/plain': ', ' }))).toBe('One, |Two');
+});
+
+test.each([
+  ['a heading', '# Room ‸-\n‸Details', '# Room and |Details'],
+  ['a line of a paragraph', 'Ask ‸Old\n‸Ann', 'Ask and |Ann'],
+  ['a line of code', '```sh\nmake ‸old\n‸ship\n```', '```sh\nmake and |ship\n```'],
+])('text pasted over the last words of %s and its line end joins the next line', (...row) => {
+  const [_where, page, markdown] = row;
+  expect(typedBehindPaste(page, clipboardWith({ 'text/plain': 'and ' }))).toBe(markdown);
+});
+
+test('an address pasted first in code and then in a line leaves both line ends', () => {
+  const page = 'See old\nand more\n\n~~~\ncode old\n~~~';
+  const { view, ytext } = openMarkdown(page, { anchor: 0 });
+  const [inLine, inCode] = [page.indexOf('old'), page.lastIndexOf('old')].map((at) =>
+    EditorSelection.range(at, at + 'old\n'.length),
+  );
+  view.dispatch({ selection: EditorSelection.create([inLine, inCode], 1) });
+
+  send(view, 'paste', clipboardWith({ 'text/plain': RAIL }));
+
+  expect(ytext.toString()).toBe(page.replaceAll('old', RAIL));
 });
 
 test('text pasted over a marked line of a draft leaves the line below alone', () => {
@@ -560,6 +615,7 @@ test.each([
   ['in front of a divider', '‸‸***\nNext', 'nine **sharp**|\n***\nNext'],
   ['in front of a quote without a blank', '‸‸>We meet', 'nine **sharp**|\n>We meet'],
   ['over a line and its end', '‸We saw\n‸Next', 'nine **sharp**|\nNext'],
+  ['over the last word of a line and its end', 'Ask ‸Old\n‸Ann', 'Ask nine **sharp**|Ann'],
   ['over a line with a blank one below', '‸We saw\n‸\nNext', 'nine **sharp**|\n\nNext'],
   ['on the empty line in front of words', 'One\n‸‸\nNext', 'One\nnine **sharp**\n|\nNext'],
 ])('words dragged over on a web page and pasted %s', (_where, page, markdown) => {
@@ -620,6 +676,118 @@ test.each([
   send(view, 'paste', clipboardWith(copy));
 
   expect(ytext.toString()).toBe(`At ${markdown} we meet, at ${markdown} we go.`);
+});
+
+test.each([
+  ['in front of words', '‸‸Next', 'red **roses**\n\nred **roses**|\n\nNext'],
+  ['on an empty page', '‸‸', 'red **roses**\n\nred **roses**|'],
+  ['between paragraphs', 'A\n\n‸‸\n\nB', 'A\n\nred **roses**\n\nred **roses**|\n\nB'],
+  ['in an empty point', '- a\n- ‸‸\n- c', '- a\n- red **roses**\n\n  red **roses**|\n- c'],
+  ['in an empty task', '- [ ] ‸‸', '- [ ] red **roses**\n\n  red **roses**|'],
+  ['in a quote', '> ‸‸', '> red **roses**\n>\n> red **roses**|'],
+  ['in a quote inside another', '>> ‸‸', '>> red **roses**\n>>\n>> red **roses**|'],
+  ['in a quote without a blank', '>‸‸', '>red **roses**\n>\n>red **roses**|'],
+  ['in a sentence', 'Ask ‸‸ now', 'Ask red **roses**red **roses**| now'],
+  ['over the first words of a sentence', '‸We saw‸ today.', 'red **roses**red **roses**| today.'],
+])('a line of a web page pasted right after another one %s', (_where, page, markdown) => {
+  const [before = '', marked = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + marked + after, {
+    anchor: before.length,
+    head: before.length + marked.length,
+  });
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test.each<[string, (view: EditorView, ytext: Y.Text) => void, string]>([
+  [
+    'goes on with words typed in between',
+    (view) => view.dispatch(view.state.replaceSelection(' and ')),
+    'red **roses** and red **roses**|\n\nNext',
+  ],
+  [
+    'stands where the cursor has gone in between',
+    (view) => view.dispatch({ selection: { anchor: view.state.doc.length } }),
+    'red **roses**\n\nNextred **roses**|',
+  ],
+  [
+    'stands below it when somebody else writes in between',
+    (_view, ytext) => ytext.insert(ytext.length, ' week'),
+    'red **roses**\n\nred **roses**|\n\nNext week',
+  ],
+  [
+    'takes the place of the first when somebody else deletes it in between',
+    (_view, ytext) => ytext.delete(0, 'red **roses**\n\n'.length),
+    'red **roses**|\n\nNext',
+  ],
+])('the next line of a web page %s', (_what, between, markdown) => {
+  const { view, ytext } = openMarkdown('Next', { anchor: 0 });
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  between(view, ytext);
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe(markdown);
+});
+
+test('a command of a web page pasted right after a line of it stands below it', () => {
+  const { view, ytext } = openMarkdown('', { anchor: 0 });
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  send(
+    view,
+    'paste',
+    clipboardWith({ 'text/html': '<pre><code>make all</code></pre>', 'text/plain': 'make all' }),
+  );
+
+  expect(ytext.toString()).toBe('red **roses**\n\n```\nmake all\n```\n');
+});
+
+test('a line of a web page pasted twice at two cursors stays in the sentence at each', () => {
+  const { view, ytext } = openMarkdown('At  we meet, at  we go.', { anchor: 3 });
+  const cursors = [3, 16].map((at) => EditorSelection.cursor(at));
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  const words = 'red **roses**red **roses**';
+  expect(ytext.toString()).toBe(`At ${words} we meet, at ${words} we go.`);
+});
+
+test.each([
+  ['words of a web page', DRAGGED_WORDS, 'nine **sharp**'],
+  [
+    'a word copied in the Markdown view',
+    {
+      'text/plain': ' so',
+      'text/html': '<pre class="mdx-component"><code> so</code></pre>',
+    },
+    ' so',
+  ],
+])('%s pasted right after a line of a web page go on behind it', (_what, copied, words) => {
+  const { view, ytext } = openMarkdown('Next', { anchor: 0 });
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  send(view, 'paste', clipboardWith(copied));
+
+  expect(ytext.toString()).toBe(`red **roses**${words}\n\nNext`);
+});
+
+test('one Undo takes back the second of two lines of a web page and typing goes on behind the first', () => {
+  const { view, ytext, undoManager } = openMarkdown('Next', { anchor: 0 });
+  send(view, 'paste', clipboardWith(RED_ROSES));
+  send(view, 'paste', clipboardWith(RED_ROSES));
+
+  undoManager.undo();
+  view.dispatch(view.state.replaceSelection('|'));
+
+  expect(ytext.toString()).toBe('red **roses**|\n\nNext');
 });
 
 function pasteIntoDraft(draft: string, clipboardData: DataTransfer, typed = ''): string {

@@ -11,6 +11,9 @@ import {
   type Extension,
   Prec,
   type SelectionRange,
+  StateEffect,
+  StateField,
+  Transaction,
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
@@ -57,6 +60,7 @@ export function createSourceClipboardExtension(): Extension {
   installShiftTracker();
   watchClipboardCopies();
   return [
+    behindPastedLine,
     Prec.high(
       EditorView.domEventHandlers({
         paste: (event: ClipboardEvent, view: EditorView) => pasteIntoCodeBlock(event, view),
@@ -71,6 +75,17 @@ export function createSourceClipboardExtension(): Extension {
     }),
   ];
 }
+
+const setBehindPastedLine = StateEffect.define<null>();
+
+const behindPastedLine = StateField.define<boolean>({
+  create: () => false,
+  update(isBehind, transaction) {
+    if (transaction.effects.some((effect) => effect.is(setBehindPastedLine))) return true;
+    const isOwn = transaction.selection || transaction.annotation(Transaction.userEvent);
+    return isBehind && !isOwn;
+  },
+});
 
 const CODE_NODES: ReadonlySet<string> = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
 
@@ -316,7 +331,13 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   }
 
   if (html) {
-    const handled = tryBranchDHtml(view, html, plain, source, line, pictures);
+    const placeOfLine = !isBehindWords(view.state)
+      ? 'line'
+      : view.state.field(behindPastedLine, false)
+        ? 'next line'
+        : 'words';
+    const place = part === null ? placeOfLine : 'words';
+    const handled = tryBranchDHtml(view, html, plain, source, line, pictures, place);
     if (handled) {
       event.preventDefault();
       logSourceDetected({
@@ -431,6 +452,7 @@ function tryBranchDHtml(
   source: ClipboardSource,
   line: string | null,
   pictures: DataTransfer | null,
+  place: 'line' | 'next line' | 'words',
 ): boolean {
   let mdast: Mdast;
   try {
@@ -454,7 +476,7 @@ function tryBranchDHtml(
   }
   const inCell = isInCell(view.state);
   const code = onlyCodeIn(mdast);
-  if (code && (inCell || isBehindWords(view.state))) {
+  if (code && (inCell || (place !== 'next line' && isBehindWords(view.state)))) {
     insertMarkdown(view, inCell ? withEscapedBars(code) : code);
     return true;
   }
@@ -476,10 +498,11 @@ function tryBranchDHtml(
     });
     return false;
   }
-  const pasted = cell ? markdown : fittedToLine(view, markdown);
+  const pasted = cell ? markdown : fittedToLine(view, markdown, place === 'next line');
   if (!pasted.trim()) return false;
   const spaced = withOuterSpacesOf(view.state, plain, pasted);
-  insertMarkdown(view, apartFromFormulas(view, spaced, startsWithFormula(mdast)), 'fitted');
+  const words = apartFromFormulas(view, spaced, startsWithFormula(mdast));
+  insertMarkdown(view, words, cell || place === 'words' ? 'fitted' : 'line');
   return true;
 }
 
@@ -552,6 +575,7 @@ function apartFromFormulas({ state }: PasteTarget, words: string, isFormula: boo
 }
 
 const CONTAINER_RE = /^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s+)+/;
+const LINE_ROOM_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+)*/;
 const ITEM_OR_HEADING_RE = /^(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
 const FENCE_RE = /^\s*(?:`{3}|~{3}|\${2,}$)/m;
 const BLOCK_LINE_RE =
@@ -587,9 +611,11 @@ function pasteOverLineEnd({ clipboardData }: ClipboardEvent, view: PasteTarget):
   return true;
 }
 
-function isOverLineEnd({ doc }: EditorState, { from, to }: SelectionRange): boolean {
+function isOverLineEnd({ doc, selection }: EditorState, { from, to }: SelectionRange): boolean {
   const isLineEndAlone = to - from === 1 && doc.lineAt(from).from < from;
-  return from < to && doc.lineAt(to).from === to && !isLineEndAlone;
+  const before = doc.sliceString(doc.lineAt(from).from, from).replace(LINE_START_RE, '');
+  const isWholeLine = selection.ranges.length > 1 || !/\S/.test(before);
+  return from < to && doc.lineAt(to).from === to && isWholeLine && !isLineEndAlone;
 }
 
 function isBehindWords({ doc, selection }: EditorState): boolean {
@@ -599,16 +625,17 @@ function isBehindWords({ doc, selection }: EditorState): boolean {
   return /[^\s|]\s*$/.test(before.replace(LINE_START_RE, ''));
 }
 
-function keepsLineEnd({ doc, selection }: EditorState, isPartOfLine = false): boolean {
-  return selection.ranges.some(({ empty, to }) => {
+function keepsLineEnd(state: EditorState, isPartOfLine = false): boolean {
+  const { doc, selection } = state;
+  return selection.ranges.some((range) => {
+    const { to } = range;
     const line = doc.lineAt(to);
-    const isOverLineEnd = !empty && to === line.from;
     const before = line.text.slice(0, to - line.from);
     if (/\S/.test(before.replace(LINE_START_RE, ''))) return false;
     const behind = line.text.slice(before.length).trimStart();
     if (behind) {
       const isBlock = BLOCK_LINE_RE.test(behind) || DIVIDER_OR_QUOTE_RE.test(behind);
-      return !isPartOfLine || isOverLineEnd || isBlock;
+      return !isPartOfLine || isOverLineEnd(state, range) || isBlock;
     }
     const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
     const nextWords = next.replace(/^(?:\s*>)*\s*/, '');
@@ -616,22 +643,24 @@ function keepsLineEnd({ doc, selection }: EditorState, isPartOfLine = false): bo
   });
 }
 
-function fittedToLine({ state }: PasteTarget, markdown: string): string {
+function fittedToLine({ state }: PasteTarget, markdown: string, isNextLine = false): string {
   const { from, to } = state.selection.main;
   const before = state.sliceDoc(state.doc.lineAt(from).from, from);
-  const [container = ''] = CONTAINER_RE.exec(before) ?? [];
+  const [container = ''] = (isNextLine ? LINE_ROOM_RE : CONTAINER_RE).exec(before) ?? [];
   const isBehindWords = /\S/.test(before.slice(container.length));
   const isBeforeWords = /\S/.test(state.sliceDoc(to, state.doc.lineAt(to).to));
   const words = markdown.trimEnd();
-  if (isBehindWords && !/\n|^>/.test(words)) return markdown.replace(ITEM_OR_HEADING_RE, '');
+  if (isBehindWords && !isNextLine && !/\n|^>/.test(words))
+    return markdown.replace(ITEM_OR_HEADING_RE, '');
   const isFenceInContainer = !isBehindWords && FENCE_RE.test(words);
-  const indent = isFenceInContainer ? container.replace(/[^>\s]/g, ' ') : '';
+  const indent = isFenceInContainer || isNextLine ? container.replace(/[^>\s]/g, ' ') : '';
   const piece = words.replaceAll('\n', `\n${indent}`);
   const [lastBlock = ''] = piece.split(/\n[ \t]*\n/).slice(-1);
   const isTagInLine = /^<.*$/.test(piece);
   const isBlockAtEnd =
     !isTagInLine && lastBlock.split('\n').some((line) => BLOCK_LINE_RE.test(line));
-  const gapAbove = isBehindWords && BLOCK_LINE_RE.test(piece) ? '\n\n' : '';
+  const blankLine = `\n${indent.trimEnd()}\n${indent}`;
+  const gapAbove = isNextLine || (isBehindWords && BLOCK_LINE_RE.test(piece)) ? blankLine : '';
   const isTableAtEnd = /^[ \t>]*\|[^\n]*$/.test(lastBlock.slice(lastBlock.lastIndexOf('\n') + 1));
   const needsGap = isTableAtEnd || (isBeforeWords && isBlockAtEnd);
   const gapBelow = needsGap ? '\n\n' : markdown.slice(words.length);
@@ -654,15 +683,16 @@ function placeOf(state: EditorState, range: SelectionRange, text: string, isFitt
   const to = isOverEnd && (words === text || isBlockInGap) ? range.to - 1 : range.to;
   const isBeforeWords = /\S/.test(state.sliceDoc(to, state.doc.lineAt(to).to));
   const goesOn = isFitted && !endsInBlock && (isBeforeWords || isOverEnd);
-  return { from: range.from, to, caret: range.from + (goesOn ? words : text).length };
+  const caret = range.from + (goesOn ? words : text).length;
+  return { from: range.from, to, caret, endsLine: words !== text || !isBeforeWords };
 }
 
-function insertMarkdown(view: PasteTarget, pasted: Pasted, kind?: 'fitted'): void {
+function insertMarkdown(view: PasteTarget, pasted: Pasted, kind?: 'fitted' | 'line'): void {
   const { state } = view;
   const edit = (range: SelectionRange) => {
     const written = typeof pasted === 'string' ? pasted : pasted(range);
     const text = written.replace(/\r\n?/g, '\n');
-    return { text, ...placeOf(state, range, text, kind === 'fitted') };
+    return { text, ...placeOf(state, range, text, kind !== undefined) };
   };
   if ('field' in view) {
     const { field } = view;
@@ -676,8 +706,13 @@ function insertMarkdown(view: PasteTarget, pasted: Pasted, kind?: 'fitted'): voi
     return;
   }
   const changes = state.changeByRange((range) => {
-    const { text, from, to, caret } = edit(range);
-    return { changes: { from, to, insert: text }, range: EditorSelection.cursor(caret, -1) };
+    const { text, from, to, caret, endsLine } = edit(range);
+    const isBehindLine = kind === 'line' && endsLine && /\S$/.test(text.slice(0, caret - from));
+    return {
+      changes: { from, to, insert: text },
+      range: EditorSelection.cursor(caret, -1),
+      effects: isBehindLine ? setBehindPastedLine.of(null) : [],
+    };
   });
   view.dispatch(changes, { userEvent: 'input.paste', scrollIntoView: true });
 }

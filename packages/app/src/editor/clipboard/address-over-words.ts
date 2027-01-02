@@ -15,6 +15,8 @@ export const LINE_START_RE =
 const HOLDS_WORDS_RE = /^(?:Paragraph|Task|TableCell|(?:ATX|Setext)Heading\d|Text)$/;
 const NEVER_IN_A_LINK_RE = /Link|Image|URL|Processing/;
 const LITERAL_RE = /^(?:InlineCode|FencedCode|HTMLTag|Comment)$/;
+const IN_LINK_OR_CODE_TAG_RE =
+  /<(a|code|kbd|pre|samp|script|style|textarea)(?=[\s>])[^<>]*(?<!["'\s]\/)>(?:(?!<\/\1\s*>).)*$/is;
 
 interface Span {
   readonly from: number;
@@ -43,6 +45,15 @@ function wordsToLink(state: EditorState, { from, to }: SelectionRange): Words | 
   if (!tree) return null;
   let block = tree.resolveInner(marked.from, 1);
   while (block.parent && !HOLDS_WORDS_RE.test(block.name)) block = block.parent;
+  let html = '';
+  tree.iterate({
+    from: block.from,
+    to: marked.from,
+    enter: ({ name, from, to }) => {
+      if (/^HTML(?:Tag|Block)$/.test(name)) html += state.sliceDoc(from, Math.min(to, marked.from));
+    },
+  });
+  if (IN_LINK_OR_CODE_TAG_RE.test(html.replace(/`[^`]*`/g, ''))) return null;
   const closing = block
     .getChildren('HeaderMark')
     .find((mark) => mark.from > marked.from && mark.to === marked.to);
@@ -80,7 +91,9 @@ export const pastedAddressLinksWords = EditorView.domEventHandlers({
     const changes = state.changeByRange((range) => {
       const words = wordsToLink(state, range);
       if (!words) {
-        const { from, to } = range;
+        const { from } = range;
+        const marked = state.sliceDoc(from, range.to);
+        const to = range.to - (/[^\n]\n$/.test(marked) ? 1 : 0);
         const caret = EditorSelection.cursor(from + copied.length, -1);
         return { changes: { from, to, insert: copied }, range: caret };
       }
