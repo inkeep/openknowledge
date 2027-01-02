@@ -660,11 +660,29 @@ function pasteOverLineEnd({ clipboardData }: ClipboardEvent, view: PasteTarget):
   return true;
 }
 
-function isOverLineEnd({ doc, selection }: EditorState, { from, to }: SelectionRange): boolean {
+function startsBlock(line: string): boolean {
+  return BLOCK_LINE_RE.test(line) || DIVIDER_OR_QUOTE_RE.test(line);
+}
+
+function keepsItsLine(state: EditorState, range: SelectionRange, below: string): boolean {
+  if (isInsideCode(state, range)) return FENCE_RE.test(below);
+  return (
+    isInCell(state, { from: range.from, to: range.from }) ||
+    startsBlock(below) ||
+    BLOCK_LINE_RE.test(`${below}\n`) ||
+    below.startsWith('%%')
+  );
+}
+
+function isOverLineEnd(state: EditorState, range: SelectionRange): boolean {
+  const { doc, selection } = state;
+  const { from, to } = range;
+  const next = doc.lineAt(to);
+  if (from === to || next.from !== to) return false;
   const isLineEndAlone = to - from === 1 && doc.lineAt(from).from < from;
   const before = doc.sliceString(doc.lineAt(from).from, from).replace(LINE_START_RE, '');
   const isWholeLine = selection.ranges.length > 1 || !/\S/.test(before);
-  return from < to && doc.lineAt(to).from === to && isWholeLine && !isLineEndAlone;
+  return (isWholeLine && !isLineEndAlone) || keepsItsLine(state, range, next.text.trim());
 }
 
 function hasWordsInFront({ doc }: EditorState, { from }: SelectionRange): boolean {
@@ -686,8 +704,7 @@ function keepsLineEnd(state: EditorState, isPartOfLine = false): boolean {
     if (/\S/.test(before.replace(LINE_START_RE, ''))) return false;
     const behind = line.text.slice(before.length).trimStart();
     if (behind) {
-      const isBlock = BLOCK_LINE_RE.test(behind) || DIVIDER_OR_QUOTE_RE.test(behind);
-      return !isPartOfLine || isOverLineEnd(state, range) || isBlock;
+      return !isPartOfLine || isOverLineEnd(state, range) || startsBlock(behind);
     }
     const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
     const nextWords = next.replace(/^(?:\s*>)*\s*/, '');
@@ -750,7 +767,7 @@ function separateUndoStep(field: HTMLTextAreaElement): void {
 function placeOf(state: EditorState, range: SelectionRange, text: string, isFitted: boolean) {
   const words = text.replace(/\n+$/, '');
   const lastLine = words.slice(words.lastIndexOf('\n') + 1).trimStart();
-  const endsInBlock = BLOCK_LINE_RE.test(lastLine) || DIVIDER_OR_QUOTE_RE.test(lastLine);
+  const endsInBlock = startsBlock(lastLine);
   const isBlockInGap = isFitted && endsInBlock && text.endsWith('\n\n');
   const isOverEnd = isOverLineEnd(state, range);
   const to = isOverEnd && (words === text || isBlockInGap) ? range.to - 1 : range.to;

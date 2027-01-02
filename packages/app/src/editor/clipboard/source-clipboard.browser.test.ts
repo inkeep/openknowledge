@@ -266,9 +266,31 @@ test.each([
   ['a heading', '# Room ‸-\n‸Details', '# Room and |Details'],
   ['a line of a paragraph', 'Ask ‸Old\n‸Ann', 'Ask and |Ann'],
   ['a line of code', '```sh\nmake ‸old\n‸ship\n```', '```sh\nmake and |ship\n```'],
+  ['code above a sign', '```sh\nmake ‸old\n‸# keep\n```', '```sh\nmake and |# keep\n```'],
 ])('text pasted over the last words of %s and its line end joins the next line', (...row) => {
   const [_where, page, markdown] = row;
   expect(typedBehindPaste(page, clipboardWith({ 'text/plain': 'and ' }))).toBe(markdown);
+});
+
+test.each([
+  ['a heading', 'Ask ‸Old\n‸## Room', 'Ask New|\n## Room'],
+  ['an item', '- Ask ‸Old\n‸- Milk', '- Ask New|\n- Milk'],
+  ['a table row', '| Ann | ‸Old |\n‸| Lee | West |', '| Ann | New|\n| Lee | West |'],
+  ['a line of a quote', '> Ask ‸Old\n‸> Ann', '> Ask New|\n> Ann'],
+  ['a heading in an item', '- Ask ‸Old\n‸  ## Room', '- Ask New|\n  ## Room'],
+  ['a line end alone above a divider', 'Ask‸\n‸---', 'AskNew|\n---'],
+  [
+    'a row without outer bars',
+    'a | b\n--- | ---\nAnn | ‸Old\n‸Lee | 2',
+    'a | b\n--- | ---\nAnn | New|\nLee | 2',
+  ],
+  ['an item without words', '- Ask ‸Old\n‸-', '- Ask New|\n-'],
+  ['a formula with a blank behind its signs', 'Ask ‸Old\n‸$$ \nx\n$$', 'Ask New|\n$$ \nx\n$$'],
+  ['the end of a code block', '```sh\nmake ‸old\n‸```', '```sh\nmake New|\n```'],
+  ['a line that begins with a note', 'Ask ‸Old\n‸%%draft%% Later', 'Ask New|\n%%draft%% Later'],
+])('text pasted over the last words of a line and its end leaves %s below alone', (...row) => {
+  const [_below, page, markdown] = row;
+  expect(typedBehindPaste(page, clipboardWith({ 'text/plain': 'New' }))).toBe(markdown);
 });
 
 test('an address pasted first in code and then in a line leaves both line ends', () => {
