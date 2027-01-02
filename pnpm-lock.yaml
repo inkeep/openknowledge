@@ -413,8 +413,8 @@ importers:
         specifier: ^1.6.8
         version: 1.6.8(@types/mdast@4.0.4)(@types/unist@3.0.3)(supports-color@7.2.0)
       openstylus:
-        specifier: 0.28.0
-        version: 0.28.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.1.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.13.3))(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1))
+        specifier: 0.31.0
+        version: 0.31.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.1.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.13.3))(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1))
       schema-dts:
         specifier: ^2.0.0
         version: 2.0.0(typescript@7.1.2)
@@ -15308,15 +15308,15 @@ packages:
   openid-client@6.8.8:
     resolution: {integrity: sha512-ZsucJA5Ad04Uv7YN4ql+s4GXNmb9uAYQwyJTsJx7CH/MX3JZioLE2pVKi1SC+YrbSLA4Px3Gi30dMjgOZtb6pA==}
 
-  openstylus@0.28.0:
-    resolution: {integrity: sha512-dOxOnowbIEJ22ChqCEl+MMxK4c+h6hjHyfMEkfTNoarHfkWvcgKK/6obVxomgtkoiAqWIiNwohQS2YOkAAl8Bg==}
+  openstylus@0.31.0:
+    resolution: {integrity: sha512-ImAf5os5i669qqXezXzyePxmyl1j7clan965CIsiDR3No0kh0EPD538imhDhL8RizRk2NoVCo+HTd1CR0djQaA==}
     engines: {bun: '>=1.4.5', node: '>=22.16.0'}
     hasBin: true
     peerDependencies:
-      '@remotion/renderer': 4.0.549
+      '@remotion/renderer': 4.0.552
       react: 19.3.1
       react-dom: 19.3.1
-      remotion: 4.0.549
+      remotion: 4.0.552
       sharp: 0.35.6
     peerDependenciesMeta:
       '@remotion/renderer':
@@ -32054,7 +32054,7 @@ snapshots:
       jose: 6.2.12
       oauth4webapi: 3.8.8
 
-  openstylus@0.28.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.1.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.13.3))(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1)):
+  openstylus@0.31.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.1.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.13.3))(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1)):
     dependencies:
       '@parcel/watcher': 2.6.0
       '@storybook/react': 11.0.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-docgen-typescript@2.4.0(typescript@7.1.2))(react-docgen@8.0.4(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(storybook@11.0.7(@types/react@19.3.4)(prettier@3.9.10)(react@19.3.1))(typescript@6.0.3)
