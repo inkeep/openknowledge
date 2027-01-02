@@ -1550,3 +1550,84 @@ test('an MCP exec ls during the window answers at once when the only files in th
   window.check.release();
   await window.host.opening;
 });
+
+test.each([
+  { mode: 'plain-rename', nextPath: 'Papers/Note.md', expectDir: 'Papers' },
+  { mode: 'case-respell', nextPath: 'docs/note.md', expectDir: 'docs' },
+] as const)(
+  'reopening after $mode during the first check leaves no ghost folder on disk and preserves disk-only folders',
+  async ({ mode, nextPath, expectDir }) => {
+    const { folder, host, check } = await hostInWindow({
+      files: {
+        'Docs/Note.md': '# Draft\n',
+        'Media/only.png': 'image',
+        'Spare/Inner/old.md': '# Old\n',
+      },
+    });
+    const project = host.localBrain.project;
+    const [prior] = (
+      await project.db.query<{ doc_id: string }>(
+        "SELECT doc_id FROM local_import_files WHERE rel_path = 'Docs/Note.md'",
+      )
+    ).rows;
+    const closing = host.close();
+    await check.aborted;
+    check.release();
+    await closing;
+    await expect(host.opening).rejects.toThrow('before its first import check finished');
+
+    await rm(join(folder, 'Spare'), { recursive: true });
+    await rm(join(folder, 'Docs'), { recursive: true });
+    await mkdir(join(folder, 'Empty'), { recursive: true });
+    await mkdir(dirname(join(folder, nextPath)), { recursive: true });
+    await writeFile(join(folder, nextPath), '# Draft\n');
+
+    const hold = holdFirstOpenCheck();
+    heldChecks.push(hold);
+    const resumed = await reopen(folder);
+    await hold.checking;
+    const reopenedDb = resumed.localBrain.project.db;
+    expect(resumed.localBrain.project.projectId).toBe(project.projectId);
+    expect(
+      (
+        await reopenedDb.query<{ name: string }>(
+          'SELECT name FROM folders WHERE deleted_at IS NULL ORDER BY name',
+        )
+      ).rows,
+    ).toEqual([{ name: expectDir }]);
+    if (mode === 'case-respell') {
+      expect(
+        (
+          await reopenedDb.query<{ doc_id: string }>(
+            'SELECT doc_id FROM local_import_files WHERE rel_path = ?',
+            [nextPath],
+          )
+        ).rows,
+      ).toEqual([prior]);
+      expect(
+        (
+          await reopenedDb.query<{ rel_path: string }>(
+            'SELECT rel_path FROM doc_mapping WHERE doc_id = ?',
+            [prior?.doc_id],
+          )
+        ).rows,
+      ).toEqual([{ rel_path: nextPath }]);
+    }
+    const page = await contentRead(resumed, nextPath);
+    expect(page.status).toBe(200);
+    expect(await page.json()).toMatchObject({ document: { path: nextPath }, content: '# Draft\n' });
+
+    hold.release();
+    await resumed.opening;
+    expect(await resumed.settleProjection(10_000)).toBe(true);
+
+    const topEntries = await readdir(folder);
+    expect(topEntries).toContain(expectDir);
+    expect(topEntries).toContain('Empty');
+    expect(topEntries).toContain('Media');
+    expect(topEntries).not.toContain('Docs');
+    expect(topEntries).not.toContain('Spare');
+    expect(await onDisk(folder, nextPath)).toBe('# Draft\n');
+    expect(await onDisk(folder, 'Media/only.png')).toBe('image');
+  },
+);

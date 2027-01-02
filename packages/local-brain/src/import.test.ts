@@ -12,11 +12,11 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { stageFileContentInto } from '@inkeep/openknowledge-server';
-import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import { folderImportSession, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/db/migrate';
 import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
@@ -33,6 +33,7 @@ import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { ImportCheckError, LocalBrainImport, type LocalImportOptions } from './import.ts';
 
 let folder: string;
@@ -866,6 +867,236 @@ test('a directory re-spelled between staging passes is taken in under its new sp
   ]);
   await importer.activate();
 });
+
+const cafeNfc = 'Café'.normalize('NFC');
+const cafeNfd = cafeNfc.normalize('NFD');
+
+async function liveImportPages() {
+  return (
+    await db.query<{ doc_id: string; epoch: string; rel_path: string; name: string }>(
+      `SELECT f.doc_id, f.epoch, f.rel_path, d.name FROM local_import_files f
+       JOIN docs d ON d.doc_id = f.doc_id
+       WHERE d.deleted_at IS NULL ORDER BY f.rel_path`,
+    )
+  ).rows;
+}
+
+async function importedText({ doc_id, epoch }: { doc_id: string; epoch: string }) {
+  const doc = new Y.Doc();
+  try {
+    await replayDocState(db, doc, parseDocId(doc_id), epoch);
+    return doc.getText('source').toString();
+  } finally {
+    doc.destroy();
+  }
+}
+
+async function liveFolderPaths() {
+  return (
+    await db.query<{ path: string }>(
+      `WITH RECURSIVE tree(id, path) AS (
+         SELECT folder_id, name FROM folders WHERE parent_folder_id IS NULL AND deleted_at IS NULL
+         UNION ALL
+         SELECT f.folder_id, t.path || '/' || f.name
+           FROM tree t JOIN folders f ON t.id = f.parent_folder_id
+          WHERE f.deleted_at IS NULL
+       ) SELECT path FROM tree ORDER BY path`,
+    )
+  ).rows.map((row) => row.path);
+}
+
+async function liveMappingPaths() {
+  return (
+    await db.query<{ rel_path: string }>(
+      `SELECT m.rel_path FROM doc_mapping m
+       JOIN docs d ON d.doc_id = m.doc_id
+       WHERE d.deleted_at IS NULL ORDER BY m.rel_path`,
+    )
+  ).rows.map((row) => row.rel_path);
+}
+
+test.each([
+  { label: 'leaf case', was: 'Note.md', now: 'note.md' },
+  { label: 'extension case', was: 'Note.md', now: 'Note.MD' },
+  { label: 'Unicode form', was: `${cafeNfc}.md`, now: `${cafeNfd}.md` },
+  { label: 'folder case', was: 'Docs/Note.md', now: 'docs/Note.md' },
+  { label: 'nested folder and leaf case', was: 'Docs/Sub/Note.md', now: 'docs/sub/note.md' },
+  { label: 'Unicode folder and leaf case', was: `${cafeNfc}/Note.md`, now: `${cafeNfd}/note.md` },
+  { label: 'folder case and Unicode leaf', was: `Docs/${cafeNfc}.md`, now: `docs/${cafeNfd}.md` },
+  { label: 'Unicode folder only', was: `${cafeNfc}/Note.md`, now: `${cafeNfd}/Note.md` },
+  { label: 'leaf gone for one pass', was: 'Note.md', now: 'note.md', goneForOnePass: true },
+  {
+    label: 'folder gone for one pass',
+    was: 'Docs/Note.md',
+    now: 'docs/Note.md',
+    goneForOnePass: true,
+  },
+  {
+    label: 'nested case and content edit',
+    was: 'Docs/Sub/Note.md',
+    now: 'docs/sub/note.md',
+    modified: true,
+  },
+])(
+  'a staged page re-spelled between passes ($label) keeps its identity and mapping with no leftover folders',
+  async ({ was, now, goneForOnePass, modified }) => {
+    const put = async (path: string, text = '# Note\n') => {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), text);
+    };
+    await put(was);
+    await importer.stage();
+    const [first] = await liveImportPages();
+    if (first === undefined) throw new Error('The page was not staged');
+
+    await rm(join(folder, was.split('/')[0] ?? was), { recursive: true });
+    if (goneForOnePass === true) {
+      expect(await importer.stage()).toBe(0);
+      expect(await liveImportPages()).toEqual([]);
+      expect(await liveFolderPaths()).toEqual([]);
+    }
+    const text = modified === true ? '# Updated\n' : '# Note\n';
+    await put(now, text);
+
+    await importer.stage();
+    const expectedFolders = now
+      .split('/')
+      .slice(0, -1)
+      .map((_, index, segments) => segments.slice(0, index + 1).join('/'));
+    expect(await liveImportPages()).toEqual([{ ...first, rel_path: now, name: basename(now) }]);
+    expect(await importedText(first)).toBe(text);
+    if (goneForOnePass !== true) {
+      const renames = (
+        await db.query<{ from_name: string; to_name: string }>(
+          "SELECT from_name, to_name FROM catalog_events WHERE doc_id = ? AND op = 'rename' ORDER BY actor_timestamp, rowid",
+          [first.doc_id],
+        )
+      ).rows;
+      expect(renames.at(0)?.from_name).toBe(was);
+      expect(renames.at(-1)?.to_name).toBe(now);
+    }
+    expect(await liveFolderPaths()).toEqual(expectedFolders);
+    expect(await liveMappingPaths()).toEqual([now]);
+
+    await importer.verify();
+    expect(await liveMappingPaths()).toEqual([now]);
+
+    await importer.activate();
+    expect(await liveMappingPaths()).toEqual([now]);
+    expect(await LocalProjectionJournal.pending(db, options.bindingId)).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+  {
+    label: 'page',
+    was: ['Note.md'],
+    from: 'Note.md',
+    to: 'note.md',
+    unreadable: 'note.md',
+    kept: ['Note.md'],
+    folders: [],
+  },
+  {
+    label: 'page beside a readable one in a re-spelled folder',
+    was: ['Docs/a.md', 'Docs/b.md'],
+    from: 'Docs',
+    to: 'docs',
+    unreadable: 'docs/b.md',
+    kept: ['docs/a.md', 'docs/b.md'],
+    folders: ['docs'],
+  },
+  {
+    label: 'folder',
+    was: ['Docs/Sub/a.md'],
+    from: 'Docs',
+    to: 'docs',
+    unreadable: 'docs',
+    kept: ['docs/Sub/a.md'],
+    folders: ['docs', 'docs/Sub'],
+  },
+])(
+  'a staged $label re-spelled between passes stays in the brain while it can no longer be read',
+  async ({ was, from, to, unreadable, kept, folders }) => {
+    for (const path of was) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), `# ${path}\n`);
+    }
+    await importer.stage();
+    const staged = await liveImportPages();
+    expect(staged.map(({ rel_path }) => rel_path)).toEqual(was);
+
+    await rename(join(folder, from), join(folder, to));
+    await chmod(join(folder, unreadable), 0o000);
+    try {
+      await importer.stage();
+      await importer.activate();
+    } finally {
+      await chmod(join(folder, unreadable), 0o755);
+    }
+    expect(await liveImportPages()).toEqual(
+      staged.map((page, index) => ({ ...page, rel_path: kept[index] })),
+    );
+    expect(
+      (
+        await db.query(
+          "SELECT doc_id, from_name, to_name, session FROM catalog_events WHERE doc_id IS NOT NULL AND op = 'rename' ORDER BY from_name",
+        )
+      ).rows,
+    ).toEqual(
+      staged.flatMap(({ doc_id, rel_path }, index) =>
+        rel_path === kept[index]
+          ? []
+          : [
+              {
+                doc_id,
+                from_name: rel_path,
+                to_name: kept[index],
+                session: folderImportSession(options.bindingId),
+              },
+            ],
+      ),
+    );
+    expect(await liveFolderPaths()).toEqual(folders);
+  },
+);
+
+test('a folder renamed or pruned between staging passes removes only empty subtrees and keeps live siblings', async () => {
+  await mkdir(join(folder, 'Docs'), { recursive: true });
+  await writeFile(join(folder, 'Docs', 'note.md'), '# Note\n');
+  await mkdir(join(folder, 'Keep', 'Drop', 'Also'), { recursive: true });
+  await writeFile(join(folder, 'Keep', 'Drop', 'Also', 'old.md'), '# Old\n');
+  await writeFile(join(folder, 'Keep', 'stay.md'), '# Stay\n');
+  await importer.stage();
+
+  await rename(join(folder, 'Docs'), join(folder, 'Papers'));
+  await rm(join(folder, 'Keep', 'Drop'), { recursive: true });
+  await importer.stage();
+  await importer.activate();
+
+  expect(await liveFolderPaths()).toEqual(['Keep', 'Papers']);
+  expect((await liveImportPages()).map(({ rel_path }) => rel_path)).toEqual([
+    'Keep/stay.md',
+    'Papers/note.md',
+  ]);
+});
+
+test.skipIf(probeCaseInsensitiveTmp())(
+  'a simultaneous case-colliding sibling during staging keeps the original owner and leaves both files untouched',
+  async () => {
+    await writeFile(join(folder, 'Note.md'), '# First\n');
+    await importer.stage();
+    const [first] = await liveImportPages();
+    await writeFile(join(folder, 'note.md'), '# Second\n');
+
+    await importer.stage();
+    await importer.activate();
+
+    expect(await liveImportPages()).toEqual([first]);
+    expect(await readFile(join(folder, 'Note.md'), 'utf8')).toBe('# First\n');
+    expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe('# Second\n');
+  },
+);
 
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'a stored folder that is now excluded and unreadable does not stop a resumed import',

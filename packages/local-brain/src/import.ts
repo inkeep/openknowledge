@@ -32,6 +32,7 @@ import {
   stageFileContentInto,
 } from '@inkeep/openknowledge-server';
 import {
+  type DocMutationAttribution,
   extractPageIcon,
   extractPageTitle,
   foldCatalogName,
@@ -50,13 +51,21 @@ import {
   StoredPayloadIntegrityError,
 } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
-import { PORTABLE_NAME_VERSION } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
+import {
+  PORTABLE_NAME_VERSION,
+  portableNameKey,
+  portablePathKey,
+} from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
 import {
   insertFolderRows,
   sqlCreateDoc,
   sqlDeleteDoc,
+  sqlDeletedDoc,
+  sqlDeleteSubtree,
+  sqlRecordSubtreeDocRenames,
+  sqlRenameDoc,
   sqlRenameFolder,
-  sqlRestoreDoc,
+  sqlReviveDocAt,
 } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/statements';
 import { HeadMirrorProjection } from '@inkeep/openknowledge-sqlite-storage/search-projection';
 import * as Y from 'yjs';
@@ -335,12 +344,16 @@ function refreshProjectedFolders(tx: BrainTransaction, bindingId: string, root: 
   }
 }
 
+function importWorkspaceId(bindingId: string, generation: string): string {
+  return `${bindingId}:${generation}:1`;
+}
+
 function importCustodyKey(
   bindingId: string,
   generation: string,
   docId: string,
 ): { workspaceId: string; docId: string } {
-  return { workspaceId: `${bindingId}:${generation}:1`, docId };
+  return { workspaceId: importWorkspaceId(bindingId, generation), docId };
 }
 
 const PROJECTED_DOC_PATH = `WITH RECURSIVE up(folder_id, path) AS (
@@ -417,6 +430,20 @@ export interface ImportedPageIdentity {
   readonly icon?: string;
   readonly size: number;
 }
+
+const FOLDERS_HOLDING_NO_PAGE = `WITH RECURSIVE
+  kept(id) AS (
+    SELECT parent_folder_id FROM docs
+     WHERE brain_id = $1 AND deleted_at IS NULL AND parent_folder_id IS NOT NULL
+    UNION
+    SELECT f.parent_folder_id FROM folders f JOIN kept k ON k.id = f.folder_id
+     WHERE f.brain_id = $1 AND f.deleted_at IS NULL AND f.parent_folder_id IS NOT NULL
+  ), paths(id, path) AS (
+    SELECT folder_id, name FROM folders WHERE brain_id = $1 AND deleted_at IS NULL AND parent_folder_id IS NULL
+    UNION ALL
+    SELECT f.folder_id, p.path || '/' || f.name FROM paths p JOIN folders f ON f.parent_folder_id = p.id
+     WHERE +f.brain_id = $1 AND f.deleted_at IS NULL AND p.id IN (SELECT id FROM kept)
+  ) SELECT id, path FROM paths WHERE id NOT IN (SELECT id FROM kept)`;
 
 interface ImportRow {
   rel_path: string;
@@ -730,15 +757,16 @@ export class LocalBrainImport {
       await db.transaction((tx) => {
         this.#assertPreparing(tx);
         const deletedAt = Date.now();
-        const removed = tx.query<{ doc_id: string; rel_path: string }>(
-          `SELECT d.doc_id, f.rel_path FROM docs d
+        const unreadKeys = unread.map(({ relPath }) => portablePathKey(relPath));
+        const removed = tx.query<{ doc_id: string; rel_path: string; namespace_key: string }>(
+          `SELECT d.doc_id, f.rel_path, f.namespace_key FROM docs d
            JOIN local_import_files f ON f.doc_id = d.doc_id
            WHERE f.binding_id = ? AND d.deleted_at IS NULL`,
           [bindingId],
         ).rows;
         for (const removedDoc of removed) {
           if (walked.has(removedDoc.rel_path)) continue;
-          if (unread.some(({ relPath }) => pathCovers(relPath, removedDoc.rel_path)))
+          if (unreadKeys.some((key) => pathCovers(key, removedDoc.namespace_key)))
             tx.query(
               'UPDATE local_import_files SET seen_round = ? WHERE binding_id = ? AND doc_id = ?',
               [round, bindingId, removedDoc.doc_id],
@@ -752,6 +780,18 @@ export class LocalBrainImport {
               undefined,
               null,
             );
+        }
+        const brainId = this.#options.projectId;
+        const empty = tx.query<{ id: string; path: string }>(FOLDERS_HOLDING_NO_PAGE, [brainId]);
+        for (const row of empty.rows) {
+          sqlDeleteSubtree(
+            { brainId, now: () => deletedAt },
+            tx,
+            row.id,
+            row.path,
+            this.#attribution(),
+            null,
+          );
         }
       });
       return count;
@@ -961,7 +1001,7 @@ export class LocalBrainImport {
       const names = await listed(parent);
       const spelled = names?.includes(name)
         ? name
-        : names?.find((entry) => foldCatalogName(entry) === foldCatalogName(name));
+        : names?.find((entry) => portableNameKey(entry) === portableNameKey(name));
       if (spelled !== undefined)
         onDisk.set(folder, parent === '' ? spelled : `${parent}/${spelled}`);
     }
@@ -969,49 +1009,75 @@ export class LocalBrainImport {
     if (respelled.length === 0) return false;
     await this.#options.db.transaction((tx) => {
       this.#assertPreparing(tx);
-      for (const [, disk] of respelled) this.#adoptRespelledFolders(tx, `${disk}/_`);
+      for (const [stored, disk] of respelled)
+        this.#adoptRespelledFolders(tx, `${disk}/_`, `${stored}/_`);
     });
     return true;
   }
 
-  #adoptRespelledFolders(tx: BrainTransaction, relPath: string): void {
+  #adoptRespelledFolders(tx: BrainTransaction, relPath: string, storedPath = relPath): void {
     const { bindingId, projectId: brainId } = this.#options;
     const parts = relPath.split('/');
     parts.pop();
+    const storedParts = storedPath.split('/');
     let parent: string | null = null;
     const traversed: string[] = [];
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const found: { folder_id: string; name: string } | undefined = tx.query<{
         folder_id: string;
         name: string;
       }>(
-        'SELECT folder_id, name FROM folders WHERE brain_id = ? AND parent_folder_id IS ? AND (name = ? OR name_fold = ?) AND deleted_at IS NULL ORDER BY name = ? DESC LIMIT 1',
-        [brainId, parent, part, foldCatalogName(part), part],
+        'SELECT folder_id, name FROM folders WHERE brain_id = ? AND parent_folder_id IS ? AND (name IN (?, ?) OR name_fold = ?) AND deleted_at IS NULL ORDER BY name = ? DESC LIMIT 1',
+        [brainId, parent, part, storedParts[index], foldCatalogName(part), part],
       ).rows[0];
       if (found === undefined) return;
       if (found.name !== part) {
         const previous = [...traversed, found.name].join('/');
+        const next = [...traversed, part].join('/');
         const timestamp = Date.now();
-        sqlRenameFolder({ brainId, now: () => timestamp }, tx, {
+        const ctx = { brainId, now: () => timestamp };
+        const pages = tx.query<{ doc_id: string; rel_path: string }>(
+          `SELECT f.doc_id, f.rel_path FROM local_import_files f JOIN docs d ON d.doc_id = f.doc_id
+           WHERE f.binding_id = ? AND substr(f.rel_path, 1, ?) = ? AND d.deleted_at IS NULL`,
+          [bindingId, [...previous].length + 1, `${previous}/`],
+        ).rows;
+        sqlRenameFolder(ctx, tx, {
           folderId: found.folder_id,
           name: part,
           parentFolderId: parent,
           timestamp,
         });
+        sqlRecordSubtreeDocRenames(ctx, tx, {
+          folderId: found.folder_id,
+          moves: pages.map((page) => ({
+            docId: parseDocId(page.doc_id),
+            from: page.rel_path,
+            to: `${next}${page.rel_path.slice(previous.length)}`,
+          })),
+          attribution: this.#attribution(),
+        });
+        CustodyStore.fromTransaction(tx).carryFolderMappings(
+          importWorkspaceId(bindingId, this.#options.generation),
+          previous,
+          next,
+        );
         tx.query(
           'UPDATE local_import_files SET rel_path = ? || substr(rel_path, ?) WHERE binding_id = ? AND substr(rel_path, 1, ?) = ?',
-          [
-            [...traversed, part].join('/'),
-            [...previous].length + 1,
-            bindingId,
-            [...previous].length + 1,
-            `${previous}/`,
-          ],
+          [next, [...previous].length + 1, bindingId, [...previous].length + 1, `${previous}/`],
         );
       }
       traversed.push(part);
       parent = found.folder_id;
     }
+  }
+
+  #attribution(): DocMutationAttribution {
+    return {
+      actor: 'file-system',
+      session: folderImportSession(this.#options.bindingId),
+      summary: undefined,
+      ...(this.#options.writer === undefined ? {} : { writer: this.#options.writer }),
+    };
   }
 
   #capture(
@@ -1027,8 +1093,8 @@ export class LocalBrainImport {
     const existing = tx.query<ImportRow>(
       `SELECT f.*, d.deleted_at FROM local_import_files f
        JOIN docs d ON d.doc_id = f.doc_id
-       WHERE f.binding_id = ? AND f.rel_path = ?`,
-      [bindingId, file.relPath],
+       WHERE f.binding_id = ? AND f.namespace_key = ?`,
+      [bindingId, file.namespaceKey],
     ).rows[0];
     const docId = parseDocId(existing?.doc_id ?? generateResourceId('document'));
     const epoch = existing?.epoch ?? randomUUID();
@@ -1040,7 +1106,7 @@ export class LocalBrainImport {
       file.bytes,
       'initial-import',
     );
-    if (!existing) {
+    if (!existing || existing.deleted_at !== null || existing.rel_path !== file.relPath) {
       const parts = file.relPath.split('/');
       const leaf = parts.pop();
       if (!leaf) throw new Error('Missing imported document name');
@@ -1063,24 +1129,34 @@ export class LocalBrainImport {
         parent = id;
       }
       const timestamp = Date.now();
-      sqlCreateDoc({ brainId, now: () => timestamp }, tx, {
-        id: docId,
-        currentEpoch: epoch,
-        parentFolderId: parent,
-        leaf,
-        path: documentPathOfFile(file.relPath),
-        createdAt: timestamp,
-      });
-    }
-    if (existing !== undefined && existing.deleted_at !== null) {
-      const timestamp = Date.now();
-      sqlRestoreDoc({ brainId, now: () => timestamp }, tx, docId);
+      const ctx = { brainId, now: () => timestamp };
+      const path = documentPathOfFile(file.relPath);
+      const attribution = this.#attribution();
+      if (!existing) {
+        sqlCreateDoc(ctx, tx, {
+          id: docId,
+          currentEpoch: epoch,
+          parentFolderId: parent,
+          leaf,
+          path,
+          createdAt: timestamp,
+        });
+      } else if (existing.deleted_at !== null) {
+        const deleted = sqlDeletedDoc(ctx, tx, docId);
+        if (!deleted) throw new Error('Missing deleted import');
+        sqlReviveDocAt(ctx, tx, deleted, { parentFolderId: parent, leaf, path, attribution });
+      } else {
+        sqlRenameDoc(ctx, tx, docId, {
+          parentFolderId: parent,
+          leaf,
+          from: existing.rel_path,
+          to: path,
+          attribution,
+        });
+      }
     }
     const changed = !existing || existing.content_hash !== file.contentHash;
     let seq = existing?.seq ?? EMPTY_LOG_HEAD;
-    let obligation: ImportObligation | undefined = changed
-      ? undefined
-      : latestImportObligation(tx, bindingId, docId);
     if (changed) {
       const staged = new Y.Doc({ guid: docId });
       try {
@@ -1110,7 +1186,6 @@ export class LocalBrainImport {
           { bindingId, generation, epoch: bindingEpoch },
           { docId, epoch, seq },
         );
-        obligation = minted;
         const stagedBefore = custody.readReplicaSeq(key) ?? 0;
         custody.commit({
           key,
@@ -1127,13 +1202,13 @@ export class LocalBrainImport {
       }
     }
     custody.commitMapping(key, custody.readReplicaSeq(key) ?? seq, {
-      relPath: obligation?.relPath ?? file.relPath,
+      relPath: file.relPath,
       ...fileMetadata(file),
     });
     tx.query(
       `INSERT INTO local_import_files (binding_id, rel_path, namespace_key, doc_id, epoch, seq, content_hash, seen_round)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(binding_id, rel_path) DO UPDATE SET
-      doc_id = excluded.doc_id, epoch = excluded.epoch, seq = excluded.seq,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(binding_id, namespace_key) DO UPDATE SET
+      rel_path = excluded.rel_path, doc_id = excluded.doc_id, epoch = excluded.epoch, seq = excluded.seq,
       content_hash = excluded.content_hash, seen_round = excluded.seen_round`,
       [bindingId, file.relPath, file.namespaceKey, docId, epoch, seq, file.contentHash, round],
     );
