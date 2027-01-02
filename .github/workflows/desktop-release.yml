@@ -815,6 +815,8 @@ jobs:
           BUILD_VERSION: ${{ steps.channel.outputs.version }}
           OK_DESKTOP_BUILD_PURPOSE: distribution
         run: |
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           if node -e 'process.exit(Object.hasOwn(require("./package.json").scripts,"build:desktop:official") ? 0 : 1)'; then
             test -s scripts/compile-desktop.mjs
             test -s scripts/run-electron-builder.mjs
@@ -822,6 +824,27 @@ jobs:
           else
             node -e 'if (require("node:fs").existsSync("scripts/compile-desktop.mjs") || !require("./package.json").scripts["build:desktop"]?.includes("electron-vite build")) throw Error("Incomplete desktop checkout")'
             pnpm run build:desktop
+          fi
+
+      - name: Assert compiled build records the checked-out commit
+        working-directory: packages/desktop
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/compile-desktop.mjs ]]; then
+            node -e '
+              const { execFileSync } = require("node:child_process");
+              const { readFileSync } = require("node:fs");
+              const expected = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { encoding: "utf8" }).trim();
+              if (!/^[0-9a-f]{40}$/.test(expected)) {
+                console.error(`::error::Checked-out HEAD is not a 40-character commit SHA: ${JSON.stringify(expected)}`);
+                process.exit(1);
+              }
+              const actual = JSON.parse(readFileSync("out/main/desktop-build.json", "utf8")).buildSha;
+              if (actual !== expected) {
+                console.error(`::error::Compiled out/main/desktop-build.json recorded buildSha=${JSON.stringify(actual)}, expected checked-out commit ${expected}.`);
+                process.exit(1);
+              }
+            '
           fi
 
       - name: Validate variant provisioning profile
@@ -1026,6 +1049,8 @@ jobs:
           # time, so the workspace-wide on-disk override step above is what
           # makes it match the tag.
           set -euo pipefail
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           WRAPPER="${RUNNER_TEMP}/retry-transient.mjs"
           WRAPPER_TMP="${WRAPPER}.tmp.$$"
           export DESKTOP_PACKAGER="${RUNNER_TEMP}/package-desktop.mjs"
@@ -1392,6 +1417,8 @@ jobs:
           BUILD_VERSION: ${{ needs.prepare.outputs.version }}
           OK_DESKTOP_BUILD_PURPOSE: distribution
         run: |
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           if node -e 'process.exit(Object.hasOwn(require("./package.json").scripts,"build:desktop:official") ? 0 : 1)'; then
             test -s scripts/compile-desktop.mjs
             test -s scripts/run-electron-builder.mjs
@@ -1399,6 +1426,27 @@ jobs:
           else
             node -e 'if (require("node:fs").existsSync("scripts/compile-desktop.mjs") || !require("./package.json").scripts["build:desktop"]?.includes("electron-vite build")) throw Error("Incomplete desktop checkout")'
             pnpm run build:desktop
+          fi
+
+      - name: Assert compiled build records the checked-out commit
+        working-directory: packages/desktop
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/compile-desktop.mjs ]]; then
+            node -e '
+              const { execFileSync } = require("node:child_process");
+              const { readFileSync } = require("node:fs");
+              const expected = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { encoding: "utf8" }).trim();
+              if (!/^[0-9a-f]{40}$/.test(expected)) {
+                console.error(`::error::Checked-out HEAD is not a 40-character commit SHA: ${JSON.stringify(expected)}`);
+                process.exit(1);
+              }
+              const actual = JSON.parse(readFileSync("out/main/desktop-build.json", "utf8")).buildSha;
+              if (actual !== expected) {
+                console.error(`::error::Compiled out/main/desktop-build.json recorded buildSha=${JSON.stringify(actual)}, expected checked-out commit ${expected}.`);
+                process.exit(1);
+              }
+            '
           fi
 
       - name: Require the Azure Trusted Signing config
@@ -1475,6 +1523,8 @@ jobs:
           PKG_CMD: 'rm -rf dist-desktop && pnpm exec node "$DESKTOP_PACKAGER" --win --publish never --config.extraMetadata.version="${BUILD_VERSION}" --config.win.azureSignOptions.endpoint="${AZURE_SIGNING_ENDPOINT}" --config.win.azureSignOptions.codeSigningAccountName="${AZURE_SIGNING_ACCOUNT}" --config.win.azureSignOptions.certificateProfileName="${AZURE_SIGNING_PROFILE}" --config.win.azureSignOptions.publisherName="${AZURE_SIGNING_PUBLISHER}"'
         run: |
           set -euo pipefail
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           WRAPPER="${RUNNER_TEMP}/retry-transient.mjs"
           WRAPPER_TMP="${WRAPPER}.tmp.$$"
           export DESKTOP_PACKAGER="${RUNNER_TEMP}/package-desktop.mjs"
@@ -1807,6 +1857,8 @@ jobs:
           BUILD_VERSION: ${{ needs.prepare.outputs.version }}
           OK_DESKTOP_BUILD_PURPOSE: distribution
         run: |
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           if node -e 'process.exit(Object.hasOwn(require("./package.json").scripts,"build:desktop:official") ? 0 : 1)'; then
             test -s scripts/compile-desktop.mjs
             test -s scripts/run-electron-builder.mjs
@@ -1814,6 +1866,27 @@ jobs:
           else
             node -e 'if (require("node:fs").existsSync("scripts/compile-desktop.mjs") || !require("./package.json").scripts["build:desktop"]?.includes("electron-vite build")) throw Error("Incomplete desktop checkout")'
             pnpm run build:desktop
+          fi
+
+      - name: Assert compiled build records the checked-out commit
+        working-directory: packages/desktop
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/compile-desktop.mjs ]]; then
+            node -e '
+              const { execFileSync } = require("node:child_process");
+              const { readFileSync } = require("node:fs");
+              const expected = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { encoding: "utf8" }).trim();
+              if (!/^[0-9a-f]{40}$/.test(expected)) {
+                console.error(`::error::Checked-out HEAD is not a 40-character commit SHA: ${JSON.stringify(expected)}`);
+                process.exit(1);
+              }
+              const actual = JSON.parse(readFileSync("out/main/desktop-build.json", "utf8")).buildSha;
+              if (actual !== expected) {
+                console.error(`::error::Compiled out/main/desktop-build.json recorded buildSha=${JSON.stringify(actual)}, expected checked-out commit ${expected}.`);
+                process.exit(1);
+              }
+            '
           fi
 
       # electron-builder downloads its own `fpm`, but fpm shells out to the
@@ -1852,6 +1925,8 @@ jobs:
           PKG_CMD: 'rm -rf dist-desktop && pnpm exec node "$DESKTOP_PACKAGER" --linux ${LINUX_TARGETS} --publish never --config.extraMetadata.version="${VERSION}"'
         run: |
           set -euo pipefail
+          GITHUB_SHA=$(git rev-parse HEAD)
+          export GITHUB_SHA
           WRAPPER="${RUNNER_TEMP}/retry-transient.mjs"
           WRAPPER_TMP="${WRAPPER}.tmp.$$"
           export DESKTOP_PACKAGER="${RUNNER_TEMP}/package-desktop.mjs"

@@ -4911,6 +4911,29 @@ test.each(['build-macos', 'build-windows', 'build-linux'])(
     }
     const cwd = mkdtempSync(join(tmpdir(), 'ok-official-'));
     try {
+      const gitEnv = {
+        ...gitCleanEnv(),
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+      };
+      const git = (args) => execFileSync('git', args, { cwd, env: gitEnv, stdio: 'pipe' });
+      git(['init', '-q', '--initial-branch=main']);
+      configureTestGitRepository(cwd, git);
+      git([
+        '-c',
+        'user.name=Open Knowledge Test',
+        '-c',
+        'user.email=test@openknowledge.local',
+        '-c',
+        'core.hooksPath=/dev/null',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '--no-verify',
+        '--no-gpg-sign',
+        '-m',
+        'Initial commit',
+      ]);
       const run = () =>
         execFileSync(
           'bash',
@@ -4918,7 +4941,10 @@ test.each(['build-macos', 'build-windows', 'build-linux'])(
           {
             cwd,
             encoding: 'utf8',
-            env: { PATH: dirname(process.execPath) + ':/usr/bin:/bin' },
+            env: {
+              ...gitEnv,
+              PATH: dirname(process.execPath) + ':/usr/bin:/bin',
+            },
             stdio: 'pipe',
           },
         );
