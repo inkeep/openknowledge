@@ -53,7 +53,7 @@ import type {
 } from '@/editor/ComposerMentionInput';
 import {
   caretIsInView,
-  isWritingIn,
+  isEditingIn,
   keepCaretInView,
   revealCaretAboveComposerCard,
 } from '@/editor/caret-reveal';
@@ -273,7 +273,7 @@ export function BottomComposer({
       clampRef.current?.();
       if (isScrollRestoreSuppressed(documentPath)) return;
       const pinned = documentScrollports().filter(
-        (port) => isPinnedToEnd(port) && !isWritingIn(port),
+        (port) => isPinnedToEnd(port) && !isEditingIn(port),
       );
       if (pinned.length === 0) return;
       let cancelled = false;

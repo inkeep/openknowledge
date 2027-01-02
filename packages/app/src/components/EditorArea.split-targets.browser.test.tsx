@@ -159,6 +159,20 @@ test.for(['open', 'collapsed', 'two lines tall'] as const)(
   },
 );
 
+test('the page one marks a line in stays where it is when the prompt box comes to its half', async () => {
+  const { target, beside } = await openPageSplit();
+  await expect.element(beside.getByRole('textbox', { name: 'Ask AI' })).toBeVisible();
+  const { lastLines, places, before } = await scrollToTheEnd(beside, target);
+  const { left, right, top, height } = lastLines[1].element().getBoundingClientRect();
+  const middle = top + height / 2;
+  await commands.mouse([{ to: { x: left + 1, y: middle } }]);
+  await holdMouse(() => commands.mouse([{ to: { x: right - 1, y: middle }, steps: 5 }]));
+  await expect
+    .element(target.getByRole('button', { name: /^Cove\.md \(selection\)/ }))
+    .toBeVisible();
+  expect((await atRest(places))[1]).toBe(before[1]);
+});
+
 test('a link in a skill opens in the half it was pressed in', async () => {
   const guide = 'references/guide.md';
   await openPaneWindow({

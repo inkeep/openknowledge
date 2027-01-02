@@ -112,14 +112,13 @@ export function __caretRevealTargetFor(
   }
 }
 
-export function isWritingIn(area: HTMLElement): boolean {
+export function isEditingIn(area: HTMLElement): boolean {
   const focused = document.activeElement;
-  return (
-    focused instanceof HTMLElement &&
-    focused.isContentEditable &&
-    area.contains(focused) &&
-    document.getSelection()?.isCollapsed === true
-  );
+  return focused instanceof HTMLElement && focused.isContentEditable && area.contains(focused);
+}
+
+export function isWritingIn(area: HTMLElement): boolean {
+  return isEditingIn(area) && document.getSelection()?.isCollapsed === true;
 }
 
 function bandFor(
