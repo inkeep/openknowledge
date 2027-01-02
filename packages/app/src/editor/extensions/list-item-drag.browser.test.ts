@@ -5,7 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
-import { Editor, Extension, getSchema } from '@tiptap/core';
+import { Editor, Extension, getSchema, posToDOMRect } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { DragHandlePlugin } from '@tiptap/extension-drag-handle';
 import { history, undo } from '@tiptap/pm/history';
@@ -186,6 +186,24 @@ describe('dragging into another page', () => {
     });
 
     expect(second).toBe('1. Sweep\n2. Install lights\n3. Cut boards\n4. Lock up\n');
+  });
+
+  test('a paragraph dropped between two items keeps its signs, and one types on behind it', async () => {
+    let studio: Editor | undefined;
+    const source = 'Cut \\_\\_both\\_\\_ boards.\n';
+    const { first, second } = await dragAcross(source, 'Select paragraph', {
+      target: '- Sweep\n- Install lights\n- Lock up\n',
+      beforeDrag(_from, other) {
+        studio = other;
+      },
+    });
+    const list = `- Sweep\n- Install lights\n- ${source}- Lock up\n`;
+    expect([first, second]).toEqual([source, list]);
+
+    studio?.commands.insertContent(' Then oil them.');
+    expect(studio && clipboardMarkdown.serialize(studio.getJSON())).toBe(
+      list.replace('boards.', 'boards. Then oil them.'),
+    );
   });
 
   test('a picture brings its address along, and a comment stays with its page', async () => {
@@ -387,6 +405,59 @@ describe('dragging into another page', () => {
 });
 
 describe('list item dragging', () => {
+  test.each([
+    [
+      '- [x] Paint\n- [ ] Hang\n\nFrame\n',
+      'Hang',
+      'start',
+      '- [x] Paint\n- [ ] Frame\n- [ ] Hang\n',
+    ],
+    ['Frame\n\n5. Paint\n6. Hang\n', 'Paint', 'end', '5. Paint\n6. Frame\n7. Hang\n'],
+    ['Frame\n\n1. Paint\n1. Hang\n', 'Paint', 'end', '1. Paint\n1. Frame\n1. Hang\n'],
+    ['- Paint\n- Hang\n\n[[Frame]]\n', 'Hang', 'start', '- Paint\n- [[Frame]]\n- Hang\n'],
+    [
+      '- [ ] Paint\n  - [x] Prime\n- [ ] Hang\n\nFrame\n',
+      'Prime',
+      'end',
+      '- [ ] Paint\n  - [x] Prime\n  - [ ] Frame\n- [ ] Hang\n',
+    ],
+    ['- Paint\n\n  Twice\n\nFrame\n', 'Paint', 'end', '- Paint\n\n  Frame\n\n  Twice\n'],
+    ['- [x] Paint\n\nFrame\n', 'Paint', 'start', 'Frame\n\n- [x] Paint\n'],
+    [
+      'Frame\n\n- Hang\n  - [x] Nail\n\nDone\n',
+      'Nail',
+      'end',
+      '- Hang\n  - [x] Nail\n\nFrame\n\nDone\n',
+    ],
+  ] as const)(
+    'a paragraph dropped on a list is an item between two items and a paragraph at its ends (#%#)',
+    async (source, row, place, expected) => {
+      const editor = await mountClipboardEditor(source, 'gallery.md', { shared: new Y.Doc() });
+      const { view } = editor;
+      const { doc } = view.state;
+      const pos = source.startsWith('Frame')
+        ? 0
+        : doc.content.size - (doc.lastChild?.nodeSize ?? 0);
+      const paragraph = NodeSelection.create(doc, pos);
+      view.dispatch(view.state.tr.setSelection(paragraph));
+      view.dragging = { slice: paragraph.content(), move: true };
+      const from = textPosition(editor, row);
+      const { left, right, top, bottom } = posToDOMRect(view, from, from + row.length);
+      view.dom.dispatchEvent(
+        new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          clientX: place === 'start' ? left + 1 : right - 1,
+          clientY: (top + bottom) / 2,
+          dataTransfer: new DataTransfer(),
+        }),
+      );
+      expect(clipboardMarkdown.serialize(editor.getJSON())).toBe(expected);
+      editor.commands.undo();
+      expect(clipboardMarkdown.serialize(editor.getJSON())).toBe(source);
+    },
+  );
+
   test('dragging an item by its handle asks only for the shown address of its image and exports the written one', async () => {
     const written = './assets/dragged.svg';
     const shown = '/journal/assets/dragged.svg';

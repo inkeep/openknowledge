@@ -1,9 +1,16 @@
-import { DOMSerializer, Fragment, type Node as PmNode, Slice } from '@tiptap/pm/model';
+import {
+  DOMSerializer,
+  Fragment,
+  type Node as PmNode,
+  type ResolvedPos,
+  Slice,
+} from '@tiptap/pm/model';
 import { type EditorState, NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { RelativePosition } from 'yjs';
 import { standsInOmitted, stripClipboardOmitted } from '../clipboard/comment-scrub.ts';
+import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
 import { offPageDocument, pageSerializer } from '../utils/page-serializer.ts';
 import {
@@ -272,6 +279,26 @@ function stylePreview(preview: HTMLElement, view: EditorView, source: Element | 
 
 export const listItemDragKey = new PluginKey<DragState>('listItemDrag');
 
+function gapOfDropLine(view: EditorView, event: DragEvent, slice: Slice): ResolvedPos | null {
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  const { doc } = view.state;
+  const point = hit && dropPoint(doc, hit.pos, slice);
+  const $line = point === null ? null : doc.resolve(point);
+  if ($line?.parent.type.name !== 'listItem') return null;
+  if ($line.index() === 0) return doc.resolve($line.before());
+  return $line.index() === $line.parent.childCount ? doc.resolve($line.after()) : null;
+}
+
+function outOfListAtItsEdge($gap: ResolvedPos): ResolvedPos {
+  const isAtEnd = !$gap.nodeAfter;
+  let $place = $gap;
+  while (!(isAtEnd ? $place.nodeAfter : $place.nodeBefore)) {
+    if (!['list', 'listItem'].includes($place.parent.type.name)) return $place;
+    $place = $gap.doc.resolve(isAtEnd ? $place.after() : $place.before());
+  }
+  return ['list', 'listItem'].includes($place.parent.type.name) ? $gap : $place;
+}
+
 export function createListItemDragController(documentPath: () => string | null) {
   const key = listItemDragKey;
   let dragView: EditorView | null = null;
@@ -345,6 +372,39 @@ export function createListItemDragController(documentPath: () => string | null) 
       },
     }),
     props: {
+      handleDrop(view, event, slice, moved) {
+        const dragged: DraggedPiece | null = view.dragging;
+        if (!dragged || slice.openStart || slice.openEnd || slice.content.childCount !== 1)
+          return false;
+        const line = slice.content.firstChild;
+        if (line?.type.name !== 'paragraph' || line.childCount === 0) return false;
+        const source =
+          'node' in dragged && dragged.node instanceof NodeSelection
+            ? dragged.node
+            : view.state.selection;
+        if (!dragged.isFromOtherPage && !(source instanceof NodeSelection)) return false;
+        const $gap = gapOfDropLine(view, event, slice);
+        const neighbor = $gap?.nodeBefore ?? $gap?.nodeAfter;
+        if (!$gap || !neighbor) return false;
+        const $place = outOfListAtItsEdge($gap);
+        const isInList = $place.parent.type.name === 'list';
+        const checked = neighbor.attrs.checked === null ? null : false;
+        const { tr } = view.state;
+        if (moved && !dragged.isFromOtherPage) source.replace(tr);
+        const pos = tr.mapping.map($place.pos);
+        const block = isInList ? neighbor.type.create({ checked }, line) : line;
+        tr.insert(pos, block);
+        tr.setSelection(
+          isInList
+            ? Selection.near(tr.doc.resolve(pos + block.nodeSize), -1)
+            : NodeSelection.create(tr.doc, pos),
+        );
+        if (dragged.isFromOtherPage) tr.setMeta(PREVENT_AUTOLINK_META, true);
+        else tr.setMeta('uiEvent', 'drop');
+        dispatchAsOwnUndoStep(view, tr.scrollIntoView());
+        view.focus();
+        return true;
+      },
       handleDOMEvents: {
         dragover({ state }, { dataTransfer }) {
           if (dataTransfer && key.getState(state)?.status === 'active')

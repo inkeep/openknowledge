@@ -3,6 +3,7 @@ import type { Attrs, Node as PmNode } from '@tiptap/pm/model';
 import { type EditorState, Plugin, type Transaction } from '@tiptap/pm/state';
 import { isAloneOnPage } from '../others-on-page';
 import { isUserIntentOrigin } from './autonomous-fragment-edit';
+import { keepItemsBelowCut } from './items-below-a-cut.ts';
 import { normalizeList } from './list-editing-helpers';
 import { plainTextInsertion } from './plain-text-insertion';
 
@@ -97,6 +98,7 @@ export const ListNumbering = Extension.create({
   name: 'listNumbering',
   addProseMirrorPlugins() {
     return [
+      new Plugin({ appendTransaction: keepItemsBelowCut }),
       new Plugin({
         appendTransaction(transactions, before, after) {
           if (!transactions.some((tr) => tr.docChanged)) return null;

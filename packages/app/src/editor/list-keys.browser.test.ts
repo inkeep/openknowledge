@@ -975,6 +975,150 @@ test('parts of a list join together with those of the list inside it', async () 
   await expectBoth('1. one\n2. two\n\n   1. red\n   2. blue\n3. three\n');
 });
 
+test.each([
+  [
+    '{Delete}',
+    '- Pack\n- Bring |tools\n\n## Then\n\n1. Find |wood\n2. Sand\n',
+    '- Pack\n- Bring wood\n\n2. Sand\n',
+  ],
+  [
+    '{Backspace}',
+    '- [x] Bring |tools\n\n## Then\n\n6) Find\n7) Glue |wood\n8) Sand\n',
+    '- [x] Bring wood\n\n8) Sand\n',
+  ],
+  [
+    '{ControlOrMeta>}x{/ControlOrMeta}',
+    '1. Bring |tools\n\n- [ ] Find |wood\n- [x] Sand\n',
+    '1. Bring wood\n\n- [x] Sand\n',
+  ],
+  ['a', '- Bring |tools\n\n1. Find |wood\n2. Sand\n', '- Bring awood\n\n2. Sand\n'],
+  [
+    '{Delete}',
+    '- Pack\n- |Bring tools\n\n1. Find wood\n2. |Glue\n3. Sand\n',
+    '- Pack\n\n2. Glue\n3. Sand\n',
+  ],
+  [
+    '{Delete}',
+    '- Pack\n  - Bring |tools\n\n## Then\n\n6. Find |wood\n7. Sand\n',
+    '- Pack\n  - Bring wood\n\n7. Sand\n',
+  ],
+  [
+    '{Delete}',
+    '- Bring |tools\n\n## Then\n\n- [ ] Find |wood\n- [x] Sand\n',
+    '- Bring wood\n- [x] Sand\n',
+  ],
+  [
+    '{Delete}',
+    '1. Bring |tools\n\n## Then\n\n6) Find |wood\n7) Sand\n',
+    '1. Bring wood\n2. Sand\n',
+  ],
+])(
+  '%s across two lists leaves the items below their kind and the other writer’s edit (#%#)',
+  async (keys, marked, expected) => {
+    const source = marked.replaceAll('|', '');
+    const [, cut, rest] = marked.split('|').map((words) => words.split(/[ \n]/)[0]);
+    const { first, second, expectBoth } = writers(markdown.parse(source), cut);
+    seesSomeoneAt(first, 'Sand');
+    const { editor } = first;
+    editor.commands.setTextSelection({
+      from: textPosition(editor, cut),
+      to: textPosition(editor, rest),
+    });
+    editor.view.focus();
+    await userEvent.keyboard(keys);
+    second.editor.commands.insertContentAt(textPosition(second.editor, 'Sand'), 'Then ');
+    await expectBoth(expected.replace('Sand', 'Then Sand'));
+    editor.commands.undo();
+    await expectBoth(source.replace('Sand', 'Then Sand'));
+  },
+);
+
+test.each([
+  ['in the line where the cut ends', '- Bring tools\n\n1. Find wood\n2. Sand\n', 'wood', 'wood'],
+  [
+    'in a step below that line, later',
+    '- Bring tools\n\n1. Find wood\n   1. Glue\n2. Sand\n',
+    'Glue',
+    'Sand',
+  ],
+])(
+  'words someone else writes %s outlast a cut across two lists and its undo',
+  async (_where, source, line, seenAt) => {
+    const { first, second, expectBoth } = writers(markdown.parse(source), line);
+    seesSomeoneAt(first, seenAt);
+    const { editor } = first;
+    second.editor.commands.setTextSelection(textPosition(second.editor, line) + line.length);
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'tools'),
+      to: textPosition(editor, 'wood'),
+    });
+    editor.view.focus();
+    await userEvent.keyboard('{Delete}');
+    const joined = markdown.serialize(editor.getJSON());
+    await expectBoth(joined);
+    second.editor.commands.insertContent(' twice');
+    await expectBoth(joined.replace(line, `${line} twice`));
+    editor.commands.undo();
+    await expectBoth(source.replace(line, `${line} twice`));
+  },
+);
+
+test.each([
+  [
+    'moving a bullet marked down into its steps',
+    '- Pack\n- Bring tools\n  1. Find wood\n  2. Saw\n- Sand\n',
+    'Bring',
+    'wood',
+    () => userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowDown}{/Shift}{/ControlOrMeta}'),
+    '- Pack\n- Sand\n- Bring tools\n  1. Find wood\n  2. Saw\n',
+  ],
+  [
+    'making steps of bullets that are marked from the line above',
+    'Then\n\n- Bring tools\n- Find wood\n- Sand\n',
+    'Then',
+    'wood',
+    async (editor: Editor) => editor.commands.toggleOrderedList(),
+    'Then\n\n1. Bring tools\n2. Find wood\n3. Sand\n',
+  ],
+])('%s leaves every item in its list', async (_what, source, start, end, act, expected) => {
+  const { first, expectBoth } = writers(markdown.parse(source), start);
+  const { editor } = first;
+  const from = textPosition(editor, start) + (start === 'Then' ? start.length : 0);
+  editor.commands.setTextSelection({ from, to: textPosition(editor, end) });
+  editor.view.focus();
+  await act(editor);
+  await expectBoth(expected);
+});
+
+test.each([
+  [
+    'a bullet into a step below another item',
+    '- Pack\n  - Bring |tools\n- Build\n  1. Find |wood\n  2. Sand\n',
+    '- Pack\n  - Bring wood\n  2. Sand\n',
+  ],
+  [
+    'a step into bullets, with steps below that go on',
+    '1. Bring |tools\n\n- Find |wood\n- Glue\n\n2. Sand\n3. Saw\n',
+    '1. Bring wood\n\n- Glue\n\n2. Sand\n3. Saw\n',
+  ],
+  [
+    'the end of a bullet to the beginning of a step',
+    '- Bring tools|\n\n1. |Find wood\n2. Sand\n',
+    '- Bring toolsFind wood\n\n2. Sand\n',
+  ],
+])('deleting from %s leaves what stands below it', async (_what, marked, expected) => {
+  const [above, cut, below] = marked.split('|');
+  const { first, expectBoth } = writers(markdown.parse(above + cut + below), 'Bring');
+  const { editor } = first;
+  const from = cut.startsWith('\n')
+    ? textPosition(editor, 'tools') + 'tools'.length
+    : textPosition(editor, 'tools');
+  editor.commands.setTextSelection({ from, to: textPosition(editor, below.slice(0, 4)) });
+  editor.view.focus();
+  await userEvent.keyboard('{Delete}');
+  await expectBoth(expected);
+});
+
 test('undoing a deletion on a stored list keeps the other writer’s words', async () => {
   const source = markdown.parse('1. one\n2. two\n3. three\n4. four\n');
   const steps = source.content?.[0].content;
