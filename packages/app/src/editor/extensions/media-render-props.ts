@@ -1,9 +1,7 @@
 import { normalizeDocRelativeAssetUrl } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
-import { isRelativeUrl } from '@inkeep/openknowledge-core/markdown/safe-url';
 import { mapSrcsetUrls } from '@inkeep/openknowledge-core/utils/asset-href';
 import { htmlAttributeUrl } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { ListingAuthority } from '../listed-file-targets.ts';
-import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import {
   effectiveWikiEmbedSrc,
   listedWikiEmbedSize,
@@ -21,22 +19,6 @@ export const DOC_RELATIVE_SRC_COMPONENTS = new Set([
   'File',
   'Excalidraw',
 ]);
-
-function pageRelativePosterUrl(poster: string, sourceDocumentPath: string): string {
-  const url = htmlAttributeUrl(poster);
-  if (url.startsWith('/') || !isRelativeUrl(url)) return url;
-  const suffixAt = url.search(/[?#]/);
-  const path = suffixAt === -1 ? url : url.slice(0, suffixAt);
-  if (path === '') return url;
-  const segments = mediaSrcOfAssetPath(sourceDocumentPath).slice(1).split('/').slice(0, -1);
-  for (const segment of path.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment !== '..') segments.push(segment);
-    else if (segments.pop() === undefined) return url;
-  }
-  if (segments.length === 0) return url;
-  return `/${segments.join('/')}${suffixAt === -1 ? '' : url.slice(suffixAt)}`;
-}
 
 export function normalizeDocRelativeMediaRenderProps(
   descriptorName: string,
@@ -57,7 +39,7 @@ export function normalizeDocRelativeMediaRenderProps(
   const textPoster = typeof poster === 'string' ? poster : undefined;
   const normalizedPoster =
     textPoster !== undefined && sourceDocumentPath
-      ? pageRelativePosterUrl(textPoster, sourceDocumentPath)
+      ? normalizeDocRelativeAssetUrl(htmlAttributeUrl(textPoster), sourceDocumentPath)
       : textPoster;
   if (normalizedSrc === src && normalizedSrcset === srcset && normalizedPoster === poster) {
     return renderProps;
@@ -72,7 +54,9 @@ export function normalizeDocRelativeMediaRenderProps(
 }
 
 export function normalizeDocRelativeSrcset(srcset: string, sourceDocumentPath: string): string {
-  return mapSrcsetUrls(srcset, (url) => normalizeDocRelativeAssetUrl(url, sourceDocumentPath));
+  return mapSrcsetUrls(srcset, (url) =>
+    normalizeDocRelativeAssetUrl(url, sourceDocumentPath).replaceAll(' ', '%20'),
+  );
 }
 
 export type WikiEmbedListing = (TrackedFileListing & ListingAuthority) | null;

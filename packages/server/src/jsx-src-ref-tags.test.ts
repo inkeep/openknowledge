@@ -81,6 +81,15 @@ describe('resolveJsxSrcRefTarget', () => {
     );
   });
 
+  test.each([
+    ['Sprint #1/index', './board.excalidraw', 'Sprint #1/board.excalidraw'],
+    ['Sprint %201/index', './board.excalidraw', 'Sprint %201/board.excalidraw'],
+    ['R&D/index', './100%.excalidraw', 'R&D/100%.excalidraw'],
+    ['notes/index', './board.excalidraw#a/../b.excalidraw', 'notes/board.excalidraw'],
+  ])('a drawing beside %s that is written as %s is found', (page, value, drawing) => {
+    expect(resolveJsxSrcRefTarget(excalidraw, value, page)).toBe(drawing);
+  });
+
   test('unresolvable doc-relative values return null', () => {
     expect(resolveJsxSrcRefTarget(excalidraw, '', 'notes/index')).toBeNull();
     expect(

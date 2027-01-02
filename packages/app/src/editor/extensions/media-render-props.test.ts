@@ -53,6 +53,16 @@ describe('normalizeDocRelativeMediaRenderProps', () => {
     ).toEqual({ src: '/notes/cat.png', srcset: '/notes/cat.png 1x, /shared/cat@2x.png 2x' });
   });
 
+  test('keeps each srcset address whole when the page folder has a space in its name', () => {
+    expect(
+      normalizeDocRelativeMediaRenderProps(
+        'img',
+        { src: './cat.png', srcset: './cat.png 1x, ../cat@2x.png 2x' },
+        'Q1 plans/Sprint #1/today',
+      ).srcset,
+    ).toBe('/Q1%20plans/Sprint%20%231/cat.png 1x, /Q1%20plans/cat@2x.png 2x');
+  });
+
   test('leaves an absolute and remote srcset unchanged', () => {
     const props = { src: '/cat.png', srcset: '/cat.png 1x, https://example.com/cat@2x.png 2x' };
     expect(normalizeDocRelativeMediaRenderProps('img', props, 'notes/today')).toBe(props);
@@ -118,6 +128,8 @@ describe('normalizeDocRelativeMediaRenderProps', () => {
       'notes/today',
       '/notes/thumb.png?v=a/../b#t=1',
     ],
+    ['a bare % in an & folder', './100%.png', 'R&D/today', '/R%26D/100%25.png'],
+    ['an escape beside a bare %', './a%20%.png', 'Sprint #1/today', '/Sprint %231/a%2520%25.png'],
     ['spaces around the attribute value', ' ./thumb.png\n', 'notes/today', '/notes/thumb.png'],
     ['spaces around an address from the brain root', ' /thumb.png', 'notes/today', '/thumb.png'],
     ['a path that leaves the brain', '../../thumb.png', 'notes/today', '../../thumb.png'],

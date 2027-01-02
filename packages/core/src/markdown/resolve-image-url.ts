@@ -1,3 +1,4 @@
+import { encodeMediaSrcPathSegment } from '../utils/resolve-internal-href.ts';
 import { isRelativeUrl } from './safe-url.ts';
 
 function isDevDiagnosticContext(): boolean {
@@ -61,12 +62,28 @@ export function climbsAboveTopFolder(url: string): boolean {
   return isRelativeUrl(url) && startsAboveTopFolder(posixNormalizeJoin('', url));
 }
 
+function escapeMalformedPercentSegment(segment: string): string {
+  if (!segment.includes('%')) return segment;
+  try {
+    decodeURIComponent(segment);
+    return segment;
+  } catch {
+    return segment.replaceAll('%', '%25');
+  }
+}
+
 export function normalizeDocRelativeAssetUrl(rawUrl: string, sourcePath?: string): string {
   if (typeof rawUrl !== 'string' || rawUrl === '') return rawUrl;
   if (!sourcePath) return rawUrl;
   if (rawUrl.startsWith('/')) return rawUrl;
   if (!isRelativeUrl(rawUrl)) return rawUrl;
-  const rel = posixNormalizeJoin(posixDirname(sourcePath), rawUrl);
+  const suffixAt = rawUrl.search(/[?#]/);
+  if (suffixAt === 0) return rawUrl;
+  const rawPath = suffixAt === -1 ? rawUrl : rawUrl.slice(0, suffixAt);
+  const suffix = suffixAt === -1 ? '' : rawUrl.slice(suffixAt);
+  const dir = posixDirname(sourcePath).split('/').map(encodeMediaSrcPathSegment).join('/');
+  const authored = rawPath.split('/').map(escapeMalformedPercentSegment).join('/');
+  const rel = posixNormalizeJoin(dir, authored);
   if (rel === '' || startsAboveTopFolder(rel)) {
     if (isDevDiagnosticContext()) {
       console.warn(
@@ -75,5 +92,5 @@ export function normalizeDocRelativeAssetUrl(rawUrl: string, sourcePath?: string
     }
     return rawUrl;
   }
-  return `/${rel}`;
+  return `/${rel}${suffix}`;
 }
