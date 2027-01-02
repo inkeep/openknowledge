@@ -47,7 +47,6 @@ import {
   type CreatePageSeed,
   createPageFromSeedAndUpdate,
   showCreatePageFailure,
-  writeInPageCreatedFromLink,
 } from '../../lib/create-page';
 import { hashFromDocPath } from '../../lib/doc-hash';
 import { normalizeDocPathInput } from '../../lib/doc-paths';
@@ -69,7 +68,7 @@ import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
 import { ARRIVED_WHOLE_META } from '../suggestion-menu/suggestion-trigger';
-import { typeIntoPageBeingMade } from '../type-into-page-being-made';
+import { openerOfPageBeingMade, typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
 import {
   resolveUnresolvedWikiEmbedHref,
@@ -465,14 +464,10 @@ export function InternalLinkPropPanel({
   function updateMissingLinkHref(path: string) {
     const live = getCurrentMarkInfo(editor.state, nodeId);
     if (!live) return;
-    editor
-      .chain()
-      .setTextSelection({ from: live.from, to: live.to })
-      .extendMarkRange('link')
-      .updateAttributes('link', {
-        href: buildRelativeMarkdownHref(sourceDocumentPath, path, anchor),
-      })
-      .run();
+    const href = buildRelativeMarkdownHref(sourceDocumentPath, path, anchor);
+    const { tr, schema } = editor.state;
+    linkEveryPiece(tr, wholeLink(live), schema.marks.link.create({ ...live.attrs, href }));
+    editor.view.dispatch(tr);
   }
 
   const isExternalLink =
@@ -633,14 +628,15 @@ export function InternalLinkPropPanel({
     if (!missingCreateSeed || isCreating) return;
     setIsCreating(true);
     const createStartedInScopeGeneration = getBrainScopeGeneration();
+    const openPage = openerOfPageBeingMade();
     try {
       await createPageFromSeedAndUpdate(missingCreateSeed, {
         addPage,
         create: typeIntoPageBeingMade,
         onCreated(path) {
           if (getBrainScopeGeneration() !== createStartedInScopeGeneration) return;
-          if (editor.isEditable) updateMissingLinkHref(path);
-          writeInPageCreatedFromLink(path, createStartedInScopeGeneration);
+          if (editor.isEditable && !editor.isDestroyed) updateMissingLinkHref(path);
+          openPage(path);
           onClose();
         },
       });

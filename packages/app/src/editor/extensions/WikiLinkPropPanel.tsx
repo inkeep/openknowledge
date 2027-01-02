@@ -55,12 +55,10 @@ import { Field, FieldLabel } from '../../components/ui/base-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/base-tooltip';
 import { Input } from '../../components/ui/input';
 import { hrefOfRoute } from '../../lib/app-route';
-import { getBrainScopeGeneration } from '../../lib/brain-scope';
 import {
   type CreatePageSeed,
   createPageFromSeedAndUpdate,
   showCreatePageFailure,
-  writeInPageCreatedFromLink,
 } from '../../lib/create-page';
 import { hashFromAssetPath, hashFromDocPath } from '../../lib/doc-hash';
 import { cn } from '../../lib/utils';
@@ -76,7 +74,7 @@ import { InternalDocPreviewCard } from '../link-preview/InternalDocPreviewCard.t
 import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.ts';
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
-import { typeIntoPageBeingMade } from '../type-into-page-being-made';
+import { openerOfPageBeingMade, typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { wikiHrefAnchor } from '../wiki-embed-target';
@@ -387,14 +385,14 @@ export function WikiLinkPropPanel({
     const seed = missingCreateSeed();
     if (!seed || isCreating) return;
     setIsCreating(true);
-    const createStartedInScopeGeneration = getBrainScopeGeneration();
+    const openPage = openerOfPageBeingMade();
     try {
       await createPageFromSeedAndUpdate(seed, {
         addPage,
         create: typeIntoPageBeingMade,
         onCreated(path) {
           updateMissingLinkTarget(wikiLinkTargetForPage(path, pages));
-          writeInPageCreatedFromLink(path, createStartedInScopeGeneration);
+          openPage(path);
           onClose();
         },
       });

@@ -23,6 +23,7 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { pushRoute } from '@/lib/app-route';
 import { claimArrivalEditorFocus } from '@/lib/arrival-editor-focus';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
@@ -1496,6 +1497,77 @@ describe('Create page in the toolbar of a link', () => {
       expect(savedText(editor)).not.toContain('rolls');
     },
   );
+
+  describe.each([
+    {
+      form: 'Markdown',
+      markup: markdownLink('packing-list.md'),
+      saved: markdownLink('./lists/packing-list.md'),
+    },
+    {
+      form: 'wiki',
+      markup: wikiLink('packing-list'),
+      saved: '[[lists/packing-list|packing-list]]',
+    },
+  ])('from a $form link, while the page is being made', ({ markup, saved }) => {
+    async function createPageSlowly() {
+      const answer = Promise.withResolvers<void>();
+      creating.answer = answer.promise;
+      creating.path = 'lists/packing-list.md';
+      const { editor } = mountNote(`See ${markup} today`);
+      editor.commands.setTextSelection(editor.state.doc.content.size);
+      activate(editor);
+      await page.getByRole('button', { name: 'Create page' }).click();
+      const arrive = () => {
+        answer.resolve();
+        return toolbarClosed();
+      };
+      return { editor, arrive };
+    }
+
+    test('who has gone to another page stays there, and the link leads to the new one', async () => {
+      const { editor, arrive } = await createPageSlowly();
+      pushRoute('#/rates.md');
+      await arrive();
+
+      expect(creating.answered).toBe(true);
+      expect(docPathFromHash(window.location.hash)).toBe('rates.md');
+      expect(savedText(editor)).toBe(`See ${saved} today`);
+    });
+
+    test('who comes back from there later types on where the caret was', async () => {
+      const { editor, arrive } = await createPageSlowly();
+      pushRoute('#/rates.md');
+      await arrive();
+      pushRoute(NOTE_HASH);
+      editor.commands.focus();
+      await expect.poll(() => editor.view.hasFocus()).toBe(true);
+      await userEvent.keyboard(' at noon');
+
+      expect(savedText(editor)).toBe(`See ${saved} today at noon`);
+    });
+
+    test.each([
+      { meanwhile: 'jumped to a section', routes: [`${NOTE_HASH}#hotels`] },
+      { meanwhile: 'looked at another page', routes: ['#/rates.md', NOTE_HASH] },
+    ])('the new page opens for who has only $meanwhile', async ({ routes }) => {
+      const { arrive } = await createPageSlowly();
+      for (const route of routes) pushRoute(route);
+      await arrive();
+
+      expect(docPathFromHash(window.location.hash)).toBe('lists/packing-list.md');
+    });
+
+    test('the new page opens with the words typed for it before one left', async () => {
+      const { arrive } = await createPageSlowly();
+      await userEvent.keyboard('150 rolls');
+      pushRoute('#/rates.md');
+      await arrive();
+
+      expect(docPathFromHash(window.location.hash)).toBe('lists/packing-list.md');
+      expect(openPageOnScreen('lists/packing-list.md').getText()).toBe('150 rolls');
+    });
+  });
 
   test('a section cleared before creating an embedded page stays cleared', async () => {
     const { editor } = mountNote('See ![[Board#Map]] today');

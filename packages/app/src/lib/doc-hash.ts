@@ -160,6 +160,10 @@ export function mirrorSourceNameFromAnchor(anchor: string): string | null {
   return sourceName === '' ? null : sourceName;
 }
 
+export function hashWithoutSection(hash: string): string {
+  return hash.replace(/(?<=.)#.*$/s, '');
+}
+
 export function isSameHash(a: string, b: string): boolean {
   return isSameDocRoute(a, b);
 }
