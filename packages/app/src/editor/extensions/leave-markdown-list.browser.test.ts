@@ -1,5 +1,6 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTreeAvailable } from '@codemirror/language';
+import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { expect, onTestFinished, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
@@ -102,6 +103,42 @@ test('undoing the text after a repeated marker keeps the list item, and undoing 
   expect(text.toString()).toBe('1. Map\n2. ');
   await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
   expect(text.toString()).toBe('1. Map');
+});
+
+test.each<[source: string, rest: string, result: string]>([
+  ['- [x] ', 'Call Ana', '- [ ]\n- [x] '],
+  ['- [X] ', 'Call Ana', '- [ ]\n- [X] '],
+  ['1. [x] ', 'Call Ana', '1. [ ]\n2. [x] '],
+  ['1. [ ] ', 'Call Ana', '1. [ ]\n2. [ ] '],
+  ['> - [x] ', 'Call Ana', '> - [ ]\n> - [x] '],
+  ['- - [x] ', 'Call Ana', '- - [ ]\n  - [x] '],
+  ['- [ ] Bag\n  - [x] ', 'Call Ana\n- [ ] Map', '- [ ] Bag\n  - [ ]\n  - [x] '],
+  ['- [ ] ', 'Call Ana', '- [ ]\n- [ ] '],
+  ['- [x] Call ', 'Ana', '- [x] Call\n- [ ] '],
+  ['1. [x] ', '', '1. [x]\n2. '],
+  ['- [x]', 'word', '- [x]\n- '],
+  ['-     [x] ', 'echo', '-     [x]\n- '],
+])(
+  'Enter between %s and %s opens an item and leaves the words what they are',
+  async (source, rest, result) => {
+    const { text } = await openList(source, rest);
+    await userEvent.keyboard('{Enter}');
+    expect.soft(text.toString()).toBe(result + rest);
+    await userEvent.keyboard('New ');
+    expect.soft(text.toString()).toBe(`${result}New ${rest}`);
+    await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}');
+    expect(text.toString()).toBe(source + rest);
+  },
+);
+
+test('Enter in front of two done to-dos at once leaves both done', async () => {
+  const { text, view } = await openList('- [x] ', 'Call Ana\n\nThen\n\n1. [x] Pack');
+  const second = text.toString().indexOf('Pack');
+  view.dispatch({
+    selection: EditorSelection.create([EditorSelection.cursor(6), EditorSelection.cursor(second)]),
+  });
+  await userEvent.keyboard('{Enter}');
+  expect(text.toString()).toBe('- [ ]\n- [x] Call Ana\n\nThen\n\n1. [ ]\n2. [x] Pack');
 });
 
 test.each<[source: string, marker: string, exit: string, rest?: string]>([

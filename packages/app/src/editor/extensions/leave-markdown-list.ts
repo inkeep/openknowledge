@@ -95,6 +95,34 @@ const endListWithParagraph = EditorState.transactionFilter.of((tr) => {
   return [tr, { sequential: true, changes, selection, annotations: isolateHistory.of('full') }];
 });
 
+const NEXT_ITEM = /\n[>\s]*(?:[-+*]|\d{1,9}[.)]) +(\[ \] +)?$/;
+
+const keepBoxWithWords = EditorState.transactionFilter.of((tr) => {
+  if (tr.annotation(Transaction.userEvent) !== 'input') return tr;
+  const { startState } = tr;
+  const boxes: ChangeSpec[] = [];
+  tr.changes.iterChanges((from, to, _at, end, inserted) => {
+    const box = syntaxTree(startState).resolveInner(from, -1);
+    const next = NEXT_ITEM.exec(inserted.toString());
+    if (box.name !== 'TaskMarker' || box.to !== from || next === null) return;
+    if (!/\S/.test(startState.sliceDoc(to, startState.doc.lineAt(to).to))) return;
+    const tick = startState.sliceDoc(box.from + 1, box.to - 1);
+    const openBox = next[1];
+    if (tick !== ' ') {
+      const above = tr.changes.mapPos(box.from + 1);
+      boxes.push({ from: above, to: above + 1, insert: ' ' });
+    }
+    if (openBox === undefined) boxes.push({ from: end, insert: `[${tick}] ` });
+    else if (tick !== ' ') {
+      const beside = end - openBox.length + 1;
+      boxes.push({ from: beside, to: beside + 1, insert: tick });
+    }
+  });
+  if (!boxes.length) return tr;
+  const changes = ChangeSet.of(boxes, tr.newDoc.length);
+  return [tr, { sequential: true, changes, selection: tr.newSelection.map(changes, 1) }];
+});
+
 const leaveShortList = insertNewlineContinueMarkupCommand({ nonTightLists: false });
 
 const leaveListAtItsEnd: StateCommand = ({ state, dispatch }) => {
@@ -112,5 +140,6 @@ export const leaveMarkdownList = [
   EditorView.focusChangeEffect.of((_, focusing) => (focusing ? null : leftEditor.of())),
   replaceContinuedMarker,
   endListWithParagraph,
+  keepBoxWithWords,
   Prec.highest(keymap.of([{ key: 'Enter', run: leaveListAtItsEnd }])),
 ];
