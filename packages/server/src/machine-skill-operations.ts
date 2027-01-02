@@ -1550,7 +1550,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         if (stale) return stale.status === 404 ? { ...stale, detail: 'SOURCE_NOT_FOUND' } : stale;
         tracedMkdirSync(targetRoot, { recursive: true });
         copyStarted = true;
-        copyManagedSkillDir({ source: sourceDir, destination: targetDir, dereference: true });
+        copyManagedSkillDir({ source: sourceDir, destination: targetDir });
         copied = true;
         const renamed = applySkillDirNameSync({
           skillDir: targetDir,

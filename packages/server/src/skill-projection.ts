@@ -95,6 +95,15 @@ export function hostSkillsRootEscapes(cwd: string, hostRoot: string): boolean {
   }
 }
 
+function copySkillDirCleanly(source: string, dest: string): void {
+  try {
+    copyManagedSkillDir({ source, destination: dest });
+  } catch (err) {
+    removeManagedSkillCopy(dest);
+    throw err;
+  }
+}
+
 function linkOrCopySkillDir(linkTarget: string, dest: string, source: string): 'link' | 'copy' {
   try {
     tracedSymlinkSync(linkTarget, dest, 'dir');
@@ -102,7 +111,7 @@ function linkOrCopySkillDir(linkTarget: string, dest: string, source: string): '
   } catch (err) {
     if (!isSymlinkNotPermitted(err)) throw err;
     tracedRmSync(dest, { recursive: true, force: true });
-    copyManagedSkillDir({ source, destination: dest, dereference: true });
+    copySkillDirCleanly(source, dest);
     return 'copy';
   }
 }
@@ -172,7 +181,7 @@ export function projectInPlaceSkill(opts: {
         linkFallbacks.push(editor);
       }
     } else {
-      copyManagedSkillDir({ source: canonicalAbs, destination: dest, dereference: true });
+      copySkillDirCleanly(canonicalAbs, dest);
     }
   };
   for (const editor of targets) {

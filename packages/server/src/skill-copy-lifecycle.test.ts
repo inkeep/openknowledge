@@ -80,7 +80,7 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       const source = readonlySkill(root, '.agents/skills');
       const copy = join(root, '.claude/skills/readonly-source');
       mkdirSync(dirname(copy), { recursive: true });
-      copyManagedSkillDir({ source, destination: copy, dereference: true });
+      copyManagedSkillDir({ source, destination: copy });
       chmodSync(copy, 0o555);
       chmodSync(join(copy, 'references'), 0o555);
       await recordSkillPlacement(root, 'readonly-source', {
@@ -171,6 +171,41 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       expect(operations.find('duplicate-copy')).toBeUndefined();
       expect(statSync(source).mode & 0o777).toBe(0o555);
       expect(statSync(join(source, 'SKILL.md')).mode & 0o777).toBe(0o444);
+    });
+
+    test('a duplicate keeps its linked files after the original is gone', async () => {
+      const root = skillCopyFixture();
+      const source = readonlySkill(root, '.claude/skills');
+      chmodSync(source, 0o755);
+      chmodSync(join(source, 'references'), 0o755);
+      symlinkSync('references/guide.md', join(source, 'alias.md'), 'file');
+      symlinkSync('references', join(source, 'docs'), 'dir');
+      symlinkSync('guide.md', join(source, 'references/alias.md'), 'file');
+      const operations = createMachineSkillOperations(createMachineSkillCatalog(root));
+      expect(await operations.duplicateSkill('readonly-source', 'duplicate-copy')).toMatchObject({
+        ok: true,
+      });
+      removeManagedSkillCopy(source);
+      const copy = join(root, '.agents/skills/duplicate-copy');
+      expect(readFileSync(join(copy, 'alias.md'), 'utf8')).toBe('Original reference.\n');
+      expect(readFileSync(join(copy, 'docs/guide.md'), 'utf8')).toBe('Original reference.\n');
+      expect(readFileSync(join(copy, 'references/alias.md'), 'utf8')).toBe('Original reference.\n');
+    });
+
+    test('a duplicate that would land inside the original leaves the original as it was', async () => {
+      const root = skillCopyFixture();
+      const source = readonlySkill(root, '.claude/skills');
+      chmodSync(source, 0o755);
+      const before = readdirSync(source);
+      mkdirSync(join(root, '.agents'));
+      symlinkSync(source, join(root, '.agents/skills'), 'dir');
+      const operations = createMachineSkillOperations(createMachineSkillCatalog(root));
+      expect(await operations.duplicateSkill('readonly-source', 'duplicate-copy')).toMatchObject({
+        ok: false,
+        status: 500,
+        detail: expect.stringContaining('was started'),
+      });
+      expect(readdirSync(source)).toEqual(before);
     });
 
     test('replaces a copy of a read-only bundle with a fresh copy', () => {
