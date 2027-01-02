@@ -134,6 +134,7 @@ test('a chat closed from another window comes back from Chat history with its me
     const messages = panel.getByTestId('agent-thread-user-message');
     const answers = panel.getByText('Answered', { exact: true });
     await composer.fill('Start the chat');
+    await expect(panel.getByTestId('agent-thread-send')).toBeEnabled(AGENT_WAIT);
     await composer.press('Enter');
     await expect(answers).toBeVisible(AGENT_WAIT);
 

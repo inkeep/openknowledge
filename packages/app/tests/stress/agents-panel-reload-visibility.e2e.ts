@@ -70,6 +70,7 @@ test('Agents opens on one real chat that keeps its draft and finishes its reply 
     await expect(button).toBeFocused();
     await button.click();
     await expect(chats).toHaveCount(1);
+    await expect(panel.getByTestId('agent-thread-send')).toBeEnabled();
     expect(server.created).toHaveLength(1);
     await expect(composer).toHaveText('Start the response');
 
