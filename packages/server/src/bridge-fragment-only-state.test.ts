@@ -35,6 +35,7 @@ import { getMetrics } from './metrics.ts';
 import { setupServerObservers } from './server-observers.ts';
 import { stageFileContentInto } from './staged-file-content.ts';
 import { captureTransactionUpdate } from './transaction-update.ts';
+import { linesOf } from './typed-spelling.ts';
 import { letSpellingWait } from './waiting-spelling.ts';
 
 const BOB = 'Bob:';
@@ -1706,6 +1707,202 @@ describe('through the real observers, while somebody else ends a word with a spa
     send(typist);
 
     expect(observed.source()).toBe(seed.replace('Rope', written).replace('Maps', 'Maps too '));
+  });
+});
+
+describe('a space at the end of a word inside a component', () => {
+  const callout = '<Callout type="tip">\n\nPack\n\n</Callout>';
+  const inList = '- Trip\n\n  <Callout type="tip">\n\n  Pack\n\n  </Callout>';
+
+  describe.each([
+    ['a callout', callout],
+    ['a tab', '<Tabs>\n<Tab title="Trip">\n\nPack\n\n</Tab>\n</Tabs>'],
+    ['a fold', '<details>\n<summary>Trip</summary>\n\nPack\n\n</details>'],
+    ['a toggle', '<Toggle title="Trip">\n\nPack\n\n</Toggle>'],
+    ['a note', '> [!NOTE]\n> Pack'],
+    ['a nested callout', `<Callout type="note">\n\n${callout}\n\n</Callout>`],
+    ['a callout in a list item', inList],
+    ['a callout in a quote', '> <Callout type="tip">\n>\n> Pack\n>\n> </Callout>'],
+    ['a list in a callout', callout.replace('Pack', '- Pack')],
+  ])('in %s', (_where, block) => {
+    test('keeps the next word separate when an agent appends below an edited component', () => {
+      const page = observedServer(`${block}\n`);
+      onTestFinished(page.dispose);
+      page.editFromReplica('Pack', (text) => {
+        text.insert(text.length, ' extra ');
+        for (let holder = text.parent; holder instanceof Y.XmlElement; holder = holder.parent)
+          if (holder.nodeName === 'jsxComponent')
+            (holder as Y.XmlElement<{ sourceDirty: boolean }>).setAttribute('sourceDirty', true);
+      });
+      const written = `${page.source()}\nDeparture\n`;
+      page.server.transact(
+        () =>
+          applyAgentMarkdownWrite(
+            asDocument(page.server),
+            'Departure\n',
+            'append',
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ),
+        AGENT_WRITE_ORIGIN,
+      );
+      page.typeFromReplica('Pack', 'socks');
+      expect(page.source()).toBe(written.replace('Pack extra', 'Pack extra socks'));
+    });
+
+    test.each([
+      ['above', 'Route\n\n', ''],
+      ['below', '', '\nDeparture\n'],
+      ['with another callout below', '', `\n${callout.replace('Pack', 'Return')}\n`],
+      ['on both sides', 'Route\n\n', '\nDeparture\n'],
+    ])('keeps the next word separate when someone adds a line %s', (_side, above, below) => {
+      const page = observedServer(`${block}\n`);
+      onTestFinished(page.dispose);
+      page.typeFromReplica('Pack', ' extra ');
+      const written = above + page.source() + below;
+      page.server.transact(() => {
+        const text = page.server.getText('source');
+        text.insert(0, above);
+        text.insert(text.length, below);
+      }, 'source');
+      page.typeFromReplica('Pack', 'socks');
+      expect(page.source()).toBe(written.replace('Pack extra', 'Pack extra socks'));
+    });
+  });
+
+  test.each([
+    [
+      'between two callouts',
+      `${callout}\n\n${callout.replace('Pack', 'Return')}`,
+      '\n\n<Callout',
+      '\n\nRoute\n\n<Callout',
+    ],
+    ['above the list item containing it', inList, '- Trip', '- Route\n\n- Trip'],
+    [
+      'below and the one above goes',
+      `Route\n\n${callout}`,
+      /^Route\n\n([\s\S]*)$/,
+      '$1\nDeparture\n',
+    ],
+  ])('keeps words separate when a line is added %s', (_where, block, from, to) => {
+    const page = seeded(`${block}\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    const written = page.drained().replace(from, to);
+    rederive(page, written);
+    typeAtEnd(page, 'Pack', 'socks');
+    expect(page.drained()).toBe(written.replace('Pack extra', 'Pack extra socks'));
+  });
+
+  test.each([
+    ['above', `Route\n\n${callout}`, 'Route\n\n'],
+    ['below', `${callout}\n\nDeparture`, '\nDeparture\n'],
+    ['above the list item containing it', `- Route\n- Home\n${inList}`, '- Route\n'],
+  ])('keeps words separate when a line goes %s', (_where, block, line) => {
+    const page = seeded(`${block}\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    const written = page.drained().replace(line, '');
+    expect(written).not.toBe(page.drained());
+    rederive(page, written);
+    typeAtEnd(page, 'Pack', 'socks');
+    expect(page.drained()).toBe(written.replace('Pack extra', 'Pack extra socks'));
+  });
+
+  test('leaves the space out when the callout gets another kind and a copy of it is added', () => {
+    const page = seeded(`North\n\n${callout}\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    const box = page.drained().split('\n\n')[1].trimEnd();
+    rederive(page, `North\n\n${box.replace('tip', 'warning')}\n\nSouth\n\n${box}\n`);
+    const lines = linesOf([page.projected()]).map((line) => line.textContent);
+    expect(lines).toEqual(['North', 'Pack extra', 'South', 'Pack extra']);
+  });
+
+  test.each([
+    ['a longer callout', '<Callout type="tip">\n  Pack\n\n  Hotel\n</Callout>'],
+    ['a callout of another kind', '<Callout type="warning">\n  Pack\n</Callout>'],
+    ['a paragraph', 'Pack'],
+  ])(
+    'leaves the space out when the callout changes places with %s of the same words',
+    (_what, alike) => {
+      const other = alike.replace('Pack', 'Pack extra');
+      const page = seeded(`${callout}\n\n${other}\n\nRoute\n`);
+      typeAtEnd(page, 'Pack', ' extra ');
+      const [box] = page.drained().split(`\n\n${other}`);
+      const written = `${other}\n\n${box}\n\nRoute\n`;
+      rederive(page, written);
+      typeAtEnd(page, 'Pack extra', '!');
+      expect(page.drained()).toBe(written.replace('Pack extra', 'Pack extra!'));
+    },
+  );
+
+  test.each([
+    [
+      'a callout of another kind',
+      callout,
+      '  Pack extra\n</Callout>\n',
+      '  Please pack\n</Callout>\n\n<Callout type="warning">\n  Pack extra\n</Callout>\n',
+    ],
+    [
+      'a finished to-do in the callout',
+      callout.replace('Pack', '- [ ] Pack'),
+      '- [ ] Pack extra\n',
+      '- [ ] Please pack\n  - [x] Pack extra\n',
+    ],
+  ])(
+    'leaves the space out of %s that an agent adds with the words it takes away',
+    (_what, block, from, to) => {
+      const page = seeded(`${block}\n`);
+      typeAtEnd(page, 'Pack', ' extra ');
+      const written = page.drained().replace(from, to);
+      expect(written).not.toBe(page.drained());
+      rederive(page, written);
+      const lines = linesOf([page.projected()]).map((line) => line.textContent);
+      expect(lines).toEqual(['Please pack', 'Pack extra']);
+    },
+  );
+
+  test('leaves the space out when the callout moves below another line', () => {
+    const page = seeded(`${callout}\n\nRoute\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    const [box] = page.drained().split('\n\nRoute');
+    rederive(page, `Route\n\n${box}\n`);
+    const lines = linesOf([page.projected()]).map((line) => line.textContent);
+    expect(lines).toEqual(['Route', 'Pack extra']);
+  });
+
+  test('keeps one space in each of two callouts when a line is added between them', () => {
+    const page = seeded(`${callout}\n\nRoute\n\n${callout.replace('Pack', 'Bring')}\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    typeAtEnd(page, 'Bring', ' dry ');
+    rederive(page, page.drained().replace('Route\n', 'Route\n\nDeparture\n'));
+    const lines = linesOf([page.projected()]).map((line) => line.textContent);
+    expect(lines).toEqual(['Pack extra ', 'Route', 'Departure', 'Bring dry ']);
+  });
+
+  test('leaves the other lines of the callout as somebody has written them meanwhile', () => {
+    const page = seeded(`${callout.replace('Pack', 'Pack\n\nSentinel')}\n\nRoute\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    const written = page
+      .drained()
+      .replace('Sentinel', 'Sentinel  ')
+      .replace('Route', 'Departure\n\nRoute');
+    rederive(page, written);
+    typeAtEnd(page, 'Route', 's');
+    expect(page.drained()).toBe(written.replace('Route', 'Routes'));
+  });
+
+  test('keeps the space in the other callout when one is copied', () => {
+    const page = seeded(`${callout}\n\n${callout.replace('Pack', 'Bring')}\n`);
+    typeAtEnd(page, 'Pack', ' extra ');
+    typeAtEnd(page, 'Bring', ' dry ');
+    const [first, second] = page.drained().trimEnd().split('\n\n');
+    rederive(page, `${first}\n\n${first}\n\n${second}\n`);
+    expect(page.projected().children.map((box) => box.textContent)).toEqual([
+      'Pack extra',
+      'Pack extra',
+      'Bring dry ',
+    ]);
   });
 });
 

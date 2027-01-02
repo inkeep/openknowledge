@@ -73,10 +73,12 @@ function readAgain(printed: readonly PrintedLine[], parseOpts: ParseOpts): reado
     : printed.flatMap((line) => readAgain([line], parseOpts));
 }
 
-function linesOf(blocks: readonly PMNode[]): readonly PMNode[] {
-  return blocks.flatMap((block) =>
-    block.isTextblock || block.childCount === 0 ? [block] : linesOf(block.children),
-  );
+export function isOneLine(block: PMNode): boolean {
+  return block.isTextblock || block.childCount === 0;
+}
+
+export function linesOf(blocks: readonly PMNode[]): readonly PMNode[] {
+  return blocks.flatMap((block) => (isOneLine(block) ? [block] : linesOf(block.children)));
 }
 
 function linesThatDiffer(
@@ -96,7 +98,7 @@ function linesThatDiffer(
   return { own: between(own), next: between(next) };
 }
 
-function withoutWhatIsPutBack(line: PMNode): string {
+export function withoutWhatIsPutBack(line: PMNode): string {
   const content = Fragment.from(
     line.children.map((node) =>
       node.mark(node.marks.filter(({ type }) => type.name !== COMMENT_THREAD_MARK_NAME)),
@@ -107,7 +109,7 @@ function withoutWhatIsPutBack(line: PMNode): string {
   return JSON.stringify(line.copy(content.cut(0, content.size - blanks)).toJSON());
 }
 
-function placesAmong(
+export function placesAmong(
   next: readonly string[],
   own: readonly string[],
 ): readonly (number | undefined)[] {
@@ -123,7 +125,7 @@ function placesAmong(
   return places;
 }
 
-function staysInOrder(places: readonly (number | undefined)[], at: number): boolean {
+export function staysInOrder(places: readonly (number | undefined)[], at: number): boolean {
   const place = places[at];
   return (
     place !== undefined &&

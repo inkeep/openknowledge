@@ -8,6 +8,13 @@ import * as Y from 'yjs';
 import { withPreservedCommentThreadMarks } from './comments/mark-bridge.ts';
 import { mdManager } from './md-manager.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
+import {
+  isOneLine,
+  linesOf,
+  placesAmong,
+  staysInOrder,
+  withoutWhatIsPutBack,
+} from './typed-spelling.ts';
 
 const CARRIABLE_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading']);
 const DELIMITED_MARKS = new Set(['strong', 'emphasis', 'strike']);
@@ -122,18 +129,21 @@ function serializeBlock(node: PMNode): string {
   return mdManager.serialize({ type: 'doc', content: [node.toJSON()] });
 }
 
-function withoutUnseenBlanks(text: string): string {
+function linesWritten(block: PMNode): string[] {
+  const text = serializeBlock(block);
   const outer = /^[ \t]*/.exec(text)?.[0] ?? '';
   return text
     .split(/\r?\n/)
-    .map((line) =>
-      trimTrailingSpacesAndTabs(line.startsWith(outer) ? line.slice(outer.length) : line),
-    )
-    .join('\n');
+    .map((line) => (line.startsWith(outer) ? line.slice(outer.length) : line));
+}
+
+function areWrittenAlike(left: PMNode, right: PMNode): boolean {
+  return linesWritten(left).join('\n') === linesWritten(right).join('\n');
 }
 
 function readAlike(left: PMNode, right: PMNode): boolean {
-  return withoutUnseenBlanks(serializeBlock(left)) === withoutUnseenBlanks(serializeBlock(right));
+  const read = (block: PMNode) => linesWritten(block).map(trimTrailingSpacesAndTabs).join('\n');
+  return read(left) === read(right);
 }
 
 function sameBytesOrDerived(candidate: PMNode, derived: PMNode): PMNode {
@@ -289,6 +299,52 @@ function carry(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw: boolea
   return sameBytesOrDerived(candidate, derived);
 }
 
+function mapBlocks(
+  node: PMNode,
+  isWanted: (block: PMNode) => boolean,
+  change: (block: PMNode, insideRaw: boolean) => PMNode,
+  insideRaw = false,
+): PMNode {
+  if (isWanted(node)) return change(node, insideRaw);
+  if (node.isTextblock || node.isLeaf) return node;
+  const raw = insideRaw || isRawPreserving(node);
+  const children = childrenOf(node).map((child) => mapBlocks(child, isWanted, change, raw));
+  if (children.every((child, i) => child === node.child(i))) return node;
+  const candidate = node.copy(Fragment.from(children));
+  return raw && !insideRaw && !areWrittenAlike(candidate, node) ? node : candidate;
+}
+
+function roleOf({ type, attrs }: PMNode): string {
+  return JSON.stringify([type.name, attrs.checked, attrs.componentName, attrs.props]);
+}
+
+function blocksAroundLines(block: PMNode, around = ''): readonly string[] {
+  if (isOneLine(block)) return [around];
+  const within = around + roleOf(block);
+  return childrenOf(block).flatMap((child) => blocksAroundLines(child, within));
+}
+
+function withBlanksPutBack(own: PMNode, stripped: PMNode, target: PMNode): PMNode {
+  const lines = linesOf([own]);
+  const bare = linesOf([stripped]);
+  const there = linesOf([target]);
+  const isHeld = (line: PMNode) => withoutCarriableRun(line) !== line;
+  if (there.filter(isHeld).length >= lines.filter(isHeld).length) return target;
+  const words = bare.map(withoutWhatIsPutBack);
+  const places = placesAmong(there.map(withoutWhatIsPutBack), words);
+  const around = blocksAroundLines(stripped);
+  const aroundThere = blocksAroundLines(target);
+  const putBack = new Map<PMNode, PMNode>();
+  lines.forEach((line, at) => {
+    const place = places[at];
+    if (line === bare[at] || place === undefined || isHeld(there[place])) return;
+    const isOnlyOne = words.indexOf(words[at]) === words.lastIndexOf(words[at]);
+    if (isOnlyOne && around[at] === aroundThere[place] && staysInOrder(places, at))
+      putBack.set(there[place], withCarriableRunOf(line, bare[at], there[place]));
+  });
+  return mapBlocks(target, isOneLine, (line, isBoxed) => (isBoxed && putBack.get(line)) || line);
+}
+
 function withPreservedWhitespaceAndListBreaks(
   xmlFragment: Y.XmlFragment,
   schema: Schema,
@@ -303,23 +359,13 @@ function withPreservedWhitespaceAndListBreaks(
   const stripped = withoutCarriableRuns(current);
   const lists = keepsBreaks ? withListBreaks(stripped, derived, body, bodyBefore) : derived;
   if (!holdsRun) return lists;
-  const target = carry(current, stripped, lists, false);
+  const target = withBlanksPutBack(current, stripped, carry(current, stripped, lists, false));
   if (!target.eq(lists)) setActiveSpanAttributes({ 'derive.whitespace.carried': true });
   return target;
 }
 
-function mapTables(
-  node: PMNode,
-  change: (table: PMNode, insideRaw: boolean) => PMNode,
-  insideRaw = false,
-): PMNode {
-  if (node.type.name === 'table') return change(node, insideRaw);
-  if (node.isTextblock || node.isLeaf) return node;
-  const raw = insideRaw || isRawPreserving(node);
-  const children = childrenOf(node).map((child) => mapTables(child, change, raw));
-  if (children.every((child, i) => child === node.child(i))) return node;
-  const candidate = node.copy(Fragment.from(children));
-  return raw && !insideRaw && serializeBlock(candidate) !== serializeBlock(node) ? node : candidate;
+function mapTables(page: PMNode, change: (table: PMNode, insideRaw: boolean) => PMNode): PMNode {
+  return mapBlocks(page, ({ type }) => type.name === 'table', change);
 }
 
 function tablesIn(page: PMNode): PMNode[] {
