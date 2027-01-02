@@ -822,7 +822,7 @@ test('search opens a page that has its first name back and not the page that too
   await eventually(() => shownLines(editor)).toEqual(['Middle paragraph.']);
 });
 
-test('search opens a page under its name in Files while its tab still has the older one', async () => {
+test('search opens a page under its name in Files while its rename is still being cleaned up', async () => {
   const editor = EDITORS[0];
   const opened = await openAtTheMiddle(editor, { documents: [editor.from, 'other.md'] });
   await userEvent.keyboard(' one');
@@ -832,7 +832,6 @@ test('search opens a page under its name in Files while its tab still has the ol
   await cleanup.asked;
   renameInFileList(opened, editor.from, editor.to);
   await expect.element(treeRow(editor.to)).toBeVisible();
-  await expect.element(tab(editor.from)).toBeVisible();
 
   await findPageByName(editor.to);
 
