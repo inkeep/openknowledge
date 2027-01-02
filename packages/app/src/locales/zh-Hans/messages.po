@@ -6658,8 +6658,8 @@ msgstr "下载应用"
 msgid "Download file"
 msgstr "下载文件"
 
-msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
-msgstr "如果这里需要这个文件但没有，请从云端下载。如果其中包含凭据，或者没有人需要把它保留在云端，请先在每台电脑上更新 OpenKnowledge，然后再删除云端的副本。"
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds."
+msgstr "如果这里需要这个文件但没有，请从云端下载。如果其中包含凭据，或者没有人需要把它保留在云端，请先在同步这个大脑的每台电脑上更新 OpenKnowledge，包括队友的电脑，然后再删除云端的副本。删除时，版本较旧的电脑上的这个文件也可能会被一并删除。如果其中包含凭据，请更换这些凭据。"
 
 msgid "Download Manually"
 msgstr "手动下载"
@@ -8485,8 +8485,8 @@ msgstr "如果稍后仍未全部恢复，请联系 {supportEmail}。"
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "如果在 macOS 26 或更高版本中图标被隐藏，请检查“系统设置”>“菜单栏”"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "如果其中包含凭据，请先在每台电脑上更新 OpenKnowledge，然后再删除云端的副本。如果其中没有凭据，且没有工具需要它的确切名称，请重命名后再同步。"
+msgid "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it."
+msgstr "如果其中包含凭据，并且云端有副本，请先在同步这个大脑的每台电脑上更新 OpenKnowledge，包括队友的电脑，然后再删除云端的副本。删除时，版本较旧的电脑上的这个文件也可能会被一并删除。然后更换这些凭据。如果其中没有凭据，且没有工具需要它的确切名称，请重命名后再同步。"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "如果它是此设备上某个文件夹的大脑，请重新打开该文件夹，并按照显示的步骤操作。"

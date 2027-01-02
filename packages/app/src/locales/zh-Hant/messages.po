@@ -6658,8 +6658,8 @@ msgstr "下載應用程式"
 msgid "Download file"
 msgstr "下載檔案"
 
-msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
-msgstr "如果這裡需要這個檔案但沒有，請從雲端下載。如果其中包含憑證，或者沒有人需要把它保留在雲端，請先在每台電腦上更新 OpenKnowledge，然後再刪除雲端的副本。"
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds."
+msgstr "如果這裡需要這個檔案但沒有，請從雲端下載。如果其中包含憑證，或者沒有人需要把它保留在雲端，請先在同步這個大腦的每台電腦上更新 OpenKnowledge，包括隊友的電腦，然後再刪除雲端的副本。刪除時，版本較舊的電腦上的這個檔案也可能會一併刪除。如果其中包含憑證，請更換這些憑證。"
 
 msgid "Download Manually"
 msgstr "手動下載"
@@ -8485,8 +8485,8 @@ msgstr "如果稍後仍未全部還原，請聯絡 {supportEmail}。"
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "如果在 macOS 26 或以上版本中圖像被隱藏，請檢查「系統設定」>「選單列」"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "如果其中包含憑證，請先在每台電腦上更新 OpenKnowledge，然後再刪除雲端的副本。如果其中沒有憑證，且沒有工具需要它的確切名稱，請重新命名後再同步。"
+msgid "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it."
+msgstr "如果其中包含憑證，而且雲端有副本，請先在同步這個大腦的每台電腦上更新 OpenKnowledge，包括隊友的電腦，然後再刪除雲端的副本。刪除時，版本較舊的電腦上的這個檔案也可能會一併刪除。然後更換這些憑證。如果其中沒有憑證，且沒有工具需要它的確切名稱，請重新命名後再同步。"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "如果它是這部裝置上某個資料夾的大腦，請重新開啟該資料夾，並依照顯示的步驟操作。"

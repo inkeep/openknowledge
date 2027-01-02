@@ -131,9 +131,9 @@ const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts
   'dismiss-if-intended': () =>
     t`Only regular files sync. Dismiss this row if you meant to keep it here.`,
   'move-in-cloud': () =>
-    t`Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud.`,
+    t`Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds.`,
   'rename-if-not-credentials': () =>
-    t`If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.`,
+    t`If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it.`,
   'rename-one': () => t`Rename one of the two files to sync both.`,
   'move-to-other-folder': () => t`Move it to another folder to sync it.`,
   'open-in-browser-or-rename-in-cloud': () =>

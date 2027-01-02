@@ -6658,8 +6658,8 @@ msgstr "Unduh aplikasi"
 msgid "Download file"
 msgstr "Unduh berkas"
 
-msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
-msgstr "Unduh dari cloud jika Anda memerlukannya di sini dan belum memilikinya. Jika file ini berisi kredensial atau tidak ada yang memerlukannya di cloud, perbarui OpenKnowledge di setiap komputer terlebih dahulu, lalu hapus salinan di cloud."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds."
+msgstr "Unduh dari cloud jika Anda memerlukannya di sini dan belum memilikinya. Jika file ini berisi kredensial atau tidak ada yang memerlukannya di cloud, perbarui dulu OpenKnowledge di setiap komputer yang menyinkronkan otak ini, termasuk milik rekan tim Anda. Setelah itu, hapus salinan di cloud. Di komputer dengan versi yang lebih lama, tindakan itu juga dapat menghapus file ini. Ganti kredensial di dalamnya, jika ada."
 
 msgid "Download Manually"
 msgstr "Unduh secara manual"
@@ -8485,8 +8485,8 @@ msgstr "Jika semuanya belum segera kembali, hubungi {supportEmail}."
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Jika ikon tersembunyi di macOS 26 atau lebih baru, periksa Pengaturan Sistem > Bar Menu"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Jika file ini berisi kredensial, perbarui OpenKnowledge di setiap komputer terlebih dahulu, lalu hapus salinan di cloud. Jika tidak berisi kredensial dan tidak ada alat yang memerlukan nama persisnya, ganti namanya untuk menyinkronkannya."
+msgid "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it."
+msgstr "Jika file ini berisi kredensial dan ada salinannya di cloud, perbarui dulu OpenKnowledge di setiap komputer yang menyinkronkan otak ini, termasuk milik rekan tim Anda. Setelah itu, hapus salinan di cloud. Di komputer dengan versi yang lebih lama, tindakan itu juga dapat menghapus file ini. Kemudian ganti kredensialnya. Jika tidak berisi kredensial dan tidak ada alat yang memerlukan nama persisnya, ganti namanya untuk menyinkronkannya."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Jika ini adalah otak untuk folder di perangkat ini, buka folder itu lagi dan ikuti langkah-langkah yang ditampilkan."

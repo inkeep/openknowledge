@@ -248,7 +248,7 @@ describe('what a file that waits for the person says', () => {
       'that looks like credentials',
       { reason: 'secret-floor', relPath: 'deploy/.envrc' },
       '.envrc looks like a credentials file, so it was not uploaded.',
-      'If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
+      "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it.",
     ],
     [
       'whose name clashes with a file the host names',
@@ -293,7 +293,7 @@ describe('what a file that waits for the person says', () => {
     ['special-file', /Dismiss this row if you meant to keep it here/],
     [
       'inbound-floor',
-      /isn't synced from the cloud to this computer.*Download it from the cloud if you need it here and don't have it\. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud\./,
+      /isn't synced from the cloud to this computer.*Download it from the cloud if you need it here and don't have it\. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'\. Then delete the copy in the cloud\. On a computer with an older version, that can delete the file too\. Replace any credentials it holds\./,
     ],
     ['name-unsupported-here', /isn't written here.*rename it in the cloud/],
   ])('a %s hold says what became of the content or what to do about it', (reason, promise) => {

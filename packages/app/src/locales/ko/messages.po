@@ -6658,8 +6658,8 @@ msgstr "앱 다운로드"
 msgid "Download file"
 msgstr "파일 다운로드"
 
-msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
-msgstr "여기에 필요한데 없으면 클라우드에서 다운로드하세요. 자격 증명이 들어 있거나 클라우드에 둘 필요가 없다면 먼저 모든 컴퓨터에서 OpenKnowledge를 업데이트한 다음, 클라우드에 있는 사본을 삭제하세요."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds."
+msgstr "여기에 필요한데 없으면 클라우드에서 다운로드하세요. 자격 증명이 들어 있거나 클라우드에 둘 필요가 없다면, 먼저 팀원의 컴퓨터를 포함해 이 브레인을 동기화하는 모든 컴퓨터에서 OpenKnowledge를 업데이트하세요. 그런 다음 클라우드에 있는 사본을 삭제하세요. 이때 이전 버전을 쓰는 컴퓨터에서는 그곳의 파일도 삭제될 수 있습니다. 들어 있는 자격 증명이 있다면 교체하세요."
 
 msgid "Download Manually"
 msgstr "수동으로 다운로드"
@@ -8485,8 +8485,8 @@ msgstr "곧 모두 복구되지 않으면 {supportEmail}에 문의하세요."
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "macOS 26 이상에서 아이콘이 숨겨져 있으면 시스템 설정 > 메뉴 막대를 확인하세요"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "자격 증명이 들어 있다면 먼저 모든 컴퓨터에서 OpenKnowledge를 업데이트한 다음, 클라우드에 있는 사본을 삭제하세요. 자격 증명이 없고 정확한 이름이 필요한 도구도 없다면 이름을 바꿔 동기화하세요."
+msgid "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it."
+msgstr "자격 증명이 들어 있고 클라우드에 사본이 있다면, 먼저 팀원의 컴퓨터를 포함해 이 브레인을 동기화하는 모든 컴퓨터에서 OpenKnowledge를 업데이트하세요. 그런 다음 클라우드에 있는 사본을 삭제하세요. 이때 이전 버전을 쓰는 컴퓨터에서는 그곳의 파일도 삭제될 수 있습니다. 그다음 자격 증명을 교체하세요. 자격 증명이 없고 정확한 이름이 필요한 도구도 없다면 이름을 바꿔 동기화하세요."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "이 기기의 폴더에 대한 브레인이었다면 해당 폴더를 다시 열고 표시되는 단계를 따르세요."

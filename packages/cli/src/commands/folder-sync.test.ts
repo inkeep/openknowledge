@@ -1912,7 +1912,7 @@ test('status says a credentials file stays on this computer instead of saying it
 
   expect(text).toContain('1 file is not syncing:');
   expect(text).toContain(
-    '  - .env: This looks like a credentials file. (stays on this computer)\n    Next: If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
+    "  - .env: This looks like a credentials file. (stays on this computer)\n    Next: If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it.",
   );
   expect(text).not.toContain('needs you to resolve it');
   expect(text).not.toContain('folder sync settings');
@@ -1921,7 +1921,7 @@ test('status says a credentials file stays on this computer instead of saying it
       path: '.env',
       reason: 'secret-floor',
       detail: 'This looks like a credentials file.',
-      next: expect.stringContaining('then delete the copy in the cloud'),
+      next: expect.stringContaining('Then delete the copy in the cloud.'),
       retry: 'stays-local',
     },
   ]);
@@ -1955,7 +1955,7 @@ test('status says to download a cloud file whose path folder sync never syncs, i
       reason: 'inbound-floor',
       detail:
         "This cloud file would go in .git, a credentials path or a folder that never syncs, so it isn't synced from the cloud to this computer.",
-      next: "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud.",
+      next: "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds.",
       retry: 'needs-you',
     },
   ]);

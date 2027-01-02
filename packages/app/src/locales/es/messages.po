@@ -6658,8 +6658,8 @@ msgstr "Descargar la aplicación"
 msgid "Download file"
 msgstr "Descargar archivo"
 
-msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud."
-msgstr "Descárgalo de la nube si lo necesitas aquí y no lo tienes. Si contiene credenciales o nadie lo necesita en la nube, primero actualiza OpenKnowledge en todos los equipos y después elimina la copia de la nube."
+msgid "Download it from the cloud if you need it here and don't have it. If it holds credentials or nobody needs it in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Replace any credentials it holds."
+msgstr "Descárgalo de la nube si lo necesitas aquí y no lo tienes. Si contiene credenciales o nadie lo necesita en la nube, primero actualiza OpenKnowledge en todos los equipos que sincronizan este cerebro, incluidos los de tus compañeros. Después elimina la copia de la nube. En un equipo con una versión anterior, eso también puede eliminar el archivo. Cambia las credenciales que contenga."
 
 msgid "Download Manually"
 msgstr "Descargar manualmente"
@@ -8485,8 +8485,8 @@ msgstr "Si no vuelve todo pronto, contacta con {supportEmail}."
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Si está oculto en macOS 26 o posterior, revisa Ajustes del Sistema > Barra de menús"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Si contiene credenciales, primero actualiza OpenKnowledge en todos los equipos y después elimina la copia de la nube. Si no contiene ninguna y ninguna herramienta necesita su nombre exacto, cámbiale el nombre para sincronizarlo."
+msgid "If it holds credentials and there's a copy in the cloud, first update OpenKnowledge on every computer that syncs this brain, including your teammates'. Then delete the copy in the cloud. On a computer with an older version, that can delete the file too. Then replace the credentials. If it holds no credentials and no tool needs its exact name, rename it to sync it."
+msgstr "Si contiene credenciales y hay una copia en la nube, primero actualiza OpenKnowledge en todos los equipos que sincronizan este cerebro, incluidos los de tus compañeros. Después elimina la copia de la nube. En un equipo con una versión anterior, eso también puede eliminar el archivo. Después cambia las credenciales. Si no contiene credenciales y ninguna herramienta necesita su nombre exacto, cámbiale el nombre para sincronizarlo."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Si era el cerebro de una carpeta de este dispositivo, vuelve a abrir esa carpeta y sigue los pasos que se muestren."
