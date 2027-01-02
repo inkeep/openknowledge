@@ -436,6 +436,72 @@ describe('importing an inline machine skill', () => {
     expect(readFileSync(join(dir, 'references', 'guide.md'), 'utf-8')).toBe('# Guide\n');
     expect(existsSync(join(dir, 'logo.png'))).toBe(false);
   });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    { folder: 'read-only', mode: 0o555 },
+    { folder: 'writable', mode: 0o755 },
+  ])('replacing a $folder skill succeeds and removes the backup', async ({ mode }) => {
+    const root = skillCopyFixture();
+    const dir = readonlySkill(root, '.claude/skills', 'alpha');
+    chmodSync(dir, mode);
+    const ops = createMachineSkillOperations(createMachineSkillCatalog(root));
+    const request = { ...(await bundle(REPLACED)), replace: true };
+
+    const imported = await ops.importInline(request, request.files);
+
+    expect(imported).toMatchObject({ ok: true, success: { name: 'alpha', created: false } });
+    expect(readFileSync(join(dir, 'SKILL.md'), 'utf-8')).toBe(REPLACED);
+    expect(readFileSync(join(dir, 'logo.png'))).toEqual(BINARY);
+    expect(readdirSync(join(root, '.claude'))).toEqual(['skills']);
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a failed replace of a read-only skill restores the original folder and its mode',
+    async () => {
+      const root = skillCopyFixture();
+      const dir = readonlySkill(root, '.claude/skills', 'alpha');
+      chmodSync(dir, 0o1555);
+      const originalSkillMd = readFileSync(join(dir, 'SKILL.md'), 'utf-8');
+      write(join(root, ...INSTALLED_SKILLS_REL), 'not an installed-skills marker');
+      const ops = createMachineSkillOperations(createMachineSkillCatalog(root));
+      const request = { ...(await bundle(REPLACED)), replace: true };
+
+      await expect(ops.importInline(request, request.files)).rejects.toThrow(/Refusing to rewrite/);
+
+      expect(readFileSync(join(dir, 'SKILL.md'), 'utf-8')).toBe(originalSkillMd);
+      expect(statSync(dir).mode & 0o7777).toBe(0o1555);
+      expect(statSync(join(dir, 'references')).mode & 0o777).toBe(0o555);
+      expect(existsSync(join(dir, 'logo.png'))).toBe(false);
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a replace keeps the newly placed skill when removing the old backup fails',
+    async () => {
+      const root = skillCopyFixture();
+      const dir = join(root, '.claude/skills/alpha');
+      write(join(dir, 'SKILL.md'), ALPHA);
+      write(join(dir, 'references', 'guide.md'), '# Guide\n');
+      const parent = join(root, '.claude');
+      const original = marker.recordSkillInstall;
+      const spy = vi.spyOn(marker, 'recordSkillInstall').mockImplementation(async (...args) => {
+        const result = await original(...args);
+        chmodSync(parent, 0o555);
+        return result;
+      });
+      onTestFinished(() => spy.mockRestore());
+      const ops = createMachineSkillOperations(createMachineSkillCatalog(root));
+      const request = { ...(await bundle(REPLACED)), replace: true };
+
+      const imported = await ops.importInline(request, request.files);
+
+      expect(imported).toMatchObject({ ok: true, success: { name: 'alpha', created: false } });
+      expect(readFileSync(join(dir, 'SKILL.md'), 'utf-8')).toBe(REPLACED);
+      expect(readFileSync(join(dir, 'logo.png'))).toEqual(BINARY);
+      expect(readInstalledSkills(root).skills.alpha).toMatchObject({ scope: 'global' });
+      expect(readdirSync(parent).filter((entry) => entry !== 'skills')).toHaveLength(1);
+    },
+  );
 });
 
 describe('deleting a machine skill', () => {

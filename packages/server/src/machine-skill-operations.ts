@@ -824,6 +824,26 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     };
   };
 
+  const stageForRemoval = (path: string, backup: string): { mode?: number } => {
+    try {
+      tracedRenameSync(path, backup);
+      return {};
+    } catch (error) {
+      const entry = lstatSync(path, { throwIfNoEntry: false });
+      const code = (error as NodeJS.ErrnoException).code;
+      if (entry?.isDirectory() !== true || (code !== 'EACCES' && code !== 'EPERM')) throw error;
+      const mode = entry.mode & 0o7777;
+      tracedChmodSync(path, mode | 0o700);
+      try {
+        tracedRenameSync(path, backup);
+      } catch (retryError) {
+        tracedChmodSync(path, mode);
+        throw retryError;
+      }
+      return { mode };
+    }
+  };
+
   const importInline = async (
     body: SkillInlineImportRequest,
     files: NonNullable<SkillInlineImportRequest['files']>,
@@ -897,10 +917,11 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           );
         tracedMkdirSync(root, { recursive: true });
         let oldMoved = false;
+        let oldMode: number | undefined;
         let placed = false;
         try {
           if (existing) {
-            tracedRenameSync(dest, backup);
+            oldMode = stageForRemoval(dest, backup).mode;
             oldMoved = true;
           }
           tracedRenameSync(tmp, dest);
@@ -915,13 +936,22 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           } else {
             await forgetSkillCopyPlacements(home, name, [target.row.dir]);
           }
-          if (oldMoved) tracedRmSync(backup, { recursive: true, force: true });
         } catch (error) {
           if (placed) tracedRmSync(dest, { recursive: true, force: true });
-          if (oldMoved) tracedRenameSync(backup, dest);
+          if (oldMoved) {
+            tracedRenameSync(backup, dest);
+            if (oldMode !== undefined) tracedChmodSync(dest, oldMode);
+          }
           throw error;
         }
         synced.wroteSkill(dest);
+        if (oldMoved) {
+          try {
+            removeManagedSkillCopy(backup);
+          } catch (error) {
+            log.warn({ error, backup }, 'could not remove replaced skill backup');
+          }
+        }
         return undefined;
       });
       if (refused) return refused;
@@ -946,26 +976,6 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
         warningCodes: [],
       },
     };
-  };
-
-  const stageForRemoval = (path: string, backup: string): { mode?: number } => {
-    try {
-      tracedRenameSync(path, backup);
-      return {};
-    } catch (error) {
-      const entry = lstatSync(path, { throwIfNoEntry: false });
-      const code = (error as NodeJS.ErrnoException).code;
-      if (entry?.isDirectory() !== true || (code !== 'EACCES' && code !== 'EPERM')) throw error;
-      const mode = entry.mode & 0o777;
-      tracedChmodSync(path, mode | 0o700);
-      try {
-        tracedRenameSync(path, backup);
-      } catch (retryError) {
-        tracedChmodSync(path, mode);
-        throw retryError;
-      }
-      return { mode };
-    }
   };
 
   const realOrSelf = (abs: string) => {
