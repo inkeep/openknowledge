@@ -169,16 +169,18 @@ function nameCopiedHtml(clipboard: DataTransfer): string {
 }
 
 function rewriteHtmlOnLightPage(clipboard: DataTransfer): void {
-  const root = document.documentElement;
+  const { body, documentElement: root } = document;
   const safariAddsPaleText =
     navigator.vendor.startsWith('Apple') && getComputedStyle(root).colorScheme === 'dark';
   const html = clipboard.getData('text/html');
   if (!safariAddsPaleText || !html) return;
-  const { colorScheme } = root.style;
+  const [rootScheme, bodyScheme] = [root.style.colorScheme, body.style.colorScheme];
+  body.style.colorScheme = 'dark';
   root.style.colorScheme = 'light';
   root.checkVisibility();
   clipboard.setData('text/html', html);
-  root.style.colorScheme = colorScheme;
+  root.style.colorScheme = rootScheme;
+  body.style.colorScheme = bodyScheme;
 }
 
 function copiesNothing(event: ClipboardEvent): boolean {
