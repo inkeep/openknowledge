@@ -17,7 +17,7 @@ import {
   Transaction,
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
+import { asideToCallout, type PlaceReading, readingsAt } from '@inkeep/openknowledge-core/markdown';
 import {
   formulasInLines,
   htmlToMdast,
@@ -369,6 +369,42 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   return address !== '';
 }
 
+type TextAt = (range: SelectionRange) => string;
+
+function readingsWith(state: EditorState, textAt: TextAt): PlaceReading[] {
+  const { ranges } = state.selection;
+  const pasted = state.changes(
+    ranges.map((range) => ({ from: range.from, to: range.to, insert: textAt(range) })),
+  );
+  const places = ranges.map(({ from, to }) => ({
+    start: pasted.mapPos(from, -1),
+    end: pasted.mapPos(to, 1),
+  }));
+  return readingsAt(pasted.apply(state.doc).toString(), places);
+}
+
+function needsBackslashes(plain: PlaceReading, escaped: PlaceReading): boolean {
+  if (escaped.showsBackslashes) return false;
+  if (plain.around !== escaped.around) return plain.around < escaped.around;
+  return plain.within !== escaped.within;
+}
+
+function withNeededBackslashes(state: EditorState, escaped: string, bare: string): Pasted {
+  const { ranges } = state.selection;
+  const allEscaped = readingsWith(state, () => escaped);
+  const escapedPlaces = new Set<SelectionRange>();
+  const textAt: TextAt = (range) => (escapedPlaces.has(range) ? escaped : bare);
+  while (escapedPlaces.size < ranges.length) {
+    const readings = readingsWith(state, textAt);
+    const misread = ranges.filter(
+      (range, nth) => !escapedPlaces.has(range) && needsBackslashes(readings[nth], allEscaped[nth]),
+    );
+    if (misread.length === 0) return textAt;
+    for (const range of misread) escapedPlaces.add(range);
+  }
+  return escaped;
+}
+
 const onOneLine = (words: string | null | undefined) => words?.replace(/\s*[\r\n]\s*/g, ' ');
 
 function copiedPicture(tree: Mdast, cell: boolean): WebPicture | undefined {
@@ -487,11 +523,20 @@ function tryBranchDHtml(
     return true;
   }
   const cell = inCell ? wordsForCell(mdast) : null;
-  let markdown: string;
-  try {
-    markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
+  const write = (signs: 'escaped' | 'bare') => {
+    let markdown = cell ? cellMarkdown(cell, signs) : mdastToMarkdown(mdast, undefined, signs);
     if (line) markdown = markdown.trim();
     else if ('field' in view) markdown = withRoomForNextWords(view.state, markdown, mdast);
+    const pasted = cell ? markdown : fittedToLine(view, markdown, place === 'next line');
+    if (!pasted.trim()) return '';
+    const spaced = withOuterSpacesOf(view.state, plain, pasted);
+    return apartFromFormulas(view, spaced, startsWithFormula(mdast));
+  };
+  let pasted: Pasted;
+  try {
+    const escaped = write('escaped');
+    const bare = write('bare');
+    pasted = bare === escaped ? escaped : withNeededBackslashes(view.state, escaped, bare);
   } catch (err) {
     logConversionFail({
       view: 'source',
@@ -504,11 +549,8 @@ function tryBranchDHtml(
     });
     return false;
   }
-  const pasted = cell ? markdown : fittedToLine(view, markdown, place === 'next line');
-  if (!pasted.trim()) return false;
-  const spaced = withOuterSpacesOf(view.state, plain, pasted);
-  const words = apartFromFormulas(view, spaced, startsWithFormula(mdast));
-  insertMarkdown(view, words, cell || place === 'words' ? 'fitted' : 'line');
+  if (!pasted) return false;
+  insertMarkdown(view, pasted, cell || place === 'words' ? 'fitted' : 'line');
   return true;
 }
 
@@ -551,8 +593,8 @@ function wordsForCell(mdast: Mdast): Paragraph['children'] | null {
   return words;
 }
 
-function cellMarkdown(children: Paragraph['children']): string {
-  const table = mdastToMarkdown({
+function cellMarkdown(children: Paragraph['children'], signs: 'escaped' | 'bare'): string {
+  const page: Mdast = {
     type: 'root',
     children: [
       {
@@ -560,7 +602,8 @@ function cellMarkdown(children: Paragraph['children']): string {
         children: [{ type: 'tableRow', children: [{ type: 'tableCell', children }] }],
       },
     ],
-  });
+  };
+  const table = mdastToMarkdown(page, undefined, signs);
   const [row = ''] = table.split('\n');
   return row.slice(1, -1).trim();
 }
@@ -599,7 +642,7 @@ function withEscapedBars(code: string): string {
   return code.replace(/(\\*)\|/g, (bar, slashes) => (slashes.length % 2 === 0 ? `\\${bar}` : bar));
 }
 
-type Pasted = string | ((range: SelectionRange) => string);
+type Pasted = string | TextAt;
 
 function spelledForEachPlace(state: EditorState, code: string): Pasted {
   return (range) => (isInCell(state, range) ? withEscapedBars(code) : code);

@@ -6,6 +6,7 @@ import { SKIP, visitMdast, visitMdastNodes } from './mdast-visit.ts';
 import {
   deriveFragmentPosition,
   escapedValueOffsets,
+  firstIndexNotBefore,
   isEscapeDerivedRun,
   makePosition,
   sliceTextWithProvenance,
@@ -126,7 +127,7 @@ function promoteRun(
   const runStart = spans[0].start;
   const runSource = source.slice(runStart, spans[spans.length - 1].end);
   const nodeAt = (offset: number) =>
-    spans.findIndex((span) => offset >= span.start && offset < span.end);
+    firstIndexNotBefore(spans.length, (index) => spans[index].end <= offset);
   const out: PhrasingContent[] = [];
   const emitFrom = (index: number, from: number) => {
     const node = nodes[index];

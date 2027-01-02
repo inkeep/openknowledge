@@ -1149,6 +1149,244 @@ test('a price pasted over another one stays right behind its backslash', () => {
   expect(ytext.toString()).toBe('Price: \\$5\n');
 });
 
+const CODE_WITH_EMPTY_LINE = '```\nfirst\n\nlast\n```\n';
+const TAB = '<Tab label="A">\nHi\n</Tab>\n';
+const SHELL_VALUE = `\${name:-$USER}`;
+
+function pasteWebWords(page: string, words: string, html = `<p>${words}</p>`): string {
+  const [before = '', selected = '', after = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(before + selected + after, {
+    anchor: before.length,
+    head: before.length + selected.length,
+  });
+  send(view, 'paste', clipboardWith({ 'text/plain': words, 'text/html': html }));
+  return ytext.toString();
+}
+
+test.each([
+  ['code', 'Run `echo ‸old‸` now.\n', '{name}'],
+  ['code in a table', `${ALIGNED}| \`echo ‸‸\` | d |\n`, SHELL_VALUE],
+  ['code that began in the line above', 'Run `echo\nto ‸‸` now.\n', '{name}'],
+  ['a formula', 'The area $x^‸2‸$ grows.\n', '{n+1}'],
+  ['a formula that they close', 'The area $x^‸2$‸ grows.\n', '{n+1}$'],
+  ['a formula with an empty line in it', '$$\n\nx^‸2‸\n$$\n', '{n+1}'],
+  ['a property', '---\ntitle: "Release ‸‸"\ntags: [a]\n---\n\nWords\n', SHELL_VALUE],
+  ['a property below another price', '---\nlow: $$\nhigh: ‸‸\n---\n\nWords\n', '$$'],
+  ['the title of a tab', '<Tabs>\n\n<Tab title="‸‸">\n\nHi\n\n</Tab>\n\n</Tabs>\n', '{name}'],
+  ['a tag that the page shows as it is', '<Foo>\n\nHello ‸‸ there.\n\n</Foo>\n', '{name}'],
+  ['the opening tag of a callout', '<Callout ‸‸>\nHi\n</Callout>\n', 'title={"Read me"}'],
+  [
+    'the tag of one tab of three',
+    `<Tabs>\n${TAB}<Tab ‸‸>\nHi\n</Tab>\n${TAB}</Tabs>\n`,
+    'icon={x}',
+  ],
+  ['a value that a tag still lacks', '<Callout title=‸‸>\nHi\n</Callout>\n', '{"Read me"}'],
+  ['a tag that is still open', 'Hi\n\n<Callout\n  icon="a" ‸‸', 'title={"Read me"}'],
+  ['an address', 'See https://a.example/‸‸ now.\n', '{name}'],
+  ['an address that gets a shell value', 'See https://a.example/‸‸ now.\n', SHELL_VALUE],
+  ['an address in angle brackets', 'See <https://a.example/‸‸> now.\n', '$$'],
+  ['the target of a link in angle brackets', 'See [plan](<‸/old‸>) now.\n', '/{name}'],
+  ['the words behind a backslash', 'Hello \\‸{old}‸ there.\n', '{name}'],
+  ['the name of a link', 'See [plan][‸old‸].\n\n[{name}]: /plan\n', '{name}'],
+  ['the name of a picture', 'See ![plan][‸old‸].\n\n[{name}]: /plan.png\n', '{name}'],
+  [
+    'the whole value of a callout with formulas in it',
+    '<Callout title=‸"A"‸>\nCompare $x$ and $y$.\n</Callout>\n',
+    '{"Read me"}',
+  ],
+  [
+    'the whole value of one tab of two',
+    `<Tabs>\n<Tab label=‸"A"‸>\nHi\n</Tab>\n${TAB}</Tabs>\n`,
+    '{"Read me"}',
+  ],
+  ['a sentence', 'Hello ‸‸ there.\n', '{name}'],
+  ['a sentence with a shell command', 'Run ‸‸ now.\n', 'cp {$HOME,$BACKUP}/.bashrc'],
+  ['a sentence with a # in the braces', 'Hello ‸‸ there.\n', '{ #top }'],
+  ['a sentence with a template', 'Hello ‸‸ there.\n', '{% if a==b %} or {% if c==d %}'],
+  ['a cell of a table below code', `${CODE_WITH_EMPTY_LINE}${ALIGNED}| c | ‸‸ |\n`, '{name}'],
+  ['the words of a callout', '<Callout>\nHello ‸‸ there.\n</Callout>\n', '{name}'],
+  ['a private note', 'Hello <!-- see ‸‸ --> there.\n', '{name}'],
+  ['a line behind an open brace', 'Set { ‸‸\n', '{name}'],
+])('copied signs get no backslash in %s', (_where, page, words) => {
+  const saved = pasteWebWords(page, words);
+
+  expect(saved).toContain(words);
+  expect(saved.split('\\')).toHaveLength(page.split('\\').length);
+});
+
+test.each([
+  ['an empty line', 'Hi\n\n‸‸\n\nBye\n'],
+  ['an empty line below code', `${CODE_WITH_EMPTY_LINE}\n‸‸\n`],
+  ['an empty point of a list', '- Hi\n- ‸‸\n'],
+  ['an empty line of a quote', '> ‸‸\n'],
+  ['an empty line of a callout', '<Callout>\n‸‸\n</Callout>\n'],
+  ['an empty line below an open tag', 'Hi <b\n\n‸‸\n'],
+  ['an empty line below a broken callout', '<Callout title=\\{a}>\nHi\n</Callout>\n\n‸‸\n'],
+  ['the place of a whole page with properties', '‸---\ntitle: a\n---\n\nWords\n‸'],
+  ['the place of a page full of formulas', '‸$$a$$ and $$b$$\n\n{c}\n‸'],
+])('copied signs that would be drawn get a backslash in %s', (_where, page) => {
+  expect(pasteWebWords(page, '{name}')).toContain('\\{name}');
+});
+
+test.each([
+  [
+    'a comparison as the value of a tag',
+    '<Callout title=‸"A"‸>\nHi\n</Callout>\n',
+    '{"a &lt; b"}',
+    '{"a < b"}',
+  ],
+  ['words in braces beside code', 'Hello ‸‸\n', '{a} and <code>{b}</code>', '{a} and `{b}`'],
+  ['keys in braces', 'Press ‸‸ now.\n', '{<kbd>Ctrl</kbd><kbd>C</kbd>}', '\\{`Ctrl` `C`}'],
+  ['a link in braces', 'See ‸‸ now.\n', '{<a href="/plan">Plan</a>}', '\\{[Plan](/plan)}'],
+  ['a list in braces', 'Use ‸‸ now.\n', '{"a": [1, 2]}', '\\{"a": \\[1, 2]}'],
+  [
+    'an open brace before code',
+    'Hello ‸‸\n',
+    '{ and <code>} or **b**</code>',
+    '\\{ and `} or **b**`',
+  ],
+  ['an open brace before code of the page', 'Hello ‸‸ and `} or **b**`\n', '{', 'Hello \\{'],
+  [
+    'dollar signs beside a link whose address holds a backslash',
+    'Pay ‸‸ now.\n',
+    '$$ or <b>so</b> <a href="https://a.example/?q=\\d">here</a> or $$',
+    'Pay \\$\\$ or **so** [here]',
+  ],
+  [
+    'a link in the value of a property',
+    '---\ntitle: "‸‸"\n---\n\nHi\n',
+    'User <a href="/users">{id}</a>',
+    'title: "User [{id}](/users)',
+  ],
+])(
+  'copied braces get a backslash where the page would read otherwise: %s',
+  (_what, page, html, written) => {
+    const { textContent } = new DOMParser().parseFromString(html, 'text/html').body;
+    expect(pasteWebWords(page, textContent ?? '', `<span>${html}</span>`)).toContain(written);
+  },
+);
+
+test.each([
+  ['a highlight', 'Hello ==‸‸== there.\n', '==\\{name}=='],
+  ['a web address in angle brackets', 'See <https://a.example/‸‸>\n', '/\\{name}>'],
+])('a copied line in braces leaves what it is pasted into: %s', (_what, page, written) => {
+  const html = '<span>{name}</span><br class="Apple-interchange-newline">';
+  expect(pasteWebWords(page, '{name}', html)).toContain(written);
+});
+
+test('copied JSON leaves the line that it goes into as it is', () => {
+  const saved = pasteWebWords('Hi\n\n%% Ask ‸Bo‸ now %%\n\nWords\n', '{"a": [1, 2]}');
+  expect(saved).toBe('Hi\n\n%% Ask {"a": \\[1, 2]}\n now %%\n\nWords\n');
+});
+
+test('a copied shell value leaves the words behind it as they are', () => {
+  const words = `\${version%%-rc}`;
+  const page = 'Use ‸‸ here. %% Ask Bo %% Go on.\n';
+  const saved = pasteWebWords(page, words, `<span>${words}</span>${END_OF_LINE}`);
+  expect(saved).toBe(page.replace('‸‸', () => words));
+});
+
+test('a copied link that shows its address leaves the properties it goes into readable', () => {
+  const url = 'https://a.example/?q=*urgent*';
+  const page = '---\ntitle: "‸‸"\n---\n\nHi\n';
+  const saved = pasteWebWords(page, `See ${url}`, `<p>See <a href="${url}">${url}</a></p>`);
+  expect(saved).toContain(`title: "See <${url}>`);
+});
+
+test('a copied address over the words of a link leaves the link its own address', () => {
+  const url = 'https://a.example/__init__.py';
+  const html = `<p><a href="${url}">${url}</a> <code>x</code></p>`;
+  const saved = pasteWebWords('See [‸the plan‸](/plan) now.\n', `${url} x`, html);
+  expect(saved).toContain(`See [<${url}> \`x\``);
+});
+
+test('a copied price leaves the page below it as it is', () => {
+  const below = '\n\n<Callout>\nRemember.\n</Callout>\n\n## Continue\n';
+  const html = '<p>$$ for <b>two</b> <a href="https://a.example/">plans</a></p>';
+  const saved = pasteWebWords(`If x<y, use\n‸‸${below}`, '$$ for two plans', html);
+  expect(saved).toContain('\\$\\$ for');
+  expect(saved.endsWith(below)).toBe(true);
+});
+
+test('a copied price makes no formula with the price in front of it', () => {
+  const html = '<span>lunch $$ for two</span><br class="Apple-interchange-newline">';
+  const saved = pasteWebWords('Dinner $$ or ‸‸ now.\n', 'lunch $$ for two', html);
+  expect(saved).toContain('Dinner $$ or lunch \\$\\$ for two');
+});
+
+test('a copied line that begins with a price leaves the lines below it as they are', () => {
+  const html = '<span>$$ for two</span><br class="Apple-interchange-newline">';
+  const saved = pasteWebWords('Hi\n\n‸‸\n\nBye\n', '$$ for two', html);
+  expect(saved).toContain('\\$\\$ for two');
+});
+
+test('a copied picture stays one in a sentence when its description and title hold a brace', () => {
+  const html = '<p><img src="/pier.png" alt="{" title="} from https://a.example"></p>';
+  const saved = pasteWebWords('Hello ‸‸ there.\n', 'Pier', html);
+  expect(saved).toContain('![\\{](/pier.png "} from https://a.example")');
+});
+
+test('copied words that begin with dollar signs get their backslashes on an empty line', () => {
+  const html = '<p>$$ <b>a</b> {name}</p><p>2 * 3 * 4</p>';
+  const saved = pasteWebWords('Hello\n\n‸‸\n\nBye\n', '$$ a {name}\n\n2 * 3 * 4', html);
+  expect(saved).toContain('\\$\\$ **a** \\{name}');
+});
+
+test.each([
+  ['in their line', '$$ b $$ now</p>'],
+  ['on lines of their own', '</p><p>$$</p><p>b</p><p>$$</p>'],
+])('copied dollar signs behind the code that they end stay words %s', (_where, rest) => {
+  const html = `<p>{a}\` <b>and</b> <a href="https://a.example/">more</a> ${rest}`;
+  const saved = pasteWebWords('Run `echo ‸‸` now.\n', '{a}` and more $$ b $$', html);
+  expect(saved.match(/\\\$\\\$/g)).toHaveLength(2);
+});
+
+function pasteAtTwoCursors(page: string, words: string): string {
+  const [first = '', second = '', third = ''] = page.split('‸');
+  const { view, ytext } = openMarkdown(first + second + third, { anchor: 0 });
+  const cursors = [first.length, first.length + second.length].map((at) =>
+    EditorSelection.cursor(at),
+  );
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+  send(view, 'paste', clipboardWith({ 'text/plain': words, 'text/html': `<p>${words}</p>` }));
+  return ytext.toString();
+}
+
+test.each([
+  ['two pieces of code', 'Run `a ‸` and `b ‸` now.\n', '{name}', '{name}'],
+  ['two empty lines', '‸\n\nGood day\n\n‸\n', '\\{name}', '\\{name}'],
+  ['code and a sentence', 'Run `a ‸` and say ‸ now.\n', '{name}', '{name}'],
+  ['code and an empty line', 'Run `a ‸` now.\n\n‸\n', '{name}', '\\{name}'],
+  ['a property and an empty line', '---\ntitle: a ‸\n---\n\n‸\n', '{name}', '\\{name}'],
+  ['a formula and an empty line', '$$\nx^‸\n$$\n\n‸\n', '{name}', '\\{name}'],
+  ['a title and an empty line', '<Callout title="‸">\nHi\n</Callout>\n\n‸\n', '{name}', '\\{name}'],
+  [
+    'the name of a link and an empty line',
+    'See [Plan][‸].\n\n[{name}]: /plan\n\n‸\n',
+    '{name}',
+    '\\{name}',
+  ],
+  [
+    'the place that gives a link its address and an empty line',
+    'See [Plan][{name}].\n\n[‸]: /plan\n\n‸\n',
+    '{name}',
+    '\\{name}',
+  ],
+])(
+  'signs pasted at two cursors get what each place needs: %s',
+  (_where, page, atFirst, atSecond) => {
+    const [first = '', second = ''] = page.split('‸');
+    const saved = pasteAtTwoCursors(page, '{name}');
+    expect(saved).toContain(first + atFirst);
+    expect(saved).toContain(second + atSecond);
+  },
+);
+
+test('open braces pasted at two cursors leave the bold words behind them bold', () => {
+  const saved = pasteAtTwoCursors('Set ‸ and ‸ **b** } or } now.\n', '{ a');
+  expect(saved.match(/\\\{ a/g)).toHaveLength(2);
+});
+
 test.each([
   ['a paragraph', '<p>so</p>', '\n\nso'],
   ['an empty line and a paragraph', '<br><p>so</p>', '\n\n\n\nso'],

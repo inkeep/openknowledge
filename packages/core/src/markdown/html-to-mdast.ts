@@ -3,6 +3,7 @@ import type {
   Delete,
   Emphasis,
   Html,
+  Link,
   List,
   Nodes as MdastNodes,
   Parents as MdastParents,
@@ -10,8 +11,15 @@ import type {
   Paragraph,
   PhrasingContent,
   Strong,
+  Text,
 } from 'mdast';
-import { defaultHandlers, type Handle, type Join } from 'mdast-util-to-markdown';
+import {
+  type ConstructName,
+  defaultHandlers,
+  type Handle,
+  type Join,
+  type Unsafe,
+} from 'mdast-util-to-markdown';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
@@ -19,6 +27,7 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import { type Plugin, unified } from 'unified';
 import { visit } from 'unist-util-visit';
+import { htmlAttributeUrl } from '../utils/link-targets.ts';
 import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fragment.ts';
 import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-from-html.ts';
 import { useTagsWhereMisread } from './highlight-writer.ts';
@@ -49,6 +58,12 @@ import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
 import { styleKeyword } from './rehype-plugins/style-value.ts';
 import { rehypeUnlinkAnchors, tagIn } from './rehype-plugins/unlink-anchors.ts';
+import {
+  mayHoldNotes,
+  type SignsOfPage,
+  type SpellWords,
+  spellingOfSigns,
+} from './signs-in-words.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { toMarkdownHandlers } from './to-markdown-handlers.ts';
 import { isUserMentionId } from './user-mention-id.ts';
@@ -122,6 +137,36 @@ function normalizeListSpread(tree: MdastRoot): void {
       item.spread = item.spread === true && nonListBlocks > 1;
     }
     list.spread = list.children.some((item) => item.spread === true);
+  });
+}
+
+function readAddressesAsBrowsersDo(tree: MdastRoot): void {
+  visit(tree, (node) => {
+    if (node.type !== 'link' && node.type !== 'image') return;
+    const url = htmlAttributeUrl(node.url).replace(/[\t\n\r]/g, '');
+    node.url = /[\0- \u007F]/.test(url)
+      ? url.replace(/%(?![\da-f]{2})|[\0- \u007F]/gi, encodeURIComponent)
+      : url;
+  });
+}
+
+function leaveOutEmptyCode(tree: MdastRoot): void {
+  visit(tree, 'inlineCode', (code, index, parent) => {
+    if (code.value || !parent || index === undefined) return;
+    parent.children.splice(index, 1);
+    return index;
+  });
+}
+
+function keepCodePiecesApart(tree: MdastRoot): void {
+  visit(tree, (parent) => {
+    if (!('children' in parent)) return;
+    const children: readonly MdastNodes[] = parent.children;
+    parent.children = children.flatMap((node, index): MdastNodes[] =>
+      node.type === 'inlineCode' && children[index - 1]?.type === 'inlineCode'
+        ? [{ type: 'text', value: ' ' }, node]
+        : [node],
+    ) as typeof parent.children;
   });
 }
 
@@ -502,10 +547,13 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
 
   const hastTree = options?.bounded ? boundedHtmlFragment(html) : processor.parse(html);
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;
+  leaveOutEmptyCode(mdast);
   normalizeListSpread(mdast);
   moveEdgesOutOfMarks(mdast);
   if (!options?.bounded) dropOuterHardSpaces(mdast);
   settleFormulas(mdast);
+  keepCodePiecesApart(mdast);
+  readAddressesAsBrowsersDo(mdast);
   expandUnderlineWrappers(mdast);
   applyCanonicalSourceFormDefaults(mdast);
   return mdast;
@@ -554,13 +602,71 @@ function onOneLineBeforeHtml(write: Handle, lineEnd: RegExp, instead: string): H
 const calloutTextUnderItsMarkerJoin: Join = (left, right) =>
   left.type === 'html' && left.value === '[!note]' && right.type === 'paragraph' ? 0 : undefined;
 
+const PICTURE_AND_LINK_PARTS: ConstructName[] = [
+  'image',
+  'titleQuote',
+  'titleApostrophe',
+  'destinationRaw',
+  'destinationLiteral',
+];
+
+const DOLLAR_BESIDE_ANOTHER = '$(?:(?=\\$)|(?<=\\$\\$))';
+const TAGS_IN_PICTURES_AND_LINKS: Unsafe = { character: '<', inConstruct: PICTURE_AND_LINK_PARTS };
+const SIGNS_IN_PICTURES_AND_LINKS: Unsafe[] = ['{', DOLLAR_BESIDE_ANOTHER].map((character) => ({
+  character,
+  inConstruct: PICTURE_AND_LINK_PARTS,
+}));
+
+function takesBackslashes(address: string): boolean {
+  const opener = address.search(/(?<![A-Za-z0-9])_/);
+  const isEmphasized = opener !== -1 && /_(?![A-Za-z0-9])/.test(address.slice(opener + 1));
+  return isEmphasized || /[{|\\]|\$\$|([*~`]).*\1/.test(address);
+}
+
+function apartFromItsWords(handle: Handle): Handle {
+  return (node: Link, parent, state, info) => {
+    const resourceLink = takesBackslashes(node.url);
+    const options = { ...state.options, resourceLink };
+    return handle(node, parent, { ...state, options }, info);
+  };
+}
+
 const MOST_COLUMN_BLANKS = 32_000;
 const MOST_OUTPUT_BYTES = 1024 ** 3;
 
-export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BYTES): string {
+export function mdastToMarkdown(
+  tree: MdastRoot,
+  maxOutputBytes = MOST_OUTPUT_BYTES,
+  signs: SignsOfPage = 'escaped',
+): string {
   flattenTableCellsInTree(tree);
   const fillsColumns = countColumnBlanks(tree) <= MOST_COLUMN_BLANKS;
-  const { text, ...formulas } = formulaHandlers(tree);
+  const formulas = formulaHandlers(tree);
+  const writeBare = writerOf(formulas, fillsColumns, 'bare');
+  const writeEscaped = writerOf(formulas, fillsColumns, 'escaped');
+  const isBare = signs === 'bare' || mayHoldNotes(tree);
+  const write = (page: MdastRoot) =>
+    isBare
+      ? writeBare(page, (_text, written) => written)
+      : writeEscaped(page, spellingOfSigns(page, writeBare));
+  useTagsWhereMisread(tree, { write, read: parseMarkdownToMdast });
+  if (projectMarkdownBytes(tree, { fillsColumns }) > maxOutputBytes) {
+    throw new HtmlConversionLimitError(`${maxOutputBytes} projected Markdown bytes`);
+  }
+  return write(tree);
+}
+
+function writerOf(
+  { text, ...formulas }: ReturnType<typeof formulaHandlers>,
+  fillsColumns: boolean,
+  signs: SignsOfPage,
+): (page: MdastRoot, spell: SpellWords) => string {
+  let spellWords: SpellWords = (_text, written) => written;
+  const words = onOneLineBeforeHtml(text, /(?:\r?\n|\r)$/, ' ');
+  const spelled: Handle = (node: Text, parent, state, info) =>
+    spellWords(node, words(node, parent, state, info));
+  const { link } = defaultHandlers;
+  const isEscaped = signs === 'escaped';
   const writer = unified()
     .use(remarkGfm, { tablePipeAlign: fillsColumns })
     .use(remarkStringify, {
@@ -568,20 +674,22 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes = MOST_OUTPUT_BY
       rule: '-',
       fences: true,
       join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
+      unsafe: [TAGS_IN_PICTURES_AND_LINKS, ...(isEscaped ? SIGNS_IN_PICTURES_AND_LINKS : [])],
       handlers: {
         ...formulas,
-        text: onOneLineBeforeHtml(text, /(?:\r?\n|\r)$/, ' '),
+        text: Object.assign(spelled, { peek: words }),
         break: onOneLineBeforeHtml(defaultHandlers.break, /\\\n$/, '<br />'),
         emphasis: starred('*'),
         strong: starred('**'),
         mark: toMarkdownHandlers.mark,
+        link: isEscaped
+          ? Object.assign(apartFromItsWords(link), { peek: apartFromItsWords(link.peek) })
+          : link,
       },
     })
     .freeze();
-  const write = (page: MdastRoot) => String(writer.stringify(page));
-  useTagsWhereMisread(tree, { write, read: parseMarkdownToMdast });
-  if (projectMarkdownBytes(tree, { fillsColumns }) > maxOutputBytes) {
-    throw new HtmlConversionLimitError(`${maxOutputBytes} projected Markdown bytes`);
-  }
-  return write(tree);
+  return (page, spell) => {
+    spellWords = spell;
+    return String(writer.stringify(page));
+  };
 }
