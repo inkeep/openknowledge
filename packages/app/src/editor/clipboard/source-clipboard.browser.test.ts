@@ -641,6 +641,13 @@ test('words pasted between those of a draft keep the spaces around them', () => 
   expect(pasteIntoDraft('Take‸‸today', copied)).toBe('Take **two coats** today');
 });
 
+test('words pasted further down in a tab of a draft keep their formatting', () => {
+  const draft = '<Tab label="One">\n    Pack.\n\n    Take ‸‸ today.\n</Tab>';
+  const copied = clipboardWith({ 'text/plain': 'two coats', 'text/html': '<b>two coats</b>' });
+
+  expect(pasteIntoDraft(draft, copied)).toContain('    Take **two coats** today.');
+});
+
 test('a triple-clicked line leaves the next words of a draft apart', () => {
   expect(pasteIntoDraft('‸We saw\n‸Next', clipboardWith(RED_ROSES))).toBe('red **roses**\n\nNext');
 });
@@ -1514,6 +1521,12 @@ describe('text copied in the Markdown view', () => {
       '    *args*\n\nCall it.',
     ],
     ['a code block with its fence', '‸```py\nx = 1\n```‸', '@', '```py\nx = 1\n```'],
+    [
+      'a sentence of a tab below its first one',
+      '<Tabs>\n  <Tab label="Oven">\n    Bake it.\n\n    ‸Stir *it*.‸\n  </Tab>\n</Tabs>',
+      '@',
+      'Stir *it*.',
+    ],
     [
       'a whole page without its properties',
       '‸---\ntitle: Garden\n---\n\n# Beds\n\nWater *all* beans.‸',

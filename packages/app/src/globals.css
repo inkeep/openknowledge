@@ -2861,7 +2861,7 @@ body[data-editor-tab-dragging] * {
 .cm-line {
   /* WARN: editor/source-polish/view-plugin.ts sets --list-hang and --line-indent on each line, and !important beats the .cm-line rule CodeMirror ships. */
   @apply ps-[calc(1rem+var(--list-hang,0ch)+var(--line-indent,0)*1ch)]!;
-  text-indent: calc(-1 * var(--list-hang, 0ch));
+  text-indent: calc(-1 * (var(--list-hang, 0ch) + var(--line-indent, 0) * 1ch));
 }
 
 [data-presence-badge="agent"][data-presence-mode="editing"] {

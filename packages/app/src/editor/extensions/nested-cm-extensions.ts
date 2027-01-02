@@ -1,4 +1,4 @@
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { markdown } from '@codemirror/lang-markdown';
 import type { Compartment, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
@@ -9,6 +9,7 @@ import { createAgentFlashSourceExtension } from '../plugins/agent-flash-source';
 import { createMdLinkSourceExtension } from '../plugins/md-link-source';
 import { createWikiLinkSourceExtension } from '../plugins/wiki-link-source';
 import { okCmTheme } from './cm-theme';
+import { markdownWithComponents } from './component-text';
 import { htmlInMarkdown } from './html-as-typed';
 import { leaveMarkdownList } from './leave-markdown-list';
 
@@ -33,7 +34,7 @@ export function createNestedCMExtensions(options: NestedCMOptions): Extension[] 
   return [
     leaveMarkdownList,
     markdown({
-      base: markdownLanguage,
+      base: markdownWithComponents,
       extensions: [GFM],
       codeLanguages,
       htmlTagLanguage: htmlInMarkdown,

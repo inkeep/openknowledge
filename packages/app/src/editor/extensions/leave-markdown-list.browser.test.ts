@@ -1,4 +1,4 @@
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTreeAvailable } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { expect, onTestFinished, test } from 'vitest';
@@ -6,6 +6,7 @@ import { cdp, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markdownSourceCollab } from '@/components/text-source-collab';
 import { sourceModeSetup } from '../source-mode-setup';
+import { markdownWithComponents } from './component-text';
 import { leaveMarkdownList } from './leave-markdown-list';
 import { lightTheme } from './nested-cm-extensions';
 
@@ -24,7 +25,7 @@ async function openList(source: string, rest = '') {
         new Y.UndoManager(text, { captureTimeout: Number.POSITIVE_INFINITY }),
       ),
       leaveMarkdownList,
-      markdown({ base: markdownLanguage }),
+      markdown({ base: markdownWithComponents }),
       lightTheme,
     ],
   });
@@ -54,6 +55,7 @@ test.each([
   ['- Bag\n  - Map', '- Compass', '  - Compass'],
   ['> - Map', '- Compass', '> - Compass'],
   ['- Bag\n  - Map\n  - Rope', '{Enter}- Compass', '- Compass'],
+  ['<Tab>\n    Pack.\n\n    - Map', 'Compass', '    - Compass'],
   ['- Map', '{ArrowLeft}{ArrowRight}- Compass', '- - Compass'],
   ['1. Map', '{ArrowLeft}{ArrowRight}2. Compass', '2. 2. Compass'],
 ])('typing %s followed by %s', async (source, keys, result) => {

@@ -761,6 +761,16 @@ describe('SourceEditor host contract', () => {
       page: `   Coast\n\n${image}Fig. 1\n\n Road\n`,
     },
     {
+      where: 'between two words further down in a tab',
+      text: '<Tab>\n    Pack.\n\n    Coast ‸Road\n</Tab>\n',
+      page: `<Tab>\n    Pack.\n\n    Coast \n\n${image}Fig. 1\n\n    Road\n</Tab>\n`,
+    },
+    {
+      where: 'in front of a paragraph further down in a tab',
+      text: '<Tab>\n    Pack.\n\n    ‸Coast Road\n</Tab>\n',
+      page: `<Tab>\n    Pack.\n\n    \n${image}Fig. 1\n\n    Coast Road\n</Tab>\n`,
+    },
+    {
       where: 'in front of a word with a nonbreaking space',
       text: '‸\u00A0Coast\n',
       page: `${image}Fig. 1\n\n\u00A0Coast\n`,

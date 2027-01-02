@@ -177,8 +177,10 @@ function gapsAround(state: EditorState, pos: number, top: number, staysInLine: b
     const start = to - lineAt(number).length;
     return blockAround(state, start + marker.trimEnd().length, -1, 'ListItem') !== null;
   };
-  const isCode =
-    (blockAround(state, pos, -1, 'CodeBlock') ?? blockAround(state, pos, 1, 'CodeBlock')) !== null;
+  const isIn = (block: string) =>
+    (blockAround(state, pos, -1, block) ?? blockAround(state, pos, 1, block)) !== null;
+  const isCode = isIn('CodeBlock');
+  const keepsDepth = isCode || isIn('ComponentText');
   const [marker = ''] = (!isCode && ITEM_START.exec(left)) || [];
   const content = left.slice(marker.length);
   const [box = ''] = (marker && /^\[[ xX]\](?![^ \t])/.exec(content)) || [];
@@ -207,7 +209,7 @@ function gapsAround(state: EditorState, pos: number, top: number, staysInLine: b
   const above = marker || line.from <= top ? '' : lineAt(line.number - 1);
   const touchesAbove = above.trim() || (!marker && spaceBefore(left) !== indent);
   const touchesBelow = below.trim() && columns(spaceBefore(below)) >= columns(indent);
-  const rest = `${blankLine}\n${quoted}${isCode ? ownIndent : indent}`;
+  const rest = `${blankLine}\n${quoted}${keepsDepth ? ownIndent : indent}`;
   return {
     before: words ? blankLine + nextLine : touchesAbove ? nextLine : besideTheBox,
     after: right ? rest : touchesBelow ? blankLine : atEnd,

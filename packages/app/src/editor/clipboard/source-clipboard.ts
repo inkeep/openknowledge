@@ -4,7 +4,6 @@
  */
 
 import { isolateHistory } from '@codemirror/commands';
-import { markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import {
   EditorSelection,
@@ -21,6 +20,7 @@ import {
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { buildAbsoluteMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
+import { markdownWithComponents } from '../extensions/component-text.ts';
 import { sourceUploads, type WebPicture } from '../image-upload/source-upload';
 import { refuseUntilPageOpens } from '../image-upload/upload-failure.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
@@ -159,7 +159,7 @@ export function pasteIntoMarkdownDraft(event: ClipboardEvent, field: HTMLTextAre
   const state = EditorState.create({
     doc: field.value,
     selection: { anchor: field.selectionStart, head: field.selectionEnd },
-    extensions: markdownLanguage,
+    extensions: markdownWithComponents,
   });
   const target = { state, field };
   if (
