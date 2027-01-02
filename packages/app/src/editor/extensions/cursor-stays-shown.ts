@@ -24,6 +24,10 @@ function isPreview(node: ProseMirrorNode | null): boolean {
   );
 }
 
+function shouldSelectFirst(node: ProseMirrorNode | null): boolean {
+  return node?.type.name === 'linkRefDef' || isPreview(node);
+}
+
 function isTabPanel(view: EditorView, pos: number): boolean {
   const { parent } = view.state.doc.resolve(pos);
   const dom = view.nodeDOM(pos);
@@ -31,8 +35,8 @@ function isTabPanel(view: EditorView, pos: number): boolean {
   return parent.attrs.componentName === 'Tabs' && isDrawnAsPanel;
 }
 
-function isRightBelowPreview({ doc, selection: { $head } }: EditorState): boolean {
-  return isPreview(doc.resolve($head.before()).nodeBefore);
+function shouldSelectAbove({ doc, selection: { $head } }: EditorState): boolean {
+  return shouldSelectFirst(doc.resolve($head.before()).nodeBefore);
 }
 
 function startOfDeletedBlocks({ doc, steps }: Transaction): number | null {
@@ -44,13 +48,14 @@ function startOfDeletedBlocks({ doc, steps }: Transaction): number | null {
   return doc.resolve(start).parent.inlineContent ? null : start;
 }
 
-function takesTabOrHiddenBlock(view: EditorView, { steps }: Transaction): boolean {
+function takesProtectedBlock(view: EditorView, { steps }: Transaction): boolean {
   let takesOne = false;
   steps[0]?.getMap().forEach((from, to) => {
     view.state.doc.nodesBetween(from, to, (block, pos) => {
       const isWhole = block.isBlock && from <= pos && pos + block.nodeSize <= to;
       takesOne ||=
-        isWhole && (isPreview(block) || isTabPanel(view, pos) || !isShown(view, view.nodeDOM(pos)));
+        isWhole &&
+        (shouldSelectFirst(block) || isTabPanel(view, pos) || !isShown(view, view.nodeDOM(pos)));
       return !takesOne && !block.inlineContent;
     });
   });
@@ -87,19 +92,20 @@ export const CursorStaysShown = Extension.create({
           handleKeyDown(current, { key }) {
             const { state } = current;
             if (state.selection instanceof NodeSelection) {
-              return isHeldDeletion && takesTabOrHiddenBlock(current, state.tr.deleteSelection());
+              return isHeldDeletion && takesProtectedBlock(current, state.tr.deleteSelection());
             }
             if (key !== 'Backspace' && key !== 'Delete') return false;
             const { $head } = state.selection;
             const isEmptyLine = $head.parent.isTextblock && !$head.parent.content.size;
             if (key === 'Delete' && isEmptyLine) return false;
             if (key === 'Backspace' && $head.parent.isTextblock) {
-              if (!isRightBelowPreview(state) || editor.can().undoInputRule()) return false;
+              if (!shouldSelectAbove(state) || editor.can().undoInputRule()) return false;
             }
             const select = key === 'Delete' ? selectNodeForward : selectNodeBackward;
             let selected = false;
             select(state, (tr) => {
-              if (!(tr.selection instanceof NodeSelection && isPreview(tr.selection.node))) return;
+              if (!(tr.selection instanceof NodeSelection && shouldSelectFirst(tr.selection.node)))
+                return;
               if (isEmptyLine) tr.delete($head.before(), $head.after());
               current.dispatch(tr);
               selected = true;
@@ -109,7 +115,7 @@ export const CursorStaysShown = Extension.create({
         },
         filterTransaction(transaction) {
           if (!isHeldDeletion || !view || isYSyncTransaction(transaction)) return true;
-          return !takesTabOrHiddenBlock(view, transaction);
+          return !takesProtectedBlock(view, transaction);
         },
         appendTransaction([deleted], before, { doc, selection, tr }) {
           if (view?.state !== before || isYSyncTransaction(deleted)) return null;

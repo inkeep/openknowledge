@@ -83,10 +83,13 @@ test.each([
 );
 
 const withPreview = `Above.\n\n${PREVIEW}\n\nBelow.\n`;
+const withDefinition = 'Above.\n\n[map]: https://example.org/map\n\nBelow.\n';
 
 test.each([
   { box: 'an HTML preview', source: withPreview, from: 'Above.', key: 'Delete' },
   { box: 'an HTML preview', source: withPreview, from: 'Below.', key: 'Backspace' },
+  { box: 'a link definition', source: withDefinition, from: 'Above.', key: 'Delete' },
+  { box: 'a link definition', source: withDefinition, from: 'Below.', key: 'Backspace' },
   { box: 'tabs', source: tabs('Drive', 'Swim'), from: 'Above.', key: 'Delete' },
   { box: 'tabs', source: tabs('Drive', 'Swim'), from: 'Below.', key: 'Backspace' },
   {
