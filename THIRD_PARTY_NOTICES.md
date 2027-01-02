@@ -18935,6 +18935,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 
 | Package | Patch file |
 | --- | --- |
+| `@codemirror/view@6.44.3` | `patches/@codemirror__view@6.44.3.patch` |
 | `@handlewithcare/remark-prosemirror@0.1.5` | `patches/@handlewithcare%2Fremark-prosemirror@0.1.5.patch` |
 | `@hocuspocus/provider@4.7.1` | `patches/@hocuspocus__provider@4.7.1.patch` |
 | `@hocuspocus/server@4.6.0` | `patches/@hocuspocus__server@4.6.0.patch` |

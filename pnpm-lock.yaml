@@ -171,6 +171,7 @@ overrides:
 packageExtensionsChecksum: sha256-dpkdQB4cCfVsyLrHf0BHcnEq8nKyJFT3r6p/mm0fEIs=
 
 patchedDependencies:
+  '@codemirror/view@6.44.3': 5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2
   '@handlewithcare/remark-prosemirror@0.1.5': 6df35593c717ff2a1debe9eb736a0ccb11f9a344182cbd0846e98b0d075d5e01
   '@hocuspocus/provider@4.7.1': 155b35193a13cda539b8a806824c6fa960c96a563726c7c3d34d54d5042137b3
   '@hocuspocus/server@4.6.0': c91b9bc1f0cd86ce9ef40e826bef0d8e70cdfba0c6d00bdc15d34e2e51eb59a0
@@ -486,7 +487,7 @@ importers:
         version: 6.7.6
       '@codemirror/view':
         specifier: 6.44.3
-        version: 6.44.3
+        version: 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -555,7 +556,7 @@ importers:
         version: 13.0.0(65c522e0eee7448d46919b2107d3aabd)
       '@mermaid-js/language-service-codemirror':
         specifier: 13.0.0
-        version: 13.0.0(@codemirror/autocomplete@6.20.4)(@codemirror/language@6.13.1)(@codemirror/lint@6.9.8)(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/lr@1.4.14)(@mermaid-js/core@13.0.0)(@mermaid-js/language-service@13.0.0(65c522e0eee7448d46919b2107d3aabd))
+        version: 13.0.0(@codemirror/autocomplete@6.20.4)(@codemirror/language@6.13.1)(@codemirror/lint@6.9.8)(@codemirror/state@6.7.6)(@codemirror/view@6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2))(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/lr@1.4.14)(@mermaid-js/core@13.0.0)(@mermaid-js/language-service@13.0.0(65c522e0eee7448d46919b2107d3aabd))
       '@mermaid-js/plugin-hand-drawn':
         specifier: 13.0.0
         version: 13.0.0(@mermaid-js/core@13.0.0)
@@ -777,7 +778,7 @@ importers:
         version: 1.4.0
       y-codemirror.next:
         specifier: ^0.3.6
-        version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9))
+        version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9))
       y-indexeddb:
         specifier: 9.0.12
         version: 9.0.12(patch_hash=33183e5eae2397449d3756f2f49c63ddda6836e03ad38bdf62d4dd258c9af9c3)(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9))
@@ -18923,14 +18924,14 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
 
   '@codemirror/commands@6.11.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
 
   '@codemirror/lang-css@6.3.1':
@@ -18948,7 +18949,7 @@ snapshots:
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/css': 1.3.9
       '@lezer/html': 1.3.14
@@ -18959,7 +18960,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/javascript': 1.5.8
 
@@ -18974,7 +18975,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/markdown': 1.8.3
 
@@ -18996,7 +18997,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/xml': 1.0.7
 
@@ -19014,7 +19015,7 @@ snapshots:
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
@@ -19027,13 +19028,13 @@ snapshots:
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       crelt: 1.0.7
 
   '@codemirror/search@6.7.3':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       crelt: 1.0.7
 
   '@codemirror/state@6.7.6':
@@ -19042,7 +19043,7 @@ snapshots:
 
   '@codemirror/streamparser@6.0.0': {}
 
-  '@codemirror/view@6.44.3':
+  '@codemirror/view@6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
@@ -19646,7 +19647,7 @@ snapshots:
       '@codemirror/commands': 6.11.2
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@excalidraw/common': 0.18.0-abeeaeb
       '@excalidraw/element': 0.18.0-abeeaeb
       '@excalidraw/laser-pointer': 1.3.1
@@ -20869,13 +20870,13 @@ snapshots:
       '@mermaid-js/core': 13.0.0
       '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
 
-  '@mermaid-js/language-service-codemirror@13.0.0(@codemirror/autocomplete@6.20.4)(@codemirror/language@6.13.1)(@codemirror/lint@6.9.8)(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/lr@1.4.14)(@mermaid-js/core@13.0.0)(@mermaid-js/language-service@13.0.0(65c522e0eee7448d46919b2107d3aabd))':
+  '@mermaid-js/language-service-codemirror@13.0.0(@codemirror/autocomplete@6.20.4)(@codemirror/language@6.13.1)(@codemirror/lint@6.9.8)(@codemirror/state@6.7.6)(@codemirror/view@6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2))(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/lr@1.4.14)(@mermaid-js/core@13.0.0)(@mermaid-js/language-service@13.0.0(65c522e0eee7448d46919b2107d3aabd))':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
@@ -24555,7 +24556,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       vue: 3.5.47(typescript@6.0.3)
@@ -28208,7 +28209,7 @@ snapshots:
       '@codemirror/lint': 6.9.8
       '@codemirror/search': 6.7.3
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
 
   collapse-white-space@2.1.0: {}
 
@@ -35626,10 +35627,10 @@ snapshots:
 
   xtend@4.0.2: {}
 
-  y-codemirror.next@0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)):
+  y-codemirror.next@0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2))(yjs@13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)):
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.3(patch_hash=5ddb40800abbbd13f4570d10b39bb0b4134d833ee1c824c590e14c490e88a3e2)
       lib0: 0.2.119
       yjs: 13.6.31(patch_hash=421c716e117fc94b5b096cd98eca2faff8aad21759c947417652f3386b045cf9)
 

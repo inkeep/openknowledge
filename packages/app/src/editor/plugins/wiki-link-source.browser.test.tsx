@@ -7,7 +7,7 @@ import {
 } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { forceParsing } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { FileEntry } from '@inkeep/openknowledge-core/schemas/api';
 import type {
@@ -32,6 +32,7 @@ import { publishListedDocuments } from '@/test-utils/listed-documents.test-helpe
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { createNestedCMExtensions } from '../extensions/nested-cm-extensions';
 import { recordPressCounts } from '../gesture-recorder.test-helper';
 import { setLinkValidationVisible } from '../link-validation-policy';
 import { __resetPageListCacheForTests, requestPageListRefresh } from '../page-list-cache';
@@ -402,6 +403,49 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   setLinkValidationVisible(false);
   expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
   expect(linksWith('.cm-wiki-link')).toHaveLength(4);
+});
+
+describe('while the page a line links to is made', () => {
+  const LINES = [
+    'See [[plan]] for',
+    '- See [[plan]] for',
+    '> See [[plan]] for',
+    '## See [[plan]] for',
+  ];
+
+  async function typeWhilePlanIsMade(line: string, before: string, after: string) {
+    publishListedDocuments([]);
+    onTestFinished(() => __resetPageListCacheForTests());
+    const view = new EditorView({
+      parent: document.body.appendChild(document.createElement('div')),
+      doc: line,
+      selection: { anchor: line.length },
+      extensions: createNestedCMExtensions({
+        themeCompartment: new Compartment(),
+        wordWrapCompartment: new Compartment(),
+        wordWrap: true,
+        resolvedTheme: 'light',
+        currentPath: NOTE,
+      }),
+    });
+    views.push(view);
+    const brokenLink = () => view.contentDOM.querySelector('.cm-wiki-link-broken');
+    await expect.poll(brokenLink).not.toBeNull();
+    view.focus();
+    await userEvent.keyboard(before);
+    publishListedDocuments(['plan.md']);
+    await expect.poll(brokenLink).toBeNull();
+    await userEvent.keyboard(after);
+    return view.state.doc.toString();
+  }
+
+  test.each(LINES)('words typed behind the link in "%s" stay together', async (line) => {
+    expect(await typeWhilePlanIsMade(line, ' the', ' trip')).toBe(`${line} the trip`);
+  });
+
+  test.each(LINES)('a letter replaces all of "%s", marked back from its end', async (line) => {
+    expect(await typeWhilePlanIsMade(line, '{Shift>}{Home}{/Shift}', 'Q')).toBe('Q');
+  });
 });
 
 describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {

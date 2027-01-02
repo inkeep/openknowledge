@@ -302,6 +302,7 @@ overrides:
   # UPSTREAM(react-lite-youtube-embed@3.6.0): changed the eager iframe fallback.
   react-lite-youtube-embed: 3.5.1
 patchedDependencies:
+  '@codemirror/view@6.44.3': patches/@codemirror__view@6.44.3.patch
   '@handlewithcare/remark-prosemirror@0.1.5': patches/@handlewithcare%2Fremark-prosemirror@0.1.5.patch
   '@hocuspocus/provider@4.7.1': patches/@hocuspocus__provider@4.7.1.patch
   '@hocuspocus/server@4.6.0': patches/@hocuspocus__server@4.6.0.patch

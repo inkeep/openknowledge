@@ -1,0 +1,44 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 472714603988533bff6a1ff122b5035962f80a84..9e3cdd186079ce284e45037b98bd6185e900114c 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -1924,6 +1924,8 @@ class CompositeTile extends Tile {
+                     next = rm$1(next);
+             }
+             else {
++                if (track && (child.dom.contains(track.node) || child.dom.contains(track.anchor)))
++                    track.written = true;
+                 parent.insertBefore(child.dom, next);
+             }
+             prev = child.dom;
+@@ -3126,7 +3128,7 @@ class DocView {
+             // around the selection, get confused and report a different
+             // selection from the one it displays (issue #218). This tries
+             // to detect that situation.
+-            let track = browser.chrome || browser.ios ? { node: observer.selectionRange.focusNode, written: false } : undefined;
++            let track = browser.chrome || browser.ios ? { node: observer.selectionRange.focusNode, anchor: observer.selectionRange.anchorNode, written: false } : undefined;
+             this.tile.sync(track);
+             if (track && (track.written || observer.selectionRange.focusNode != track.node || !this.tile.dom.contains(track.node)))
+                 this.forceSelection = true;
+diff --git a/dist/index.js b/dist/index.js
+index 71fdc3208232c21d0133c49f8f67f8be66557395..8f823a56677a3782b88518e525d19a7068ffc78b 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1920,6 +1920,8 @@ class CompositeTile extends Tile {
+                     next = rm$1(next);
+             }
+             else {
++                if (track && (child.dom.contains(track.node) || child.dom.contains(track.anchor)))
++                    track.written = true;
+                 parent.insertBefore(child.dom, next);
+             }
+             prev = child.dom;
+@@ -3122,7 +3124,7 @@ class DocView {
+             // around the selection, get confused and report a different
+             // selection from the one it displays (issue #218). This tries
+             // to detect that situation.
+-            let track = browser.chrome || browser.ios ? { node: observer.selectionRange.focusNode, written: false } : undefined;
++            let track = browser.chrome || browser.ios ? { node: observer.selectionRange.focusNode, anchor: observer.selectionRange.anchorNode, written: false } : undefined;
+             this.tile.sync(track);
+             if (track && (track.written || observer.selectionRange.focusNode != track.node || !this.tile.dom.contains(track.node)))
+                 this.forceSelection = true;
