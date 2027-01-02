@@ -12,6 +12,7 @@ import {
   directoryIdentity,
   encodeFsIdentity,
   fileBirthAt,
+  fileBirthFrom,
   fileStatHints,
   fsIdentityOf,
   knownBirth,
@@ -239,6 +240,26 @@ describe('file birth time', () => {
       await changeAfterBirth(file);
       const stat = statSync(file, { bigint: true });
       expect(fileBirthAt(file, fileIdOf(stat))).toBe(String(stat.birthtimeNs));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('on Linux reads the birth of a file made in the same moment as its folder, as in a fresh clone', async (ctx) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ok-file-birth-'));
+    try {
+      const folder = join(dir, 'clone', 'notes');
+      mkdirSync(folder, { recursive: true });
+      await changeAfterBirth(dir);
+      const made = statSync(folder, { bigint: true });
+      ctx.skip(made.birthtimeNs !== made.ctimeNs, 'needs a folder that was not changed once made');
+      const file = { dev: made.dev, birthtimeNs: made.birthtimeNs, ctimeNs: made.birthtimeNs };
+      const birth = (stat: typeof file, platform: NodeJS.Platform) =>
+        fileBirthFrom(join(folder, 'note.md'), stat, platform);
+      expect(birth(file, 'linux')).toBe(String(made.birthtimeNs));
+      expect(birth({ ...file, dev: file.dev + 1n }, 'linux')).toBeNull();
+      expect(birth(file, 'win32')).toBeNull();
+      expect(birth(file, 'darwin')).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

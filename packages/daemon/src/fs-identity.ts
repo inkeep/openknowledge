@@ -190,15 +190,27 @@ export interface FileStatHints {
   readonly mode: number;
 }
 
-export function fileBirthFrom(absPath: string, file: BirthEvidence): string | null {
+export function fileBirthFrom(
+  absPath: string,
+  file: BirthEvidence,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
   if (showsBirthBeforeChange(file)) return String(file.birthtimeNs);
-  let folder: BirthEvidence;
-  try {
-    folder = statSync(dirname(absPath), { bigint: true });
-  } catch {
-    return null;
+  if (file.birthtimeNs <= 0n) return null;
+  let at = absPath;
+  while (dirname(at) !== at) {
+    at = dirname(at);
+    let folder: BirthEvidence;
+    try {
+      folder = statSync(at, { bigint: true });
+    } catch {
+      return null;
+    }
+    if (folder.dev !== file.dev) return null;
+    const birth = knownBirth(file, folder);
+    if (birth !== null || platform !== 'linux') return birth;
   }
-  return knownBirth(file, folder);
+  return null;
 }
 
 export function fileStatHints(absPath: string): FileStatHints {

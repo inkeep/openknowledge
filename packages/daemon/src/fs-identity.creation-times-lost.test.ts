@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { changeAfterBirth, hasBirthTimeSample } from './file-birth.test-helper.ts';
-import { fsIdentityOf, sameFsIdentity, statKeepsBirthTimesNow } from './fs-identity.ts';
+import {
+  fileBirthFrom,
+  fsIdentityOf,
+  sameFsIdentity,
+  statKeepsBirthTimesNow,
+} from './fs-identity.ts';
 import { statx } from './statx-refusal.test-helper.ts';
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -13,7 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 const linuxIdentityAt = (path: string) => fsIdentityOf(statSync(path, { bigint: true }), 'linux');
 
-test('once this process stops reading real creation times, a folder keeps its identity, and a folder made at its path is still another folder', async (ctx) => {
+test('once this process stops reading real creation times, a folder keeps its identity, a folder made at its path is still another folder, and a file has no known birth', async (ctx) => {
   const base = mkdtempSync(join(tmpdir(), 'ok-creation-times-lost-'));
   const folder = join(base, 'folder');
   mkdirSync(folder);
@@ -35,7 +40,9 @@ test('once this process stops reading real creation times, a folder keeps its id
   const substituted = statSync(folder, { bigint: true });
   expect(substituted.birthtimeNs).toBe(substituted.ctimeNs);
   const unchanged = fsIdentityOf(substituted, 'linux');
-  writeFileSync(join(folder, 'new.md'), '');
+  const file = join(folder, 'new.md');
+  writeFileSync(file, '');
+  expect(fileBirthFrom(file, statSync(file, { bigint: true }), 'linux')).toBeNull();
   const changed = statSync(folder, { bigint: true });
   expect(changed.birthtimeNs).toBe(changed.ctimeNs);
   const afterChange = fsIdentityOf(changed, 'linux');
