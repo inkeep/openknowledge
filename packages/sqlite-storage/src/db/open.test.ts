@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { classifyAppendFailure } from '../persistence/append.ts';
 import { DERIVED_WRITE_ENTITIES, derivedTransaction, WRITE_ENTITIES } from './contract.ts';
 import { dbErrorFields } from './error-fields.ts';
@@ -952,6 +952,124 @@ describe('busy handling', () => {
     expect(recovering).toBe(false);
     const rows = await db.query<{ n: number }>('SELECT n FROM t');
     expect(rows.rows).toEqual([{ n: 1 }]);
+  });
+
+  test.each(['BEGIN', 'SELECT n FROM t'] as const)(
+    'a deferred transaction waits out WAL recovery on %s and rolls back cleanly between attempts',
+    async (faultAt) => {
+      let recovering = true;
+      const retries: number[] = [];
+      const busyStarts: number[] = [];
+      const db = freshDb({
+        onBusyRetry: (attempt) => retries.push(attempt),
+        interceptor: (text) => {
+          if (recovering && text === faultAt) {
+            recovering = false;
+            throw driverFault('SQLITE_BUSY_RECOVERY', 'database is locked');
+          }
+        },
+      });
+      await db.query('CREATE TABLE t (n INTEGER)');
+      await db.query('INSERT INTO t (n) VALUES (1)');
+
+      const result = await db.transaction(
+        (conn) => conn.query<{ n: number }>('SELECT n FROM t').rows,
+        {
+          mode: 'deferred',
+          onBeginBusy: (elapsed) => busyStarts.push(elapsed),
+        },
+      );
+
+      expect(recovering).toBe(false);
+      expect(result).toEqual([{ n: 1 }]);
+      expect(retries).toEqual([1]);
+      expect(busyStarts).toHaveLength(1);
+    },
+  );
+
+  test('a deferred transaction does not replay after a statement has already succeeded', async () => {
+    let calls = 0;
+    const retries: number[] = [];
+    const db = freshDb({
+      onBusyRetry: (attempt) => retries.push(attempt),
+      interceptor: (text) => {
+        if (text === 'SELECT n + 1 FROM t') {
+          throw driverFault('SQLITE_BUSY', 'database is locked');
+        }
+      },
+    });
+    await db.query('CREATE TABLE t (n INTEGER)');
+    await db.query('INSERT INTO t (n) VALUES (1)');
+
+    await expect(
+      db.transaction(
+        (conn) => {
+          calls += 1;
+          conn.query('SELECT n FROM t');
+          conn.query('SELECT n + 1 FROM t');
+        },
+        { mode: 'deferred' },
+      ),
+    ).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+
+    expect(calls).toBe(1);
+    expect(retries).toEqual([]);
+    expect((await db.query<{ n: number }>('SELECT n FROM t')).rows).toEqual([{ n: 1 }]);
+  });
+
+  test('a deferred transaction fails at once on an error that is not a busy lock', async () => {
+    let calls = 0;
+    const retries: number[] = [];
+    const db = freshDb({ onBusyRetry: (attempt) => retries.push(attempt) });
+
+    await expect(
+      db.transaction(
+        (conn) => {
+          calls += 1;
+          conn.query('SELECT n FROM missing');
+        },
+        { mode: 'deferred' },
+      ),
+    ).rejects.toThrow('no such table: missing');
+
+    expect(calls).toBe(1);
+    expect(retries).toEqual([]);
+  });
+
+  test('a deferred transaction retries until its busy timeout expires, then fails and leaves the handle clean', async () => {
+    const busyTimeoutMs = 60;
+    const attemptedAt: number[] = [];
+    let busy = true;
+    const db = freshDb({
+      busyTimeoutMs,
+      interceptor: (text) => {
+        if (busy && text === 'SELECT n FROM t') {
+          attemptedAt.push(Date.now());
+          throw driverFault('SQLITE_BUSY_RECOVERY', 'database is locked');
+        }
+      },
+    });
+    await db.query('CREATE TABLE t (n INTEGER)');
+    await db.query('INSERT INTO t (n) VALUES (1)');
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const deadline = Date.now() + busyTimeoutMs;
+    const rejection = expect(
+      db.transaction((conn) => conn.query<{ n: number }>('SELECT n FROM t').rows, {
+        mode: 'deferred',
+      }),
+    ).rejects.toMatchObject({ code: 'SQLITE_BUSY_RECOVERY' });
+    await vi.runAllTimersAsync();
+    await rejection;
+
+    expect(attemptedAt.at(-1)).toBeGreaterThanOrEqual(deadline);
+    expect(attemptedAt.slice(0, -1).filter((at) => at >= deadline)).toEqual([]);
+
+    busy = false;
+    expect((await db.query<{ n: number }>('SELECT n FROM t')).rows).toEqual([{ n: 1 }]);
   });
 });
 

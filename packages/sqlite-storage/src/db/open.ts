@@ -584,8 +584,54 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
           if (suspendForeignKeys) await held.query('PRAGMA foreign_keys = OFF');
           try {
             if (relaxSync) await held.query('PRAGMA synchronous = NORMAL');
-            if (transactionOptions?.mode === 'deferred') await held.query('BEGIN');
-            else await beginImmediateOn(held, transactionOptions);
+            if (transactionOptions?.mode === 'deferred') {
+              const timeoutMs = transactionOptions.beginTimeoutMs ?? busyTimeoutMs;
+              const startedAt = Date.now();
+              const deadline = startedAt + timeoutMs;
+              let attempt = 0;
+              for (;;) {
+                let statementsRun = 0;
+                const trackedRun = <R>(
+                  text: string,
+                  params: readonly unknown[],
+                ): BrainQueryResult<R> => {
+                  const result = run<R>(text, params);
+                  if (statementsRun === 0 && attempt > 0) warnIfSlowAcquisition(startedAt, attempt);
+                  statementsRun += 1;
+                  return result;
+                };
+                try {
+                  await held.query('BEGIN');
+                  const { nested, commit } = transactionControl(run, handleInTransaction);
+                  const result = runTransactionBody(
+                    trackedRun,
+                    body,
+                    written,
+                    nested,
+                    options.writeAudit,
+                  );
+                  commit();
+                  committed = true;
+                  return result;
+                } catch (err) {
+                  await rollbackAfterFailure(held, err);
+                  written.clear();
+                  if (
+                    !isBusyError(err) ||
+                    statementsRun > 0 ||
+                    handleInTransaction() ||
+                    Date.now() >= deadline
+                  )
+                    throw err;
+                  attempt += 1;
+                  const waitedMs = backoffMs(attempt);
+                  onBusyRetry(attempt, waitedMs);
+                  transactionOptions.onBeginBusy?.(Date.now() - startedAt);
+                  await sleep(waitedMs);
+                }
+              }
+            }
+            await beginImmediateOn(held, transactionOptions);
             try {
               const { nested, commit } = transactionControl(run, handleInTransaction);
               const result = runTransactionBody(run, body, written, nested, options.writeAudit);
