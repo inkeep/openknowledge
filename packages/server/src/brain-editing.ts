@@ -194,6 +194,7 @@ interface BrainEditFields<Kind extends BrainEditKind> {
   readonly refuseStoredFile?: true;
   readonly refusedBeforeWriting?: (refusal: unknown) => unknown;
   readonly diskIntake?: 'at-save';
+  readonly rewrite?: (page: string) => string;
   readonly presence?: ExecWritePresence;
   readonly flash?: {
     readonly agentId: string;
@@ -730,6 +731,7 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
             ? { resolveEmbed, sourcePath: name }
             : undefined));
     let divergence: AgentWriteContentDivergence | undefined;
+    let isRewritten = false;
 
     let changedKeys: string[] = [];
     let properties: FrontmatterMap = {};
@@ -887,9 +889,11 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
               );
             }
           } else {
+            const markdown = request.rewrite?.(beforeSource) ?? input.markdown;
+            isRewritten = markdown !== input.markdown;
             divergence = applyAgentMarkdownWrite(
               target,
-              input.markdown,
+              markdown,
               input.position ?? 'append',
               embedResolver,
               prepared?.precomputed,
@@ -980,7 +984,7 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
       return {
         result: frontmatter ? { ...result, changedKeys, properties } : result,
         source: produced ?? source,
-        diverged: divergence !== undefined,
+        diverged: isRewritten || divergence !== undefined,
       };
     });
   });

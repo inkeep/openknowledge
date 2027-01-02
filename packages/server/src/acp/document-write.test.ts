@@ -18,6 +18,7 @@ import {
   acpWriteFailure,
   acpWriteResultFromOutcome,
   acpWriter,
+  joinedWithPage,
   writeDocumentThroughEdit,
 } from './document-write.ts';
 
@@ -314,6 +315,161 @@ describe('writeDocumentThroughEdit', () => {
       data: { type: 'urn:openknowledge:error:storage-error', committed: true },
     });
     await expect(answer).rejects.not.toMatchObject({ data: { outcome: expect.anything() } });
+  });
+});
+
+const sites = (state: string) =>
+  `Sites\n${Array.from({ length: 600 }, (_, n) => `Site ${n}: ${state}\n`).join('')}End\n`;
+
+describe('joinedWithPage', () => {
+  test.each([
+    {
+      somebody: 'added a second row like one it holds once',
+      madeFrom: '| Hotel | 14 |\n| Bus | 8 |\n',
+      page: '| Hotel | 14 |\n| Bus | 8 |\n| Bus | 8 |\n',
+      draft: '| Hotel | 16 |\n| Bus | 8 |\n',
+      reads: '| Hotel | 16 |\n| Bus | 8 |\n| Bus | 8 |\n',
+    },
+    {
+      somebody: 'deleted a line it still holds',
+      madeFrom: '- Phone\n- School ID\n## Staff\nBudget 14\n',
+      page: '- Phone\n## Staff\nBudget 14\n',
+      draft: '- Phone\n- School ID\n## Staff\nBudget 16\n',
+      reads: '- Phone\n## Staff\nBudget 16\n',
+    },
+    {
+      somebody: 'ticked the second of two equal tasks, and it ticks the first',
+      madeFrom: '# Today\n- [ ] Water\n# Friday\n- [ ] Water\n',
+      page: '# Today\n- [ ] Water\n# Friday\n- [x] Water\n',
+      draft: '# Today\n- [x] Water\n# Friday\n- [ ] Water\n',
+      reads: '# Today\n- [x] Water\n# Friday\n- [x] Water\n',
+    },
+    {
+      somebody: 'set a blank line and a break at the end of a line',
+      madeFrom: 'Pack 14\nCall Ana\nBook\nSend\n',
+      page: 'Pack 14\n\nCall Ana  \nBook\nSend\n',
+      draft: 'Pack 14\nCall Ana\nBook\nSend it\n',
+      reads: 'Pack 14\n\nCall Ana  \nBook\nSend it\n',
+    },
+    {
+      somebody: 'changed the properties, which it leaves out',
+      madeFrom: '---\ntitle: Trip\n---\nPack\nCall\n',
+      page: '---\ntitle: Journey\n---\nPack\nCall\nSend\n',
+      draft: 'Pack light\nCall\n',
+      reads: '---\ntitle: Journey\n---\nPack light\nCall\nSend\n',
+    },
+    {
+      somebody: 'deleted the line between the properties, which it leaves out, and a rule',
+      madeFrom: '---\ntitle: Trip\n---\nPack\n---\nTopic: Design\n---\nAt nine\n',
+      page: '---\ntitle: Trip\n---\n---\nTopic: Design\n---\nAt nine\n',
+      draft: 'Pack\n---\nTopic: Design\n---\nAt ten\n',
+      reads: '---\ntitle: Trip\n---\n---\nTopic: Design\n---\nAt ten\n',
+    },
+    {
+      somebody: 'added a line to a file with Windows line ends and a mark at its start',
+      madeFrom: 'Pack\nCall\n',
+      page: '\uFEFFPack\r\nCall\r\nSend\r\n',
+      draft: 'Pack light\nCall\n',
+      reads: '\uFEFFPack light\r\nCall\r\nSend\r\n',
+    },
+    {
+      somebody: 'added a line, and it changes the properties behind a mark',
+      madeFrom: '\uFEFF---\ntitle: Trip\n---\nPack\nCall\n',
+      page: '\uFEFF---\ntitle: Trip\n---\nPack\nCall\nSend\n',
+      draft: '\uFEFF---\ntitle: Tour\n---\nPack\nCall\n',
+      reads: '\uFEFF---\ntitle: Tour\n---\nPack\nCall\nSend\n',
+    },
+    {
+      somebody: 'changed another paragraph of a page that ends in blank lines',
+      madeFrom: 'Pack\n\nCall\n\n\n',
+      page: 'Pack\n\nCall Ana\n\n\n',
+      draft: 'Pack light\n\nCall\n\n\n',
+      reads: 'Pack light\n\nCall Ana\n\n\n',
+    },
+    {
+      somebody: 'added a property, and it changes another one',
+      madeFrom: '---\ntitle: Trip\nday: Monday\n---\nPack\n',
+      page: '---\ntitle: Trip\nday: Monday\nowner: Ana\n---\nPack\n',
+      draft: '---\ntitle: Tour\nday: Monday\n---\nPack\n',
+      reads: '---\ntitle: Tour\nday: Monday\nowner: Ana\n---\nPack\n',
+    },
+    {
+      somebody: 'done nothing, and the question showed no end of the last line',
+      madeFrom: 'Call Ana\nOnly nine',
+      page: 'Call Ana\nOnly nine\n',
+      draft: 'Call Ana\nOnly ten\n',
+      reads: 'Call Ana\nOnly ten\n',
+    },
+    {
+      somebody: 'done nothing, in a file with two kinds of line ends',
+      madeFrom: 'Pack\r\nCall\n',
+      page: 'Pack\r\nCall\n',
+      draft: 'Pack\nCall Ana\n',
+      reads: 'Pack\nCall Ana\n',
+    },
+    {
+      somebody: 'made the same change',
+      madeFrom: 'Call Ana\n',
+      page: 'Call Ana\nPack\n',
+      draft: 'Call Ana\nPack\n',
+      reads: 'Call Ana\nPack\n',
+    },
+    {
+      somebody: 'added a last line to a list that it changes throughout',
+      madeFrom: sites('open'),
+      page: `${sites('open')}Mine\n`,
+      draft: sites('done'),
+      reads: `${sites('done')}Mine\n`,
+    },
+  ])('a draft goes into its page beside what somebody has $somebody', (row) => {
+    const { madeFrom, page, draft, reads } = row;
+    expect(joinedWithPage(madeFrom, { markdown: draft, file: 'trip.md' }, page)).toBe(reads);
+  });
+
+  test.each([
+    {
+      somebody: 'changed the line it changes',
+      page: 'Call Ana\nDo not pay the courier\n',
+      draft: 'Call Ana\nPay the new courier\n',
+    },
+    {
+      somebody: 'deleted the line it changes',
+      page: 'Call Ana\n',
+      draft: 'Call Ana\nPay the new courier\n',
+    },
+    {
+      somebody: 'put a step below the line it changes',
+      page: 'Call Ana\nPay the courier\n  - in cash\n',
+      draft: 'Call Ana\nAsk for the bill\n',
+    },
+    {
+      somebody: 'added the line it adds, too, and it adds one more',
+      page: 'Call Ana\nPay the courier\nPack\n',
+      draft: 'Call Ana\nPay the courier\nPack\nSend\n',
+    },
+    { somebody: 'emptied the page', page: '', draft: 'Call Ana\nPay the new courier\n' },
+    {
+      somebody: 'set the property that it sets, too',
+      madeFrom: '---\ntitle: Trip\n---\nPack\n',
+      page: '---\ntitle: Trip\nowner: Ana\n---\nPack\n',
+      draft: '---\nowner: Lee\ntitle: Trip\n---\nPack\n',
+    },
+    {
+      somebody: 'put a second rule into a page whose text above the first one it takes out',
+      madeFrom: 'Overview\n\n---\nTopic: Design\n\nAgenda\n',
+      page: 'Overview\n\n---\nTopic: Design\n\n---\nAgenda\n',
+      draft: '---\nTopic: Design\n\nAgenda\n',
+    },
+    {
+      somebody: 'added a line between two rules of a text file that it leaves out',
+      file: 'notice.txt',
+      madeFrom: '---\nKeys: 8\n---\nLock up\n',
+      page: '---\nKeys: 8\nNo entry\n---\nLock up\n',
+      draft: 'Lock up at six\n',
+    },
+  ])('a draft goes in as it is once somebody has $somebody', (row) => {
+    const { madeFrom = 'Call Ana\nPay the courier\n', page, draft, file = 'trip.md' } = row;
+    expect(joinedWithPage(madeFrom, { markdown: draft, file }, page)).toBe(draft);
   });
 });
 

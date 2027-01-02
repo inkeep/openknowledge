@@ -4694,7 +4694,13 @@ function fsWriteThrough(
       content: string,
     ) => Promise<unknown>;
   };
-  return (record, path, content) => internal.handleFsWrite(internal.opts, record, path, content);
+  return (record, path, content) =>
+    internal.handleFsWrite(
+      internal.opts,
+      { askedDrafts: [], ...(record as object) },
+      path,
+      content,
+    );
 }
 
 describe('handleFsWrite exclusion gate', () => {

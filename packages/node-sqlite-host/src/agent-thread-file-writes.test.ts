@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type {
@@ -50,16 +60,42 @@ const request = (method, params) =>
 
 async function write(sessionId, { path, content }) {
   const response = await request('fs/write_text_file', { sessionId, path, content });
-  report(sessionId, 'WROTE:' + JSON.stringify({ path, error: response.error ?? null }));
+  const { nextStep } = response.result?._meta?.openknowledge ?? {};
+  report(
+    sessionId,
+    'WROTE:' +
+      JSON.stringify({
+        path,
+        error: response.error ?? null,
+        ...(nextStep === 're-read' && { nextStep }),
+      }),
+  );
 }
+
+let stop;
+const stopped = new Promise((resolveStop) => { stop = resolveStop; });
 
 async function handlePrompt(msg) {
   const sessionId = msg.params.sessionId;
   report(sessionId, 'PROMPT:' + JSON.stringify(msg.params.prompt));
   const text = (msg.params.prompt ?? []).find((block) => block.type === 'text')?.text ?? '';
   const lines = text.split('\\n').map((line) => line.trim()).filter((line) => line !== '');
-  const { writes } = JSON.parse(lines[lines.length - 1] ?? '{}');
-  for (const entry of writes ?? []) await write(sessionId, entry);
+  const { writes, drafts, savedOnce } = JSON.parse(lines[lines.length - 1] ?? '{}');
+  if (drafts)
+    await request('session/request_permission', {
+      sessionId,
+      toolCall: {
+        toolCallId: 'edit',
+        kind: 'edit',
+        content: drafts.map((draft) => ({ type: 'diff', ...draft })),
+      },
+      options: [{ optionId: 'yes', kind: 'allow_once', name: 'Allow' }],
+    });
+  if (savedOnce === 'stopped') await stopped;
+  const saves = (async () => {
+    for (const entry of writes ?? []) await write(sessionId, entry);
+  })();
+  if (savedOnce !== 'ended') await saves;
   respond(msg.id, { stopReason: 'end_turn' });
 }
 
@@ -87,6 +123,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     void handlePrompt(msg);
     return;
   }
+  if (msg.method === 'session/cancel') stop();
   if (msg.id !== undefined) respond(msg.id, {});
 });
 `;
@@ -98,6 +135,7 @@ interface WriteOutcome {
     readonly message?: string;
     readonly data?: unknown;
   } | null;
+  readonly nextStep?: string;
 }
 
 const roots: string[] = [];
@@ -206,6 +244,16 @@ function writeOutcomes(events: readonly ThreadEvent[]): WriteOutcome[] {
   return reported(events, 'WROTE:').map((outcome) => JSON.parse(outcome) as WriteOutcome);
 }
 
+interface Question {
+  readonly drafts: readonly {
+    readonly path: string;
+    readonly oldText: string | null;
+    readonly newText: string;
+  }[];
+  readonly whileItWaits?: () => Promise<void>;
+  readonly savedOnce?: 'stopped' | 'ended';
+}
+
 async function openWriter(threads: AcpThreadManager) {
   const frames = eventLog();
   const info = await threads.createThread({ agent: { source: 'custom', id: 'writer' } });
@@ -216,12 +264,29 @@ async function openWriter(threads: AcpThreadManager) {
   return {
     threadId: info.threadId,
     prompts: () => reported(frames.events, 'PROMPT:'),
-    async write(writes: readonly { path: string; content: string }[]): Promise<WriteOutcome[]> {
+    async write(
+      writes: readonly { path: string; content: string }[],
+      { drafts, whileItWaits, savedOnce }: Partial<Question> = {},
+    ): Promise<WriteOutcome[]> {
       const turns = () => frames.events.filter((event) => event.kind === 'turn_ended').length;
       const ended = turns();
       const seen = writeOutcomes(frames.events).length;
-      threads.sendPrompt(info.threadId, JSON.stringify({ writes }));
-      await frames.until(() => turns() > ended);
+      const from = frames.events.length;
+      const question = () =>
+        frames.events.slice(from).find((event) => event.kind === 'permission_request');
+      threads.sendPrompt(info.threadId, JSON.stringify({ writes, drafts, savedOnce }));
+      if (drafts) {
+        await frames.until(() => question() !== undefined);
+        await whileItWaits?.();
+        threads.respondPermission(info.threadId, question()?.requestId ?? '', {
+          kind: 'selected',
+          optionId: 'yes',
+        });
+        if (savedOnce === 'stopped') threads.cancel(info.threadId);
+      }
+      await frames.until(
+        () => turns() > ended && writeOutcomes(frames.events).length === seen + writes.length,
+      );
       return writeOutcomes(frames.events).slice(seen);
     },
   };
@@ -285,6 +350,194 @@ test(
 test(
   'an agent thread that writes a new page into folders that do not exist yet creates the folders with the page',
   () => expectAgentCreatesPage(storedDocumentPath('projects/launch/plan.md')),
+  TEST_TIMEOUT_MS,
+);
+
+const PLAN = 'Saturday.\nPack light.\n';
+const PLAN_WITH_A_LINE = `${PLAN}Bring water.\n`;
+const DRAFT = 'Sunday.\nPack light.\n';
+const PLAN_WITH_BOTH = `${DRAFT}Bring water.\n`;
+
+test(
+  'a draft keeps a line that somebody added while its question waited, in the page, its file and after a restart',
+  async () => {
+    const name = storedDocumentPath('plan.md');
+    const { root, folder, project: brain, start } = await openFolder({ [name]: PLAN });
+    const threads = await writerThreads(brain, root);
+    const writer = await openWriter(threads);
+    const path = join(folder, name);
+    const alias = join(folder, 'link.md');
+    await symlink(path, alias);
+    const replies = await writer.write([{ path, content: DRAFT }], {
+      drafts: [{ path: alias, oldText: PLAN, newText: DRAFT }],
+      whileItWaits: async () => {
+        await writeFile(path, PLAN_WITH_A_LINE);
+        expect(await brain.settleProjection(15_000)).toBe(true);
+      },
+    });
+    expect(replies).toEqual([{ path, error: null, nextStep: 're-read' }]);
+    expect(await stored(brain, name)).toBe(PLAN_WITH_BOTH);
+    await threads.destroy();
+    await brain.close();
+    expect(await readFile(path, 'utf8')).toBe(PLAN_WITH_BOTH);
+    expect(await stored(await start(), name)).toBe(PLAN_WITH_BOTH);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  'each draft that somebody allows is joined with what others have done to its page since the question',
+  async () => {
+    const pages: {
+      file: string;
+      was?: string;
+      since?: string | null;
+      asked?: readonly (string | null)[];
+      newText: string;
+      saves?: string;
+      reads: string;
+      nextStep?: 're-read';
+    }[] = [
+      {
+        file: 'untouched.md',
+        was: 'Old.\r\nOlder.\r\n',
+        newText: 'Done.\nOlder.\n',
+        saves: 'Done.\r\nOlder.\r\n',
+        reads: 'Done.\r\nOlder.\r\n',
+      },
+      {
+        file: 'windows.md',
+        was: 'Old.\r\nOlder.\r\n',
+        since: 'Old.\r\nOlder.\r\nMine.\r\n',
+        newText: 'Done.\nOlder.\n',
+        saves: '\uFEFFDone.\r\nOlder.\r\n',
+        reads: 'Done.\r\nOlder.\r\nMine.\r\n',
+        nextStep: 're-read',
+      },
+      {
+        file: 'properties.md',
+        was: '---\ntitle: Trip\n---\nOld.\n',
+        since: '---\ntitle: Journey\n---\nOld.\n',
+        newText: 'Done.\n',
+        reads: '---\ntitle: Journey\n---\nDone.\n',
+      },
+      {
+        file: 'made-anew.md',
+        was: 'Old.\n',
+        since: 'Old.\nMine.\n',
+        newText: 'Done.\n',
+        saves: 'Done.\nMine, too.\n',
+        reads: 'Done.\nMine, too.\n',
+      },
+      {
+        file: 'same-line.md',
+        was: 'Send it on Monday.\n',
+        since: 'Do not send it on Monday.\n',
+        newText: 'Send it on Tuesday.\n',
+        reads: 'Send it on Tuesday.\n',
+      },
+      { file: 'new.md', newText: 'Done.\n', reads: 'Done.\n' },
+      {
+        file: 'taken.md',
+        since: 'Mine.\n',
+        newText: 'Done.\n',
+        reads: 'Done.\n',
+      },
+      { file: 'unshown.md', was: 'Old.\n', asked: [null], newText: 'Done.\n', reads: 'Done.\n' },
+      {
+        file: 'asked-again.md',
+        was: 'Old.\n',
+        since: 'New.\n',
+        asked: ['Old.\n', null],
+        newText: 'Done.\n',
+        reads: 'Done.\n',
+      },
+      {
+        file: 'deleted.md',
+        was: 'Old.\nOlder.\n',
+        since: null,
+        newText: 'Old.\nOlder.\nDone.\n',
+        reads: 'Old.\nOlder.\nDone.\n',
+      },
+    ];
+    const {
+      root,
+      folder,
+      project: brain,
+    } = await openFolder(
+      Object.fromEntries(
+        pages.flatMap(({ file, was }) => (was === undefined ? [] : [[file, was]])),
+      ),
+    );
+    const writer = await openWriter(await writerThreads(brain, root));
+    const replies = await writer.write(
+      pages.map(({ file, newText, saves = newText }) => ({
+        path: join(folder, file),
+        content: saves,
+      })),
+      {
+        drafts: pages.flatMap(({ file, was = '', asked = [was], newText }) =>
+          asked.map((oldText) => ({ path: join(folder, file), oldText, newText })),
+        ),
+        whileItWaits: async () => {
+          for (const { file, since } of pages) {
+            if (since === null) await rm(join(folder, file));
+            else if (since !== undefined) await writeFile(join(folder, file), since);
+          }
+          expect(await brain.settleProjection(15_000)).toBe(true);
+          for (const { file, since } of pages)
+            if (since !== undefined)
+              expect(await stored(brain, storedDocumentPath(file))).toBe(since);
+        },
+      },
+    );
+    expect(replies).toEqual(
+      pages.map(({ file, nextStep }) => ({ path: join(folder, file), error: null, nextStep })),
+    );
+    for (const { file, reads } of pages)
+      expect({ file, onDisk: await readFile(join(folder, file), 'utf8') }).toEqual({
+        file,
+        onDisk: reads,
+      });
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test.each([
+  { savedOnce: 'stopped' as const, when: 'the chat was stopped' },
+  { savedOnce: 'ended' as const, when: 'its turn has ended' },
+])(
+  'a draft whose save comes in once $when is joined with the page, too',
+  async ({ savedOnce }) => {
+    const { root, folder, project: brain } = await openFolder({ 'plan.md': PLAN });
+    const writer = await openWriter(await writerThreads(brain, root));
+    const path = join(folder, 'plan.md');
+    await writer.write([{ path, content: DRAFT }], {
+      drafts: [{ path, oldText: PLAN, newText: DRAFT }],
+      whileItWaits: async () => {
+        await writeFile(path, PLAN_WITH_A_LINE);
+        expect(await brain.settleProjection(15_000)).toBe(true);
+      },
+      savedOnce,
+    });
+    expect(await stored(brain, storedDocumentPath('plan.md'))).toBe(PLAN_WITH_BOTH);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  'a page that the agent writes again in a later turn is saved as it is',
+  async () => {
+    const { root, folder, project: brain } = await openFolder({ 'plan.md': PLAN });
+    const writer = await openWriter(await writerThreads(brain, root));
+    const path = join(folder, 'plan.md');
+    const save = { path, content: DRAFT };
+    await writer.write([save], { drafts: [{ path, oldText: PLAN, newText: DRAFT }] });
+    await writeFile(path, PLAN_WITH_BOTH);
+    expect(await brain.settleProjection(15_000)).toBe(true);
+    expect(await writer.write([save])).toEqual([{ path, error: null }]);
+    expect(await stored(brain, storedDocumentPath('plan.md'))).toBe(save.content);
+  },
   TEST_TIMEOUT_MS,
 );
 

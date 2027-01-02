@@ -94,7 +94,7 @@ Click the model picker below the chat input to choose your **Agent** and the set
 
 Agents such as Claude Code and Codex are installed with npm. If npm on your computer is set to wait before installing new versions (`min-release-age`), their newest models may only appear after that wait, and the model list says so. If npm is set to a fixed date instead (`before`), newer models stay out until you change it.
 
-The agent decides which actions require approval; OpenKnowledge surfaces each prompt and cancels unanswered requests after ten minutes. Some agents can also ask structured questions as an in-chat form (**Submit**, **Skip** or **Decline**), which likewise expire after ten minutes.
+The agent decides which actions require approval; OpenKnowledge surfaces each prompt and cancels unanswered requests after ten minutes. When you allow an agent such as Gemini CLI to change a page, what you or others have changed in other places of the page since it asked stays, beside the agent's change. Where both changed the same place, the agent's version counts. Some agents can also ask structured questions as an in-chat form (**Submit**, **Skip** or **Decline**), which likewise expire after ten minutes.
 
 On an up-to-date Windows 11 (24H2 or later), Codex in chats runs its commands in the sandbox that comes with Windows, unless your Codex settings or your company's rules turn it off. It needs no administrator setup, and a command there reaches only this computer unless you allow more. A program that a command leaves running, such as a development server, ends with that command.
 

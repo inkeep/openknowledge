@@ -360,6 +360,7 @@ test('an agent thread file write resolves a wiki embed to the asset path', async
     await fsWrite(
       {
         agentSessionId: 'agent-thread',
+        askedDrafts: [],
         turn: { kind: 'idle' },
         info: { lastActivityAt: 0, agent: { id: 'codex', name: 'Codex' } },
       },
@@ -409,6 +410,7 @@ test('concurrent local folders route extensionless ACP writes through each brain
         return fsWrite(
           {
             agentSessionId: `agent-thread-${index}`,
+            askedDrafts: [],
             turn: { kind: 'idle' },
             info: { lastActivityAt: 0, agent: { id: 'codex', name: 'Codex' } },
           },

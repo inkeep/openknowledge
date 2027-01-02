@@ -35,6 +35,11 @@ interface FileWrite {
   content: string;
 }
 
+interface Question {
+  rewrite: { path: string; oldText: string; newText: string };
+  whileItWaits: () => Promise<void>;
+}
+
 function applied(outcome = 'applied', nextStep = 'none') {
   return { result: { _meta: { openknowledge: { outcome, saved: true, nextStep } } } };
 }
@@ -78,7 +83,12 @@ function holdSave(documentPath: string): void {
   publication.hold(documentPath);
 }
 
-function writingAgent(localDir: string, writes: readonly FileWrite[], answerFile: string) {
+function writingAgent(
+  localDir: string,
+  writes: readonly FileWrite[],
+  answerFile: string,
+  asks: readonly Question['rewrite'][],
+) {
   const agentPath = join(localDir, 'writer.mjs');
   writeFileSync(
     agentPath,
@@ -94,6 +104,12 @@ const request = (method, params) =>
   });
 async function handlePrompt(msg) {
   const answers = [];
+  for (const rewrite of ${JSON.stringify(asks)}) {
+    await request('session/request_permission', {
+      toolCall: { toolCallId: 'rewrite', kind: 'edit', content: [{ type: 'diff', ...rewrite }] },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+    });
+  }
   for (const file of ${JSON.stringify(writes)}) {
     answers.push(await request('fs/write_text_file', file));
   }
@@ -137,17 +153,27 @@ async function writeThroughAcp(
   server: TestServer,
   writes: readonly FileWrite[],
   beforeClose: (threadId: string) => void = () => {},
+  question?: Question,
 ): Promise<AgentAnswer[]> {
   const localDir = mkdtempSync(join(tmpdir(), 'acp-write-outcome-'));
   cleanups.push(() => rmSync(localDir, { recursive: true, force: true }));
   const answerFile = join(localDir, 'answers.json');
-  writingAgent(localDir, writes, answerFile);
+  writingAgent(localDir, writes, answerFile, question ? [question.rewrite] : []);
   const manager = server.createAgentThreads(localDir);
   cleanups.push(() => manager.destroy());
   const info = await manager.createThread({ agent: { source: 'custom', id: 'writer' } });
-  await manager.subscribe(info.threadId, 0, () => {});
+  let asked: string | undefined;
+  await manager.subscribe(info.threadId, 0, (frame) => {
+    const events = frame.op === 'event' ? [frame.event] : frame.op === 'events' ? frame.events : [];
+    for (const event of events) if (event.kind === 'permission_request') asked = event.requestId;
+  });
   await pollUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 25, 'ready');
   manager.sendPrompt(info.threadId, 'write the files');
+  if (question) {
+    await pollUntil(() => asked !== undefined, 60_000, 25, 'the agent to ask');
+    await question.whileItWaits();
+    manager.respondPermission(info.threadId, asked ?? '', { kind: 'selected', optionId: 'allow' });
+  }
   await pollUntil(() => existsSync(answerFile), 60_000, 25, 'the agent to record its answers');
   beforeClose(info.threadId);
   await manager.closeThread(info.threadId);
@@ -198,6 +224,34 @@ describe('an in-app agent Markdown write answers with its outcome', () => {
     });
     await pollUntil(() => disk(file) !== null, 10_000, 25, 'the file to be in place');
     expect(disk(file)).not.toContain('Replacement');
+  }, 90_000);
+
+  test('words typed while the question waited stay when the answer is yes, before they have reached the file', async () => {
+    const server = await boot();
+    const documentPath = `acp-question-${randomUUID()}.md`;
+    const { client, file } = await seedAndOpen(server, documentPath);
+    const typed = `${SEED}\nTyped while the question waited.\n`;
+    const rewrite = { path: file, oldText: SEED, newText: SEED.replace('# Doc', '# Rewritten') };
+
+    await writeThroughAcp(server, [{ path: file, content: rewrite.newText }], undefined, {
+      rewrite,
+      whileItWaits: async () => {
+        holdSave(documentPath);
+        client.doc.transact(() => {
+          client.ytext.insert(client.ytext.length, typed.slice(SEED.length));
+        });
+        await pollUntil(
+          () => liveText(server, documentPath) === typed,
+          10_000,
+          25,
+          'the typed words to reach the server',
+        );
+        await new Promise((resolve) => setTimeout(resolve, 2_100));
+        expect(disk(file)).toBe(SEED);
+      },
+    });
+
+    expect(liveText(server, documentPath)).toBe(typed.replace('# Doc', '# Rewritten'));
   }, 90_000);
 
   test('a write whose save is held returns code -32010 with projection-held, not success', async () => {

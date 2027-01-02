@@ -185,6 +185,7 @@ import {
   type AcpDocumentWriter,
   acpWriteFailure,
   acpWriter,
+  joinedWithPage,
   writeDocumentThroughRoute,
 } from './document-write.ts';
 import {
@@ -530,6 +531,13 @@ interface LaunchTicket {
 
 type SessionStarter = Pick<StartedAgent, 'agent' | 'init'> & Partial<Pick<StartedAgent, 'session'>>;
 
+interface AskedDraft {
+  readonly toolCallId: string;
+  readonly path: string;
+  readonly madeFrom: string | undefined;
+  readonly markdown: string;
+}
+
 interface ThreadRecord {
   info: ThreadInfo;
   previewOpeningId?: string;
@@ -607,6 +615,7 @@ interface ThreadRecord {
   resumedTurn: TurnRequestId | null;
   resumedQuietTimer: ReturnType<typeof setTimeout> | null;
   openToolCalls: Map<string, ToolKind | null>;
+  askedDrafts: readonly AskedDraft[];
   streamedOutput: Map<string, TranscriptLimit>;
   agentActivityAt: number;
   unwatchedSince: number | null;
@@ -2425,6 +2434,7 @@ export class AcpThreadManager {
         resumedTurn: null,
         resumedQuietTimer: null,
         openToolCalls: new Map(),
+        askedDrafts: [],
         streamedOutput: new Map(),
         agentActivityAt: now,
         unwatchedSince: now,
@@ -5364,6 +5374,7 @@ export class AcpThreadManager {
       this.opts.agentFileClaims?.release(session, toolCallId);
     }
     t.openToolCalls.clear();
+    t.askedDrafts = [];
     for (const update of releaseHeldOutput(t.streamedOutput))
       this.appendEvent(t, { kind: 'session_update', update, ts: Date.now() });
   }
@@ -5372,6 +5383,8 @@ export class AcpThreadManager {
     const id = update.toolCallId;
     const reported = t.openToolCalls.get(id);
     const status = update.status ?? (update.sessionUpdate === 'tool_call' ? 'pending' : undefined);
+    if (status === 'completed' || status === 'failed')
+      t.askedDrafts = t.askedDrafts.filter(({ toolCallId }) => toolCallId !== id);
     const kind = update.kind ?? reported ?? null;
     this.claimToolCallPaths(t, id, kind, update);
     const open =
@@ -6694,6 +6707,7 @@ export class AcpThreadManager {
         ? { rawInput: evidence.rawInput }
         : {}),
     };
+    record.askedDrafts = [...record.askedDrafts, ...draftsIn(toolCall)];
     const requestId = crypto.randomUUID();
     this.appendEvent(record, {
       kind: 'permission_request',
@@ -6942,17 +6956,30 @@ export class AcpThreadManager {
   ): Promise<WriteTextFileResponse> {
     this.touchTurnActivity(record);
     const { writeAdmission } = brainOptions;
-    if (writeAdmission === undefined)
-      return this.writeAgentFile(brainOptions, record, requestedPath, content);
+    const { askedDrafts } = record;
+    const write = () =>
+      this.writeAgentFile(brainOptions, record, requestedPath, content, askedDrafts);
+    if (writeAdmission === undefined) return write();
     try {
-      return await writeAdmission.admit(
-        () => this.writeAgentFile(brainOptions, record, requestedPath, content),
-        {},
-      );
+      return await writeAdmission.admit(write, {});
     } catch (error) {
       if (error instanceof BrainOpenRefusal) throw acpWriteFailure(error, requestedPath);
       throw error;
     }
+  }
+
+  private async pageBehind(
+    { cwd }: ThreadRecord,
+    askedDrafts: readonly AskedDraft[],
+    rel: string,
+    content: string,
+  ): Promise<string | undefined> {
+    for (const { path, madeFrom, markdown } of askedDrafts.toReversed()) {
+      if (asDrafted(markdown) !== asDrafted(content)) continue;
+      const asked = await this.confinePath(resolve(cwd, path)).catch(() => undefined);
+      if (asked?.rel === rel) return madeFrom;
+    }
+    return undefined;
   }
 
   private async writeAgentFile(
@@ -6960,6 +6987,7 @@ export class AcpThreadManager {
     record: ThreadRecord,
     requestedPath: string,
     content: string,
+    askedDrafts: readonly AskedDraft[],
   ): Promise<WriteTextFileResponse> {
     const target = await this.confinePath(requestedPath);
     if (this.opts.presenceOwner !== undefined)
@@ -6983,6 +7011,7 @@ export class AcpThreadManager {
     const markdown = isSupportedDocFile(target.rel);
     if (target.documentPath !== null && (markdown || brainOptions.writeDocument !== undefined)) {
       try {
+        const madeFrom = await this.pageBehind(record, askedDrafts, target.rel, content);
         const documentPath = markdown
           ? ((await brainOptions.createMissingDocument?.(target.documentPath, {
               actor: `agent-${record.info.agent.id}`,
@@ -6996,6 +7025,7 @@ export class AcpThreadManager {
             documentPath,
             file: target.rel,
             markdown: content,
+            ...(madeFrom !== undefined && { madeFrom }),
             agentId: record.agentSessionId,
             agentName: record.info.agent.name,
             clientName: record.info.agent.id,
@@ -7004,7 +7034,14 @@ export class AcpThreadManager {
           this.setPresence(record, documentPath);
           return result;
         }
-        await this.writeDocumentInSession(brainOptions, record, documentPath, target.rel, content);
+        await this.writeDocumentInSession(
+          brainOptions,
+          record,
+          documentPath,
+          target.rel,
+          content,
+          madeFrom,
+        );
         this.setPresence(record, documentPath);
       } catch (error) {
         throw acpWriteFailure(error, target.rel);
@@ -7025,6 +7062,7 @@ export class AcpThreadManager {
     documentPath: string,
     rel: string,
     content: string,
+    madeFrom: string | undefined,
   ): Promise<void> {
     if (brainOptions.sessionManager === undefined) {
       throw new Error('This brain does not accept host file writes; edit it through MCP.');
@@ -7043,9 +7081,12 @@ export class AcpThreadManager {
       try {
         session.dc.document.transact(() => {
           const beforeBlocks = snapshotBlocks(session.dc.document);
+          const page = session.dc.document.getText('source').toString();
           applyAgentMarkdownWrite(
             session.dc.document,
-            content,
+            madeFrom === undefined
+              ? content
+              : joinedWithPage(madeFrom, { markdown: content, file: rel }, page),
             'replace',
             embedResolver,
             undefined,
@@ -7741,6 +7782,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     resumedTurn: null,
     resumedQuietTimer: null,
     openToolCalls: new Map(),
+    askedDrafts: [],
     streamedOutput: new Map(),
     agentActivityAt: Date.now(),
     unwatchedSince: null,
@@ -8241,6 +8283,23 @@ const WRITING_TOOL_KINDS: ReadonlySet<ToolKind> = new Set(['edit', 'delete', 'mo
 type ReportedToolCall = Extract<SessionUpdate, { sessionUpdate: 'tool_call' | 'tool_call_update' }>;
 
 const REPORTED_TOOL_CALL_LIMIT = 256;
+
+function draftsIn({ toolCallId, content }: ToolCallUpdate): AskedDraft[] {
+  return (content ?? []).flatMap((item) =>
+    item.type === 'diff'
+      ? [
+          {
+            toolCallId,
+            path: item.path,
+            madeFrom: item.oldText ?? undefined,
+            markdown: item.newText,
+          },
+        ]
+      : [],
+  );
+}
+
+const asDrafted = (text: string) => text.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
 
 const REPORTED_TOOL_CALL_WAIT_MS = 1_000;
 

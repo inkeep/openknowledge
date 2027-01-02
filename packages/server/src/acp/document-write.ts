@@ -2,10 +2,15 @@ import { RequestError, type WriteTextFileResponse } from '@agentclientprotocol/s
 import {
   type AgentWriteOutcomeFields,
   normalizeAgentWriteOutcome,
+  parseFrontmatterYaml,
+  splitDocumentHeadBom,
+  stripFrontmatter,
+  unwrapFrontmatterFences,
 } from '@inkeep/openknowledge-core';
 import { asRecord } from '@inkeep/openknowledge-core/acp/tool-call-input';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-core/public-api';
+import { mergeTextLines } from '@inkeep/openknowledge-core/utils/text-line-merge';
 import * as z from 'zod';
 import { parseAgentBodyFields, toBroadcasterKey } from '../agent-id.ts';
 import { type HeldSave, outcomeOfRefusalType, REFUSAL_OUTCOMES } from '../agent-write-outcome.ts';
@@ -18,6 +23,7 @@ import {
   type DivergenceHandler,
   logAgentWriteRefusal,
 } from '../brain-responses.ts';
+import { isTextOnlyDoc } from '../cc1-broadcast.ts';
 import {
   CONCURRENT_OVERWRITE_REFUSED_DETAIL,
   CONCURRENT_OVERWRITE_REFUSED_TYPE,
@@ -53,6 +59,7 @@ export interface AcpDocumentWrite {
   readonly documentPath: string;
   readonly file: string;
   readonly markdown: string;
+  readonly madeFrom?: string;
   readonly agentId: string;
   readonly agentName: string;
   readonly clientName: string;
@@ -82,12 +89,54 @@ type AgentMarkdownEdit = (
   request: BrainEditRequest<'agent-write-md'>,
 ) => Promise<BrainEdit<'agent-write-md'>>;
 
+const JOIN_BUDGET = 10_000_000;
+const LINE_END = /\r\n?|\n/g;
+const LAST_LINE_ENDS = /(?<!\n)\n*$/;
+
+const propertiesOf = (text: string) => stripFrontmatter(text).frontmatter;
+
+function readsItsProperties(joined: string, sides: readonly string[]): boolean {
+  const properties = propertiesOf(joined);
+  if (properties === '') return true;
+  return (
+    sides.some((side) => propertiesOf(side) !== '') &&
+    parseFrontmatterYaml(unwrapFrontmatterFences(properties)).map !== null
+  );
+}
+
+export function joinedWithPage(
+  madeFrom: string,
+  { markdown, file }: Pick<AcpDocumentWrite, 'markdown' | 'file'>,
+  page: string,
+): string {
+  const isText = isTextOnlyDoc(file);
+  const lacksProperties = !isText && propertiesOf(markdown) === '';
+  const bodyOf = (text: string) => {
+    const { source } = splitDocumentHeadBom(text);
+    return lacksProperties ? stripFrontmatter(source).body : source;
+  };
+  const texts = [madeFrom, page, markdown].map((text) => bodyOf(text).replace(LINE_END, '\n'));
+  const [before, now, draft] = texts.map((text) => text.replace(LAST_LINE_ENDS, '\n'));
+  if (now === before || now === draft) return markdown;
+  const join = mergeTextLines(before, now, draft, JOIN_BUDGET, { joinsWords: false });
+  if (join.kind !== 'merged') return markdown;
+  const [endBefore, endNow, endOfDraft] = texts.map((text) =>
+    text.slice(text.replace(LAST_LINE_ENDS, '').length),
+  );
+  const end = endOfDraft === endBefore ? endNow : endOfDraft;
+  const head = page.slice(0, page.length - bodyOf(page).length);
+  const text = join.text.replace(LAST_LINE_ENDS, end);
+  const joined = head + text.replaceAll('\n', page.match(LINE_END)?.[0] ?? '\n');
+  return isText || readsItsProperties(joined, [page, markdown]) ? joined : markdown;
+}
+
 export async function writeDocumentThroughEdit(
   edit: AgentMarkdownEdit,
   write: AcpDocumentWrite,
   writer?: WriterActor,
 ): Promise<WriteTextFileResponse> {
   const broadcasterKey = toBroadcasterKey(write.agentId);
+  const { madeFrom } = write;
   const edited = await edit({
     kind: 'agent-write-md',
     body: {
@@ -114,6 +163,9 @@ export async function writeDocumentThroughEdit(
     refusalHandler: ACP_DOCUMENT_WRITE_HANDLER,
     divergenceHandler: ACP_DOCUMENT_WRITE_HANDLER,
     diskIntake: 'at-save',
+    ...(madeFrom !== undefined && {
+      rewrite: (page: string) => joinedWithPage(madeFrom, write, page),
+    }),
     wholeFileWrite: true,
     flash: { agentId: broadcasterKey },
   }).catch((error: unknown) => {
