@@ -17,6 +17,7 @@ import {
 import { toast } from '@/lib/toast';
 import { createHandlePaste } from '../clipboard/handle-paste.ts';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper.ts';
+import { textPosition } from '../editor-rig.test-helper.ts';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import {
@@ -77,7 +78,12 @@ function selectedFiles(kind: Kind): File[] {
   return filesNamed(SELECTED, kind);
 }
 
-function deliver(editor: Editor, door: Door, files: File[]): void {
+function deliver(
+  editor: Editor,
+  door: Door,
+  files: File[],
+  at = editor.state.selection.from,
+): void {
   if (door === 'paste') {
     dispatchPaste(editor, {}, files);
     return;
@@ -85,7 +91,7 @@ function deliver(editor: Editor, door: Door, files: File[]): void {
   const fileHandler = editor.extensionManager.extensions.find(
     (extension) => extension.name === 'fileHandler',
   )?.options as { onDrop: (editor: Editor, files: File[], pos: number) => void };
-  fileHandler.onDrop(editor, files, editor.state.selection.from);
+  fileHandler.onDrop(editor, files, at);
 }
 
 function pageOrder(editor: Editor): Selected[] {
@@ -261,6 +267,39 @@ describe('files a Cloud upload carries land in the order they were selected', ()
       const markdown = mdManager.serialize(editor.getJSON());
       expect(markdown.indexOf('typed')).toBeGreaterThan(markdown.indexOf('second.'));
       expect(markdown).toMatch(/typed\n\nnext\n$/);
+      await expect.poll(hasPendingCloudUploads).toBe(false);
+    },
+  );
+
+  test.for<['a paste' | 'two pastes' | 'a drop', Kind, readonly Named[]]>([
+    ['a paste', 'images', ['second', 'first']],
+    ['a paste', 'plain files', ['second', 'first']],
+    ['two pastes', 'images', ['second', 'first']],
+    ['a drop', 'images', ['second', 'first']],
+    ['a drop', 'images', ['first', 'second']],
+  ])(
+    '%s of two %s on a table cell, ready %s, keeps that order with the cursor behind them',
+    async ([how, kind, ready]) => {
+      const answers = holdCloudCreates();
+      const editor = mountUploadEditor(
+        mdManager.parse('| Who | Way |\n| --- | --- |\n| Ana | by bus |\n'),
+      );
+      const [who, way] = ['Who', 'by bus'].map((words) => textPosition(editor, words));
+      const door = how === 'a drop' ? 'drop' : 'paste';
+      editor.commands.setTextSelection(door === 'paste' ? way : who);
+      const files = filesNamed(['first', 'second'], kind);
+      const turns = how === 'two pastes' ? files.map((file) => [file]) : [files];
+      for (const turn of turns) deliver(editor, door, turn, way);
+      await expect.poll(() => answers.asked.length).toBe(2);
+      for (const name of ready) {
+        answers.release(name);
+        await expect.poll(() => pageOrder(editor)).toContain(name);
+      }
+      editor.commands.insertContent('typed');
+
+      expect(pageOrder(editor)).toEqual(['first', 'second']);
+      const markdown = mdManager.serialize(editor.getJSON());
+      expect(markdown).toMatch(/\(\S*second\.\w+\)typedby bus \|/);
       await expect.poll(hasPendingCloudUploads).toBe(false);
     },
   );

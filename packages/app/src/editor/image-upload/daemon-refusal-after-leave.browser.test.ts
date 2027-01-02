@@ -297,7 +297,7 @@ describe('a Desktop folder upload saved after the person left the page', () => {
     expect(isNoticeActive(notice)).toBe(false);
   });
 
-  test('an image dropped in a table cell, which cannot hold one, says where the file is', async () => {
+  test('an image dropped in a table cell stands in that cell', async () => {
     const host = showCloudBrainWithSyncedFolder();
     const page = openPageInTab();
     page.editor.commands.insertContent(
@@ -314,14 +314,12 @@ describe('a Desktop folder upload saved after the person left the page', () => {
 
     await uploadAndInsert(png(), page.editor, cell);
 
-    expect(page.saved()).not.toContain('shot.png');
-    expect(page.editor.view.dom.querySelector('.image-upload-skeleton')).toBeNull();
-    expect(linkNotices()).toEqual([
-      {
-        scope: 'account',
-        title: `The link to shot.png wasn't added to ${page.name}`,
-        description: 'The file is at docs/note.assets/shot.png',
-      },
+    const placed = page.editor.state.doc.nodeAt(cell);
+    expect([placed?.type.name, placed?.attrs.src]).toEqual([
+      'image',
+      expect.stringContaining('shot.png'),
     ]);
+    expect(page.editor.view.dom.querySelector('.image-upload-skeleton')).toBeNull();
+    expect(linkNotices()).toEqual([]);
   });
 });

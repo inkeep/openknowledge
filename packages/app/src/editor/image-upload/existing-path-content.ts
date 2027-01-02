@@ -11,7 +11,9 @@ import {
   buildMediaJsxNodeData,
   fileCardHoldsPath,
   pickInsertShape,
-  shapeInHiddenNote,
+  pictureInLine,
+  shapeAsLink,
+  shapeInCell,
   shortestImageRef,
   wikiEmbedHoldsPath,
 } from './index.ts';
@@ -40,7 +42,8 @@ export function existingPathInsertContent(
       : reference.path;
   const resolvedSrc = `/${path}`;
   const picked = pickInsertShape(path);
-  const shape = destination === 'hiddenNote' ? shapeInHiddenNote(picked) : picked;
+  const shapeInPlace = destination === 'tableCell' ? shapeInCell(picked) : picked;
+  const shape = destination === 'hiddenNote' ? shapeAsLink(picked) : shapeInPlace;
   const cannotBeDrawn =
     shape.kind === 'jsx-img' &&
     isCloudBrain() &&
@@ -60,7 +63,7 @@ export function existingPathInsertContent(
       };
     case 'jsx-img':
       return destination !== 'page'
-        ? { type: 'image', attrs: { src: mediaSrcOfAssetPath(path), alt: fileStem(path) } }
+        ? pictureInLine(path)
         : buildMediaJsxNodeData(kind, mediaSrcOfAssetPath(path));
     case 'jsx-video':
     case 'jsx-audio':
@@ -114,10 +117,4 @@ function insertKindFor(kind: InsertKind, wikiTarget: string, fromDocumentPath: s
 
 function basename(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
-}
-
-function fileStem(path: string): string {
-  const name = basename(path);
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(0, dot) : name;
 }

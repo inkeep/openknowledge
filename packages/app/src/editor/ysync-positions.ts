@@ -58,6 +58,19 @@ export function toAbsolutePosition(sync: YSyncPositions, pos: RelativePosition):
   return relativePositionToAbsolutePosition(sync.doc, sync.type, pos, sync.binding.mapping);
 }
 
+export function afterNode(
+  sync: YSyncPositions,
+  node: PmNode,
+  end: number,
+): RelativePosition | null {
+  for (const [type, shown] of sync.binding.mapping) {
+    if (shown !== node || !type._item) continue;
+    const behind = new RelativePosition(null, null, type._item.id, -1);
+    if (toAbsolutePosition(sync, behind) === end) return behind;
+  }
+  return null;
+}
+
 export interface SelectionPlace {
   readonly anchor: RelativePosition;
   readonly head: RelativePosition;

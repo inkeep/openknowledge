@@ -117,6 +117,12 @@ const image: SidebarDragPayload = {
   assetPath: 'assets/diagram.png',
   mediaKind: 'image',
 };
+const bill: SidebarDragPayload = {
+  v: 2,
+  kind: 'asset',
+  assetPath: 'assets/bill.pdf',
+  mediaKind: null,
+};
 
 test.each([
   {
@@ -202,6 +208,15 @@ test.each([
     before: 'Bill',
     saved:
       '| Taxi | Proof |\n| --- | --- |\n| Finn | Bill![diagram](/assets/diagram.png)East entrance |',
+  },
+  {
+    item: 'a PDF',
+    into: 'a table cell',
+    payload: bill,
+    page: '| Taxi | Proof |\n| --- | --- |\n| Finn | Bill |',
+    before: 'Bill',
+    saved:
+      '| Taxi | Proof |\n| --- | --- |\n| Finn | Bill[bill.pdf](../assets/bill.pdf)East entrance |',
   },
   {
     item: 'a page',
@@ -334,6 +349,14 @@ test.each([
     after: 'Alp',
     saved:
       '| a | b |\n| --- | --- |\n| Alpha<br />[[guides/setup]]<br />![diagram](/assets/diagram.png) | d |',
+  },
+  {
+    into: 'a table cell with a page and a PDF selected',
+    page: '| a | b |\n| --- | --- |\n| Alpha | d |',
+    after: 'Alp',
+    second: bill,
+    saved:
+      '| a | b |\n| --- | --- |\n| Alpha<br />[[guides/setup]]<br />[bill.pdf](../assets/bill.pdf) | d |',
   },
   {
     into: 'a table cell',

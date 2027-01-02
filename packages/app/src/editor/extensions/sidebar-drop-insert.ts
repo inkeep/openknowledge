@@ -351,15 +351,13 @@ function insertOnOwnLines(
   const [nearest, other] =
     pointerPos < from ? [$from.nodeBefore, $from.nodeAfter] : [$from.nodeAfter, $from.nodeBefore];
   const isTask = (nearest ?? other)?.attrs.checked != null;
-  const accepted = cellAround($from) ? nodes.filter((node) => node.isInline) : nodes;
-  if (accepted.length === 0) return;
-  const blocks = accepted.map((node) => {
+  const blocks = nodes.map((node) => {
     const block = node.isInline ? paragraph.create(null, node) : node;
     if (!inList) return block;
     const point = node.isInline ? block : [paragraph.create(), block];
     return listItem.create(isTask ? { checked: false } : null, point);
   });
-  const endsInFile = accepted.at(-1)?.isInline === false;
+  const endsInFile = nodes.at(-1)?.isInline === false;
   if (endsInFile && !inList) blocks.push(paragraph.create());
   tr.replaceWith(from, to, blocks);
   if (inList) normalizeList(tr, $from.before());

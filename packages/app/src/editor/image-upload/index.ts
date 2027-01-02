@@ -27,6 +27,7 @@ import {
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
+import { cellAround } from '@tiptap/pm/tables';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   AbstractType,
@@ -67,7 +68,6 @@ import { hiddenNoteAround, switchedOnNote } from '../extensions/hidden-note.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
-import { CELL_NODES } from '../table-cell-context.ts';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import {
@@ -128,6 +128,7 @@ interface PendingUpload {
   readonly stepsBefore: WeakSet<UndoStep>;
   readonly anchors: readonly RelativePosition[] | null;
   readonly isWriterWaiting: boolean;
+  readonly isCaretBehind: boolean;
   readonly isAtCaret: boolean;
   readonly focusedAtStart: Element | null;
   readonly pos: number;
@@ -382,7 +383,11 @@ function pendingUploadsAfter(
   let shownBeforeLanding = true;
   for (const [id, pending] of uploadsInPageOrder) {
     if (undone?.meta.has(pending.batch)) continue;
-    const upload = { ...pending, isWriterWaiting: pending.isWriterWaiting && !isWriterBusy };
+    const upload = {
+      ...pending,
+      isWriterWaiting: pending.isWriterWaiting && !isWriterBusy,
+      isCaretBehind: pending.isCaretBehind || (tr.docChanged && pending.pos === landingPos),
+    };
     const { pos, anchors } = upload;
     if (!tr.docChanged) {
       const isShared = tr.getMeta('appendedTransaction') === undefined;
@@ -483,6 +488,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
             widget: meta.widget,
             anchors: null,
             isWriterWaiting: true,
+            isCaretBehind: false,
             isAtCaret: meta.isAtCaret,
             focusedAtStart: meta.focusedAtStart,
           });
@@ -701,8 +707,18 @@ export function insertShapeForUpload(assetContentPath: string, parentPath: strin
   return shape;
 }
 
-export function shapeInHiddenNote(shape: InsertShape): InsertShape {
+export function shapeAsLink(shape: InsertShape): InsertShape {
   return shape.kind.startsWith('jsx-') ? { ...shape, kind: 'markdown-link' } : shape;
+}
+
+export function shapeInCell(shape: InsertShape): InsertShape {
+  return shape.kind === 'jsx-img' ? shape : shapeAsLink(shape);
+}
+
+export function pictureInLine(path: string): JSONContent {
+  const name = basename(path);
+  const alt = name.slice(0, name.lastIndexOf('.')) || name;
+  return { type: 'image', attrs: { src: mediaSrcOfAssetPath(path), alt } };
 }
 
 type AssetUploadRefusal =
@@ -772,7 +788,7 @@ function aboveEmptyLine(state: EditorState, pos: number): number {
   if (!isEmptyLine) return pos;
   const container = $pos.node(-1).type.name;
   const isFirstLineOfStep = container === 'listItem' && $pos.index(-1) === 0;
-  if (isFirstLineOfStep || CELL_NODES.has(container)) return pos;
+  if (isFirstLineOfStep || cellAround($pos)) return pos;
   return $pos.before();
 }
 
@@ -1317,7 +1333,10 @@ function insertUploadedLink(
   const isWriterWaiting = pending?.isWriterWaiting ?? true;
   const isAtCaret = pending?.isAtCaret ?? false;
   const focusedAtStart = pending?.focusedAtStart ?? null;
-  const shape = pending?.note ? shapeInHiddenNote(link.shape) : link.shape;
+  const $place = state.doc.resolve(mappedPos);
+  const cell = cellAround($place);
+  const shapeInPlace = cell ? shapeInCell(link.shape) : link.shape;
+  const shape = pending?.note ? shapeAsLink(link.shape) : shapeInPlace;
 
   const tr = state.tr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
 
@@ -1384,7 +1403,10 @@ function insertUploadedLink(
     return;
   }
 
-  if (shape.kind === 'jsx-img' || shape.kind === 'jsx-video' || shape.kind === 'jsx-audio') {
+  if (
+    !cell &&
+    (shape.kind === 'jsx-img' || shape.kind === 'jsx-video' || shape.kind === 'jsx-audio')
+  ) {
     const jsxNode = state.schema.nodes.jsxComponent;
     if (!jsxNode) {
       console.error('[uploadAndInsert] jsxComponent node missing from schema');
@@ -1397,7 +1419,15 @@ function insertUploadedLink(
     return;
   }
 
-  if (shape.kind === 'wikiembed') {
+  if ($place.parent.type.spec.code) {
+    clearSkeleton(editor, uploadId);
+    toastLinkNotAdded(assetContentPath, parentPath, link.brain);
+    return;
+  }
+
+  if (shape.kind === 'jsx-img') {
+    tr.insert(mappedPos, state.schema.nodeFromJSON(pictureInLine(assetContentPath)));
+  } else if (shape.kind === 'wikiembed') {
     const node = state.schema.nodes.wikiLinkEmbed;
     if (!node) {
       console.error('[uploadAndInsert] wikiLinkEmbed node missing from schema');
@@ -1442,16 +1472,21 @@ function insertUploadedLink(
   const owned = insertedContent(tr);
   if (pending?.note && owned) tr.addMark(owned.label.from, owned.label.to, pending.note);
   track(tr, owned);
-  const kept = isWriterWaiting ? null : selectionBeside(state.selection, tr);
-  if (kept) tr.setSelection(kept);
+  const staysBehind = pending?.isCaretBehind && state.selection.from > mappedPos;
+  const behind =
+    cell && owned && !staysBehind ? TextSelection.create(tr.doc, owned.label.to) : null;
+  const selection = isWriterWaiting ? behind : selectionBeside(state.selection, tr);
+  if (selection) tr.setSelection(selection);
 
   recordUpload(state, uploadId, pending, () => editor.view.dispatch(tr));
+  if (cell && isWriterWaiting && !isKeyboardElsewhere(editor.view, focusedAtStart))
+    editor.view.focus();
 }
 
 type OwnUploadLinkHit =
   | { readonly kind: 'linkedText'; readonly mark: Mark }
   | {
-      readonly kind: 'jsxComponent' | 'wikiLinkEmbed';
+      readonly kind: 'jsxComponent' | 'wikiLinkEmbed' | 'image';
       readonly node: ProseMirrorNode;
       readonly pos: number;
     };
@@ -1470,6 +1505,8 @@ function ownUploadLinkAt(
   }
   if (node.type.name === 'wikiLinkEmbed')
     return node.attrs.resolvedSrc === `/${path}` ? { kind: 'wikiLinkEmbed', node, pos } : undefined;
+  if (node.type.name === 'image')
+    return node.attrs.src === mediaSrcOfAssetPath(path) ? { kind: 'image', node, pos } : undefined;
   if (!node.isText) return undefined;
   const mark = node.marks.find(
     (candidate) => candidate.type.name === 'link' && candidate.attrs.href === relPath,
@@ -1584,6 +1621,12 @@ function retargetOwnUploadLink(
         ...hit.node.attrs,
         target: toPath,
         resolvedSrc: `/${toPath}`,
+      });
+      break;
+    case 'image':
+      setNodeAttrsKeepingSelection(tr, hit.pos, {
+        ...hit.node.attrs,
+        src: mediaSrcOfAssetPath(toPath),
       });
       break;
     default:

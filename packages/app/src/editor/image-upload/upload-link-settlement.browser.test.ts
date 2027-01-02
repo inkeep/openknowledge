@@ -479,9 +479,9 @@ function renamedOnResume(
   return { cloud, network };
 }
 
-async function resumeUnderNewName(network: Network): Promise<void> {
+async function resumeUnderNewName(network: Network, first = DROPPED): Promise<void> {
   await vi.waitFor(() =>
-    expect(network.queue.jobForPath(`docs/${DROPPED}`)?.phase.kind).toBe('waiting'),
+    expect(network.queue.jobForPath(`docs/${first}`)?.phase.kind).toBe('waiting'),
   );
   network.goOnline();
 }
@@ -957,6 +957,33 @@ describe('a dropped file a Desktop cloud window hands to the folder daemon', () 
     await vi.advanceTimersByTimeAsync(0);
 
     expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
+    editor.destroy();
+  });
+
+  test('a picture in a table cell linked at its local path follows the different name its file gets', async () => {
+    host = installDesktopCloudHost({ bound: true });
+    host.answer({ ok: true, path: 'docs/photo.png', deduped: false });
+    const editor = mount('<table><tr><th>Who</th></tr><tr><td><p>Ana</p></td></tr></table>');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    editor.commands.setTextSelection(startOf(editor, 'Ana') + 'Ana'.length);
+
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+    await vi.waitFor(() => expect(host.statusListenerCount()).toBe(1));
+    await vi.advanceTimersByTimeAsync(CLOUD_ASSET_LINK_WAIT_MS);
+    await vi.waitFor(() =>
+      expect(pageOf(editor).markdown).toContain('| Ana![photo](/docs/photo.png) |'),
+    );
+    host.emit({
+      kind: 'created',
+      root: 'folder',
+      relPath: 'docs/photo.png',
+      reservedPath: 'docs/photo-1.png',
+      uploadId: 'u1',
+      deduped: false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(pageOf(editor).markdown).toContain('| Ana![photo](/docs/photo-1.png) |');
     editor.destroy();
   });
 
@@ -2305,6 +2332,26 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
 
     expect(cloud.routes).toContain(`POST ${TEST_UPLOADS}/u2/complete`);
     expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
+    editor.destroy();
+  });
+
+  test('pasted into a table cell, a picture with words behind it follows its new name', async () => {
+    const { network } = renamedOnResume('photo.png', 'photo-1.png');
+    const row = '<table><tr><th>Who</th></tr><tr><td><p>Ana</p></td></tr></table>';
+    const { editor, collaboratorAppends } = mountShared(`${row}<p>Southern coast</p>`);
+    editor.commands.setTextSelection(startOf(editor, 'Ana') + 'Ana'.length);
+
+    dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+    await vi.waitFor(() => expect(pageOf(editor).markdown).toContain('docs/photo.png'));
+    editor.commands.insertContent(' by bus');
+    collaboratorAppends(COLLABORATOR_EDIT);
+    await resumeUnderNewName(network, 'photo.png');
+    await vi.waitFor(() =>
+      expect(network.queue.jobForPath('docs/photo-1.png')?.phase.kind).toBe('done'),
+    );
+    await tick();
+
+    expect(pageOf(editor).markdown).toContain('| Ana![photo](/docs/photo-1.png) by bus |');
     editor.destroy();
   });
 

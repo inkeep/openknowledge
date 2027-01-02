@@ -109,13 +109,13 @@ function documentWithComments(): Editor {
   return editor;
 }
 
-function collaborativeDocumentWithComments(): { local: Editor; peer: Editor } {
+function collaborativeDocumentWithComments(text = TEXT): { local: Editor; peer: Editor } {
   const docs = [new Y.Doc(), new Y.Doc()] as const;
   const [local, peer] = docs.map((doc) =>
     mountEditor([...sharedExtensions, Collaboration.configure({ document: doc })]),
   );
   if (local === undefined || peer === undefined) throw new Error('both editors must mount');
-  local.commands.setContent(new MarkdownManager({ extensions: sharedExtensions }).parse(TEXT));
+  local.commands.setContent(new MarkdownManager({ extensions: sharedExtensions }).parse(text));
   Y.applyUpdate(docs[1], Y.encodeStateAsUpdate(docs[0]));
   docs.forEach((doc, index) => {
     doc.on('update', (update: Uint8Array, origin: unknown) => {
@@ -143,10 +143,10 @@ function editBeforePassage(editor: Editor, text: string): void {
   });
 }
 
-async function commentOnPassage(editor: Editor, text: string): Promise<void> {
+async function commentOnPassage(editor: Editor, text: string, pictures = 0): Promise<void> {
   await waitFor(() => expect(fixture.listeners.size).toBeGreaterThan(0));
   const from = editor.state.doc.textContent.indexOf(PASSAGE) + 1;
-  editor.commands.setTextSelection({ from, to: from + PASSAGE.length });
+  editor.commands.setTextSelection({ from, to: from + pictures + PASSAGE.length });
   editor.view.focus();
   const modifier = isMacOS() ? 'Meta' : 'Control';
   await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
@@ -190,6 +190,17 @@ test('setting aside an unreadable selection draft returns focus to its composer,
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
   await waitFor(() => expect(highlighted(editor)).toEqual({ text: '', threads: [] }));
+});
+
+test('a new comment on a picture and the words behind it keeps both through a collaborator’s edit', async () => {
+  const text = `Before the ![Map](/map.png)${PASSAGE} and after.`;
+  const { local, peer } = collaborativeDocumentWithComments(text);
+  await commentOnPassage(local, 'Check', 1);
+
+  editBeforePassage(local, 'You typed this. ');
+  editBeforePassage(peer, 'A collaborator typed this. ');
+
+  expect(highlighted(local).text).toBe(PASSAGE);
 });
 
 test('a new comment keeps its passage highlighted and anchored through your own and a collaborator’s edits, from composing until its thread lists', async () => {

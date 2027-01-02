@@ -1,6 +1,7 @@
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { RelativePosition } from 'yjs';
 import {
+  afterNode,
   beforeAnchoredItem,
   isYSyncTransaction,
   toAbsolutePosition,
@@ -20,12 +21,15 @@ export interface AnchoredRange {
 export function anchorRange(state: EditorState, from: number, to: number): AnchoredRange {
   const sync = ySyncPositions(state);
   if (sync === null || from >= to) return { from, to, relative: null };
+  const first = state.doc.nodeAt(from);
+  const afterLeaf = first?.isLeaf && !first.isText ? afterNode(sync, first, from + 1) : null;
+  const isLeafAlone = afterLeaf && to === from + 1;
   return {
     from,
     to,
     relative: {
-      afterFirst: toRelativePosition(sync, from + 1),
-      afterLast: toRelativePosition(sync, to),
+      afterFirst: afterLeaf ?? toRelativePosition(sync, from + 1),
+      afterLast: isLeafAlone ? afterLeaf : toRelativePosition(sync, to),
     },
   };
 }

@@ -6,6 +6,7 @@ import { createWikiEmbedResolver } from '@inkeep/openknowledge-core/utils/wiki-l
 import { Editor, Extension, type JSONContent } from '@tiptap/core';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -51,8 +52,9 @@ import {
 import { admitAssetUpload, uploadAndInsert, uploadDecorationPlugin } from './index.ts';
 import { unreadableFile } from './unreadable-file.test-helper.ts';
 
-const { errors, infos, uploadWork } = vi.hoisted(() => ({
+const { errors, warnings, infos, uploadWork } = vi.hoisted(() => ({
   errors: [] as string[],
+  warnings: [] as string[],
   infos: [] as string[],
   uploadWork: [] as Promise<unknown>[],
 }));
@@ -97,6 +99,7 @@ vi.mock('@/lib/toast', async (importOriginal) => {
       ...actual.toast,
       show: (notice: Notice) => {
         if (notice.tone === 'error') errors.push(renderedMessageText(notice.title));
+        if (notice.tone === 'warning') warnings.push(renderedMessageText(notice.title));
         if (notice.tone === 'info') infos.push(renderedMessageText(notice.title));
         return actual.toast.show(notice);
       },
@@ -200,6 +203,7 @@ beforeEach(({ onTestFinished, signal }) => {
   });
   toast.clearAll();
   errors.length = 0;
+  warnings.length = 0;
   infos.length = 0;
   window.history.replaceState(null, '', `${BRAIN_PATHNAME}#/docs/note.md`);
   installTestCloudUploadQueue();
@@ -245,6 +249,82 @@ test('a picture file put into a hidden note is linked inside the note, not shown
   expect(errors).toEqual([]);
   expect(markdownOf(editor)).toBe('%%ask [shot.png](shot.png)Ana%% now\n');
 });
+
+test.each([
+  ['a picture', new File([assetBytes('png')], 'shot.png'), '![shot](/docs/shot.png)'],
+  ['a document', new File(['plan'], 'plan.pdf'), '[plan.pdf](plan.pdf)'],
+  ['a video', new File([assetBytes('mp4')], 'call.mp4'), '[call.mp4](call.mp4)'],
+])(
+  '%s put into a table cell stands in that cell, and the next words behind it',
+  async (_what, file, shown) => {
+    const editor = mountUploadEditor();
+    const table = (way: string) => `| Who | Way |\n| --- | --- |\n| Ana | ${way} |\n| Ben |  |\n`;
+    editor.commands.setContent(mdManager.parse(table('@')));
+    globalThis.fetch = lifecycleCloud().fetch;
+    const at = textPosition(editor, '@');
+    editor.commands.deleteRange({ from: at, to: at + 1 });
+    editor.commands.setTextSelection(textPosition(editor, 'Ben') + 'Ben'.length);
+
+    await uploadAndInsert(file, editor, at);
+    await userEvent.keyboard(' by bus');
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe(table(`${shown} by bus`));
+  },
+);
+
+test('a picture that reaches its cell late leaves the cursor of somebody writing in another row', async () => {
+  const editor = mountUploadEditor();
+  editor.commands.setContent(mdManager.parse('| Ana | @ |\n| --- | --- |\n| Ben | x |\n'));
+  globalThis.fetch = lifecycleCloud().fetch;
+  const at = textPosition(editor, '@');
+  editor.commands.setTextSelection(at);
+
+  const upload = uploadAndInsert(new File([assetBytes('png')], 'shot.png'), editor, at);
+  editor.commands.setTextSelection(textPosition(editor, 'Ben') + 'Ben'.length);
+  editor.commands.insertContent(' and');
+  await upload;
+  editor.commands.insertContent(' Cleo');
+
+  expect(markdownOf(editor)).toContain('| Ana | ![shot](/docs/shot.png)@ |');
+  expect(markdownOf(editor)).toContain('| Ben and Cleo | x |');
+});
+
+test.each([
+  ['its words marked', 0],
+  ['the cursor behind its words', 'by bus'.length],
+])(
+  'the next words go behind a picture put in front of a cell with %s',
+  async (_where, caretFrom) => {
+    const editor = mountUploadEditor();
+    editor.commands.setContent(mdManager.parse('| Who | Way |\n| --- | --- |\n| Ana | by bus |\n'));
+    globalThis.fetch = lifecycleCloud().fetch;
+    const at = textPosition(editor, 'by bus');
+    editor.commands.setTextSelection({ from: at + caretFrom, to: at + 'by bus'.length });
+
+    await uploadAndInsert(new File([assetBytes('png')], 'shot.png'), editor, at);
+    await userEvent.keyboard('or ');
+
+    expect(markdownOf(editor)).toContain('| Ana | ![shot](/docs/shot.png)or by bus |');
+  },
+);
+
+test.each(['plan.pdf', 'plan.xyz', 'shot.png'])(
+  '%s for a code block in a table cell leaves the code alone, and a notice says where the file is',
+  async (name) => {
+    const code =
+      '<table><tr><td><p>Run</p></td><td><pre><code>npm i</code></pre></td></tr></table>';
+    const editor = mountUploadEditor();
+    editor.commands.setContent(code);
+    const before = markdownOf(editor);
+    globalThis.fetch = lifecycleCloud().fetch;
+
+    await uploadAndInsert(new File(['plan'], name), editor, textPosition(editor, 'npm i'));
+
+    expect(markdownOf(editor)).toBe(before);
+    expect(warnings).toEqual([expect.stringContaining(name)]);
+  },
+);
 
 describe('a file put on the page while one takes letters back at the end of a hidden note', () => {
   const file = new File(['plan'], 'plan.xyz');
