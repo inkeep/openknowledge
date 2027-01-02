@@ -28,6 +28,7 @@ import { identifyRoot } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
 import type { PublicationPath } from './publication-path.test-helper.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
+import { letGitStandStill } from './still-git-folder.test-helper.ts';
 
 interface PublishInterrupt {
   readonly target?: string;
@@ -255,6 +256,7 @@ async function open(
   at = folder,
   openPages: () => readonly DocumentPath[] = () => [],
 ): Promise<LocalBrainRuntime> {
+  letGitStandStill(at);
   runtime = await openLocalBrainRuntime({
     folder: at,
     projectDir: at,

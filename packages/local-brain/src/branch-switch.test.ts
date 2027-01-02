@@ -12,6 +12,7 @@ import { configureTestGitRepository } from '../../../test-support/configure-git-
 import { assertOpenKnowledgeBrain } from './brain-marker.ts';
 import { KEPT_VERSION_NOTICE_REASON } from './document-notices.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
+import { letGitStandStill } from './still-git-folder.test-helper.ts';
 
 let folder: string;
 let stateRoot: string;
@@ -48,6 +49,7 @@ function git(...args: string[]): string {
 async function open(
   settle: { readonly gitSettleMs?: number } = { gitSettleMs: 50 },
 ): Promise<LocalBrainRuntime> {
+  letGitStandStill(folder);
   runtime = await openLocalBrainRuntime({
     folder,
     projectDir: folder,
