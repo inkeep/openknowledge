@@ -940,6 +940,38 @@ test('a new page opens empty in the editor before the server answers, its keyed 
   }
 });
 
+test.each([
+  { view: 'page', name: 'Page content' },
+  { view: 'Markdown', name: 'Markdown source' },
+])(
+  'typing goes into the $view view of a page one names in Files where an address had led to no page',
+  async ({ view, name }) => {
+    onTestFinished(() => {
+      localStorage.removeItem('ok-editor-mode-v1');
+      Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+    });
+    const creating = held();
+    const { sentPaths } = await openFilesWindow({
+      documents,
+      changes: { create: creating.answer },
+    });
+    location.hash = '#/notes/Ideas.md';
+    await eventually(() => window.__providerPool?.getActivePath()).toBe('notes/Ideas.md');
+    if (view === 'Markdown')
+      await page.getByRole('button', { name: 'Markdown editor', exact: true }).click();
+    await chooseFromRowMenu('notes', 'New file');
+    await nameField('Untitled.md').fill('Ideas');
+    await userEvent.keyboard('{Enter}');
+    const editor = page.getByRole('textbox', { name });
+    await expect.element(editor).toHaveFocus();
+    await userEvent.keyboard('My first');
+    creating.release();
+    await expect.poll(() => sentPaths('create')).toEqual(['notes/Ideas.md']);
+    await userEvent.keyboard(' line.');
+    await expect.element(editor).toHaveTextContent('My first line.');
+  },
+);
+
 test('a new page whose name someone took meanwhile moves, open and with its text, to the next free name', async () => {
   const creating = held();
   const { files, sentPaths, paths } = await openFilesWindow({

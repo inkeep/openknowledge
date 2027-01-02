@@ -326,6 +326,11 @@ function isDestinationTarget(target: EventTarget | null): boolean {
   return !!editingDom(pending.toDocumentPath, pending.mode)?.contains(target);
 }
 
+function takeViewOnScreen(): void {
+  if (pending?.mode === null && activeIdentity?.documentPath === pending.toDocumentPath)
+    publishRenameFocusIdentity(activeIdentity);
+}
+
 function releaseIntoPageAt(target: EventTarget | null): void {
   if (!pending || pending.mode === null) return;
   const { fromDocumentPath, toDocumentPath, mode } = pending;
@@ -698,6 +703,7 @@ export function claimRenameFocus(
   focus: () => void,
 ): boolean {
   if (target.isConnected) deliverOrphanedInput(documentPath, mode, eligible);
+  if (eligible && target.isConnected) takeViewOnScreen();
   if (
     !eligible ||
     !target.isConnected ||

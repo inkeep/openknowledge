@@ -291,6 +291,34 @@ describe('what the sync dot reads of new pages a pool holds until they are creat
       .toEqual([{ markdown: 'Unsynced text\n', reason: 'created-page-not-saved' }]);
   });
 
+  test.each([
+    { page: 'nobody has written in', saved: '', unsent: '', makesWay: true },
+    { page: 'with saved words', saved: 'Ideas', unsent: null, makesWay: false },
+    { page: 'with unsent words', saved: '', unsent: 'Ideas', makesWay: false },
+    { page: 'whose words went a moment ago', saved: 'Ideas', unsent: '', makesWay: false },
+  ])(
+    'an open page $page makes way for a new one of its name: $makesWay',
+    ({ saved, unsent, makesWay }) => {
+      const pool = openPool();
+      const documentPath = `untitled-${randomUUID()}`;
+      const open = pool.open(documentPath);
+      if (open?.kind !== 'active') throw new Error('Expected an open page');
+      emitProviderEvent(open.provider, 'synced', { state: true });
+      const onServer = new Y.Doc();
+      onServer.getText('source').insert(0, saved);
+      Y.applyUpdate(open.provider.document, Y.encodeStateAsUpdate(onServer), open.provider);
+      onServer.destroy();
+      const text = open.provider.document.getText('source');
+      if (unsent === '') text.delete(0, text.length);
+      else if (unsent !== null) text.insert(0, unsent);
+
+      expect(pool.holdUntilCreated(documentPath)).toBe(makesWay);
+
+      expect(pool.entries.get(documentPath) === open).toBe(!makesWay);
+      expect(pool.documentPathsAwaitingCreate()).toEqual(makesWay ? [documentPath] : []);
+    },
+  );
+
   test('offline, a page created once back online says back online', () => {
     const pool = openPool();
     const documentPath = `untitled-${randomUUID()}`;

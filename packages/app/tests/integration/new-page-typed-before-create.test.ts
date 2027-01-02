@@ -1264,15 +1264,6 @@ describe('a new page typed into before the server has created it', () => {
     expect(pool.beginCreateRetry(documentPath, 'new')).toBe(false);
   });
 
-  test('a name a page is already open under cannot be held for a new page', async () => {
-    const server = await bootLocal();
-    const pool = await openPool(server);
-    const documentPath = `untitled-${randomUUID()}.md`;
-    pool.open(documentPath);
-
-    expect(pool.holdUntilCreated(documentPath)).toBe(false);
-    expect(pool.documentPathsAwaitingCreate()).toEqual([]);
-  });
   test(
     'a window that crashes while its create is out leaves what was typed on this device, and the next window creates the page with it once, under the same key',
     async () => {

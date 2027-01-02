@@ -128,6 +128,7 @@ import {
   dropServerBlankBesideHeldText,
   HELD_PAGE_MOVE_ORIGIN,
   HELD_PAGE_RESTORE_ORIGIN,
+  isBlankPage,
   shareChanges,
 } from './held-page-first-sync';
 import { isSystemDoc } from './is-system-doc';
@@ -5360,16 +5361,36 @@ export class ProviderPool {
   }
 
   holdUntilCreated(documentPath: string): boolean {
-    if (this._entries.has(documentPath) || this.pagesAwaitingCreate.has(documentPath)) return false;
-    const holdId = randomUUID();
-    this.pagesAwaitingCreate.set(documentPath, {
-      holdId,
-      create: 'sending',
-      createKey: null,
-      copies: newHeldPageCopies(`${HELD_PAGE_COPY_LOCK_PREFIX}${holdId}`),
+    if (this.pagesAwaitingCreate.has(documentPath)) return false;
+    const earlier = this._entries.get(documentPath);
+    if (earlier && !this.makesWay(earlier)) return false;
+    this.startOver(documentPath, () => {
+      if (earlier) this.close(documentPath);
+      const holdId = randomUUID();
+      this.pagesAwaitingCreate.set(documentPath, {
+        holdId,
+        create: 'sending',
+        createKey: null,
+        copies: newHeldPageCopies(`${HELD_PAGE_COPY_LOCK_PREFIX}${holdId}`),
+      });
     });
     this.emitUnsyncedWork();
     return true;
+  }
+
+  private makesWay(entry: PoolEntry): boolean {
+    return (
+      !this.pendingRenames.has(entry.documentPath) &&
+      !this.hasPendingEdits(entry) &&
+      isBlankPage(entry.provider.document)
+    );
+  }
+
+  private startOver(documentPath: string, clear: () => void): void {
+    const wasShown = this._entries.has(documentPath) && this.isShownInEditor(documentPath);
+    const wasActive = this.activePath === documentPath;
+    clear();
+    if (wasShown && this.open(documentPath) !== null && wasActive) this.setActive(documentPath);
   }
 
   documentPathsAwaitingCreate(): readonly string[] {
@@ -5399,10 +5420,9 @@ export class ProviderPool {
       return 'abandoned';
     }
     if (held.copies.answered || recovery !== undefined) {
-      const shown = this.isShownInEditor(documentPath);
-      const wasActive = this.activePath === documentPath;
-      this.abandonAwaitingCreate(documentPath, 'answered-create-refused');
-      if (shown && this.open(documentPath) !== null && wasActive) this.setActive(documentPath);
+      this.startOver(documentPath, () =>
+        this.abandonAwaitingCreate(documentPath, 'answered-create-refused'),
+      );
       return 'abandoned';
     }
     held.create = 'refused';

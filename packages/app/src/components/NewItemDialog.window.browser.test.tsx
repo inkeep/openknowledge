@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { playAnimationsAtTheirOwnSpeed } from '../../tests/foundation/animation-speed';
 import {
@@ -23,6 +23,33 @@ test('typing after Enter in New file goes into the new page, including while cre
   await userEvent.keyboard(' line.');
   expect(textBeforeTheCaret()).toBe('My first line.');
 });
+
+test.each([
+  { view: 'page', name: 'Page content' },
+  { view: 'Markdown', name: 'Markdown source' },
+])(
+  'typing goes on in the $view view of a page one makes with New file where an address had led to no page',
+  async ({ view, name }) => {
+    onTestFinished(() => {
+      localStorage.removeItem('ok-editor-mode-v1');
+      Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+    });
+    const create = held();
+    await openFilesWindow({ documents: ['plan.md'], changes: { create: create.answer } });
+    location.hash = '#/Journal.md';
+    await eventually(() => window.__providerPool?.getActivePath()).toBe('Journal.md');
+    if (view === 'Markdown')
+      await page.getByRole('button', { name: 'Markdown editor', exact: true }).click();
+    await runPaneCommand('New file', 'new-file');
+    await page.getByRole('textbox', { name: 'File name' }).fill('Journal');
+    await userEvent.keyboard('{Enter}My first');
+    create.release();
+    const editor = page.getByRole('textbox', { name });
+    await expect.element(editor).toHaveFocus();
+    await userEvent.keyboard(' line.');
+    await expect.element(editor).toHaveTextContent('My first line.');
+  },
+);
 
 test.each(['Escape', 'Cancel'])(
   '%s dismisses a pending creation without putting its typing in the page',
