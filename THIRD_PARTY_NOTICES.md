@@ -15140,12 +15140,12 @@ Homepage: https://github.com/antonk52/lilconfig
 
 Copyright (c) 2022 Anton Kastritskiy
 
-### `linkify-it@5.0.4`
+### `linkify-it@5.0.5`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
 
-### `linkify-it@6.1.2`
+### `linkify-it@6.1.3`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
@@ -15255,12 +15255,12 @@ Homepage: https://github.com/serkodev/markdown-exit#readme
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin. Copyright (c) 2025 SerKo <https://github.com/serkodev>
 
-### `markdown-it@14.4.1`
+### `markdown-it@14.5.0`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 
-### `markdown-it@15.2.2`
+### `markdown-it@15.3.0`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
@@ -18863,11 +18863,11 @@ defined by the Mozilla Public License, v. 2.0.
 The following packages are under licenses that do not require attribution (BlueOak-1.0.0, 0BSD, WTFPL, Unlicense, CC0-1.0). Listed for completeness and traceability.
 
 - `@excalidraw/fractional-indexing@0.18.0-abeeaeb` — CC0-1.0
-- `@isaacs/nonrecursive-glob-match@1.1.13` — BlueOak-1.0.0
+- `@isaacs/nonrecursive-glob-match@1.1.14` — BlueOak-1.0.0
 - `isbot@5.2.2` — Unlicense
 - `isexe@3.1.5` — BlueOak-1.0.0
 - `mdn-data@2.27.1` — CC0-1.0
-- `minimatch@11.0.28` — BlueOak-1.0.0
+- `minimatch@11.0.31` — BlueOak-1.0.0
 - `robust-predicates@3.0.3` — Unlicense
 - `sax@1.6.0` — BlueOak-1.0.0
 - `tslib@1.14.1` — 0BSD
