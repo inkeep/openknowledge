@@ -11,7 +11,7 @@ import {
   isDelimitedMark,
 } from './marks-inside-links.ts';
 import { sliceTextWithProvenance } from './promoter-position.ts';
-import { classifyFlank } from './to-markdown-handlers.ts';
+import { classifyFlank, mayStandBare } from './to-markdown-handlers.ts';
 
 type Neighbor = 'letter' | 'gap' | 'line end' | undefined;
 
@@ -31,8 +31,10 @@ const signOf = (mark: DelimitedMark): string | undefined =>
 function neighborAt(edge: Edge, node: Nodes | undefined, mark: DelimitedMark): Neighbor {
   if ((node?.type === 'strong' || node?.type === 'emphasis') && signOf(node) === signOf(mark))
     return neighborAt(edge, node.children.at(edge), mark);
-  if (node?.type === 'link' && node.data?.sourceStyle === 'gfm-autolink')
-    return /^www\./i.test(mdastToString(node)) ? 'gap' : 'letter';
+  if (node?.type === 'link' && node.data?.sourceStyle === 'gfm-autolink') {
+    const words = mdastToString(node);
+    return /^www\./i.test(words) || !mayStandBare(words, node.url) ? 'gap' : 'letter';
+  }
   if (node?.type === 'break') return 'line end';
   if (node?.type !== 'text') return 'gap';
   if (flankAt(edge, node) === 'other') return 'letter';
@@ -104,6 +106,12 @@ const goesAtLineEnd = (node: Nodes): boolean => node.type === 'text' && /^[ \t]*
 const showsNothing = (node: Nodes): boolean =>
   node.type === 'break' || isPercentNote(node) || (node.type === 'text' && !node.value.trim());
 
+const hasDollarAt = (edge: Edge, node: Nodes | undefined): boolean =>
+  node?.type === 'inlineMath' || (node?.type === 'text' && node.value.at(edge) === '$');
+
+const readsAlone = (node: Nodes): boolean =>
+  node.type === 'inlineMath' && !/[\r\n]/.test(node.value);
+
 const isShut = (neighbor: Neighbor, moved: readonly Nodes[], node: Nodes | undefined): boolean =>
   neighbor === 'letter' && !moved.length && node !== undefined && KEEPS_MARK_SHUT.has(node.type);
 
@@ -112,6 +120,7 @@ function takeEdges(
   left: Neighbor,
   right: Neighbor,
   keepsBreaks: boolean,
+  isBesideDollar: boolean,
 ): readonly [leading: Nodes[], trailing: Nodes[]] {
   const children: Nodes[] = mark.children;
   const all = [...children];
@@ -122,7 +131,10 @@ function takeEdges(
     !isShut(left, leading, children[0]) && !isShut(right, trailing, children.at(-1));
   const isAtLineEnd = [left, right].some((side) => side === undefined || side === 'line end');
   const keepsBlank = isAtLineEnd && signOf(mark) !== '_' && moved.every(goesAtLineEnd);
-  const isEmptied = moved.every(showsNothing) || moved.some(isBracketedLink);
+  const losesNoMark = moved.every(
+    (node) => showsNothing(node) || (!isBesideDollar && readsAlone(node)),
+  );
+  const isEmptied = losesNoMark || moved.some(isBracketedLink);
   if (children.length ? isOpenable : isEmptied && !keepsBlank) return [leading, trailing];
   children.splice(0, children.length, ...all);
   return [[], []];
@@ -157,7 +169,8 @@ export function normalizeMarkEdges(
     const next = children[index + 1];
     const isBeforeFormulaOfLines = next?.type === 'inlineMath' && next.value.includes('\n');
     const keepsBreaks = holdsBreakTags || isBeforeFormulaOfLines;
-    const [leading, trailing] = takeEdges(child, left, right, keepsBreaks);
+    const isBesideDollar = hasDollarAt(-1, children[index - 1]) || hasDollarAt(0, next);
+    const [leading, trailing] = takeEdges(child, left, right, keepsBreaks, isBesideDollar);
     if (leading.length || trailing.length) {
       children.splice(index, 1, ...leading, ...(child.children.length ? [child] : []), ...trailing);
     }

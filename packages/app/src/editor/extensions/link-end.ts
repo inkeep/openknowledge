@@ -346,6 +346,11 @@ function linkBeside({ selection }: Pick<Transaction, 'selection'>, side: OpenEnd
   return selection.empty ? markIn(selection.$from[side]?.marks, 'link') : undefined;
 }
 
+export function linkGoingOn(state: EditorState): Mark | undefined {
+  const open = openEndKey.getState(state);
+  return open ? linkBeside(state, open.side) : undefined;
+}
+
 interface Writing {
   isTyping: boolean;
   composesOver: boolean;
@@ -354,7 +359,7 @@ interface Writing {
 function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writing>): void {
   const { selection } = state;
   const open = openEndKey.getState(state);
-  const openLink = open ? linkBeside(state, open.side) : undefined;
+  const openLink = linkGoingOn(state);
   const isComposing = tr.getMeta('composition') !== undefined;
   const isTyped = writing.isTyping;
   const last = tr.steps.findLastIndex((step) => step instanceof ReplaceStep);

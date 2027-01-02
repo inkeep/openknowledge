@@ -3721,6 +3721,67 @@ test('words typed behind a struck part that gets a new beginning stay as they ar
   ]);
 });
 
+test('dollars typed around an imported subscript use the displayed underscore', async () => {
+  const { editor } = openPage('Term a\\_1');
+  editor.commands.setTextSelection('Term '.length + 1);
+
+  await userEvent.keyboard('$');
+  await userEvent.keyboard('{End}$ done');
+
+  expect(shown(editor)).toEqual(['Term ', formula('a_1', '$'), ' done']);
+  expect(saved(editor)).toBe('Term $a_1$ done\n');
+});
+
+test.each([
+  ['behind a note', 'Total 0 is %%$2x$%%', [], 'Total 0 is %%$2x$%%10 units'],
+  [
+    'behind a note one has just written',
+    'Total 0 is %%now b%%',
+    ['{Backspace}', '$2x$', '{End}'],
+    'Total 0 is %%now $2x$%%10 units',
+  ],
+  ['behind a link', 'See [Room $2x$](./Guide.md)', [], 'See [Room $2x$](./Guide.md)10 units'],
+  [
+    'in a note that one still writes in',
+    'Total %%$5-$ b%%',
+    ['{Backspace}', '{Backspace}'],
+    'Total %%$5-$10 units%%',
+  ],
+  [
+    'in the first line of a note that one still writes in',
+    'Total %%$5-$ b Later%%',
+    [
+      '{ArrowLeft}'.repeat('Later'.length),
+      '{Shift>}{Enter}{/Shift}{ArrowLeft}',
+      '{Backspace}'.repeat(' b '.length),
+    ],
+    'Total %%$5-$10 units%%\\\n%%Later%%',
+  ],
+  [
+    'in a link whose last sign one took out',
+    'See [Tickets $5-$?](https://a.example)',
+    ['{Backspace}'],
+    'See [Tickets $5-$10](https://a.example) units',
+  ],
+])('a number typed right behind a formula stands %s', async (_where, source, keys, becomes) => {
+  const { editor } = openPage(source);
+  for (const key of keys) await (key.startsWith('{') ? userEvent.keyboard(key) : type(key));
+
+  await type('10 units');
+
+  expect(saved(editor)).toBe(`${becomes}\n`);
+  const holdsFormula = JSON.stringify(editor.getJSON()).includes('mathInline');
+  expect(holdsFormula).toBe(becomes.includes('$2x$'));
+});
+
+test('a dollar sign that the file marks as a sign opens no formula', async () => {
+  const { editor } = openPage('Term $\\$x');
+
+  await type('$$');
+
+  expect(JSON.stringify(editor.getJSON())).not.toContain('mathInline');
+});
+
 test('words typed right behind a saved formula leave it as it is', async () => {
   const { editor } = openPage('Rule $A:$');
   await userEvent.keyboard('{End}Let x');

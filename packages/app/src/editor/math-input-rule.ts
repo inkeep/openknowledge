@@ -1,10 +1,18 @@
 import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { Extension, InputRule } from '@tiptap/core';
+import { Mark } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { SPELLING_MARKS } from './clipboard/pasted-cells';
+import { hiddenNoteAround } from './extensions/hidden-note';
+import { linkGoingOn } from './extensions/link-end';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
 const MATH_INLINE = 'mathInline';
+const TEXTS_OF_THEIR_OWN: ReadonlySet<string> = new Set(['comment', 'link']);
+
+const ownTextsOf = (marks: readonly Mark[]): Mark[] =>
+  marks.filter(({ type }) => TEXTS_OF_THEIR_OWN.has(type.name));
 
 const DOUBLE_DOLLAR_RE = /\$\$([^$\n]+)\$\$$/;
 
@@ -49,16 +57,22 @@ function collapseToMath(view: EditorView, from: number, match: MatchedMath): voi
   const to = from + match.literalLength;
   if (from < 0 || to > state.doc.content.size) return;
   const literal = `${match.delimiter}${match.formula}${match.delimiter}`;
-  const typed = state.doc.resolve(from).nodeAfter;
-  if (!typed?.text?.startsWith(literal)) return;
-  const isInEmbedLabel = typed.marks.some(({ attrs }) => attrs.sourceForm === 'wikiembed');
+  const typed = state.doc.slice(from, to).content;
+  const marks = typed.firstChild?.marks;
+  if (!marks || typed.textBetween(0, typed.size) !== literal) return;
+  if (!typed.firstChild?.text?.startsWith(match.delimiter)) return;
+  for (const node of typed.content) {
+    const format = node.marks.filter(({ type }) => !SPELLING_MARKS.has(type.name));
+    if (!node.isText || !Mark.sameSet(marks, format)) return;
+  }
+  const isInEmbedLabel = marks.some(({ attrs }) => attrs.sourceForm === 'wikiembed');
   if (isInEmbedLabel) return;
   const next = state.doc.resolve(to).nodeAfter?.text ?? '';
   if (isNextAmount(match.delimiter, match.formula, next)) return;
   if (isNextVariable(match.delimiter, match.formula, next)) return;
 
   const attrs = { formula: match.formula, sourceDelimiter: match.delimiter };
-  const atom = nodeType.create(attrs, null, typed.marks);
+  const atom = nodeType.create(attrs, null, marks);
 
   try {
     const tr = state.tr.replaceRangeWith(from, to, atom).setMeta(justMadeKey, from);
@@ -90,7 +104,8 @@ function makeInputRule(editor: { view: EditorView }, re: RegExp, delimiter: Matc
 }
 
 function restoreLiteralDollars(view: EditorView, from: number, to: number, typed: string) {
-  const math = view.state.doc.resolve(from).nodeBefore;
+  const $from = view.state.doc.resolve(from);
+  const math = $from.nodeBefore;
   if (from !== to || math?.type.name !== MATH_INLINE) return false;
   const { formula, sourceDelimiter } = math.attrs;
   const start = from - math.nodeSize;
@@ -98,8 +113,14 @@ function restoreLiteralDollars(view: EditorView, from: number, to: number, typed
   const startsAnother =
     isNextAmount(sourceDelimiter, formula, typed) ||
     (wasJustMade && isNextVariable(sourceDelimiter, formula, typed));
-  if (!startsAnother) return false;
   const { schema, storedMarks, tr } = view.state;
+  const goingOn = [linkGoingOn(view.state), hiddenNoteAround($from, $from)];
+  const behind = goingOn.reduce<readonly Mark[]>(
+    (marks, mark) => mark?.addToSet(marks) ?? marks,
+    storedMarks ?? $from.marks(),
+  );
+  const isInSameText = Mark.sameSet(ownTextsOf(math.marks), ownTextsOf(behind));
+  if (!startsAnother || !isInSameText) return false;
   const words = schema.text(`$${formula}`, math.marks);
   const next = schema.text(`$${typed}`, storedMarks ?? math.marks);
   view.dispatch(tr.replaceWith(start, to, [words, next]));

@@ -1071,6 +1071,10 @@ function readsBackAsAddress(
   return readsBack;
 }
 
+export function mayStandBare(words: string, href: string): boolean {
+  return gfmLiteralForm(words, href) !== undefined || readsBackAsAddress(words, href, '', '');
+}
+
 function linkTextIsUrl(node: Link): boolean {
   let text = '';
   for (const child of node.children) {
