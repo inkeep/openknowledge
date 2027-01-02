@@ -1,19 +1,21 @@
 import type { DocId } from '@inkeep/openknowledge-server/storage-runtime';
 import type { Archive } from '../archive/archive.ts';
-import type { ArchivedRowRecord } from '../archive/object-codec.ts';
 import type { BrainDb } from '../db/open.ts';
+import { PAYLOAD_CHUNK_BYTES } from '../db/storage-limits.ts';
 import {
   type ArchivedReadRefusal,
   planArchivedRowsObject,
   readArchivedRows,
 } from '../doclog/archive-read.ts';
 import type { ArchivedReadGate, ArchivedReadsSaturated } from '../doclog/archived-reads.ts';
-import { type LogEntryMeta, recordedWriteOf, type ScanFloor } from './timeline-grouping.ts';
+import type { HistoryLineagePolicy } from './lineage-policy.ts';
+import { type LogEntryMeta, logEntryOf, type ScanFloor } from './timeline-grouping.ts';
 
 export interface ArchivedPeriodRowsRequest {
   readonly db: BrainDb;
   readonly archive: Archive;
   readonly reads: ArchivedReadGate;
+  readonly lineage: HistoryLineagePolicy;
   readonly docId: DocId;
   readonly epoch: string;
   readonly through: number;
@@ -30,16 +32,6 @@ export type ArchivedPeriodRows =
     }
   | (ArchivedReadRefusal & { readonly readBeforeRefusal: readonly LogEntryMeta[] })
   | ArchivedReadsSaturated;
-
-export function archivedLogEntry(record: ArchivedRowRecord): LogEntryMeta {
-  return {
-    seq: record.seq,
-    written: recordedWriteOf(record.attribution),
-    session: record.session,
-    actorTimestamp: record.actorTimestamp,
-    summary: record.summary,
-  };
-}
 
 export async function readArchivedPeriodRows(
   request: ArchivedPeriodRowsRequest,
@@ -68,10 +60,17 @@ export async function readArchivedPeriodRows(
       if (!read.ok) return { ...read, readBeforeRefusal: rows };
       rows.push(
         ...read.rows
-          .map(({ record }) => record)
-          .filter((record) => record.seq <= from)
-          .sort((a, b) => b.seq - a.seq)
-          .map(archivedLogEntry),
+          .filter(({ record }) => record.seq <= from)
+          .sort((a, b) => b.record.seq - a.record.seq)
+          .map(({ record, payload }) => {
+            const isInPieces = payload !== null && payload.byteLength > PAYLOAD_CHUNK_BYTES;
+            return logEntryOf(
+              record,
+              record.attribution,
+              isInPieces ? null : payload,
+              request.lineage,
+            );
+          }),
       );
       below = object.from - 1;
     }

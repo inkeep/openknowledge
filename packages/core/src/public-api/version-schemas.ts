@@ -64,11 +64,13 @@ export const DocumentVersionEntrySchema = z
   })
   .meta({ id: 'DocumentVersionEntry', description: 'One editing period in a document’s history.' });
 
+export const EDITING_PERIOD_DESCRIPTION =
+  'Periods end after pauses longer than a minute, every 10,000 edits or with a local file’s first edit. A tool removing others’ work starts one. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone.';
+
 export const VersionPageSchema = z
   .strictObject({
     items: z.array(DocumentVersionEntrySchema).meta({
-      description:
-        'Newest first. A minute idle, 10,000 edits or a local file’s first edit ends a period. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone. `previousVersion` may name an unlisted no-op service period.',
+      description: `Newest first. ${EDITING_PERIOD_DESCRIPTION}`,
     }),
     nextCursor: z.string().nullable().meta({
       description:

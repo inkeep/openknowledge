@@ -5,7 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/utils/identity';
 import { isOwnEntrySession } from '@inkeep/openknowledge-server/storage-runtime';
 import { isResidualEchoSession } from '../writer-sessions.ts';
-import type { ChangeSource } from './lineage-policy.ts';
+import type { ChangeSource, HistoryLineagePolicy } from './lineage-policy.ts';
 
 export interface WriterColumns {
   readonly principalId: string | null;
@@ -18,6 +18,7 @@ export interface WriterColumns {
 export type RecordedWrite = GroupedWrite;
 
 export interface LogEntryMeta {
+  readonly isToolRemoval?: boolean;
   readonly seq: number;
   readonly session: string;
   readonly written: RecordedWrite | null;
@@ -70,6 +71,26 @@ export function recordedWriteOf(columns: WriterColumns): RecordedWrite | null {
     actorConnectionType: columns.actorConnectionType,
     actorSessionId: columns.actorSessionId,
     actorSessionName: columns.actorSessionName,
+  };
+}
+
+export const PERIOD_ROW_LIMIT = 10_000;
+const EDITORS: ReadonlySet<string | null> = new Set(['browser', 'desktop']);
+
+export function logEntryOf(
+  row: Pick<LogEntryMeta, 'seq' | 'session' | 'actorTimestamp' | 'summary'>,
+  writer: WriterColumns,
+  endOfUpdate: Uint8Array | null,
+  { sourceOf }: HistoryLineagePolicy,
+): LogEntryMeta {
+  return {
+    seq: row.seq,
+    session: row.session,
+    actorTimestamp: row.actorTimestamp,
+    summary: row.summary,
+    written: recordedWriteOf(writer),
+    source: sourceOf(row.session),
+    isToolRemoval: !EDITORS.has(writer.actorConnectionType) && endOfUpdate?.at(-1) !== 0,
   };
 }
 
@@ -321,4 +342,75 @@ export function isServiceOnlyPeriod(period: EditingPeriod): boolean {
 export interface MergedTimelineRow {
   readonly kind: 'wip';
   readonly period: EditingPeriod;
+}
+
+type WrittenEntry = LogEntryMeta & { readonly written: RecordedWrite };
+
+function isWrittenBySomebody(row: LogEntryMeta): row is WrittenEntry {
+  return row.written !== null && !isServiceWrite(row.written);
+}
+
+function writerOf(row: WrittenEntry): string {
+  const { principalId, actorConnectionType: type, actorSessionId } = row.written;
+  if (type === 'folder_sync') return JSON.stringify([type, principalId, actorSessionId]);
+  const contributor = contributorKey(row);
+  return EDITORS.has(type) ? contributor : `tool:${contributor}`;
+}
+
+export function splitAtRemovals(
+  listed: readonly EditingPeriod[],
+  rows: readonly LogEntryMeta[],
+  floor: ScanFloor,
+  boundaries: PeriodBoundaries,
+  breakEvery: number,
+): readonly EditingPeriod[] {
+  const out: EditingPeriod[] = [];
+  const bottom = rows.at(-1);
+  const goesOnBelow =
+    bottom !== undefined &&
+    floor.kind !== 'log-start' &&
+    (floor.kind === 'unseen' ||
+      floor.row.seq !== bottom.seq - 1 ||
+      continuesPeriod(bottom, floor.row, boundaries));
+  let at = 0;
+  for (const period of listed) {
+    while (at < rows.length && rows[at].seq > period.newestSeq) at++;
+    const top = at;
+    while (at < rows.length && rows[at].seq >= period.oldestSeq) at++;
+    let beneath = at;
+    while (beneath < rows.length && isEchoEntry(rows[beneath])) beneath++;
+    const before = rows.at(beneath)?.seq;
+    let othersMayComeBefore =
+      before === undefined
+        ? goesOnBelow
+        : [PERIOD_ROW_LIMIT, breakEvery].some(
+            (every) => Math.floor((period.oldestSeq - 1) / every) * every >= before,
+          );
+    let hasWriterBeneath = false;
+    const writers = new Set<string>();
+    const cuts: number[] = [];
+    for (let i = at - 1; i >= top; i--) {
+      const row = rows[i];
+      if (!isWrittenBySomebody(row)) continue;
+      const writer = writerOf(row);
+      const isAfterOthers = othersMayComeBefore || writers.size > (writers.has(writer) ? 1 : 0);
+      if (row.isToolRemoval && hasWriterBeneath && isAfterOthers) {
+        cuts.push(i + 1);
+        othersMayComeBefore = false;
+        writers.clear();
+      }
+      hasWriterBeneath = true;
+      writers.add(writer);
+    }
+    if (cuts.length === 0) {
+      out.push(period);
+      continue;
+    }
+    let start = top;
+    for (const end of [...cuts.reverse(), at]) {
+      out.push(openPeriod(rows.slice(start, end)).finish());
+      start = end;
+    }
+  }
+  return out;
 }

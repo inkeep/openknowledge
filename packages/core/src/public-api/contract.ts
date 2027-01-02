@@ -304,7 +304,11 @@ import {
   publishBrainPage,
   unpublishSitePage,
 } from './site-procedures.ts';
-import { DocumentVersionSchema, VersionPageSchema } from './version-schemas.ts';
+import {
+  DocumentVersionSchema,
+  EDITING_PERIOD_DESCRIPTION,
+  VersionPageSchema,
+} from './version-schemas.ts';
 import { manageMembers, manageWorkspaceGuests } from './workspace/actions.ts';
 import {
   approveWorkspaceCompanyDomain,
@@ -1418,8 +1422,7 @@ const listDocumentVersions = procedure(
     path: `${documentIdBase}/versions`,
     operationId: 'brains_documents_versions_list',
     summary: 'List document versions',
-    description:
-      'Lists a document’s edit history grouped into editing periods (ending after one minute of inactivity). Compare `version` with `previousVersion` to see changes. Readable for trashed documents until purged; for assets, use `brains_assets_versions_list`.',
+    description: `${EDITING_PERIOD_DESCRIPTION} Compare \`version\` with \`previousVersion\` (sometimes an unlisted service edit). Trashed documents remain readable until purged. Assets use \`brains_assets_versions_list\`.`,
   },
   {
     credentials: 'api-client',

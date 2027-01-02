@@ -1,14 +1,16 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { User } from '@inkeep/openknowledge-core/public-api/schemas';
-import { SYSTEM_ACTOR } from '@inkeep/openknowledge-server/storage-runtime';
+import { personActor, SYSTEM_ACTOR } from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { ARCHIVE_UNAVAILABLE, type ArchiveStore } from '../archive/archive.ts';
+import { PAYLOAD_CHUNK_BYTES } from '../db/storage-limits.ts';
 import { pruneArchive } from '../doclog/archive-prune.ts';
 import { sealArchive } from '../doclog/archive-seal.ts';
 import { ArchivedReadGate } from '../doclog/archived-reads.ts';
 import { writeReplayedKeyframe } from '../doclog/keyframes.ts';
 import {
   appendEdit,
+  appendOpaqueRows,
   createSealDoc,
   openSealFixture,
   type SealDoc,
@@ -335,4 +337,170 @@ test('the version at the prune cut keeps the summary the archive gave before its
       summaries: ['Fixed typos'],
     },
   });
+});
+
+test('archiving keeps the draft in front of what a tool takes out', async ({ onTestFinished }) => {
+  const doc = await createSealDoc(fixture, storedDocumentPath('itinerary.md'));
+  onTestFinished(() => doc.source.destroy());
+  const writer = { ...personActor('reviewer'), connectionType: 'cloud_mcp' } as const;
+  await appendEdit(fixture, doc, (d) => d.getText('source').insert(0, 'Keep the booking.'), {
+    writer: { ...personActor(ADA), connectionType: 'browser' },
+    summary: 'Set meeting point',
+  });
+  await appendEdit(fixture, doc, (d) => d.getText('source').insert(17, ' Call Mia.'), { writer });
+  await appendEdit(fixture, doc, (d) => d.getText('source').delete(0, 17), {
+    writer,
+    summary: 'Remove the booking',
+  });
+  const [draft, last] = [2, 3].map((seq) => encodeSqliteVersionId(doc.epoch, seq));
+  const read = (version: string) =>
+    historyOver().readVersionContent({ docId: doc.docId, version, withEntry: true });
+  const before = [await read(draft), await read(last)];
+  expect(before).toMatchObject([
+    { ok: true, content: 'Keep the booking. Call Mia.', entry: { previousVersion: null } },
+    { ok: true, entry: { previousVersion: draft } },
+  ]);
+
+  await sealAndCut(doc, 1);
+
+  const { entries } = await historyOver().listHistory({ docId: doc.docId, limit: 3, offset: 0 });
+  expect
+    .soft(entries)
+    .toMatchObject([{ version: last, previousVersion: draft }, { version: draft }]);
+  expect([await read(draft), await read(last)]).toEqual(before);
+});
+
+test('archiving keeps which version comes before one where a tool has written a very long text at once', async ({
+  onTestFinished,
+}) => {
+  const doc = await createSealDoc(fixture, storedDocumentPath('manifest.md'));
+  onTestFinished(() => doc.source.destroy());
+  const writer = { ...personActor('reviewer'), connectionType: 'cloud_mcp' } as const;
+  await appendEdit(fixture, doc, (d) => d.getText('source').insert(0, 'Keep the booking.'), {
+    writer: { ...personActor(ADA), connectionType: 'browser' },
+  });
+  await appendEdit(
+    fixture,
+    doc,
+    (d) => d.getText('source').insert(17, ' '.repeat(PAYLOAD_CHUNK_BYTES)),
+    { writer },
+  );
+  await appendEdit(fixture, doc, (d) => d.getText('source').delete(0, 17), { writer });
+  const read = () =>
+    historyOver().readVersionContent({
+      docId: doc.docId,
+      version: encodeSqliteVersionId(doc.epoch, 3),
+      withEntry: true,
+    });
+  const before = await read();
+  expect(before).toMatchObject({
+    ok: true,
+    entry: { previousVersion: encodeSqliteVersionId(doc.epoch, 1) },
+  });
+
+  await sealAndCut(doc, 3);
+
+  expect(await read()).toEqual(before);
+});
+
+test('version 10,001 still points to 10,000 after both have moved into the archive', async ({
+  onTestFinished,
+}) => {
+  const doc = await createSealDoc(fixture, storedDocumentPath('log.md'));
+  onTestFinished(() => doc.source.destroy());
+  await appendOpaqueRows(fixture, doc, Array<number>(9999).fill(2));
+  await write(doc, T0, directly);
+  await write(doc, T0 + 1, directly);
+  const read = () =>
+    historyOver().readVersionContent({
+      docId: doc.docId,
+      version: encodeSqliteVersionId(doc.epoch, 10001),
+      withEntry: true,
+    });
+  const before = await read();
+  expect(before).toMatchObject({
+    ok: true,
+    entry: { previousVersion: encodeSqliteVersionId(doc.epoch, 10000) },
+  });
+
+  await sealAndCut(doc, 10001);
+
+  expect(await read()).toEqual(before);
+});
+
+test.for([
+  { edge: 'where the archive begins', cut: 1, ownEditsOfTheServer: 0 },
+  { edge: 'where the archive begins', cut: 2, ownEditsOfTheServer: 2 },
+  { edge: 'at the end of a scan', cut: 3, ownEditsOfTheServer: 0 },
+  { edge: 'after 10,000 edits', cut: 10000, ownEditsOfTheServer: 0 },
+  { edge: 'after 10,000 edits', cut: 10000, ownEditsOfTheServer: 1 },
+])(
+  'the draft before a deletion stays in the list and behind the version $edge, with $ownEditsOfTheServer edits of OpenKnowledge in between',
+  async ({ edge, cut, ownEditsOfTheServer }, { onTestFinished }) => {
+    const doc = await createSealDoc(fixture, storedDocumentPath('stops.md'));
+    onTestFinished(() => doc.source.destroy());
+    const isPruned = edge === 'where the archive begins';
+    const writer = { ...personActor('reviewer'), connectionType: 'cloud_mcp' } as const;
+    const adas = isPruned ? 1 : cut;
+    await appendOpaqueRows(fixture, doc, Array<number>(adas - 1).fill(2));
+    await appendEdit(fixture, doc, (d) => d.getText('source').insert(0, 'Stop A'), {
+      writer: { ...personActor(ADA), connectionType: 'desktop' },
+    });
+    for (let i = 0; i < ownEditsOfTheServer; i += 1)
+      await appendEdit(fixture, doc, (d) => d.getText('source').insert(6, '.'), {
+        actor: RESIDUAL_ACTOR,
+        session: RESIDUAL_ECHO_SESSIONS[0],
+        writer: SYSTEM_ACTOR,
+      });
+    await appendEdit(fixture, doc, (d) => d.getText('source').insert(6, ' at noon'), { writer });
+    await appendEdit(fixture, doc, (d) => d.getText('source').delete(5, 1), { writer });
+    if (isPruned) await sealAndCut(doc, cut);
+    const storeOver = (archive: ArchiveStore) =>
+      new SqliteHistoryStore({
+        db: fixture.db,
+        registry: fixture.registry,
+        archive,
+        archivedReads: new ArchivedReadGate(),
+        ...(edge === 'at the end of a scan' ? { scanCeiling: cut } : {}),
+      });
+    const draft = adas + ownEditsOfTheServer + 1;
+    const version = encodeSqliteVersionId(doc.epoch, draft + 1);
+    const previousVersion = encodeSqliteVersionId(doc.epoch, draft);
+
+    const { entries } = await storeOver(failingAfter(0)).listHistory({
+      docId: doc.docId,
+      limit: 2,
+      offset: 0,
+    });
+
+    expect
+      .soft(entries)
+      .toMatchObject([{ version, previousVersion }, { version: previousVersion }]);
+    expect(
+      await storeOver(fixture.archive).readVersionContent({
+        docId: doc.docId,
+        version,
+        withEntry: true,
+      }),
+    ).toMatchObject({
+      ok: true,
+      entry: { previousVersion },
+    });
+  },
+);
+
+test('a tool that works alone and comes back after a pause gets no draft more where the archive begins', async ({
+  onTestFinished,
+}) => {
+  const doc = await createSealDoc(fixture, storedDocumentPath('solo.md'));
+  onTestFinished(() => doc.source.destroy());
+  const writer = { ...personActor(ADA), connectionType: 'cli' } as const;
+  await appendEdit(fixture, doc, (d) => d.getText('source').insert(0, 'A'), { writer });
+  await appendEdit(fixture, doc, (d) => d.getText('source').insert(1, 'B'), { writer, at: 70002 });
+  await appendEdit(fixture, doc, (d) => d.getText('source').delete(0, 1), { writer, at: 70003 });
+  await sealAndCut(doc, 1);
+
+  const { entries } = await historyOver().listHistory({ docId: doc.docId, limit: 2, offset: 0 });
+
+  expect(entries.map((e) => e.version)).toEqual([encodeSqliteVersionId(doc.epoch, 3)]);
 });

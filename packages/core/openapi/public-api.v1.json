@@ -10773,7 +10773,7 @@
             "items": {
               "$ref": "#/components/schemas/DocumentVersionEntry"
             },
-            "description": "Newest first. A minute idle, 10,000 edits or a local file’s first edit ends a period. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone. `previousVersion` may name an unlisted no-op service period."
+            "description": "Newest first. Periods end after pauses longer than a minute, every 10,000 edits or with a local file’s first edit. A tool removing others’ work starts one. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone."
           },
           "nextCursor": {
             "description": "Pass this value as `cursor` for the next page. The last page returns `null`. Older versions may remain when its last entry has a `previousVersion`: get that version, then the `previousVersion` it names.",
@@ -51756,7 +51756,7 @@
       "get": {
         "operationId": "brains_documents_versions_list",
         "summary": "List document versions",
-        "description": "Lists a document’s edit history grouped into editing periods (ending after one minute of inactivity). Compare `version` with `previousVersion` to see changes. Readable for trashed documents until purged; for assets, use `brains_assets_versions_list`.\n\nDefault order: newest first, by where each entry ends in the document’s history. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `participant` on the workspace and `can_view` on the brain. Local requests need no credentials.",
+        "description": "Periods end after pauses longer than a minute, every 10,000 edits or with a local file’s first edit. A tool removing others’ work starts one. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone. Compare `version` with `previousVersion` (sometimes an unlisted service edit). Trashed documents remain readable until purged. Assets use `brains_assets_versions_list`.\n\nDefault order: newest first, by where each entry ends in the document’s history. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `participant` on the workspace and `can_view` on the brain. Local requests need no credentials.",
         "tags": ["versions"],
         "parameters": [
           {

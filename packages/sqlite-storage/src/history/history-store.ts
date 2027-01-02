@@ -15,7 +15,7 @@ import {
   type VersionContentResult,
   visibleCredit,
 } from '@inkeep/openknowledge-server/storage-runtime';
-import { and, desc, eq, inArray, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
 import type { Archive } from '../archive/archive.ts';
 import type { ArchivedRowRecord } from '../archive/object-codec.ts';
@@ -33,7 +33,7 @@ import {
   type SourceSpanComparison,
 } from '../doclog/version-read.ts';
 import type { SyncLeaseQueryExecutor } from '../lease/lease.ts';
-import { archivedLogEntry, readArchivedPeriodRows } from './archived-period-rows.ts';
+import { readArchivedPeriodRows } from './archived-period-rows.ts';
 import {
   type ArtifactTreeFile,
   type DecodedArtifactTreeFile,
@@ -57,11 +57,14 @@ import {
   groupEditingPeriods,
   isServiceOnlyPeriod,
   type LogEntryMeta,
+  logEntryOf,
   type MergedTimelineRow,
+  PERIOD_ROW_LIMIT,
   type PeriodBoundaries,
   type RecordedWrite,
   recordedWriteOf,
   type ScanFloor,
+  splitAtRemovals,
   type WriterColumns,
 } from './timeline-grouping.ts';
 import {
@@ -106,7 +109,6 @@ export interface SqliteHistoryStoreOptions {
   readonly lineage?: HistoryLineagePolicy;
 }
 
-const DEFAULT_SCAN_CEILING = 10_000;
 const WINDOWS_PER_PAGE = 2;
 const ENTRIES_THAT_END_A_SCAN = 2;
 const REPLAY_BOUND_HEADROOM_ROWS = 1_000;
@@ -247,6 +249,9 @@ function periodBoundaries(
   const closesAt = new Set(
     anchors.renames.flatMap((rename) => (rename.atSeq > EMPTY_LOG_HEAD ? [rename.atSeq] : [])),
   );
+  for (const { seq } of scanned) {
+    if (seq > 1 && (seq - 1) % PERIOD_ROW_LIMIT === 0) closesAt.add(seq - 1);
+  }
   const firstEdit = scanned.findLastIndex((row) => !cameFromFile(row.session));
   const beforeFirstEdit = scanned.at(-1)?.seq === 1 ? scanned.at(firstEdit + 1) : undefined;
   if (beforeFirstEdit !== undefined) closesAt.add(beforeFirstEdit.seq);
@@ -322,25 +327,6 @@ function truncationFloor(
       session: truncatedSession,
       actorTimestamp: truncatedActorTimestamp,
     },
-  };
-}
-
-function logEntryOf(
-  r: WriterColumns & {
-    readonly seq: number;
-    readonly session: string;
-    readonly actorTimestamp: number;
-    readonly summary: string | null;
-  },
-  { sourceOf }: HistoryLineagePolicy,
-): LogEntryMeta {
-  return {
-    seq: r.seq,
-    written: recordedWriteOf(r),
-    source: sourceOf(r.session),
-    session: r.session,
-    actorTimestamp: r.actorTimestamp,
-    summary: r.summary,
   };
 }
 
@@ -427,7 +413,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     this.archive = options.archive;
     this.archivedReads = options.archivedReads;
     this.idleThresholdMs = options.idleThresholdMs ?? CLOUD_IDLE_THRESHOLD_MS;
-    this.scanCeiling = Math.max(1, options.scanCeiling ?? DEFAULT_SCAN_CEILING);
+    this.scanCeiling = Math.max(1, options.scanCeiling ?? PERIOD_ROW_LIMIT);
     this.replayBound = options.replayBound ?? DEFAULT_REPLAY_BOUND;
     this.foldVerdictLimit = options.foldVerdictLimit ?? DEFAULT_FOLD_VERDICT_LIMIT;
     this.lineage = options.lineage ?? CLOUD_HISTORY_LINEAGE;
@@ -437,6 +423,9 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     const rows = await this.db.drizzle
       .select({
         seq: docUpdates.seq,
+        endOfUpdate: sql<Uint8Array | null>`CASE
+          WHEN ${docUpdates.chunkCount} > 1 OR ${docUpdates.actorConnectionType} IN ('browser', 'desktop') THEN NULL
+          ELSE substr(${docUpdates.bytes0}, -1) END`,
         session: docUpdates.session,
         actorTimestamp: docUpdates.actorTimestamp,
         summary: docUpdates.summary,
@@ -472,10 +461,12 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       .from(docLogState)
       .where(and(eq(docLogState.docId, docId), eq(docLogState.epoch, epoch)))
       .limit(1);
+    const entry = (row: (typeof rows)[number]) =>
+      logEntryOf(row, row, row.endOfUpdate, this.lineage);
     const capped = rows.length > this.scanCeiling;
     return {
-      scanned: rows.slice(0, this.scanCeiling).map((row) => logEntryOf(row, this.lineage)),
-      capFloor: capped ? logEntryOf(rows[this.scanCeiling], this.lineage) : undefined,
+      scanned: rows.slice(0, this.scanCeiling).map(entry),
+      capFloor: capped ? entry(rows[this.scanCeiling]) : undefined,
       state,
     };
   }
@@ -517,16 +508,17 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       !capped && state !== undefined && state.truncatedThrough > EMPTY_LOG_HEAD;
     const rowsBelow = capped || reachedTruncation;
     const boundaries = periodBoundaries(this.idleThresholdMs, anchors, scanned, this.lineage);
+    const floor: ScanFloor = capped
+      ? { kind: 'row', row: capFloor }
+      : reachedTruncation
+        ? truncationFloor(state, this.lineage)
+        : { kind: 'log-start' };
     const listed = capped
       ? finishedPeriodsOfFullWindow(scanned, capFloor, boundaries, this.scanCeiling)
-      : knownPeriods(
-          groupEditingPeriods(
-            scanned,
-            reachedTruncation ? truncationFloor(state, this.lineage) : { kind: 'log-start' },
-            boundaries,
-          ),
-        );
-    const merged = listed.map((period): MergedTimelineRow => ({ kind: 'wip', period }));
+      : knownPeriods(groupEditingPeriods(scanned, floor, boundaries));
+    const merged = splitAtRemovals(listed, scanned, floor, boundaries, this.scanCeiling).map(
+      (period): MergedTimelineRow => ({ kind: 'wip', period }),
+    );
     const unlistedBaselines = new Set(
       rowsBelow
         ? merged.filter((row, i) => {
@@ -578,7 +570,9 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
   ): Promise<ReadonlySet<MergedTimelineRow>> {
     const candidates = merged.filter(
       (row): row is Extract<MergedTimelineRow, { readonly kind: 'wip' }> =>
-        row.kind === 'wip' && isServiceOnlyPeriod(row.period) && baselineSeq(row) > EMPTY_LOG_HEAD,
+        row.kind === 'wip' &&
+        isServiceOnlyPeriod(row.period) &&
+        baselineSeq(row) % PERIOD_ROW_LIMIT !== 0,
     );
     const verdictKey = (row: (typeof candidates)[number]) =>
       [docId, epoch, baselineSeq(row), row.period.newestSeq].join('\u0000');
@@ -758,14 +752,11 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
   ): Promise<TimelineEntry> {
     const { epoch, seq } = position;
     const { scanned, capFloor, state } = await this.scanLogRows(docId, epoch, seq);
-    const boundaries = periodBoundaries(
-      this.idleThresholdMs,
-      await this.loadPeriodAnchors(docId, epoch),
-      scanned,
-      this.lineage,
-    );
-    const closedWithin = (rows: readonly LogEntryMeta[]) =>
-      groupEditingPeriods(rows, { kind: 'unseen' }, boundaries).periods.length > 0;
+    const anchors = await this.loadPeriodAnchors(docId, epoch);
+    const boundariesOf = (known: readonly LogEntryMeta[]) =>
+      periodBoundaries(this.idleThresholdMs, anchors, known, this.lineage);
+    const closedWithin = (known: readonly LogEntryMeta[]) =>
+      groupEditingPeriods(known, { kind: 'unseen' }, boundariesOf(known)).periods.length > 0;
     const lowest = scanned.at(-1)?.seq ?? seq + 1;
     const budget = this.scanCeiling - scanned.length;
     const prunedBelow =
@@ -783,6 +774,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
         db: this.db,
         archive: this.archive,
         reads: this.archivedReads,
+        lineage: this.lineage,
         docId,
         epoch,
         through: lowest - 1,
@@ -802,7 +794,12 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
           newest?.seq === seq
             ? newest
             : replayed.archivedRow !== undefined
-              ? archivedLogEntry(replayed.archivedRow)
+              ? logEntryOf(
+                  replayed.archivedRow,
+                  replayed.archivedRow.attribution,
+                  null,
+                  this.lineage,
+                )
               : cut?.kind === 'row'
                 ? { ...cut.row, summary: null }
                 : undefined;
@@ -813,10 +810,12 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       rows = [...scanned, ...archived.rows];
       floor = archived.floor;
     }
-    const [period] =
+    const boundaries = boundariesOf(rows);
+    const listed =
       floor.kind === 'row'
         ? finishedPeriodsOfFullWindow(rows, floor.row, boundaries, this.scanCeiling)
         : knownPeriods(groupEditingPeriods(rows, floor, boundaries));
+    const [period] = splitAtRemovals(listed, rows, floor, boundaries, this.scanCeiling);
     if (period === undefined || period.newestSeq !== seq)
       return unknownWriterEntry(epoch, seq, timestamp);
     const directory = await this.loadWriterDirectory(
