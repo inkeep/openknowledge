@@ -26,6 +26,7 @@ import {
   removeDraftFiles,
   saveDraftFiles,
   storedDraftFiles,
+  THREAD_DRAFT_MAX_AGE_MS,
   writeWordsBeforeFiles,
 } from './thread-draft-files';
 import { threadHasUserMessage } from './thread-event-model';
@@ -34,7 +35,6 @@ import { saveUnsentQuestion } from './unsent-questions';
 const THREAD_DRAFTS_BASE = 'agent-chat-drafts-v1';
 export const SAVE_DELAY_MS = 400;
 export const KEPT_THREAD_DRAFTS = 50;
-export const THREAD_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const questionOfAnyLengthSchema = z.looseObject({
   note: z.string().optional(),

@@ -643,7 +643,7 @@ describe('a prompt that waits with a file', () => {
     return { ...launches, view, askAi };
   }
 
-  test('has lost the file only once its box has closed, not while Ask AI is collapsed', async () => {
+  test('still has the file while Ask AI is collapsed and once its box has closed, since the question keeps it', async () => {
     const { serve, started, view, askAi } = await sendWithFile();
     act(serve);
     const filesLost = () => started[0]?.filesLost?.();
@@ -651,7 +651,7 @@ describe('a prompt that waits with a file', () => {
     view.rerender(askAi(true));
     expect(filesLost()).toBe(false);
     view.unmount();
-    expect(filesLost()).toBe(true);
+    expect(filesLost()).toBe(false);
   });
 });
 

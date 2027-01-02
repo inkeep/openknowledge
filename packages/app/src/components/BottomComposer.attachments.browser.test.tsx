@@ -10,6 +10,8 @@ import { commands, page, userEvent } from 'vitest/browser';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import {
   __resetComposerDraftForTests,
+  clearComposerDraft,
+  setComposerContext,
   setComposerDraftAgent,
   setComposerDraftDoc,
 } from '@/components/composer-draft-store';
@@ -25,6 +27,7 @@ import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import {
   attachmentChipEvidence,
   dispatchToStoreAs,
+  makeImageFile,
   storeChannel,
 } from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
@@ -236,7 +239,7 @@ beforeEach(() => {
   });
   window.localStorage.clear();
   __resetComposerDraftForTests();
-  setComposerDraftDoc(null);
+  clearComposerDraft();
   reloadRegisteredAgentsFromStorage();
 });
 
@@ -272,6 +275,12 @@ test.each(['ask', 'create'] as const)(
       await userEvent.fill(getInput(), 'Newer draft');
       await act(async () => launches[0]?.onSettled?.(true));
       expect(getInput().textContent).toContain('Newer draft');
+      if (surface === 'ask') {
+        expect(attachmentChipEvidence('retained.pdf')).toBeNull();
+        await attach('removed.pdf');
+        await attach('retained.pdf');
+        await userEvent.click(page.getByRole('button', { name: 'Remove removed.pdf' }));
+      }
       expect(attachmentChipEvidence('retained.pdf')).not.toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       await commands.chatAttachmentStore({ kind: 'block-uploads' });
@@ -575,7 +584,7 @@ test.each(['ask', 'create'] as const)(
       await act(async () => launch.onSettled?.(true));
       expect(attachmentChipEvidence('later-binary.pdf')).not.toBeNull();
       expect(attachmentChipEvidence('first.pdf')).toBeNull();
-      expect(getInput().textContent).toContain(INSTRUCTION);
+      expect(getInput().textContent).toBe(INSTRUCTION);
     } finally {
       releaseCheck?.('exists');
       await act(async () => {
@@ -601,11 +610,91 @@ test.each(['ask', 'create'] as const)(
     dropFileOn(getInput(), new File(['later'], 'later.txt', { type: 'text/plain' }));
     await waitFor(() => expect(attachmentChipEvidence('later.txt')).not.toBeNull());
     await act(async () => launches[0]?.onSettled?.(true));
-    expect(attachmentChipEvidence('first.txt')).not.toBeNull();
+    if (surface === 'ask') expect(attachmentChipEvidence('first.txt')).toBeNull();
+    else expect(attachmentChipEvidence('first.txt')).not.toBeNull();
     expect(attachmentChipEvidence('later.txt')).not.toBeNull();
-    expect(getInput().textContent).toContain(INSTRUCTION);
+    expect(getInput().textContent).toBe(INSTRUCTION);
   },
 );
+
+test('delivery while a new tab is open leaves an unsent file below the page', async () => {
+  confirmLaunches = false;
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  seedInstructionDraft();
+  await renderComposer();
+  await attach('first.pdf');
+  await userEvent.click(sendButton());
+  await waitFor(() => expect(launches).toHaveLength(1));
+  await attach('later.pdf');
+  cleanup();
+  activeSurface = 'create';
+  await renderComposer();
+  expect(getInput().textContent).toBe(INSTRUCTION);
+
+  await act(async () => launches[0]?.onSettled?.(true));
+
+  expect(getInput().textContent).toBe(INSTRUCTION);
+  cleanup();
+  activeSurface = 'ask';
+  await renderComposer();
+  expect(attachmentChipEvidence('first.pdf')).toBeNull();
+  expect(attachmentChipEvidence('later.pdf')).not.toBeNull();
+});
+
+test('a question that a new tab sent without its file leaves the file below the page', async () => {
+  confirmLaunches = false;
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  seedInstructionDraft();
+  await renderComposer();
+  await attach('first.pdf');
+  cleanup();
+  activeSurface = 'create';
+  await renderComposer();
+  await userEvent.click(sendButton());
+  await waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]?.attachments ?? []).toEqual([]);
+  cleanup();
+  activeSurface = 'ask';
+  await renderComposer();
+  await userEvent.fill(getInput(), 'Newer question');
+
+  await act(async () => launches[0]?.onSettled?.(true));
+
+  expect(getInput().textContent).toBe('Newer question');
+  expect(attachmentChipEvidence('first.pdf')).not.toBeNull();
+});
+
+test('a file beside blank text is still there when the box opens again', async () => {
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  await renderComposer();
+  await attach('first.pdf');
+  await userEvent.click(getInput());
+  await userEvent.keyboard(' ');
+  expect(getInput().textContent).toHaveLength(1);
+  cleanup();
+
+  await renderComposer();
+
+  expect(attachmentChipEvidence('first.pdf')).not.toBeNull();
+});
+
+test('a new tab asks for the files of a question that was typed below a page, until they are attached', async () => {
+  activeSurface = 'create';
+  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+  seedInstructionDraft();
+  setComposerContext({
+    attachments: [{ kind: 'image', name: 'map.png', mimeType: 'image/png', data: 'iVBORw0KGgo=' }],
+  });
+  await renderComposer();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Your text was kept. Attach the files again.',
+  );
+
+  dropFileOn(getInput(), new File(['first'], 'first.txt', { type: 'text/plain' }));
+
+  await waitFor(() => expect(attachmentChipEvidence('first.txt')).not.toBeNull());
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 expectPageListDoublesToConform('usePageList');
 
@@ -614,11 +703,145 @@ const deviceBrain = () => ({
   brainId: parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('the brain id parses'),
 });
 
+describe('a question on its way, and the box it stood in', () => {
+  const scan = () => new File([Uint8Array.of(0, 255, 17)], 'scan.pdf', { type: 'application/pdf' });
+  const reminder = 'Your text was kept. Attach the files again.';
+
+  async function ask(files: readonly File[] = []) {
+    enterBrain({ brain: deviceBrain(), server: window.location.origin });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    confirmLaunches = false;
+    registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+    seedInstructionDraft();
+    await renderComposer();
+    for (const file of files) await drop(file);
+  }
+
+  async function drop(file: File) {
+    dropFileOn(getInput(), file);
+    await waitFor(() => expect(attachmentChipEvidence(file.name)).not.toBeNull());
+  }
+
+  async function reopen(surface: 'ask' | 'create' = 'ask') {
+    cleanup();
+    activeSurface = surface;
+    await renderComposer();
+  }
+
+  async function reload() {
+    cleanup();
+    __resetComposerDraftForTests();
+    await renderComposer();
+  }
+
+  const deliver = () => act(async () => launches[0]?.onSettled?.(true));
+
+  async function send() {
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(launches).toHaveLength(1));
+    return (launches[0]?.attachments ?? []).map(({ name }) => name);
+  }
+
+  test.each([
+    { since: 'nobody touches', asked: [scan()], later: [], sent: ['scan.pdf'], left: '' },
+    { since: 'gets a scan', asked: [], later: [scan()], sent: [], left: INSTRUCTION },
+  ])(
+    'the next page gives up or keeps a question that $since while it is on its way',
+    async ({ asked, later, sent, left }) => {
+      await commands.chatAttachmentStore({ kind: 'open' });
+      installDesktop({
+        getPathForFile: () => null,
+        chatAttachments: storeChannel,
+        platform: 'darwin',
+        config: { cloudProject: null },
+      });
+      await ask(asked);
+      expect(await send()).toEqual(sent);
+      for (const file of later) await drop(file);
+      await reopen();
+      expect(getInput().textContent).toBe(INSTRUCTION);
+
+      await deliver();
+
+      const check = () => {
+        expect(getInput().textContent).toBe(left);
+        expect(screen.queryByText(reminder) !== null).toBe(left !== '');
+      };
+      check();
+      await reload();
+      check();
+    },
+  );
+
+  test('a new tab that sends the words alone leaves the picture below the page, also after a reload', async () => {
+    await ask([makeImageFile('plan.png')]);
+    await reopen('create');
+    expect(await send()).toEqual([]);
+
+    await deliver();
+
+    expect(getInput().textContent).toBe('');
+    await reopen('ask');
+    expect(attachmentChipEvidence('plan.png')).not.toBeNull();
+    await reload();
+    expect(attachmentChipEvidence('plan.png')).not.toBeNull();
+  });
+
+  test('a picture taken out while its question is on its way leaves the words', async () => {
+    await ask([makeImageFile('plan.png')]);
+    expect(await send()).toEqual(['plan.png']);
+    await userEvent.click(page.getByRole('button', { name: 'Remove plan.png' }));
+
+    await deliver();
+
+    expect(getInput().textContent).toBe(INSTRUCTION);
+    expect(attachmentChipEvidence('plan.png')).toBeNull();
+  });
+
+  test.each(['ask', 'create'] as const)(
+    'a file that is refused meanwhile keeps no words of a question that arrived (%s)',
+    async (surface) => {
+      await ask();
+      await reopen(surface);
+      renderWithI18n(<BaseToaster />);
+      expect(await send()).toEqual([]);
+      dropFileOn(getInput(), scan());
+      await expect
+        .poll(() => shownNotices().map(({ title }) => title))
+        .toContainEqual(expect.stringContaining('scan.pdf'));
+      await reopen();
+
+      await deliver();
+
+      expect(getInput().textContent).toBe('');
+      await reload();
+      expect(getInput().textContent).toBe('');
+    },
+  );
+
+  test('a picture put into a new tab meanwhile keeps the words beside it', async () => {
+    await ask([makeImageFile('plan.png')]);
+    expect(await send()).toEqual(['plan.png']);
+    await reopen('create');
+    await drop(makeImageFile('other.png'));
+
+    await deliver();
+
+    expect(getInput().textContent).toBe(INSTRUCTION);
+    expect(attachmentChipEvidence('other.png')).not.toBeNull();
+  });
+});
+
 describe('a prompt whose place is left while its files are checked', () => {
   const show = (brain: ReturnType<typeof deviceBrain>) => {
     switchBrainScope({ brainPath: null });
     enterBrain({ brain, server: window.location.origin });
   };
+
+  let firstIsNoText = false;
+  beforeEach(() => {
+    firstIsNoText = false;
+  });
 
   type Attachments = NonNullable<OkDesktopBridge['chatAttachments']>;
 
@@ -650,7 +873,8 @@ describe('a prompt whose place is left while its files are checked', () => {
 
   async function attach(...names: string[]) {
     for (const name of names) {
-      dropFileOn(getInput(), new File([name], `${name}.pdf`, { type: 'application/pdf' }));
+      const bytes = name === 'first' && firstIsNoText ? new Uint8Array([0, 255, 17]) : name;
+      dropFileOn(getInput(), new File([bytes], `${name}.pdf`, { type: 'application/pdf' }));
       await expect
         .element(page.getByRole('button', { name: `Remove ${name}.pdf` }))
         .toBeInTheDocument();
@@ -768,6 +992,96 @@ describe('a prompt whose place is left while its files are checked', () => {
     },
   );
 
+  test.each([
+    { size: 'same', bytes: [1] },
+    { size: 'different', bytes: [1, 2] },
+  ])('a replacement scan survives delivery on the next page ($size size)', async ({ bytes }) => {
+    await openBox('ask');
+    firstIsNoText = true;
+    confirmLaunches = false;
+    await attach('first');
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(launches).toHaveLength(1));
+    expect(launches[0]?.attachments).toMatchObject([
+      { kind: 'path', name: 'first.pdf', sizeBytes: 3 },
+    ]);
+    cleanup();
+    await renderComposer();
+    const scan = new File([Uint8Array.of(0, 255, ...bytes)], 'first.pdf', {
+      type: 'application/pdf',
+    });
+    dropFileOn(getInput(), scan);
+    const chip = { name: 'Remove first.pdf' };
+    await screen.findByRole('button', chip);
+
+    await act(async () => launches[0]?.onSettled?.(true));
+
+    expect(screen.getByRole('button', chip)).toBeVisible();
+    expect(getInput().textContent).toBe(INSTRUCTION);
+  });
+
+  test.each([
+    ONE_FILE,
+    ONE_REMOVED,
+    SENT_AGAIN,
+    {
+      files: 'the one file that could still be reached',
+      attachFiles: async ({ missing }: Awaited<ReturnType<typeof openBox>>) => {
+        await attach('first', 'gone');
+        missing.add('gone.pdf');
+      },
+    },
+    { ...SENT_AGAIN, leaves: 'its page' },
+  ])(
+    'a question that has gone out with $files takes its passage along, also when the person leaves $leaves meanwhile',
+    async ({ attachFiles, ...left }) => {
+      const box = await openBox('ask');
+      act(() =>
+        setComposerContext({
+          selection: {
+            surface: 'wysiwyg',
+            documentPath: 'notes.md',
+            markdown: 'The gate closes at dusk.',
+            charLen: 24,
+            lineCount: 1,
+          },
+        }),
+      );
+      confirmLaunches = false;
+      await attachFiles(box);
+      expect(screen.getByTestId('composer-selection-pill')).toBeInTheDocument();
+
+      await userEvent.click(sendButton());
+      await expect.poll(() => launches, { timeout: 5_000 }).toHaveLength(1);
+      if ('leaves' in left) {
+        cleanup();
+        await renderComposer();
+        expect(getInput().textContent).toBe(INSTRUCTION);
+      }
+      await act(async () => launches[0]?.onSettled?.(true));
+
+      expect(getInput().textContent).toBe('');
+      expect(screen.queryByTestId('composer-selection-pill')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove first.pdf' })).toBeNull();
+    },
+  );
+
+  test('a file omitted after the page closed stays beside the next question', async () => {
+    const { missing, sendAndLeave } = await openBox('ask');
+    await attach('first', 'gone');
+    missing.add('gone.pdf');
+    confirmLaunches = false;
+
+    await sendAndLeave(() => void renderComposer());
+
+    await waitFor(() => expect(launches).toHaveLength(1));
+    expect(launches[0]?.attachments?.map(({ name }) => name)).toEqual(['first.pdf']);
+    await act(async () => launches[0]?.onSettled?.(true));
+    expect(getInput().textContent).toBe('');
+    expect(attachmentChipEvidence('first.pdf')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove gone.pdf' })).toBeVisible();
+  });
+
   test('a file found missing after the box has closed is named in a notice, and the chat starts with the others', async () => {
     const { missing, created, sendAndLeave } = await openBox('ask');
     await attach('first', 'gone');
@@ -782,14 +1096,44 @@ describe('a prompt whose place is left while its files are checked', () => {
     expect(created.mock.calls[0]?.[0].attachments?.map(({ name }) => name)).toEqual(['first.pdf']);
   });
 
+  const ASKS_FOR_FILES =
+    'Attachments could not be prepared. Try again. Your text was kept. Attach the files again.';
+  const KEPT_ALL = 'Attachments could not be prepared. Your text was kept. Try again.';
+
   test.each([
-    { refused: 'the brain cannot be reached any more', refuses: 'openPlace' },
-    { refused: 'a file cannot be copied', refuses: 'stage' },
+    {
+      refused: 'the brain cannot be reached any more',
+      refuses: 'openPlace',
+      leaves: 'another brain',
+      leave: toAnotherBrain,
+      ...ONE_REMOVED,
+      says: KEPT_ALL,
+    },
+    {
+      refused: 'a file cannot be copied',
+      refuses: 'stage',
+      leaves: 'another page',
+      leave: () => void renderComposer(),
+      ...ONE_REMOVED,
+      says: KEPT_ALL,
+    },
+    {
+      refused: 'the brain cannot be reached any more',
+      refuses: 'openPlace',
+      leaves: 'another brain',
+      leave: toAnotherBrain,
+      files: 'a file whose bytes are no text',
+      attachFiles: () => {
+        firstIsNoText = true;
+        return ONE_REMOVED.attachFiles();
+      },
+      says: ASKS_FOR_FILES,
+    },
   ] as const)(
-    'when $refused after the box has closed, no chat starts and a notice says that the text was kept and asks for the files again',
-    async ({ refuses }) => {
+    'when $refused after the box was left for $leaves with $files, no chat starts and the notice says what was kept',
+    async ({ refuses, leaves, leave, attachFiles, says }) => {
       const { answers, created, sendAndLeave } = await openBox('ask');
-      await ONE_REMOVED.attachFiles();
+      await attachFiles();
       const { dispatch } = answers;
       if (refuses === 'openPlace') answers.openPlace = async () => null;
       else
@@ -798,13 +1142,14 @@ describe('a prompt whose place is left while its files are checked', () => {
             ? { ok: false, reason: 'storage-failed' }
             : dispatch(request, host);
 
-      await sendAndLeave(toAnotherBrain);
+      await sendAndLeave(leave);
 
       await expect
         .poll(() => shownNotices().map(({ title }) => title), { timeout: 5_000 })
-        .toEqual([
-          'Attachments could not be prepared. Try again. Your text was kept. Attach the files again.',
-        ]);
+        .toEqual([says]);
+      await expect
+        .poll(() => screen.queryAllByRole('button', { name: 'Remove first.pdf' }).length)
+        .toBe(leaves === 'another page' ? 1 : 0);
       expect(created).not.toHaveBeenCalled();
       expect(launches).toEqual([]);
     },

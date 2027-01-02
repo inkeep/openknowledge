@@ -1,10 +1,13 @@
 import type { JSONContent } from '@tiptap/core';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { readComposerDoc } from '@/editor/composer-mention/composer-doc';
+import { THREAD_DRAFT_MAX_AGE_MS } from '@/lib/acp/thread-draft-files';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   __resetComposerDraftForTests,
   clearComposerDraft,
   getComposerDraft,
+  noteFilesChanged,
   promptIsOnItsWay,
   sentComposerDraft,
   setComposerContext,
@@ -12,9 +15,32 @@ import {
   setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
+  takeDraftFiles,
 } from './composer-draft-store';
 
 const DRAFT_KEY = 'ok-ask-ai-draft-v2';
+const MAP = {
+  kind: 'image',
+  name: 'map.png',
+  mimeType: 'image/png',
+  data: 'iVBORw0KGgo=',
+} as const;
+
+const pointedTo = (name: string) =>
+  ({
+    kind: 'path',
+    path: `/Downloads/${name}`,
+    name,
+    attachmentKind: 'file',
+    sizeBytes: 2,
+  }) as const;
+
+function showGarden(): void {
+  setBrowserBrainId('garden');
+  onTestFinished(() => setBrowserBrainId(null));
+}
+
+const isMapStored = () => Object.values(localStorage).some((value) => value.includes(MAP.data));
 
 function doc(...inline: JSONContent[]): JSONContent {
   return { type: 'doc', content: [{ type: 'paragraph', content: inline }] };
@@ -50,6 +76,11 @@ function openWindow() {
       return result;
     },
   };
+}
+
+function sentWithItsFiles(): void {
+  const { doc, attachments } = getComposerDraft();
+  sentComposerDraft(doc).delivered(undefined, attachments);
 }
 
 afterEach(() => {
@@ -199,6 +230,161 @@ describe('the Ask AI draft while signed out', () => {
     expect(other.load(getComposerDraft)).toMatchObject({ doc: words, touchedFiles: ['budget.md'] });
   });
 
+  test.each([
+    ['a second paste', [MAP, { ...MAP }]],
+    ['an extra picture', [MAP, { ...MAP, name: 'plan.png' }]],
+    ['a replacement with the same name', [{ ...MAP, data: 'R0lGODlh' }]],
+    ['nothing in its place', []],
+  ])(
+    'a question whose picture went out keeps its words beside %s, also after a reload',
+    (_change, attachments) => {
+      showGarden();
+      const words = doc(text('Check the figures'));
+      setComposerDraftDoc(words);
+      setComposerContext({ attachments: [MAP] });
+      const prompt = sentComposerDraft(words);
+      noteFilesChanged();
+      setComposerContext({ attachments });
+
+      prompt.delivered(undefined, [MAP]);
+
+      const left = { doc: words, attachments: attachments.slice(-1) };
+      expect(getComposerDraft()).toMatchObject(left);
+      __resetComposerDraftForTests();
+      expect(getComposerDraft()).toMatchObject(left);
+    },
+  );
+
+  test('a picture added to a question that was only passed on keeps its words when the word comes that it arrived', () => {
+    showGarden();
+    const words = doc(text('Check the figures'));
+    setComposerDraftDoc(words);
+    const prompt = sentComposerDraft(words);
+    prompt.release();
+    noteFilesChanged();
+    setComposerContext({ attachments: [MAP] });
+
+    prompt.delivered();
+
+    expect(getComposerDraft()).toMatchObject({ doc: words, attachments: [MAP] });
+  });
+
+  test.each(['away', 'back'])(
+    'delivery takes only the picture sent when switching brains (%s)',
+    (when) => {
+      showGarden();
+      const words = doc(text('Check the figures'));
+      setComposerDraftDoc(words);
+      setComposerContext({ attachments: [MAP] });
+      const prompt = sentComposerDraft(words);
+      setBrowserBrainId('studio');
+      setComposerDraftDoc(words);
+      setComposerContext({ attachments: [{ ...MAP }] });
+      setBrowserBrainId('garden');
+      const later = { ...MAP, name: 'plan.png' };
+      noteFilesChanged();
+      setComposerContext({ attachments: [...takeDraftFiles(), later] });
+      if (when === 'away') setBrowserBrainId('studio');
+
+      prompt.delivered(undefined, [MAP]);
+
+      setBrowserBrainId('studio');
+      expect(getComposerDraft()).toMatchObject({ doc: words, attachments: [MAP] });
+      setBrowserBrainId('garden');
+      expect(getComposerDraft()).toMatchObject({ doc: words, attachments: [later] });
+    },
+  );
+
+  test('a question that goes out without its missing files leaves the next one none to ask for', () => {
+    const window = openWindow();
+    showGarden();
+    const words = doc(text('Check the figures'));
+    window.load(() => {
+      setComposerDraftDoc(words);
+      setComposerContext({ attachments: [MAP, pointedTo('plan.pdf'), pointedTo('list.pdf')] });
+    });
+    window.load(() => {
+      expect(getComposerDraft()).toMatchObject({ attachments: [MAP], files: { count: 3 } });
+      sentWithItsFiles();
+      setComposerContext({ attachments: [MAP] });
+      expect(getComposerDraft().files?.count).toBe(1);
+    });
+  });
+
+  test('sending a question leaves the picture another tab added to the same words', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    showGarden();
+    const words = doc(text('Check the figures'));
+    one.load(() => setComposerDraftDoc(words));
+    other.load(() => setComposerContext({ attachments: [MAP] }));
+    one.load(() => sentComposerDraft(words).delivered());
+    expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: words, attachments: [MAP] });
+  });
+
+  test.each([
+    ['sent', sentWithItsFiles],
+    ['taken out', () => setComposerContext({ attachments: [] })],
+  ])(
+    'a picture that is %s leaves the browser, also when another tab has kept a question of its own since',
+    (_, letGo) => {
+      const [one, other] = [openWindow(), openWindow()];
+      showGarden();
+      const question = doc(text('Which seats?'));
+      for (const tab of [one, other]) tab.load(getComposerDraft);
+      one.load(() => {
+        setComposerDraftDoc(doc(text('Check the figures')));
+        setComposerContext({ attachments: [MAP] });
+      });
+      other.load(() => setComposerDraftDoc(question));
+      expect(isMapStored()).toBe(true);
+
+      one.load(letGo);
+      expect(isMapStored()).toBe(false);
+      expect(openWindow().load(getComposerDraft).doc).toEqual(question);
+    },
+  );
+
+  test('sending a question leaves its picture to a tab opened beside it that asks something else about it', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    showGarden();
+    const question = doc(text('Who drew this?'));
+    one.load(() => {
+      setComposerDraftDoc(doc(text('Check the figures')));
+      setComposerContext({ attachments: [MAP] });
+    });
+    other.load(() => setComposerDraftDoc(question));
+    one.load(sentWithItsFiles);
+    expect(other.load(getComposerDraft)).toMatchObject({ doc: question, attachments: [MAP] });
+  });
+
+  test('after thirty days a picture goes that no question holds any more, and one that a question holds stays', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    showGarden();
+    const closed = openWindow();
+    closed.load(() => {
+      setComposerDraftDoc(doc(text('Check the figures')));
+      setComposerContext({ attachments: [MAP] });
+    });
+    const month = THREAD_DRAFT_MAX_AGE_MS;
+    vi.advanceTimersByTime(month);
+    expect(openWindow().load(getComposerDraft).attachments).toEqual([MAP]);
+    openWindow().load(() => {
+      setComposerContext({ attachments: [] });
+      setComposerDraftDoc(doc(text('Which seats?')));
+    });
+    closed.load(() => setComposerContext({ attachments: [MAP] }));
+    openWindow().load(() => setComposerDraftDoc(doc(text('Which train?'))));
+    vi.advanceTimersByTime(month - 1);
+    openWindow().load(getComposerDraft);
+    expect(isMapStored()).toBe(true);
+    vi.advanceTimersByTime(1);
+    openWindow().load(getComposerDraft);
+    expect(isMapStored()).toBe(false);
+  });
+
   test('two tabs that share the words each mark a passage: a new window gets the one marked last, also once the first tab has sent its own', () => {
     const [one, other] = [openWindow(), openWindow()];
     const words = doc(text('summarize'));
@@ -226,34 +412,36 @@ describe('the Ask AI draft while signed out', () => {
     expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: newer, selection: null });
   });
 
-  test('the words are saved even when the browser has no room for anything beside them, and are gone once sent', () => {
-    const markdown = 'The gate closes at dusk.';
+  test.each<[string, Parameters<typeof setComposerContext>[0]]>([
+    ['a passage', { selection: passage('The gate closes at dusk.') }],
+    ['a picture', { attachments: [MAP] }],
+  ])('words without room for %s beside them are saved, and are gone once sent', (_what, beside) => {
     const { setItem } = Storage.prototype;
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
       this: Storage,
       name,
       value,
     ) {
-      if (value.includes(markdown) || value.includes('"id"'))
+      if (value.includes('"selection"') || value.includes('"id"'))
         throw new DOMException('no room', 'QuotaExceededError');
       setItem.call(this, name, value);
     });
     onTestFinished(() => full.mockRestore());
     const words = doc(text('summarize'));
-    const askAboutPassage = () => {
-      setComposerContext({ selection: passage(markdown) });
+    const ask = () => {
+      setComposerContext(beside);
       setComposerDraftDoc(words);
-      expect(getComposerDraft().selection?.markdown).toBe(markdown);
+      expect(getComposerDraft()).toMatchObject(beside);
     };
     const window = openWindow();
-    window.load(askAboutPassage);
+    window.load(ask);
 
     expect(window.load(getComposerDraft)).toMatchObject({ doc: words, selection: null });
     expect(openWindow().load(() => getComposerDraft().doc)).toEqual(words);
 
     window.load(() => {
-      askAboutPassage();
-      sentComposerDraft(words).delivered();
+      ask();
+      sentWithItsFiles();
     });
     expect(openWindow().load(() => getComposerDraft().doc)).toBeNull();
   });

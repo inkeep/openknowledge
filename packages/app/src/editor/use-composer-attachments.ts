@@ -6,6 +6,7 @@ import type {
 import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { copyOf, selectionOf, withoutSelections } from '@/lib/acp/attachment-selection';
 import { attachmentChannelOf } from '@/lib/acp/chat-places';
 import {
   type AttachmentRefusal,
@@ -101,7 +102,7 @@ export type UseComposerAttachmentsOptions = {
   readonly pathSeparator?: '/' | '\\';
   readonly onError: (message: string, phase?: 'preparation') => void;
   readonly surface?: AttachmentSurface;
-  readonly keptElsewhere?: (file: File) => boolean;
+  readonly keptElsewhere?: (part: AttachmentPart, file: File | undefined) => boolean;
   readonly newChatFolder?: Pick<NewChatDraft, 'composerFolder' | 'release'>;
 } & (
   | { readonly threadId?: undefined; readonly threadDraftId?: undefined }
@@ -215,8 +216,6 @@ export function useComposerAttachments(
   const boxClosed = useRef(false);
   const stagedFiles = useRef(new WeakMap<AttachmentPart, File>());
   const displacedImages = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
-  const selections = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
-  const selectionOf = (part: AttachmentPart) => selections.current.get(part) ?? part;
   const stillSelected = (part: AttachmentPart) =>
     attachmentsRef.current.some((current) => selectionOf(current) === selectionOf(part));
   const sourceFiles = useRef(new WeakMap<AttachmentPart, File>());
@@ -434,7 +433,7 @@ export function useComposerAttachments(
       name: existing.name,
       sizeBytes: source?.size ?? embeddedAttachmentBytes(existing),
     };
-    selections.current.set(path, selectionOf(existing));
+    copyOf(existing, path);
     displacedImages.current.set(path, existing);
     if (source) sourceFiles.current.set(path, source);
     return path;
@@ -628,7 +627,7 @@ export function useComposerAttachments(
           )
         )
           continue;
-        if (duplicate) selections.current.set(part, selectionOf(duplicate));
+        if (duplicate) copyOf(duplicate, part);
         if (staged) stagedFiles.current.set(part, file);
         sourceFiles.current.set(part, file);
         commit(
@@ -669,10 +668,7 @@ export function useComposerAttachments(
 
   const filesLost = (parts: readonly AttachmentPart[]): boolean =>
     boxClosed.current &&
-    parts.some((part) => {
-      const file = sourceFiles.current.get(part);
-      return file === undefined || options.keptElsewhere?.(file) !== true;
-    });
+    parts.some((part) => options.keptElsewhere?.(part, sourceFiles.current.get(part)) !== true);
 
   const reportUnprepared = (error: unknown, generation: number): null => {
     if (!(error instanceof AttachmentStagingRefusal)) throw error;
@@ -710,7 +706,7 @@ export function useComposerAttachments(
   };
 
   const noteCopy = (part: AttachmentPart, copy: AttachmentPart): void => {
-    selections.current.set(copy, selectionOf(part));
+    copyOf(part, copy);
     const staged = stagedFiles.current.get(part);
     if (staged !== undefined) stagedFiles.current.set(copy, staged);
     const source = sourceFiles.current.get(part);
@@ -881,11 +877,7 @@ export function useComposerAttachments(
       submitted !== undefined &&
       (submitted !== attachmentsRef.current || activePreparations.current > 0)
     ) {
-      const sent = new Set(submitted.map(selectionOf));
-      commit(
-        attachmentsRef.current.filter((part) => !sent.has(selectionOf(part))),
-        generationRef.current,
-      );
+      commit(withoutSelections(attachmentsRef.current, submitted), generationRef.current);
       return;
     }
     generationRef.current += 1;
@@ -930,7 +922,7 @@ export function useComposerAttachments(
         currentCloudFolder.current = images.folder;
         for (const [path, image] of images.displaced) {
           displacedImages.current.set(path, image);
-          selections.current.set(path, image);
+          copyOf(image, path);
         }
       }
       if (refused !== undefined && refused.length > 0)

@@ -3,11 +3,16 @@ import type {
   ChatAttachmentResult,
   OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
-import { setComposerDraftDoc } from '@/components/composer-draft-store';
+import {
+  __resetComposerDraftForTests,
+  clearComposerDraft,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
 import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
@@ -28,6 +33,7 @@ import {
   stagingBridge,
 } from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { OK_SIDEBAR_DRAG_MIME } from '@/lib/sidebar-drag';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -232,7 +238,7 @@ beforeEach(() => {
     if (confirmLaunches) queueMicrotask(() => detail.onSettled?.(true));
   });
   window.localStorage.clear();
-  setComposerDraftDoc(null);
+  clearComposerDraft();
   reloadRegisteredAgentsFromStorage();
 });
 
@@ -419,6 +425,268 @@ describe('pasting an image into the Ask AI composer', () => {
     await waitFor(() => {
       expect(attachmentChipEvidence(DROPPED_FILE_NAME)).not.toBeNull();
     });
+  });
+
+  test.for([
+    'send',
+    'remove',
+    'picture alone',
+    'storage full',
+    'desktop copy',
+    'desktop image',
+    'change page',
+    'note window',
+  ] as const)(
+    'restores the question and accounts for its attachments after reload (%s)',
+    async (action) => {
+      registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+      const brainId = parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('valid brain');
+      enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      if (action.startsWith('desktop'))
+        installDesktop({
+          project: { checkTargetExists: async () => 'missing' },
+          getPathForFile: (file) => `/Downloads/${file.name}`,
+          chatAttachments: stagingBridge(),
+        });
+      if (action === 'storage full') {
+        const filler = 'x'.repeat(100_000);
+        for (let i = 0; ; i++) {
+          try {
+            localStorage.setItem(`filler-${i}`, filler);
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'QuotaExceededError'))
+              throw error;
+            break;
+          }
+        }
+      }
+      const reload = async () => {
+        cleanup();
+        __resetComposerDraftForTests();
+        await renderComposer();
+      };
+      await renderComposer();
+      const file =
+        action === 'desktop copy'
+          ? new File([new Uint8Array([0, 1])], 'plan.pdf', { type: 'application/pdf' })
+          : action === 'storage full'
+            ? new File([new Uint8Array(120_000)], 'plan.png', { type: 'image/png' })
+            : makeImageFile();
+      pasteOn(getInput(), transferOf([file]));
+      const chip = { name: `Remove ${file.name}` };
+      await screen.findByRole('button', chip);
+      const alone = action === 'picture alone';
+      if (!alone) await userEvent.fill(getInput(), INSTRUCTION);
+      if (action === 'note window') installDesktop({ windowKind: 'note' });
+      await reload();
+      expect(getInput().textContent).toBe(alone ? '' : INSTRUCTION);
+      if (action === 'storage full' || action === 'desktop copy') {
+        expect(screen.queryByRole('button', chip)).toBeNull();
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Your text was kept. Attach the files again.',
+        );
+        if (action === 'desktop copy') {
+          await userEvent.fill(getInput(), '');
+          expect(screen.queryByRole('alert')).toBeNull();
+          pasteOn(getInput(), transferOf([file]));
+          await screen.findByRole('button', chip);
+          await reload();
+          expect(screen.queryByRole('button', chip)).toBeNull();
+          expect(screen.queryByRole('alert')).toBeNull();
+          await userEvent.fill(getInput(), INSTRUCTION);
+        } else {
+          pasteOn(getInput(), transferOf([makeImageFile()]));
+          await screen.findByRole('button', { name: `Remove ${DROPPED_FILE_NAME}` });
+        }
+        expect(screen.queryByRole('alert')).toBeNull();
+        return;
+      }
+      const remove = screen.getByRole('button', chip);
+      if (action === 'note window') {
+        expect(screen.getByTestId('ask-ai-send')).toBeDisabled();
+        await userEvent.click(remove);
+        expect(screen.getByTestId('ask-ai-send')).toBeEnabled();
+        return;
+      }
+      if (action === 'change page') confirmLaunches = false;
+      if (action === 'remove') {
+        await userEvent.click(remove);
+        await reload();
+      }
+      await pressEnterIn(getInput());
+      await waitFor(() => expect(launches).toHaveLength(1));
+      expect(collectImageParts(launches[0]).map(({ data }) => data)).toEqual(
+        action === 'remove' ? [] : [DROP_TEST_PNG_BASE64],
+      );
+      if (action === 'change page') {
+        cleanup();
+        await renderComposer('another');
+        await act(async () => launches[0]?.onSettled?.(true));
+        expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
+      }
+      await waitFor(() => expect(getInput().textContent).toBe(''));
+      await reload();
+      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
+    },
+  );
+
+  test.each([
+    { action: 'paste again', leave: true },
+    { action: 'reattach missing', leave: true },
+    { action: 'finish read before delivery', leave: true },
+    { action: 'finish read after delivery', leave: true },
+    { action: 'edit words', leave: true },
+    { action: 'add picture', leave: false },
+    { action: 'edit words', leave: false },
+  ])(
+    'delivery takes only the submitted picture ($action, leave page: $leave)',
+    async ({ action, leave }) => {
+      registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+      const brainId = parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('valid brain');
+      enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      if (action === 'reattach missing')
+        installDesktop({
+          getPathForFile: (file) => `/Downloads/${file.name}`,
+          chatAttachments: stagingBridge(),
+          project: { checkTargetExists: async () => 'missing' },
+        });
+      confirmLaunches = false;
+      await renderComposer();
+      const file = makeImageFile();
+      const chip = { name: `Remove ${file.name}` };
+      pasteOn(getInput(), transferOf([file]));
+      await screen.findByRole('button', chip);
+      await userEvent.fill(getInput(), INSTRUCTION);
+      await pressEnterIn(getInput());
+      await waitFor(() => expect(launches).toHaveLength(1));
+      expect(collectImageParts(launches[0])).toHaveLength(action === 'reattach missing' ? 0 : 1);
+      if (leave) {
+        cleanup();
+        await renderComposer('another');
+      }
+      const deliver = () => act(async () => launches[0]?.onSettled?.(true));
+      const later = { name: 'Remove later.png' };
+      const adding = action === 'add picture' || action.startsWith('finish read');
+      if (action === 'add picture') {
+        pasteOn(getInput(), transferOf([makeImageFile('later.png')]));
+        await screen.findByRole('button', later);
+      } else if (adding) {
+        const read = FileReader.prototype.readAsDataURL;
+        const ready = Promise.withResolvers<() => void>();
+        const hold = vi
+          .spyOn(FileReader.prototype, 'readAsDataURL')
+          .mockImplementationOnce(function (this: FileReader, blob) {
+            ready.resolve(() => read.call(this, blob));
+          });
+        onTestFinished(() => hold.mockRestore());
+        pasteOn(getInput(), transferOf([makeImageFile('later.png')]));
+        const finish = await ready.promise;
+        if (action === 'finish read after delivery') await deliver();
+        finish();
+        await screen.findByRole('button', later);
+      } else if (action === 'edit words') {
+        await userEvent.fill(getInput(), 'Check another page');
+      } else {
+        pasteOn(getInput(), transferOf([file]));
+        await waitFor(() =>
+          expect(screen.queryAllByRole('button', chip)).toHaveLength(
+            action === 'paste again' ? 2 : 1,
+          ),
+        );
+      }
+      if (action !== 'finish read after delivery') await deliver();
+      const words = action === 'edit words' ? 'Check another page' : INSTRUCTION;
+      const check = () => {
+        expect(getInput().textContent).toBe(words);
+        expect(screen.queryAllByRole('button', chip)).toHaveLength(
+          adding || action === 'edit words' ? 0 : 1,
+        );
+        if (adding) expect(screen.getByRole('button', later)).toBeVisible();
+      };
+      check();
+      cleanup();
+      __resetComposerDraftForTests();
+      await renderComposer();
+      check();
+      if (!leave) {
+        await pressEnterIn(getInput());
+        await waitFor(() => expect(launches).toHaveLength(2));
+        expect(collectImageParts(launches[1]).map(({ name }) => name)).toEqual(
+          adding ? ['later.png'] : [],
+        );
+      }
+    },
+  );
+
+  test.each([
+    { question: 'with words', words: INSTRUCTION, after: 'a reload' },
+    { question: 'without words', words: '', after: 'a reload' },
+    { question: 'with words', words: INSTRUCTION, after: 'another page' },
+  ])(
+    'a question $question that got back only one of its files after $after asks for the others until they are attached again',
+    async ({ words, after }) => {
+      registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+      const brainId = parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('valid brain');
+      enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      installDesktop({
+        getPathForFile: (file) => `/Downloads/${file.name}`,
+        chatAttachments: stagingBridge(),
+      });
+      const paste = async (file: File) => {
+        pasteOn(getInput(), transferOf([file]));
+        await screen.findByRole('button', { name: `Remove ${file.name}` });
+      };
+      const pointedTo = (name: string) =>
+        new File([new Uint8Array([0, 1])], name, { type: 'application/pdf' });
+      await renderComposer();
+      for (const file of [makeImageFile(), pointedTo('plan.pdf'), pointedTo('list.pdf')])
+        await paste(file);
+      if (words !== '') await userEvent.fill(getInput(), words);
+
+      cleanup();
+      if (after === 'a reload') __resetComposerDraftForTests();
+      await renderComposer();
+
+      expect(screen.getByRole('button', { name: `Remove ${DROPPED_FILE_NAME}` })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^Remove .*\.pdf$/ })).toBeNull();
+      const notice = 'Your text was kept. Attach the files again.';
+      expect(screen.getByRole('alert')).toHaveTextContent(notice);
+      await paste(pointedTo('plan.pdf'));
+      expect(screen.getByRole('alert')).toHaveTextContent(notice);
+      await paste(pointedTo('list.pdf'));
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  test('the box shows the pictures of the brain on screen when the window moves between two that hold some', async () => {
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const show = (id: string) => {
+      const brainId = parseDeviceBrainId(id) ?? expect.unreachable('valid brain');
+      enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+    };
+    const paste = (name: string) => {
+      const picture = makeImageFile();
+      pasteOn(getInput(), transferOf([new File([picture], name, { type: picture.type })]));
+    };
+    const shown = () =>
+      screen.queryAllByRole('button', { name: /^Remove / }).map((chip) => chip.ariaLabel);
+    const [home, garden] = [crypto.randomUUID(), crypto.randomUUID()];
+    show(home);
+    await renderComposer();
+    paste('house.png');
+    await waitFor(() => expect(shown()).toEqual(['Remove house.png']));
+    act(() => show(garden));
+    await waitFor(() => expect(shown()).toEqual([]));
+    paste('tree.png');
+    await waitFor(() => expect(shown()).toEqual(['Remove tree.png']));
+    act(() => show(home));
+    await waitFor(() => expect(shown()).toEqual(['Remove house.png']));
+    act(() => show(garden));
+    await waitFor(() => expect(shown()).toEqual(['Remove tree.png']));
   });
 
   test('a pasted image is refused by name for a target with no attachment channel', async () => {
@@ -952,7 +1220,7 @@ test('Ask AI keeps its current draft until forwarded delivery is confirmed', asy
   }
 });
 
-test('a launch acknowledgment preserves a later file that is still staging', async () => {
+test.each(['here', 'away'])('keeps a file still staging on delivery (%s)', async (where) => {
   confirmLaunches = false;
   let staged: ((result: ChatAttachmentResult) => void) | undefined;
   const pendingStage: ChatAttachmentResult = {
@@ -1001,10 +1269,14 @@ test('a launch acknowledgment preserves a later file that is still staging', asy
     await waitFor(() => expect(attachmentChipEvidence('first.pdf')).not.toBeNull());
     await userEvent.click(screen.getByTestId('ask-ai-send'));
     await waitFor(() => expect(launches).toHaveLength(1));
-    dropImageOn(input, new File(['later'], 'pending.pdf', { type: 'application/pdf' }));
+    if (where === 'away') {
+      cleanup();
+      await renderComposer('another');
+    }
+    dropImageOn(getInput(), new File(['later'], 'pending.pdf', { type: 'application/pdf' }));
     await waitFor(() => expect(staged).toBeDefined());
     await act(async () => launches[0]?.onSettled?.(true));
-    expect(input.textContent).toBe('Preserve this draft');
+    expect(getInput().textContent).toBe('Preserve this draft');
     await act(async () => staged?.(pendingStage));
     await waitFor(() => expect(attachmentChipEvidence('pending.pdf')).not.toBeNull());
     expect(screen.getByTestId('ask-ai-send').hasAttribute('disabled')).toBe(false);

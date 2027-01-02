@@ -81,6 +81,7 @@ import { useSelectionContext } from '@/hooks/use-selection-context';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { isDesktopTargetEnabled, isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
+import { withoutSelections } from '@/lib/acp/attachment-selection';
 import { type ChatPlace, prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import {
@@ -88,6 +89,7 @@ import {
   useEnabledOverrides,
   useEnabledOverridesSettled,
 } from '@/lib/acp/enabled-agents';
+import { attachFilesAgainCopy } from '@/lib/acp/launch-agent-thread';
 import {
   enabledDesktopTargets,
   enabledTerminalClis,
@@ -131,13 +133,16 @@ import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-co
 import {
   dropContextWithoutWords,
   getComposerDraft,
+  noteFilesChanged,
   noteSeenPassage,
   promptIsOnItsWay,
+  putIntoQuestion,
   sentComposerDraft,
   setComposerContext,
   setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
+  takeDraftFiles,
   useDraftSettlement,
   useHoldsPromptOnItsWay,
 } from './composer-draft-store';
@@ -218,6 +223,8 @@ export function BottomComposer({
   useDraftSettlement(inputRef);
   const {
     doc: savedDraftDoc,
+    attachments: savedAttachments,
+    files,
     agent: pick,
     selection: pinnedSelection,
     touchedFiles,
@@ -234,8 +241,10 @@ export function BottomComposer({
     setLaunchError(message);
   };
   const threadClient = useAgentThreadClient();
+  const sending = useRef<ReturnType<typeof sentComposerDraft>>(null);
   const {
     pendingAttachments,
+    appendParts,
     pendingUploads,
     refusedAttachments,
     removeRefused,
@@ -243,8 +252,8 @@ export function BottomComposer({
     getAttachments,
     filesLost,
     clearSent,
-    ingestFiles,
-    removeAt: removePendingAttachment,
+    ingestFiles: readFiles,
+    removeAt,
   } = useComposerAttachments({
     absPathOf:
       typeof window !== 'undefined' && window.okDesktop
@@ -252,12 +261,43 @@ export function BottomComposer({
         : undefined,
     workspaceContentDir: workspace?.contentDir,
     pathSeparator: workspace?.pathSeparator,
+    keptElsewhere: (part) => sending.current?.keepsFile(part) === true,
     newChatFolder: threadClient.newChat,
     onError: (message, phase) => {
       if (phase === 'preparation') reportUnsent(message);
       else toast.show({ title: message, tone: 'error' });
     },
   });
+
+  const ingestFiles: typeof readFiles = (files, signal) =>
+    putIntoQuestion(() => readFiles(files, signal), getAttachments);
+  const removePendingAttachment = (index: number) => {
+    noteFilesChanged();
+    removeAt(index);
+  };
+  const inBox = useRef(pendingAttachments);
+  const inDraft = useRef<typeof savedAttachments>([]);
+  const takeFromDraft = useEffectEvent((saved: typeof savedAttachments) => {
+    if (saved === inDraft.current) return;
+    const current = getAttachments();
+    const parts = takeDraftFiles(current);
+    const removed = withoutSelections(inDraft.current, parts);
+    const added = withoutSelections(parts, inDraft.current);
+    inDraft.current = parts;
+    if (removed.length) clearSent(removed);
+    if (added.length) appendParts(added);
+    if (inBox.current === current) inBox.current = getAttachments();
+  });
+  useLayoutEffect(() => takeFromDraft(savedAttachments), [savedAttachments]);
+  useLayoutEffect(() => {
+    const parts = pendingAttachments;
+    if (parts !== getAttachments()) return;
+    const before = inBox.current;
+    inBox.current = parts;
+    if (parts.length === before.length && parts.every((part, i) => part === before[i])) return;
+    setComposerContext({ attachments: parts });
+    inDraft.current = getComposerDraft().attachments;
+  }, [getAttachments, pendingAttachments]);
 
   const keepWrittenLineAbove = useEffectEvent((documentPath: string, resizeCard: () => void) => {
     const heightBefore = publishedAskComposerHeightPx();
@@ -533,7 +573,11 @@ export function BottomComposer({
     setSelectionExpanded(false);
   });
   useEffect(() => subscribeSelectionContext(onSelectionChange), []);
-  const hasSendToShow = showSubmissionPending || launchError.text !== null;
+  const isAsking = savedDraftDoc !== null || pendingAttachments.length > 0;
+  const problem =
+    launchError.text ??
+    (isAsking && files && files.count > pendingAttachments.length ? attachFilesAgainCopy() : null);
+  const hasSendToShow = showSubmissionPending || problem !== null;
   useLayoutEffect(() => {
     const overlay = overlayRef.current;
     const area = overlay?.parentElement;
@@ -568,12 +612,13 @@ export function BottomComposer({
       area.style.removeProperty('--page-end-space');
     };
   }, [onAutoFoldChange, hasSendToShow, selectionExpanded]);
+  const inNoteWindow = isNoteWindow();
   const canSend =
+    !(inNoteWindow && pendingAttachments.length > 0) &&
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
     (isTerminalSelected || resolvedTarget !== null || isThreadSelected);
 
-  const inNoteWindow = isNoteWindow();
   const noAgentsHint = useNoAgentsAttachmentHint();
   const dropRefusalReason = ((): string | null => {
     if (inNoteWindow) {
@@ -669,14 +714,8 @@ export function BottomComposer({
 
   const submissionPending = useRef(false);
   const primarySelection = pendingRecipient ?? selection;
-  const clearSentContext = (attachments: ReturnType<typeof getAttachments>) => {
-    setSelectionExpanded(false);
-    clearSent(attachments);
-  };
-
   const dispatchComposed = async (
     input: ReturnType<typeof buildComposerHandoffInput>,
-    before: string,
     sentDraft: ReturnType<typeof sentComposerDraft>,
     attachedBefore: ReturnType<typeof getAttachments>,
     clickedAt: number,
@@ -684,23 +723,15 @@ export function BottomComposer({
   ): Promise<AgentSendOutcome> => {
     const delivered = (newerIsPending = false) => {
       recordOnboardingUsedAgents();
-      sentDraft.delivered(() => {
+      sentDraft.delivered((isAllOf) => {
         if (newerIsPending) return 'newer-send-pending';
         const input = inputRef.current;
-        if (input === null) {
-          if (sentDraft.unedited()) clearSentContext(attachedBefore);
-          return 'cleared';
+        if (input && attachedBefore === getAttachments() && isAllOf(input.getContent())) {
+          setLaunchError(null);
+          setSelectionExpanded(false);
         }
-        if (before !== JSON.stringify(input.getContent())) return 'holds-newer-draft';
-        if (attachedBefore !== getAttachments()) {
-          if (window.okDesktop !== undefined) clearSent(attachedBefore);
-          return 'holds-newer-draft';
-        }
-        setLaunchError(null);
-        input.clear();
-        clearSentContext(attachedBefore);
         return 'cleared';
-      });
+      }, attachedBefore);
     };
     if (input === null) {
       toast.show({ title: t`Couldn't send your prompt — please try again.`, tone: 'error' });
@@ -942,8 +973,8 @@ export function BottomComposer({
     const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null, {
       words: draftWords,
     });
+    sending.current = sentDraft;
     const operation = async (): Promise<AgentSendOutcome> => {
-      const before = JSON.stringify(inputRef.current?.getContent());
       const brainShown = getBrainScopeSignal();
       const brain =
         isThreadSelected || composerBrain(workspace) !== null
@@ -963,7 +994,6 @@ export function BottomComposer({
         return 'empty';
       return dispatchComposed(
         composeCurrentInput(submission, content, brain),
-        before,
         sentDraft,
         submission.attachments,
         clickedAt,
@@ -1116,9 +1146,9 @@ export function BottomComposer({
           </>
         ) : null}
       </ComposerContextChips>
-      {launchError.text !== null ? (
+      {problem !== null ? (
         <div key={launchError.attempt} role="alert" className="text-sm text-destructive">
-          {launchError.text}
+          {problem}
         </div>
       ) : null}
       {pendingAttachments.length > 0 ||

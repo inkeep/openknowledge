@@ -2,7 +2,7 @@ import { useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { type DragEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { clearComposerDraft, getComposerDraft } from '@/components/composer-draft-store';
+import { clearComposerWords, getComposerDraft } from '@/components/composer-draft-store';
 import { isExternalFileDrag } from '@/components/file-tree-adapter';
 import {
   type ComposerAttachmentPart,
@@ -254,7 +254,7 @@ export function ComposerMentionInput({
       getComposerDraft().doc === initialDoc
     ) {
       console.warn('composer draft was incompatible with the current schema — clearing it');
-      clearComposerDraft();
+      clearComposerWords();
     }
     onEmptyChangeRef.current(isComposerEmpty(editor));
     onMentionsChangeRef.current?.(serializeComposerContent(editor).mentions);

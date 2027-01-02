@@ -6,7 +6,7 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { MentionRecencyContext } from '@/components/acp/mention-recency-context';
-import { setComposerDraftDoc } from '@/components/composer-draft-store';
+import { clearComposerDraft, setComposerDraftDoc } from '@/components/composer-draft-store';
 import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
@@ -185,7 +185,7 @@ beforeEach(() => {
   toastMessages.length = 0;
   dispatchCalls.length = 0;
   window.localStorage.clear();
-  setComposerDraftDoc(null);
+  clearComposerDraft();
   reloadRegisteredAgentsFromStorage();
 });
 

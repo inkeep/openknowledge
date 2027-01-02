@@ -10,10 +10,12 @@ import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabi
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import {
   __resetComposerDraftForTests,
   getComposerDraft,
+  setComposerContext,
   setComposerDraftDoc,
   subscribeComposerDraft,
 } from './composer-draft-store';
@@ -117,6 +119,40 @@ describe('the Ask AI draft of a signed-in account', () => {
     expect(getComposerDraft().doc).toEqual(draft('summarize the launch notes'));
     showCloudBrainSignedInAs('usr_1a2b', OTHER_BRAIN_ID);
     expect(getComposerDraft().doc).toEqual(draft('list open questions'));
+  });
+
+  test('only the original account and brain bring back an attached file after sign-out', async () => {
+    const file = { kind: 'file', name: 'plan.md', path: 'plan.md' } as const;
+    const picture = {
+      kind: 'image',
+      name: 'map.png',
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgo=',
+    } as const;
+    signInAs('usr_12');
+    showCloudBrainSignedInAs('usr_12');
+    setComposerDraftDoc(draft('Review this plan'));
+    setComposerContext({ attachments: [file, picture] });
+
+    showCloudBrainSignedInAs('usr_12', OTHER_BRAIN_ID);
+    expect(getComposerDraft().attachments).toEqual([]);
+    showCloudBrainSignedInAs('usr_12');
+    expect(getComposerDraft().attachments).toEqual([file, picture]);
+    await endAccountSession();
+    switchBrainScope({ brainPath: null });
+    setBrowserBrainId(null);
+    resetPageAccountForTests();
+    expect(getComposerDraft().attachments).toEqual([]);
+    signInAs('usr_1');
+    showCloudBrainSignedInAs('usr_1');
+    expect(getComposerDraft().attachments).toEqual([]);
+    await endAccountSession();
+    switchBrainScope({ brainPath: null });
+    setBrowserBrainId(null);
+    signInAs('usr_12');
+    showCloudBrainSignedInAs('usr_12');
+    reloadWindow();
+    expect(getComposerDraft().attachments).toEqual([file, picture]);
   });
 
   test("tells its subscribers when the shown brain changes, by when the new brain's draft reads back", () => {

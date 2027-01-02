@@ -1,3 +1,4 @@
+import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { storageName } from '@inkeep/openknowledge-core/names';
 import type { JSONContent } from '@tiptap/core';
 import { type RefObject, useEffect, useSyncExternalStore } from 'react';
@@ -5,6 +6,17 @@ import { z } from 'zod';
 import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent, readComposerDoc } from '@/editor/composer-mention/composer-doc';
 import type { SelectionSnapshot } from '@/editor/selection-context';
+import { copyOf, selectionOf, withoutSelections } from '@/lib/acp/attachment-selection';
+import { stagedCopyPath } from '@/lib/acp/restage-attachments';
+import {
+  type DraftFile,
+  draftFilesOf,
+  pruneComposerFiles,
+  removeDraftFiles,
+  saveDraftFiles,
+  storedDraftFiles,
+  writeWordsBeforeFiles,
+} from '@/lib/acp/thread-draft-files';
 import {
   type BrowserStorageScope,
   localItem,
@@ -33,6 +45,7 @@ const selectionSchema = z.object({
 });
 
 const contextSchema = z.object({
+  files: z.object({ id: z.string(), count: z.int().positive() }).optional().catch(undefined),
   id: z.string().optional().catch(undefined),
   selection: selectionSchema.nullable().catch(null),
   touchedFiles: z.array(z.string()).catch([]),
@@ -40,12 +53,14 @@ const contextSchema = z.object({
 });
 
 interface StoredDraft extends DraftContext {
+  readonly files?: { readonly id: string; readonly count: number };
   readonly id?: string;
   readonly doc: JSONContent | null;
   readonly agent: string | null;
 }
 
 interface ComposerDraftState extends StoredDraft {
+  readonly attachments: readonly AttachmentPart[];
   readonly dismissed: boolean;
   readonly seenPassage: string | null;
 }
@@ -54,11 +69,13 @@ const EMPTY: ComposerDraftState = {
   ...NO_CONTEXT,
   doc: null,
   agent: null,
+  attachments: [],
   dismissed: false,
   seenPassage: null,
 };
 
 interface DraftPlace {
+  readonly scope: BrowserStorageScope;
   readonly owner: string;
   readonly own: StoredItem;
   readonly shared: StoredItem;
@@ -86,7 +103,7 @@ function draftPlace(box: DraftBox = 'shown'): DraftPlace | null {
   const shared = localItem(at.base, at.scope);
   return owner === undefined || own === undefined || shared === undefined
     ? null
-    : { owner, own, shared };
+    : { owner, own, shared, scope: at.scope };
 }
 
 interface LoadedDraft {
@@ -96,8 +113,9 @@ interface LoadedDraft {
 
 // precedent #project-scope-as-one-unit app-wide: mirrors the stored Ask AI draft of whichever brain is shown, re-read when the brain changes.
 let loaded: LoadedDraft | null = null;
+type MatchesPrompt = (content: ReturnType<typeof readComposerDoc>) => boolean;
 type DraftChange =
-  | { readonly kind: 'sent'; readonly isAllOf: (left: JSONContent | null) => boolean }
+  | { readonly kind: 'sent'; readonly isAllOf: MatchesPrompt }
   | { readonly kind: 'given-back'; readonly doc: JSONContent; readonly above: JSONContent | null }
   | {
       readonly kind: 'rewritten';
@@ -132,6 +150,9 @@ interface UnsentPrompt {
 // precedent #project-scope-as-one-unit app-wide: the prompts this window is sending, each under the draft place it was written in, so a box of that place knows its words were sent.
 const onTheirWay = new Set<SentPrompt>();
 
+// precedent #project-scope-as-one-unit app-wide: how often somebody put a file into or out of the question of each draft place in this window, so a question on its way knows whether it was changed since.
+const fileChanges = new Map<string | undefined, number>();
+
 // precedent #project-scope-as-one-unit app-wide: the prompts of this window that wait until an agent is turned on, each under the draft place it was written in.
 const waitingForAgent = new Set<SentPrompt>();
 
@@ -146,19 +167,49 @@ function storedDraft(item: StoredItem): StoredDraft | null {
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const { agent, attrs, ...doc }: JSONContent & { agent?: unknown } = parsed;
     const context = contextSchema.safeParse(attrs).data ?? NO_CONTEXT;
-    return { ...context, doc, agent: typeof agent === 'string' ? agent : null };
+    return {
+      ...context,
+      doc: composerDocHasContent(doc) ? doc : null,
+      agent: typeof agent === 'string' ? agent : null,
+    };
   } catch (err) {
     console.warn('failed to parse stored draft — clearing', err);
     return null;
   }
 }
 
+// precedent #project-scope-as-one-unit app-wide: reconnect this window's selections to the same saved slots when it returns to a brain.
+const savedSelections = new Map<
+  string,
+  { id: string; slots: Map<number, WeakRef<AttachmentPart>> }
+>();
+
+function rememberSelections(owner: string, id: string, files: readonly DraftFile[]): void {
+  const previous = savedSelections.get(owner);
+  const slots = new Map<number, WeakRef<AttachmentPart>>();
+  for (const { index, part } of files) {
+    const original = previous?.id === id ? previous.slots.get(index)?.deref() : undefined;
+    if (original) copyOf(original, part);
+    slots.set(index, new WeakRef(selectionOf(part)));
+  }
+  savedSelections.set(owner, { id, slots });
+}
+
 function load(place: DraftPlace | null): ComposerDraftState {
   if (place === null) return EMPTY;
-  if (place.own.read() !== null) return { ...EMPTY, ...storedDraft(place.own) };
-  const state = { ...EMPTY, ...storedDraft(place.shared) };
-  place.own.write(draftRecord(state));
-  return state;
+  const own = place.own.read() !== null;
+  const shared = storedDraft(place.shared);
+  const state = { ...EMPTY, ...(own ? storedDraft(place.own) : shared) };
+  if (!own) place.own.write(draftRecord(state));
+  const { scope } = place;
+  if (scope.per === 'app') return state;
+  pruneComposerFiles(scope, [state.files?.id, shared?.files?.id]);
+  if (!state.files) return state;
+  const saved = storedDraftFiles({ scope, composerId: state.files.id });
+  if (saved) rememberSelections(place.owner, state.files.id, saved.files);
+  const attachments =
+    saved?.files.map(({ part }) => part).filter((part) => part.kind !== 'path') ?? [];
+  return { ...state, attachments };
 }
 
 function ensureLoaded(): LoadedDraft {
@@ -177,22 +228,26 @@ function sameDoc(a: JSONContent | null, b: JSONContent | null): boolean {
 }
 
 function draftRecord({ doc, agent, ...draft }: StoredDraft): string {
-  const { id, ...context } = contextSchema.parse(draft);
+  const { id, files, ...context } = contextSchema.parse(draft);
   const { selection, touchedFiles, dismissedFiles } = context;
   const hasContext = selection !== null || touchedFiles.length > 0 || dismissedFiles.length > 0;
-  const attrs = hasContext ? { id, ...context } : id && { id };
-  return JSON.stringify(doc && { ...doc, agent: agent ?? undefined, attrs });
+  const attrs = hasContext ? { id, files, ...context } : (id || files) && { id, files };
+  const content = doc ?? (files ? { type: 'doc', content: [] } : null);
+  return JSON.stringify(content && { ...content, agent: agent ?? undefined, attrs });
 }
 
-function holds(item: StoredItem, { id, doc }: StoredDraft): boolean {
+function holds(item: StoredItem, { id, doc, files }: StoredDraft): boolean {
   const stored = storedDraft(item) ?? EMPTY;
   const isAnotherQuestion = id !== undefined && stored.id !== undefined && id !== stored.id;
-  return !isAnotherQuestion && sameDoc(stored.doc, doc);
+  const hasOtherFiles = stored.files !== undefined && files?.id !== stored.files.id;
+  return !isAnotherQuestion && !hasOtherFiles && sameDoc(stored.doc, doc);
 }
 
-function writeDraft(item: StoredItem, draft: StoredDraft): void {
-  if (item.write(draftRecord(draft))) return;
-  item.write(draftRecord({ ...draft, ...NO_CONTEXT, id: undefined }));
+function writeDraft(draft: StoredDraft, write: (value: string) => boolean): void {
+  if (write(draftRecord(draft))) return;
+  const words = { ...draft, ...NO_CONTEXT, id: undefined };
+  if (draft.files && write(draftRecord(words))) return;
+  write(draftRecord({ ...words, files: undefined }));
 }
 
 function saveDraft(
@@ -202,10 +257,17 @@ function saveDraft(
   isTyped = false,
 ): void {
   if (place === null) return;
-  writeDraft(place.own, draft);
-  if (!isTyped && !holds(place.shared, before)) return;
-  if (draft.doc === null) place.shared.remove();
-  else writeDraft(place.shared, draft);
+  writeDraft(draft, place.own.write);
+  const isShared = isTyped || holds(place.shared, before);
+  const left = before.files?.id === draft.files?.id ? undefined : before.files?.id;
+  const isHeldElsewhere = !isShared && left === storedDraft(place.shared)?.files?.id;
+  if (!isTyped && left && !isHeldElsewhere && place.scope.per !== 'app')
+    removeDraftFiles({ scope: place.scope, composerId: left });
+  if (!isShared) return;
+  if (draft.doc === null && !draft.files) place.shared.remove();
+  else if (draft.doc !== before.doc)
+    writeDraft(draft, (value) => writeWordsBeforeFiles(place.shared, value));
+  else writeDraft(draft, place.shared.write);
 }
 
 function notify(change?: DraftChange): void {
@@ -216,16 +278,38 @@ export function getComposerDraft(): ComposerDraftState {
   return ensureLoaded().state;
 }
 
-function updateDraft(change: Partial<StoredDraft>): void {
-  const { place, state } = ensureLoaded();
+function updateDraft(change: Partial<ComposerDraftState>, { place, state } = ensureLoaded()): void {
   const marked = change.selection ?? null;
   const isAnotherQuestion =
     state.doc === null || (marked !== null && !samePassage(marked, state.selection));
   const id = isAnotherQuestion ? crypto.randomUUID() : state.id;
   const draft = { ...state, id, ...change };
-  loaded = { place, state: draft };
+  if (change.attachments) {
+    const { length } = change.attachments;
+    const attached = Math.max(0, length - state.attachments.length);
+    const missing = (state.files?.count ?? 0) - state.attachments.length;
+    const count = draft.doc || length > 0 ? length + Math.max(0, missing - attached) : 0;
+    const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
+    draft.attachments = change.attachments.map((part) =>
+      (part.kind === 'image' || part.kind === 'blob') && stagedCopyPath(part, separator)
+        ? copyOf(part, { ...part, path: undefined })
+        : part,
+    );
+    draft.files = count > 0 ? { id: crypto.randomUUID(), count } : undefined;
+  } else if (change.doc !== undefined && (!state.doc || !draft.doc) && !state.attachments.length) {
+    draft.files = undefined;
+  }
   const before = isAnotherQuestion ? { ...state, id: undefined } : state;
-  if (state.doc !== null || draft.doc !== null) saveDraft(place, before, draft, change.doc != null);
+  if (state.doc !== null || draft.doc !== null || state.files || draft.files)
+    saveDraft(place, before, draft, change.doc != null);
+  if (place && place.scope.per !== 'app' && draft.files && state.files !== draft.files) {
+    const { scope } = place;
+    const files = draftFilesOf(draft.attachments.filter((part) => part.kind !== 'path'));
+    rememberSelections(place.owner, draft.files.id, files);
+    saveDraftFiles({ scope, composerId: draft.files.id }, files);
+  }
+  if (place?.owner !== loaded?.place?.owner) return;
+  loaded = { place, state: draft };
   notify();
 }
 
@@ -237,8 +321,42 @@ export function setComposerDraftAgent(agent: string | null): void {
   updateDraft({ agent });
 }
 
-export function setComposerContext(change: Partial<DraftContext>): void {
+export function setComposerContext(
+  change: Partial<DraftContext & Pick<ComposerDraftState, 'attachments'>>,
+): void {
   updateDraft(change);
+}
+
+function fileChangesIn(place: DraftPlace | null): number {
+  return fileChanges.get(place?.owner) ?? 0;
+}
+
+export function noteFilesChanged(): () => void {
+  const place = draftPlace();
+  const count = (by: number) => fileChanges.set(place?.owner, fileChangesIn(place) + by);
+  count(1);
+  return () => count(-1);
+}
+
+export async function putIntoQuestion(
+  attach: () => Promise<void>,
+  attached: () => readonly AttachmentPart[],
+): Promise<void> {
+  const before = attached();
+  const takeBack = noteFilesChanged();
+  await attach();
+  if (attached().every((part) => before.includes(part))) takeBack();
+}
+
+export function takeDraftFiles(held: readonly AttachmentPart[] = []): readonly AttachmentPart[] {
+  const { place, state } = ensureLoaded();
+  const attachments = state.attachments.filter(
+    (part) => part.kind !== 'path' || held.includes(part),
+  );
+  if (attachments.length === state.attachments.length) return state.attachments;
+  loaded = { place, state: { ...state, attachments } };
+  notify();
+  return attachments;
 }
 
 export function dropContextWithoutWords(): void {
@@ -260,6 +378,10 @@ export function noteSeenPassage(seenPassage: string | null): void {
 }
 
 export function clearComposerDraft(): void {
+  updateDraft({ ...NO_CONTEXT, doc: null, agent: null, files: undefined, attachments: [] });
+}
+
+export function clearComposerWords(): void {
   updateDraft({ ...NO_CONTEXT, doc: null, agent: null });
 }
 
@@ -281,8 +403,11 @@ export function sentComposerDraft(
 ): {
   readonly retry: () => boolean;
   readonly resume: () => boolean;
-  readonly unedited: () => boolean;
-  readonly delivered: (clearBox?: () => SentBox) => void;
+  readonly keepsFile: (part: AttachmentPart) => boolean;
+  readonly delivered: (
+    clearBox?: (isAllOf: MatchesPrompt) => SentBox,
+    submitted?: readonly AttachmentPart[],
+  ) => void;
   readonly failed: () => void;
   readonly release: () => void;
   readonly parking: (
@@ -295,9 +420,9 @@ export function sentComposerDraft(
   };
 } {
   const from = draftPlace(writtenOn);
-  const { doc: before } = getComposerDraft();
   const { id, selection, touchedFiles, dismissedFiles } = draftAt(from);
   const context = { id, selection, touchedFiles, dismissedFiles };
+  const changesBefore = fileChangesIn(from);
   const doc = composerDocHasContent(sent) ? sent : null;
   const prompt: SentPrompt = { owner: from?.owner, words };
   const mark = () => {
@@ -306,21 +431,8 @@ export function sentComposerDraft(
   };
   const release = () => releasePrompt(prompt);
   const sentContent = JSON.stringify(readComposerDoc(doc));
-  const isAllOf = (left: JSONContent | null) => {
-    const content = readComposerDoc(left);
-    return doc === null ? content.instruction === words : JSON.stringify(content) === sentContent;
-  };
-  const clearDraft = (left: ComposerDraftState) => {
-    const isWhole = sameDoc(left.doc, doc) || isAllOf(left.doc);
-    if (draftPlace()?.owner !== from?.owner) {
-      if (isWhole) saveDraft(from, left, EMPTY);
-      return;
-    }
-    if (isWhole) clearComposerDraft();
-    notify({ kind: 'sent', isAllOf });
-    if (isWhole && !samePassage(left.selection, selection))
-      setComposerContext({ selection: left.selection });
-  };
+  const isAllOf: MatchesPrompt = (content) =>
+    doc === null ? content.instruction === words : JSON.stringify(content) === sentContent;
   const retry = () => {
     const sharesWords = [...onTheirWay].some(
       (other) =>
@@ -333,7 +445,7 @@ export function sentComposerDraft(
   };
   const standsAlone = () => {
     const left = draftAt(from).doc;
-    return standsElsewhere(left) || isAllOf(left);
+    return standsElsewhere(left) || isAllOf(readComposerDoc(left));
   };
   const standsWithOtherText = () =>
     doc !== null &&
@@ -348,13 +460,35 @@ export function sentComposerDraft(
   return {
     retry,
     resume,
-    unedited: () => getComposerDraft().doc === before,
-    delivered(clearBox) {
+    keepsFile: (part) =>
+      draftAt(from).attachments.some(
+        (kept) => kept.kind !== 'path' && selectionOf(kept) === selectionOf(part),
+      ),
+    delivered(clearBox, submitted = []) {
       owedBack = owedBack.filter((unsent) => unsent.prompt !== prompt);
       if (doc !== null && prompt.unsent !== undefined) takeOut(prompt, from, doc, elsewhere);
       const left = draftAt(from);
-      const box = clearBox?.() ?? 'cleared';
-      if (box === 'cleared') clearDraft(left);
+      const sameWords = sameDoc(left.doc, doc) || isAllOf(readComposerDoc(left.doc));
+      const box = clearBox?.(isAllOf) ?? 'cleared';
+      if (box !== 'newer-send-pending') {
+        const kept = withoutSelections(left.attachments, submitted);
+        const removed = kept.length !== left.attachments.length;
+        const at = { place: from, state: left };
+        const isAsSent = box === 'cleared' && fileChangesIn(from) === changesBefore;
+        if (sameWords && isAsSent)
+          updateDraft(
+            {
+              ...NO_CONTEXT,
+              doc: null,
+              agent: null,
+              selection: samePassage(left.selection, selection) ? null : left.selection,
+              ...(removed && { attachments: kept }),
+            },
+            at,
+          );
+        else if (removed) updateDraft({ attachments: kept }, at);
+        if (isAsSent && draftPlace()?.owner === from?.owner) notify({ kind: 'sent', isAllOf });
+      }
       release();
     },
     failed() {
@@ -558,6 +692,8 @@ export function subscribeComposerDraft(listener: DraftListener): () => void {
 
 export function __resetComposerDraftForTests(): void {
   loaded = null;
+  savedSelections.clear();
+  fileChanges.clear();
   onTheirWay.clear();
   waitingForAgent.clear();
   owedBack = [];
@@ -592,7 +728,7 @@ export function useDraftSettlement(
         const input = inputRef.current;
         if (change === undefined || input === null) return;
         if (change.kind === 'sent') {
-          if (change.isAllOf(input.getDoc())) input.clear();
+          if (change.isAllOf(input.getContent())) input.clear();
           return;
         }
         const doc = input.getDoc();

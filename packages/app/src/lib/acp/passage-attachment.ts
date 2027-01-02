@@ -1,6 +1,5 @@
 import {
   type AttachmentPart,
-  type AttachmentSource,
   isCommentRequestAttachment,
   isValidPassageNote,
   isValidPassageNoteMentions,
@@ -23,10 +22,9 @@ import {
 } from '@/editor/selection-context';
 import { pageTitleOf } from '@/lib/listed-entry';
 
-export type PassageAttachment = Extract<AttachmentPart, { kind: 'blob' }> & {
-  readonly textPayload: true;
-  readonly source: AttachmentSource;
-};
+import { isPassageAttachment, type PassageAttachment } from './passage-part';
+
+export { isPassageAttachment, type PassageAttachment };
 
 export interface PassageNote {
   readonly text: string;
@@ -214,10 +212,6 @@ export function commentPassageAttachment(documentPath: string, text: string): Pa
     name: pageTitleOf(documentPath),
     source: { [THREAD_DOCUMENT_PATH]: documentPath, selection: { kind: 'anchor', markdown: text } },
   };
-}
-
-export function isPassageAttachment(part: AttachmentPart): part is PassageAttachment {
-  return part.kind === 'blob' && part.textPayload && part.source !== undefined;
 }
 
 export function asksAboutPassage(part: AttachmentPart): part is PassageAttachment {

@@ -4,6 +4,12 @@ import { act, renderHook } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  __resetComposerDraftForTests,
+  getComposerDraft,
+  setComposerContext,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
 import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { endAccountSession } from '@/lib/data/end-account-session';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
@@ -12,6 +18,7 @@ import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { cloudAccountRef } from '@/lib/storage-scope';
 import { removedOpenFile, saveRemovedOpenFile } from './removed-open-files';
 import { getAgentThreadClient } from './thread-client';
+import { THREAD_DRAFT_MAX_AGE_MS } from './thread-draft-files';
 import {
   adoptDraftLeftInUnsentChat,
   forgetStoredThreadDraft,
@@ -20,7 +27,6 @@ import {
   loadStoredDraftFiles,
   loadStoredThreadDraft,
   saveStoredThreadDraft,
-  THREAD_DRAFT_MAX_AGE_MS,
   type ThreadDraftPlace,
   threadDraftPlace,
   useThreadDraftAutosave,
@@ -173,6 +179,51 @@ test('in a full store, words take the room of the picture unchanged for longest'
   expect(loadStoredThreadDraft(placeOf('question'))?.doc).toEqual(draft(log));
   expect(loadStoredThreadDraft(placeOf('older'))?.doc).toEqual(draft('Read the error'));
   expect(['older', 'newer'].map(pictures)).toEqual([0, 1]);
+});
+
+test('chat words can reclaim space from a page picture without losing either question', () => {
+  useFakeDate();
+  showBrain();
+  setComposerDraftDoc(draft('Check the map'));
+  setComposerContext({ attachments: [pictureOf(50_000)] });
+  vi.advanceTimersByTime(60_000);
+  keep('newer', 'Which train?', 50_000);
+  fillTheBrowsersStore();
+  const log = draft('line of a log '.repeat(550));
+
+  expect(saveStoredThreadDraft(placeOf('question'), log)).toBe(true);
+
+  __resetComposerDraftForTests();
+  expect(getComposerDraft()).toMatchObject({ doc: draft('Check the map'), attachments: [] });
+  expect(loadStoredThreadDraft(placeOf('question'))?.doc).toEqual(log);
+  expect(pictures('newer')).toBe(1);
+});
+
+test('words below a page take the room of a chat picture, and a new window finds them', () => {
+  useFakeDate();
+  showBrain();
+  keep('chat', 'Which train?', 50_000);
+  fillTheBrowsersStore();
+  const log = draft('line of a log '.repeat(550));
+
+  setComposerDraftDoc(log);
+
+  __resetComposerDraftForTests();
+  sessionStorage.clear();
+  expect(getComposerDraft().doc).toEqual(log);
+  expect(pictures('chat')).toBe(0);
+});
+
+test('saving a page picture leaves a chat picture within its own limit alone', () => {
+  useFakeDate();
+  showBrain();
+  keep('chat', 'Which train?', 800_000);
+  setComposerDraftDoc(draft('Check the map'));
+  setComposerContext({ attachments: [pictureOf(800_000)] });
+
+  __resetComposerDraftForTests();
+  expect(getComposerDraft().attachments).toHaveLength(1);
+  expect(pictures('chat')).toBe(1);
 });
 
 test('words that fit in no case cost no draft its picture', () => {

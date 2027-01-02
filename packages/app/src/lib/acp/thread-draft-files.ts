@@ -11,11 +11,16 @@ import {
   type TailedItem,
 } from '@/lib/browser-storage/scoped-names';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
-import { isPassageAttachment, type PassageAttachment } from './passage-attachment';
+import { isPassageAttachment, type PassageAttachment } from './passage-part';
 import type { ThreadDraftPlace } from './thread-draft-storage';
 
 const DRAFT_FILES_BASE = 'agent-chat-draft-files-v1';
+const COMPOSER_FILES_BASE = 'ask-ai-draft-files-v1';
+type FilesPlace =
+  | ThreadDraftPlace
+  | { readonly scope: ScopedStorageScope; readonly composerId: string };
 const DRAFT_FILES_MAX_CHARACTERS = 1_500_000;
+export const THREAD_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const storedFilesSchema = z.object({
   changedAt: z.number(),
@@ -45,8 +50,10 @@ export function withDraftFiles(
   return parts;
 }
 
-function itemAt({ scope, threadId }: ThreadDraftPlace): StoredItem | undefined {
-  return localItem(baseWithTail(DRAFT_FILES_BASE, [threadId]), scope);
+function itemAt(place: FilesPlace): StoredItem | undefined {
+  return 'composerId' in place
+    ? localItem(baseWithTail(COMPOSER_FILES_BASE, [place.composerId]), place.scope)
+    : localItem(baseWithTail(DRAFT_FILES_BASE, [place.threadId]), place.scope);
 }
 
 function parse(raw: string | null): StoredFiles | null {
@@ -78,9 +85,11 @@ function giveUpFiles(item: StoredItem, stored: StoredFiles): void {
 export function writeWordsBeforeFiles(words: StoredItem, value: string): boolean {
   if (words.write(value)) return true;
   const given: { item: StoredItem; raw: string }[] = [];
-  for (const { item, raw, stored } of newestFirst(
-    localItemsWithBaseInEveryScope(DRAFT_FILES_BASE),
-  ).reverse()) {
+  const drafts = newestFirst([
+    ...localItemsWithBaseInEveryScope(DRAFT_FILES_BASE),
+    ...localItemsWithBaseInEveryScope(COMPOSER_FILES_BASE),
+  ]);
+  for (const { item, raw, stored } of drafts.reverse()) {
     if (stored.files.length === 0) continue;
     giveUpFiles(item, stored);
     given.push({ item, raw });
@@ -90,26 +99,24 @@ export function writeWordsBeforeFiles(words: StoredItem, value: string): boolean
   return false;
 }
 
-function limitDraftFiles(): void {
+function limitDraftFiles(base: string): void {
   let used = 0;
-  for (const { item, raw, stored } of newestFirst(
-    localItemsWithBaseInEveryScope(DRAFT_FILES_BASE),
-  )) {
+  for (const { item, raw, stored } of newestFirst(localItemsWithBaseInEveryScope(base))) {
     used += raw.length;
     if (used > DRAFT_FILES_MAX_CHARACTERS) giveUpFiles(item, stored);
   }
 }
 
-export function draftFilesText(place: ThreadDraftPlace): string | null {
+export function draftFilesText(place: FilesPlace): string | null {
   return itemAt(place)?.read() ?? null;
 }
 
-export function storedDraftFiles(place: ThreadDraftPlace): StoredFiles | null {
+export function storedDraftFiles(place: FilesPlace): StoredFiles | null {
   return parse(draftFilesText(place));
 }
 
 export function saveDraftFiles(
-  place: ThreadDraftPlace,
+  place: FilesPlace,
   files: readonly DraftFile[],
   options: { readonly leftInUnsentChat?: true } = {},
 ): boolean {
@@ -124,7 +131,7 @@ export function saveDraftFiles(
     for (const file of files) if (write([...fitting, file])) fitting = [...fitting, file];
   }
   if (fitting.length === 0) removeDraftFiles(place);
-  else limitDraftFiles();
+  else limitDraftFiles('composerId' in place ? COMPOSER_FILES_BASE : DRAFT_FILES_BASE);
   return (storedDraftFiles(place)?.files.length ?? 0) === files.length;
 }
 
@@ -148,7 +155,7 @@ export function newestDraftFilesLeftInUnsentChat(
   );
 }
 
-export function removeDraftFiles(place: ThreadDraftPlace): void {
+export function removeDraftFiles(place: FilesPlace): void {
   itemAt(place)?.remove();
 }
 
@@ -159,4 +166,14 @@ export function pruneFilesWithoutWords(
 ): void {
   for (const { item, stored, threadId } of newestFirst(localItemsWithBase(DRAFT_FILES_BASE, scope)))
     if (!withWords.has(threadId) && stored.changedAt <= changedAfter) item.remove();
+}
+
+export function pruneComposerFiles(
+  scope: ScopedStorageScope,
+  held: readonly (string | undefined)[],
+): void {
+  const changedAfter = Date.now() - THREAD_DRAFT_MAX_AGE_MS;
+  for (const { item, tail } of localItemsWithBase(COMPOSER_FILES_BASE, scope))
+    if (!held.includes(tail[0]) && (parse(item.read())?.changedAt ?? 0) <= changedAfter)
+      item.remove();
 }

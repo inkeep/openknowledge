@@ -21,10 +21,12 @@ import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
 import { Composer } from '@/components/Composer';
 import {
   clearComposerDraft,
+  clearComposerWords,
   getComposerDraft,
   keepArrivalEditHere,
   promptIsOnItsWay,
   promptWaitsForAgent,
+  putIntoQuestion,
   sentComposerDraft,
   setComposerDraftAgent,
   setComposerDraftDoc,
@@ -74,6 +76,7 @@ import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import { enabledOverridesOnTheirWay } from '@/lib/acp/enabled-agents';
+import { attachFilesAgainCopy } from '@/lib/acp/launch-agent-thread';
 import {
   type LauncherRecipient,
   type LauncherSelection,
@@ -297,13 +300,27 @@ export function CreatePromptComposer({
         : undefined,
     workspaceContentDir: workspace?.contentDir,
     pathSeparator: workspace?.pathSeparator,
-    keptElsewhere: (file) => peekHomeAsk()?.files.includes(file) === true,
+    keptElsewhere: (_part, file) =>
+      file !== undefined && peekHomeAsk()?.files.includes(file) === true,
     ...(startsEarly ? { newChatFolder: threadClient.newChat } : {}),
     onError: (message, phase) => {
       if (phase === 'preparation') reportUnsent(message);
       else toast.show({ title: message, tone: 'error' });
     },
   });
+
+  const addFiles: typeof ingestFiles = (files, signal) => {
+    const attach = () => ingestFiles(files, signal);
+    return holdsSavedDraft ? putIntoQuestion(attach, getAttachments) : attach();
+  };
+
+  const filesBelowPage = useSyncExternalStore(subscribeComposerDraft, () => {
+    const { doc, files } = getComposerDraft();
+    return doc === null ? 0 : (files?.count ?? 0);
+  });
+  const problem =
+    launchError.text ??
+    (holdsSavedDraft && filesBelowPage > pendingAttachments.length ? attachFilesAgainCopy() : null);
 
   const resolvedTarget: TargetData | null =
     selection.kind === 'desktop'
@@ -336,7 +353,7 @@ export function CreatePromptComposer({
     ? {
         kind: 'accept',
         onFiles: (files) => {
-          void ingestFiles(files);
+          void addFiles(files);
         },
       }
     : {
@@ -473,11 +490,12 @@ export function CreatePromptComposer({
       onTransientDraftSent();
       return;
     }
-    inputRef.current?.clear();
     if (arrivalInInput.current === null) {
-      clearComposerDraft();
+      clearComposerWords();
+      inputRef.current?.clear();
       return;
     }
+    inputRef.current?.clear();
     const savedDraft = getComposerDraft().doc;
     if (savedDraft !== null) inputRef.current?.setDoc(savedDraft);
     arrivalInInput.current = null;
@@ -1058,14 +1076,14 @@ export function CreatePromptComposer({
       );
       return;
     }
-    void ingestFiles(files);
+    void addFiles(files);
   };
   const addsToPrompt = acceptsFiles || pages.kind !== 'none';
 
   return (
     <Composer.Provider
       state={{ empty: isEmpty, commands, pages }}
-      actions={{ attachFiles: acceptsFiles ? ingestFiles : null }}
+      actions={{ attachFiles: acceptsFiles ? addFiles : null }}
       meta={{ inputRef }}
     >
       <div className={cn('flex w-full flex-col gap-3', className)}>
@@ -1122,16 +1140,16 @@ export function CreatePromptComposer({
                     return;
                   untouchedSeed.current = null;
                   if (composerDocHasContent(doc)) setComposerDraftDoc(doc);
-                  else clearComposerDraft();
+                  else if (getComposerDraft().doc !== null) clearComposerDraft();
                 }}
                 onSubmit={handleSubmit}
                 initialDoc={initialDraftDoc}
                 className="create-prompt-input max-h-96 overflow-y-auto px-4 py-3 text-sm leading-relaxed subtle-scrollbar"
               />
             </div>
-            {launchError.text !== null ? (
+            {problem !== null ? (
               <div key={launchError.attempt} role="alert" className="text-sm text-destructive">
-                {launchError.text}
+                {problem}
               </div>
             ) : null}
             <p
