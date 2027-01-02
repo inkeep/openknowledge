@@ -8,7 +8,7 @@ import { isBrainOpenRefusalCode } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FolderSyncPausedError } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import { LocalFileSyncClosedError } from './file-sync.ts';
@@ -51,7 +51,11 @@ function git(...args: string[]): string {
 }
 
 async function open(
-  options: { readonly gitSettleMs?: number; readonly checkFirstImportLater?: true } = {},
+  options: {
+    readonly gitSettleMs?: number;
+    readonly checkFirstImportLater?: true;
+    readonly onImportStart?: () => void;
+  } = {},
 ): Promise<LocalBrainRuntime> {
   runtime = await openLocalBrainRuntime({
     folder,
@@ -111,6 +115,15 @@ async function ageGitMetadata(): Promise<void> {
 
 const headRef = async (): Promise<string> =>
   (await readFile(join(folder, '.git', 'HEAD'), 'utf8')).trim();
+
+async function stopTheSettlePeriodAtItsStart(): Promise<void> {
+  const now = new Date();
+  await utimes(join(folder, '.git', 'index'), now, now);
+  vi.setSystemTime(now);
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
 
 const releasePath = (): string => join(folder, '.git', 'test-checkout-release');
 
@@ -230,6 +243,37 @@ describe.skipIf(process.platform === 'win32')('a checkout held inside Git’s wi
     ]);
     expect(await canonicalText(active, storedDocumentPath('note.md'))).toBe(MAIN_NOTE);
     expect(active.storage.docRegistry.idForPath(storedDocumentPath('added.md'))).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+
+  test('a first import begun inside the window is refused before it starts, and the next one takes in the branch the checkout ended on', async () => {
+    const { release } = await holdCheckoutAfterIndexWrite();
+    await stopTheSettlePeriodAtItsStart();
+    const look = vi.spyOn(LocalGitFence.prototype, 'observe');
+    onTestFinished(() => look.mockRestore());
+    let hasStarted = false;
+    const importing = open({
+      onImportStart: () => {
+        hasStarted = true;
+      },
+    }).catch((error: unknown) => error);
+    await until(
+      () => look.mock.calls.length,
+      (looks) => looks > 0,
+      'the import to look at Git',
+    );
+    expect(await finishCheckout(release)).toBe(0);
+
+    expect(await importing).toBeInstanceOf(FolderSyncPausedError);
+    expect(hasStarted).toBe(false);
+
+    vi.useRealTimers();
+    const active = await open();
+    await synced(active);
+    expect(active.gitFence.currentLock().policy?.associations).toEqual([
+      expect.objectContaining({ coverageRoot: '', branchRef: 'refs/heads/other' }),
+    ]);
+    expect(await canonicalText(active, storedDocumentPath('note.md'))).toBe(OTHER_NOTE);
     expect(errors).toEqual([]);
   });
 });
