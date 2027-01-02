@@ -241,6 +241,7 @@ import type { WebsiteSkillTransport } from './skills-marketplace/acquire.ts';
 import {
   convertRecordedSkillCopies,
   createSkillCopySync,
+  type MayReplaceSkillCopy,
   type RecordedSkillCopy,
   type SkillCopyConversionDeps,
   type SkillCopySync,
@@ -2456,8 +2457,11 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       ...(skillCopyConversion === undefined
         ? {}
         : {
-            convertSkillCopies: (rows: readonly RecordedSkillCopy[], finish: () => Promise<void>) =>
-              convertRecordedSkillCopies(skillCopyConversion, rows, finish),
+            convertSkillCopies: (
+              rows: readonly RecordedSkillCopy[],
+              finish: () => Promise<void>,
+              mayReplace?: MayReplaceSkillCopy,
+            ) => convertRecordedSkillCopies(skillCopyConversion, rows, finish, mayReplace),
           }),
       skillStores,
       linkGraph: links,

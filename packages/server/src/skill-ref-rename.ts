@@ -2,6 +2,7 @@ import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { rewriteSkillRefs } from '@inkeep/openknowledge-core';
 import { decodeWholeFileUtf8 } from '@inkeep/openknowledge-core/asset-type';
+import { BUNDLE_WALK_IGNORE } from '@inkeep/openknowledge-core/skills-catalog';
 import { tracedWriteFileSync } from './fs-traced.ts';
 import {
   type InPlaceSkill,
@@ -31,6 +32,7 @@ function bundleMarkdownFiles(bundleDir: string): string[] {
       return;
     }
     for (const entry of entries) {
+      if (BUNDLE_WALK_IGNORE.has(entry.name)) continue;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(resolve(dir, entry.name), rel);
       else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
@@ -62,6 +64,7 @@ export function rewriteSkillRefsAcrossScope(opts: {
 
   const rewritten: SkillRefRewrite[] = [];
   for (const skill of skills) {
+    if (skill.name === fromName) continue;
     const bundleDir = resolve(base, skill.dir);
     for (const rel of bundleMarkdownFiles(bundleDir)) {
       const absPath = resolve(bundleDir, rel);

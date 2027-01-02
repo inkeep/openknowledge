@@ -26,13 +26,13 @@ OpenKnowledge creates new, imported and duplicated skills in `.agents/skills`. I
 
 ### Move a skill
 
-**Move to .agents** moves a skill into `.agents/skills` and leaves a link at its old path. If the destination holds an identical copy, the original becomes a link. If the copies differ, compare them before moving. Both `.agents` and `.agents/skills` must be real folders.
+**Move to .agents** moves a skill into `.agents/skills` and leaves a link at its old path. If the destination holds an identical copy, the original becomes a link. If the copies differ, compare them before moving. Both `.agents` and `.agents/skills` must be real folders. Move a linked Git worktree or a submodule with Git instead.
 
-Moving between **Brain** and **Global** creates a skill in the destination's default folder. History and links don't transfer. Even a failed move can remove links to the skill. Check the source and destination before [adding links](#link-skills-for-claude-code) again.
+Moving between **Brain** and **Global** creates a skill in the destination's default folder. History and links don't transfer, and a Git repository or installed packages in a Global skill's folder are deleted with the original. Even a failed move can remove links to the skill. Check the source and destination before [adding links](#link-skills-for-claude-code) again.
 
 If a move stops, check the source, destination and any older copies or backup paths listed in the message before retrying. If a temporary file stopped it, save any work you need outside all skill folders; renaming the file in place can still leave it in a folder the next move removes. If both versions remain, compare them before removing either one.
 
-OpenKnowledge refreshes tracked copies of a global skill when the source changes. Edits to a copy stop those updates for that copy.
+OpenKnowledge refreshes tracked copies of a global skill when the source changes. Edits to a copy stop those updates for that copy. So does a Git repository, installed packages or a link that only the copy holds.
 
 ## Existing skills
 

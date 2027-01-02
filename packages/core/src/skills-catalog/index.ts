@@ -71,6 +71,7 @@ export {
   SkillCompanionBytesSchema,
 } from './companion-bytes.ts';
 export {
+  compareSkillPrecedence,
   groupSkillsByIdentity,
   SKILL_CANONICAL_PRECEDENCE,
   type SkillHostId,

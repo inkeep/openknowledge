@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import {
   isReservedConfigSegment,
@@ -24,11 +24,21 @@ import {
 } from './in-place-skills.ts';
 import { getLogger } from './logger.ts';
 import {
+  contentHashOnceMoved,
   isSymlinkNotPermitted,
   makeManagedSkillCopyWritable,
+  manifestOnceMoved,
   removeManagedSkillCopy,
 } from './managed-skill-copy.ts';
 import { escapesRoot } from './path-utils.ts';
+import {
+  canSurrenderSkillCopy,
+  holdsNothingNew,
+  inspectSkillFolder,
+  isToolStateEntry,
+  leadsIntoToolState,
+  type SkillFolderOwnership,
+} from './skill-folder-ownership.ts';
 import type { SkillScope } from './skill-locations.ts';
 import {
   mutateSkillPlacementsStore,
@@ -182,8 +192,9 @@ function linksIn(dir: string, seen: Set<string>): string[] {
   seen.add(real);
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    const link = lstatSync(path).isSymbolicLink() ? [path] : [];
-    return existsSync(path) && statSync(path).isDirectory()
+    const entry = lstatSync(path);
+    const link = entry.isSymbolicLink() ? [path] : [];
+    return !isToolStateEntry(name, entry) && existsSync(path) && statSync(path).isDirectory()
       ? [...link, ...linksIn(path, seen)]
       : link;
   });
@@ -229,6 +240,7 @@ function fillSkillCopy(
   ancestors: ReadonlySet<string> = new Set([realpathSync(source)]),
 ): void {
   for (const entry of readdirSync(source, { withFileTypes: true })) {
+    if (isToolStateEntry(entry.name, entry)) continue;
     const from = join(source, entry.name);
     const to = join(target, entry.name);
     const held = statSync(from, { throwIfNoEntry: false });
@@ -236,14 +248,17 @@ function fillSkillCopy(
     const real = realpathSync(from);
     if (entry.isSymbolicLink()) {
       const inSkill = relative(realpathSync(skillDir), real);
+      const outside = escapesRoot(inSkill);
+      if (!outside && leadsIntoToolState(inSkill)) continue;
       const at = join(copyDir, relative(skillDir, source));
-      const link = relative(at, escapesRoot(inSkill) ? real : join(copyDir, inSkill)) || '.';
+      const link = relative(at, outside ? real : join(copyDir, inSkill)) || '.';
       try {
         tracedSymlinkSync(link, to, held.isDirectory() ? 'dir' : 'file');
         continue;
       } catch (err) {
         if (!isSymlinkNotPermitted(err)) throw err;
       }
+      if (outside && leadsIntoToolState(real)) continue;
       const holds = (path: string) => !escapesRoot(relative(real, path));
       if (ancestors.has(real) || holds(realpathSync(source)) || holds(copyDir)) continue;
     }
@@ -255,22 +270,17 @@ function fillSkillCopy(
   }
 }
 
-function manifestOnceMoved(from: string, to: string): string {
-  const manifest = realpathSync(join(from, 'SKILL.md'));
-  const inside = relative(realpathSync(from), manifest);
-  return escapesRoot(inside) ? manifest : join(to, inside);
-}
-
-function manifestLink(dir: string): string | null {
-  const manifest = join(dir, 'SKILL.md');
-  return lstatSync(manifest).isSymbolicLink() ? readlinkSync(manifest) : null;
-}
+type SkillCopyRefresh =
+  | { readonly kind: 'replaced'; readonly hash: string }
+  | { readonly kind: 'kept' }
+  | { readonly kind: 'refused' };
 
 async function replaceSkillCopy(
   source: string,
   copy: string,
   expected: string,
-): Promise<string | null> {
+  held: SkillFolderOwnership,
+): Promise<SkillCopyRefresh> {
   const installed = join(realpathSync(dirname(copy)), basename(copy));
   const temp = await tracedMkdtemp(join(dirname(copy), '.ok-skill-refresh-'));
   const next = join(temp, 'new');
@@ -281,23 +291,22 @@ async function replaceSkillCopy(
     fillSkillCopy(source, next, source, installed);
     const hash = parseSkillDir(next, manifestOnceMoved(source, next))?.contentHash;
     if (hash === undefined) throw new Error(`No readable SKILL.md to copy from ${source}`);
-    if (hash === expected) return null;
+    if (hash === expected) return { kind: 'kept' };
+    const { links } = inspectSkillFolder(next);
+    if (![...held.links.keys()].every((link) => links.has(link))) return { kind: 'refused' };
     makeManagedSkillCopyWritable(copy);
     tracedChmodSync(next, statSync(copy).mode & 0o7777);
-    const link = manifestLink(copy);
     const manifest = manifestOnceMoved(copy, previous);
     renameSyncWithRetries(copy, previous, tracedRenameSync);
     try {
-      if (
-        manifestLink(previous) !== link ||
-        parseSkillDir(previous, manifest)?.contentHash !== expected
-      ) {
+      const untouched = holdsNothingNew(previous, held);
+      if (!untouched || contentHashOnceMoved(previous, manifest) !== expected) {
         renameSyncWithRetries(previous, copy, tracedRenameSync);
-        return null;
+        return { kind: untouched ? 'kept' : 'refused' };
       }
       renameSyncWithRetries(next, copy, tracedRenameSync);
       placed = true;
-      return hash;
+      return { kind: 'replaced', hash };
     } catch (err) {
       if (existsSync(previous) && !existsSync(copy))
         renameSyncWithRetries(previous, copy, tracedRenameSync);
@@ -318,16 +327,44 @@ function firstEntryLeavingFolder(
   path: string,
   contentDir: string,
   seen: Set<string> = new Set(),
+  linked = false,
 ): string | null {
   const real = realpathSync(path);
   if (canonicalContentPathIsRefused(path, real, contentDir)) return relative(contentDir, path);
   if (seen.has(real) || !statSync(path).isDirectory()) return null;
   seen.add(real);
-  for (const entry of readdirSync(path)) {
-    const refused = firstEntryLeavingFolder(join(path, entry), contentDir, seen);
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (!linked && isToolStateEntry(entry.name, entry)) continue;
+    const refused = firstEntryLeavingFolder(
+      join(path, entry.name),
+      contentDir,
+      seen,
+      linked || entry.isSymbolicLink(),
+    );
     if (refused !== null) return refused;
   }
   return null;
+}
+
+// WARN: keep these names the same as DISPOSABLE_NAMES in packages/daemon/src/link-projection.ts.
+const CLEARED_BEFORE_A_LINK = new Set(['.DS_Store', 'Icon\r', 'Thumbs.db', 'desktop.ini']);
+
+export function canConvertRecordedSkillCopy(
+  contentDir: string,
+  copy: { readonly path: string; readonly files: Iterable<string> },
+  sourcePath: string,
+  isStoredLink: (path: string) => boolean,
+): boolean {
+  const held = inspectSkillFolder(resolve(contentDir, copy.path));
+  const stored = new Set([...copy.files].map((file) => file.normalize('NFC')));
+  const asStored = (path: string) => path.split(sep).join('/').normalize('NFC');
+  return (
+    canSurrenderSkillCopy(inspectSkillFolder(resolve(contentDir, sourcePath)), held) &&
+    held.files.every(
+      (file) => stored.has(asStored(file)) || CLEARED_BEFORE_A_LINK.has(basename(file)),
+    ) &&
+    [...held.links.keys()].every((link) => isStoredLink(`${copy.path}/${asStored(link)}`))
+  );
 }
 
 export async function resyncRecordedSkillCopies(
@@ -361,7 +398,12 @@ export async function resyncRecordedSkillCopies(
     if (canonicalAbs === null && scope === 'global') continue;
     for (const p of list) {
       if (p.mode !== 'copy' || p.hash === undefined) continue;
-      let hash: string | null;
+      const keepOwned = () =>
+        log.warn(
+          { skill: skill.name, path: p.path },
+          'Recorded skill copy not refreshed: it holds a Git repository, installed packages or a link that the skill does not, or it could not be read in full',
+        );
+      let hash: string | null = null;
       let replaced = false;
       try {
         let copyAbs = resolveSkillPlacementPath(brainDir, p.path);
@@ -370,9 +412,18 @@ export async function resyncRecordedSkillCopies(
         if (scope === 'global' && manifestLinksOut(copyAbs)) continue;
         const current = parseSkillDir(copyAbs)?.contentHash;
         if (current === undefined) continue;
+        if (current !== skill.contentHash && current !== p.hash) continue;
+        const held = inspectSkillFolder(copyAbs);
+        if (
+          canonicalAbs !== null &&
+          !canSurrenderSkillCopy(inspectSkillFolder(canonicalAbs), held)
+        ) {
+          keepOwned();
+          if (current !== skill.contentHash) refused += 1;
+          continue;
+        }
         if (current === skill.contentHash) hash = current;
         else {
-          if (current !== p.hash) continue;
           copyAbs = resolveSkillPlacementPath(brainDir, p.path);
           if (copyAbs === null) continue;
           const refusedEntry =
@@ -388,8 +439,14 @@ export async function resyncRecordedSkillCopies(
             refused += 1;
             continue;
           }
-          hash = await replaceSkillCopy(canonicalAbs, copyAbs, current);
-          replaced = hash !== null;
+          const refresh = await replaceSkillCopy(canonicalAbs, copyAbs, current, held);
+          if (refresh.kind === 'refused') {
+            keepOwned();
+            refused += 1;
+            continue;
+          }
+          replaced = refresh.kind === 'replaced';
+          if (refresh.kind === 'replaced') hash = refresh.hash;
         }
       } catch (err) {
         log.warn({ err, skill: skill.name, path: p.path }, 'Recorded skill copy not refreshed');

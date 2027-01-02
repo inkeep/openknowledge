@@ -69,7 +69,7 @@ export function classifyHostEntry(
   storeDirReal: string,
   storeHash: string,
 ): HostState {
-  const entry = inspectSkillPathEntry(entryPath, storeDirReal, storeHash);
+  const entry = inspectSkillPathEntry(entryPath, storeDirReal, storeHash, 'reference');
   switch (entry.kind) {
     case 'absent':
       return { kind: 'absent' };

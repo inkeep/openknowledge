@@ -24,6 +24,7 @@ import {
 } from '@inkeep/openknowledge-server/skill-placements';
 import { type DocId, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, expect, test, vi } from 'vitest';
+import { initTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 import { createFolderSkillCopies } from './skill-copies.ts';
 
@@ -60,11 +61,13 @@ async function folder(): Promise<Folder> {
 async function boot(
   box: Folder,
   homes: { skillsHome?: boolean } = { skillsHome: true },
+  contentDir = box.folder,
 ): Promise<LocalFolderHost> {
   const home = join(box.root, 'home');
   const host = await startLocalFolderHost({
     diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
-    contentDir: box.folder,
+    contentDir,
+    brainDir: box.folder,
     stateRoot: join(box.root, 'state'),
     authorityRegistryPath: join(box.root, 'authority', 'registry.sqlite'),
     ...(homes.skillsHome ? { skillsHome: home } : {}),
@@ -266,6 +269,73 @@ test('a recorded copy whose refresh is refused stays recorded and becomes a link
   expect(await readlink(codex)).toBe(`../../.agents/skills/${NAME}`);
   expect(await readFile(join(codex, 'SKILL.md'), 'utf8')).toContain('# New');
 });
+
+test.each<
+  [
+    string,
+    {
+      copy?: string;
+      source?: string;
+      content?: string;
+      arrange: (copy: string, source: string) => unknown;
+    },
+  ]
+>([
+  [
+    'a repository and ranks before its source',
+    {
+      copy: '.agents/skills',
+      source: '.codex/skills',
+      arrange: (copy) => initTestGitRepository(copy),
+    },
+  ],
+  ['a repository', { arrange: (copy) => initTestGitRepository(copy) }],
+  ['a private file', { arrange: (copy) => writeFile(join(copy, '.env'), 'API_KEY=mine\n') }],
+  [
+    'the link of its source to a file out of the brain',
+    {
+      content: 'docs',
+      arrange: (...dirs) =>
+        Promise.all(dirs.map((dir) => symlink('../../../../outside.md', join(dir, 'outside.md')))),
+    },
+  ],
+])(
+  'a recorded copy that holds %s keeps its files at startup, while the copies of other skills become links',
+  async (_what, { copy = '.codex/skills', source = '.agents/skills', content = '', arrange }) => {
+    const box = await folder();
+    const contentDir = join(box.folder, content);
+    await writeFile(join(box.folder, 'outside.md'), 'outside\n');
+    const kept = join(contentDir, copy, NAME);
+    const other = join(contentDir, '.codex/skills/other');
+    for (const root of [source, copy]) {
+      await writeSkillAt(contentDir, `${root}/${NAME}`, '# Same\n');
+      await writeSkillAt(contentDir, `${root}/other`, '# Other\n');
+    }
+    await recordSkillPlacement(box.folder, NAME, {
+      path: join(content, copy, NAME),
+      mode: 'copy',
+      hash: 'recorded before it changed',
+    });
+    await recordSkillPlacement(box.folder, 'other', {
+      path: join(content, '.codex/skills/other'),
+      mode: 'copy',
+      hash: parseSkillDir(other)?.contentHash,
+    });
+    await arrange(kept, join(contentDir, source, NAME));
+    const before = readdirSync(kept).sort();
+
+    const host = await boot(box, { skillsHome: true }, contentDir);
+    expect(await host.settleProjection(10_000)).toBe(true);
+    await host.runtime.skillCopySync?.settled();
+    expect(await host.settleProjection(10_000)).toBe(true);
+
+    expect((await lstat(other)).isSymbolicLink()).toBe(true);
+    expect((await lstat(kept)).isDirectory()).toBe(true);
+    expect(readdirSync(kept).sort()).toEqual(before);
+    expect(await readFile(join(kept, 'SKILL.md'), 'utf8')).toBe(skillText('# Same\n'));
+    expect(await host.localBrain.storage.skillCopyPlacements.converted()).toBe(false);
+  },
+);
 
 const notConverted = {
   converted: async () => false,

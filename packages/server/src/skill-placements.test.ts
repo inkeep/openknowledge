@@ -824,19 +824,26 @@ describe('staged skill copy refresh', () => {
   test.skipIf(process.platform === 'win32')(
     'a linked SKILL.md replaced by a real one just before the swap is kept',
     async () => {
-      const { homeDir, copy } = await staleGlobalCopy();
+      const { homeDir, skill, copy } = await staleGlobalCopy();
       const manifest = join(copy, 'SKILL.md');
-      putFile(join(copy, 'references/manifest.md'), skillDoc('g', 'v1'));
-      rmSync(manifest);
-      symlinkSync('references/manifest.md', manifest, 'file');
+      for (const [dir, body] of [
+        [skill, 'v2'],
+        [copy, 'v1'],
+      ] as const) {
+        putFile(join(dir, 'references/manifest.md'), skillDoc('g', body));
+        rmSync(join(dir, 'SKILL.md'));
+        symlinkSync('references/manifest.md', join(dir, 'SKILL.md'), 'file');
+      }
       await recordSkillPlacement(homeDir, 'g', {
         path: COPY,
         mode: 'copy',
         hash: skillHash(copy),
       });
       const rename = disk.tracedRenameSync;
+      let replaced = 0;
       vi.spyOn(disk, 'tracedRenameSync').mockImplementation((from, to) => {
         if (from === copy) {
+          replaced += 1;
           rmSync(manifest);
           writeFileSync(manifest, skillDoc('g', 'mine'));
         }
@@ -844,6 +851,7 @@ describe('staged skill copy refresh', () => {
       });
 
       expect(await syncGlobal(homeDir)).toEqual({ refreshed: 0, refused: 0 });
+      expect(replaced).toBe(1);
       expect(readFileSync(manifest, 'utf8')).toBe(skillDoc('g', 'mine'));
       expect(tempFolders(homeDir)).toEqual([]);
     },

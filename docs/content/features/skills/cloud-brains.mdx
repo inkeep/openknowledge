@@ -44,7 +44,11 @@ If the file changed elsewhere, copy your edits before choosing **Discard edits a
 Two actions permanently remove files.
 
 - **Delete** removes the copy you choose, with identical copies and links in your AI tools' folders. Copies that differ stay.
-- **Resolve** keeps the copy you select and removes every other copy.
+- **Resolve** keeps the copy you select and removes every other copy. If the copy to keep is a linked Git worktree or a submodule outside `.agents/skills`, delete any other copies first, then move it there with Git.
+
+Copies with the same files are listed as one skill, usually the one in `.agents/skills`. Another copy counts as different if it holds its own Git repository, installed packages or links that the listed one doesn't.
+
+If a copy that **Delete** or **Resolve** removes holds a Git repository, its unpushed commits are deleted too.
 
 Both leave alone a copy whose `SKILL.md` leads outside the skill's folder or your home folder. The app doesn't list such a copy.
 

@@ -77,6 +77,20 @@ describe('groupSkillsByIdentity', () => {
     expect(groups.map((g) => g.scope).sort()).toEqual(['global', 'project']);
   });
 
+  test('an independent folder with the same hash is a fork of its own, and differing hashes never merge', () => {
+    const shared = occ('foo', 'codex', 'h1');
+    const independent = ['claude', 'cursor'].map((editor) => ({
+      ...occ('foo', editor as EditorId, 'h1'),
+      identityDiscriminator: editor,
+    }));
+    const edited = { ...occ('foo', 'pi', 'h2'), identityDiscriminator: 'claude' };
+    const inputs = [shared, ...independent, edited];
+    for (const input of [inputs, inputs.toReversed()])
+      expect(groupSkillsByIdentity(input)).toMatchObject(
+        inputs.map((canonical) => ({ canonical, copies: [], isFork: true })),
+      );
+  });
+
   test('empty input yields no groups', () => {
     expect(groupSkillsByIdentity([])).toEqual([]);
   });

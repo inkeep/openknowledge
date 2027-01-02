@@ -18,6 +18,7 @@ import {
   type AcquiredSkill,
   BUNDLE_WALK_IGNORE,
   buildSkillRegistry,
+  compareSkillPrecedence,
   groupSkillsByIdentity,
   type LocatedSkillOccurrence,
   packMarkerOf,
@@ -33,6 +34,7 @@ import {
 import { getLogger } from './logger.ts';
 import { escapesRoot } from './path-utils.ts';
 import { isInternalBundleSkillName, isUserGlobalOnlyBundleSkillName } from './skill-bundles.ts';
+import { canSurrenderSkillCopy, inspectSkillFolder } from './skill-folder-ownership.ts';
 import {
   observeSkillPlacementInputsForScan,
   readKnownSkillPlacementRoots as readPlacementRoots,
@@ -363,12 +365,46 @@ function observeScanInputs(
   return { sourcePrefs, roots: skillRootsWithCustom(scope, customRoots), failures };
 }
 
+export function realOrSelf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+function tellIndependentCopiesApart(
+  base: string,
+  occurrences: readonly ScanOccurrence[],
+): readonly ScanOccurrence[] {
+  const independent = new Map<ScanOccurrence, string>();
+  const identical = Map.groupBy(occurrences, ({ name, contentHash }) => `${contentHash}/${name}`);
+  for (const members of identical.values()) {
+    const [canonical, ...others] = members.toSorted(compareSkillPrecedence);
+    if (canonical === undefined) continue;
+    const source = realOrSelf(join(base, canonical.dir));
+    const elsewhere = others
+      .map((other) => ({ other, folder: realOrSelf(join(base, other.dir)) }))
+      .filter(({ folder }) => folder !== source);
+    if (elsewhere.length === 0) continue;
+    const owned = inspectSkillFolder(source);
+    for (const { other, folder } of elsewhere)
+      if (!canSurrenderSkillCopy(owned, inspectSkillFolder(folder))) independent.set(other, folder);
+  }
+  return occurrences.map((occurrence) => {
+    const identityDiscriminator = independent.get(occurrence);
+    return identityDiscriminator === undefined
+      ? occurrence
+      : { ...occurrence, identityDiscriminator };
+  });
+}
+
 function scanBase(
   base: string,
   scope: SkillScope,
   { only, linkedOut = false }: { readonly only?: string; readonly linkedOut?: boolean } = {},
 ): SkillScanObservation {
-  const occurrences: ScanOccurrence[] = [];
+  const found: ScanOccurrence[] = [];
   const { sourcePrefs, roots: allRoots, failures } = observeScanInputs(base, scope);
   const recordFailure = (error: unknown): void => {
     failures.push({ scope: 'scan', error });
@@ -418,7 +454,7 @@ function scanBase(
       }
       if (!parsed) continue;
       try {
-        occurrences.push({
+        found.push({
           name: entry,
           scope,
           editor: editor as SkillHostId,
@@ -437,6 +473,7 @@ function scanBase(
     }
   }
 
+  const occurrences = tellIndependentCopiesApart(base, found);
   const { admittedDirs, canonicalDir } = buildSkillRegistry(occurrences);
   const byNameDefaults = new Set(canonicalDir.values());
   const admitted = groupSkillsByIdentity(occurrences).filter((g) =>
@@ -456,27 +493,16 @@ function scanBase(
         a.contentHash.localeCompare(b.contentHash),
     )
     .map((g) => {
-      let canonicalReal: string | null = null;
-      try {
-        canonicalReal = realpathSync(join(base, g.canonical.dir));
-      } catch {
-        canonicalReal = null;
-      }
-      const isSameInode = (dir: string): boolean => {
-        if (canonicalReal === null) return false;
-        try {
-          return realpathSync(join(base, dir)) === canonicalReal;
-        } catch {
-          return false;
-        }
-      };
+      const canonicalReal = realOrSelf(join(base, g.canonical.dir));
       const realCopies = g.copies.filter(
-        (c) => c.aliasRooted !== true && (c.viaLink || !isSameInode(c.dir)),
+        (c) =>
+          c.aliasRooted !== true && (c.viaLink || realOrSelf(join(base, c.dir)) !== canonicalReal),
       );
+      const members = new Set([g.canonical, ...g.copies]);
       const conflictHosts = isInternalBundleSkillName(g.canonical.name)
         ? []
         : occurrences
-            .filter((o) => o.name === g.canonical.name && o.contentHash !== g.contentHash)
+            .filter((o) => o.name === g.canonical.name && !members.has(o))
             .map((o) => o.editor);
       return {
         name: g.canonical.name,

@@ -154,10 +154,16 @@ async function* readFolders(
   }
 }
 
+export type MayReplaceSkillCopy = (
+  copy: { readonly path: string; readonly files: Iterable<string> },
+  sourcePath: string,
+) => boolean;
+
 export async function convertRecordedSkillCopies(
   deps: SkillCopyConversionDeps,
   rows: readonly RecordedSkillCopy[],
   finish: () => Promise<void>,
+  mayReplace: MayReplaceSkillCopy = () => true,
 ): Promise<boolean> {
   const recordedPaths = new Map<string, Set<string>>();
   for (const row of rows)
@@ -169,6 +175,7 @@ export async function convertRecordedSkillCopies(
     skillFolders(deps.catalogSnapshot(), deps.folderGraph()).map((folder) => folder.path),
   );
   let converted = 0;
+  let held = false;
   for await (const [name, folders] of readFolders(deps, new Set(recordedPaths.keys()))) {
     const recorded = recordedPaths.get(name) ?? new Set<string>();
     const ranked = [...folders].sort((a, b) => a.rank - b.rank || (a.path < b.path ? -1 : 1));
@@ -177,6 +184,14 @@ export async function convertRecordedSkillCopies(
     for (const copy of ranked) {
       if (!recorded.has(copy.path) || copy.hash !== canonical.hash) continue;
       if (canonical.hasPendingAsset || copy.hasPendingAsset) return false;
+      if (!mayReplace({ path: copy.path, files: copy.files.keys() }, canonical.path)) {
+        held = true;
+        log.warn(
+          { skillName: name, copyPath: copy.path },
+          'A recorded skill copy stays a folder: it holds something that its source or the brain does not',
+        );
+        continue;
+      }
       const outcome = await deps
         .run(
           [
@@ -203,6 +218,7 @@ export async function convertRecordedSkillCopies(
         return false;
     }
   }
+  if (held) return false;
   await finish();
   log.info(
     {

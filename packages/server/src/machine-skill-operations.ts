@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -57,6 +57,7 @@ import {
   knownSkillRootsFor,
   linkedOutSkillDirNamed,
   manifestLinksOut,
+  realOrSelf,
   scanGlobalInPlaceSkills,
   scanGlobalInPlaceSkillsNamed,
 } from './in-place-skills.ts';
@@ -67,8 +68,22 @@ import {
 } from './installed-skills-marker.ts';
 import { getLogger } from './logger.ts';
 import type { MachineSkillCatalog } from './machine-skill-catalog.ts';
-import { copyManagedSkillDir, removeManagedSkillCopy } from './managed-skill-copy.ts';
+import {
+  contentHashOnceMoved,
+  copyManagedSkillDir,
+  manifestOnceMoved,
+  removeManagedSkillCopy,
+  setAsideSkillCopy,
+} from './managed-skill-copy.ts';
 import { escapesRoot } from './path-utils.ts';
+import {
+  canSurrenderSkillCopyAt,
+  holdsNothingNew,
+  inspectSkillFolder,
+  isCheckoutOfRepositoryElsewhere,
+  ownsNothing,
+  surrenderedTo,
+} from './skill-folder-ownership.ts';
 import {
   clearSkillMoveRetentionQuietly,
   describeRetainedOccupant,
@@ -420,6 +435,15 @@ function folderLinked(
 
 class LeftOutFilesFound extends Error {}
 
+class RemovalTargetChanged extends Error {}
+
+const SELECTED_SKILL_CHANGED: MachineSkillRefusal = {
+  ok: false,
+  status: 409,
+  urn: 'urn:openknowledge:error:disk-divergence',
+  title: 'The selected skill changed. Read it again before retrying.',
+};
+
 function thoseFiles(files: readonly string[]): string {
   return files.length === 1 ? 'that file' : 'those files';
 }
@@ -670,8 +694,15 @@ export function machineSkillForHost(
   };
 }
 
+interface SelectedSkillFolder {
+  readonly dir: string;
+  readonly folder: string | undefined;
+}
+
 interface MachineSkillRemoval {
   readonly expectedContentHash?: string;
+  readonly selected?: SelectedSkillFolder;
+  readonly kept?: SelectedSkillFolder;
   readonly ifMissing?: () => Error;
   readonly keepLeftOut?: boolean;
   readonly signal?: AbortSignal;
@@ -684,6 +715,7 @@ export interface MachineSkillOperations {
   selectionFailure(target: MachineSkillSelection): MachineSkillRefusal | undefined;
   find(name: string, host?: string): InPlaceSkill | undefined;
   findDir(name: string, host?: string): string | null;
+  selectFolder(name: string, host?: string): SelectedSkillFolder | undefined;
   heldByLinkedOutCopy(name: string): MachineSkillRefusal | undefined;
   skillCreationBlocked(name: string): boolean;
   readSkill(name: string, host?: string): Promise<MachineSkillRead>;
@@ -753,6 +785,16 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     const root = knownSkillRootsFor(home, 'global').find((entry) => entry.editor === host)?.root;
     return root === undefined ? null : `${root}/${name}`;
   };
+  const folderAt = (dir: string): string | undefined => {
+    const entry = statSync(dir, { bigint: true, throwIfNoEntry: false });
+    return entry && `${entry.dev}:${entry.ino}`;
+  };
+  const selectFolder = (name: string, host?: string): SelectedSkillFolder | undefined => {
+    const dir = findDir(name, host);
+    return dir === null ? undefined : { dir, folder: folderAt(resolve(home, dir)) };
+  };
+  const isStillThere = ({ dir, folder }: SelectedSkillFolder) =>
+    folderAt(resolve(home, dir)) === folder;
   const heldByLinkedOutCopy = (name: string): MachineSkillRefusal | undefined => {
     const held = find(name) === undefined ? linkedOutSkillDirNamed(home, name) : undefined;
     if (held === undefined) return undefined;
@@ -978,18 +1020,16 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     };
   };
 
-  const realOrSelf = (abs: string) => {
-    try {
-      return realpathSync(abs);
-    } catch {
-      return abs;
-    }
-  };
-
   const admittedForRemoval = (abs: string, name: string) =>
     isAdmittedMachineSkillPath(home, abs, name) ||
     isAdmittedMachineSkillLink(home, abs, name) ||
     isLegacyStoreResident(home, abs, name);
+
+  const goesWithItsSkill = (legacy: string, skill: InPlaceSkill | undefined) => {
+    if (skill === undefined) return ownsNothing(inspectSkillFolder(legacy));
+    const dir = resolve(home, skill.dir);
+    return realOrSelf(dir) === realOrSelf(legacy) || canSurrenderSkillCopyAt(dir, legacy);
+  };
 
   const removalScope = (name: string, host?: string) => {
     const rows = scanGlobalInPlaceSkillsNamed(home, name);
@@ -1001,13 +1041,14 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
             .flatMap((r) => [r.dir, ...r.copyDirs].map((dir) => realOrSelf(resolve(home, dir))))
         : [],
     );
+    const legacy = resolve(home, LEGACY_SKILL_STORE_ROOT, name);
     const candidateDirs =
       selected === null
         ? [
             ...new Set([
               ...knownSkillRootsFor(home, 'global').map(({ root }) => join(root, name)),
               ...rows.flatMap((r) => [r.dir, ...r.copyDirs]),
-              ...(isLegacyStoreResident(home, resolve(home, LEGACY_SKILL_STORE_ROOT, name), name)
+              ...(isLegacyStoreResident(home, legacy, name) && goesWithItsSkill(legacy, rows[0])
                 ? [join(LEGACY_SKILL_STORE_ROOT, name)]
                 : []),
             ]),
@@ -1109,13 +1150,22 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
   const deleteSkill = async (
     name: string,
     host?: string,
-    { expectedContentHash, ifMissing, keepLeftOut, signal, onStage }: MachineSkillRemoval = {},
+    {
+      expectedContentHash,
+      selected: selectedFolder,
+      kept,
+      ifMissing,
+      keepLeftOut,
+      signal,
+      onStage,
+    }: MachineSkillRemoval = {},
   ): Promise<MachineSkillDelete> => {
     if (!wellFormedSkillName(name) || isProtectedSkillName(name))
       return invalid('Invalid skill name.');
     let removedFrom: string | undefined;
     let refused: MachineSkillRefusal | undefined;
-    const moved: { path: string; backup: string; tmp: string; mode?: number }[] = [];
+    const moved: { path: string; backup: string; tmp: string; manifest?: string; mode?: number }[] =
+      [];
     let markerChanged = false;
     let completed = false;
     const cleanupFailures: string[] = [];
@@ -1123,6 +1173,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     const unrestored: { readonly backup: string; readonly path: string }[] = [];
     const modesUnrestored: string[] = [];
     const requested = expectedContentHash === undefined ? find(name, host) : undefined;
+    const target = selectedFolder ?? (requested && selectFolder(name, host));
     const removal = shared.removing(async () => {
       onStage?.('check');
       signal?.throwIfAborted();
@@ -1145,13 +1196,13 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           return;
         }
         const current = host === undefined ? rows[0] : rows.find((row) => row.hosts.includes(host));
-        if (current?.contentHash !== (expectedContentHash ?? requested?.contentHash)) {
-          refused = {
-            ok: false,
-            status: 409,
-            urn: 'urn:openknowledge:error:disk-divergence',
-            title: 'The selected skill changed. Read it again before retrying.',
-          };
+        if (
+          current?.contentHash !== (expectedContentHash ?? requested?.contentHash) ||
+          (target !== undefined &&
+            (target.dir !== (selected ?? current?.dir) || !isStillThere(target))) ||
+          (kept !== undefined && !isStillThere(kept))
+        ) {
+          refused = SELECTED_SKILL_CHANGED;
           return;
         }
       }
@@ -1159,23 +1210,44 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
       if (refused !== undefined) return;
       removedFrom = selected ?? rows[0]?.dir ?? name;
       const present = new Set(candidateDirs.filter((dir) => existsPathEntry(resolve(home, dir))));
+      const identicalCopies = new Map(
+        (selected === null ? rows.slice(0, 1) : [])
+          .flatMap((row) => row.copyDirs)
+          .map((dir) => [resolve(home, dir), inspectSkillFolder(resolve(home, dir))] as const),
+      );
       let markerBefore = readInstalledSkills(home).skills[name];
       const forgets = candidateDirs.map((dir) => synced.forgetting(resolve(home, dir)));
       try {
         onStage?.('set-aside');
+        let changed = false;
         for (const dir of candidateDirs) {
           const path = resolve(home, dir);
           if (!present.has(dir) || !existsPathEntry(path)) continue;
           const tmp = await mkdtemp(join(dirname(path), '.ok-skill-delete-'));
           const backup = `${tmp}-backup`;
+          const copy = identicalCopies.get(path);
+          let manifest: string | undefined;
           try {
             if (moved.length === 0) signal?.throwIfAborted();
-            moved.push({ path, backup, tmp, ...stageForRemoval(path, backup) });
+            if (copy !== undefined) manifest = manifestOnceMoved(path, backup);
+            else if (ifMissing) {
+              try {
+                manifest = manifestOnceMoved(path, backup);
+              } catch {}
+            }
+            moved.push({ path, backup, tmp, manifest, ...stageForRemoval(path, backup) });
           } catch (error) {
             tracedRmSync(tmp, { recursive: true, force: true });
             if (ifMissing && !existsPathEntry(path)) throw ifMissing();
             throw error;
           }
+          changed ||=
+            (copy !== undefined &&
+              (!holdsNothingNew(backup, copy) ||
+                contentHashOnceMoved(backup, manifest) !== rows[0]?.contentHash)) ||
+            (target !== undefined &&
+              path === resolve(home, target.dir) &&
+              folderAt(backup) !== target.folder);
         }
         if (keepLeftOut) {
           onStage?.('left-out-check');
@@ -1184,7 +1256,12 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           ].sort();
           if (leftOut.length > 0) throw new LeftOutFilesFound();
         }
-        if (ifMissing && !moved.some(({ backup }) => existsSync(join(backup, 'SKILL.md'))))
+        if (changed || (kept !== undefined && !isStillThere(kept)))
+          throw new RemovalTargetChanged();
+        if (
+          ifMissing &&
+          !moved.some(({ backup, manifest }) => existsSync(manifest ?? join(backup, 'SKILL.md')))
+        )
           throw ifMissing();
         onStage?.('install-record');
         const remaining =
@@ -1263,6 +1340,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     try {
       await removal;
     } catch (error) {
+      if (error instanceof RemovalTargetChanged) return SELECTED_SKILL_CHANGED;
       if (error instanceof LeftOutFilesFound)
         return {
           ok: false,
@@ -1360,16 +1438,15 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
       try {
         for (const dir of row.copyDirs) {
           const copy = resolve(home, dir);
-          const aside = join(dirname(copy), `.ok-skill-delete-${randomUUID()}`);
-          tracedRenameSync(copy, aside);
-          staged.push({ copy, aside });
-          if (parseSkillDir(aside)?.contentHash !== row.contentHash) {
+          const aside = setAsideSkillCopy(copy, surrenderedTo(real), row.contentHash);
+          if (aside === undefined) {
             cause = new Error(`${dir} changed while the skill was moving.`);
             refusal = concurrentOperation(
               `A copy of "${row.name}" changed while it was moving, so nothing was moved. Try again.`,
             );
             break;
           }
+          staged.push({ copy, aside });
           tracedSymlinkSync(relative(dirname(copy), real), copy, 'dir');
         }
       } catch (error) {
@@ -1416,6 +1493,11 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
       `Something else named "${name}" is already in ~/.agents/skills, so nothing was moved.`,
     );
 
+  const checkoutElsewhere = (name: string) =>
+    invalid(
+      `"${name}" is a linked Git worktree or a submodule, so its folder was not moved. Remove any copy at the destination first, then move it with git worktree move or git mv instead.`,
+    );
+
   const agentsFolderRefusal = (kept: InPlaceSkill, freedHosts: readonly string[] = []) => {
     for (const rel of ['.agents', AGENTS_SKILLS_ROOT]) {
       const target = linkTargetAt(resolve(home, rel));
@@ -1425,7 +1507,10 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
           { link: `~/${rel}`, target },
         );
     }
-    if (dirname(kept.dir) === AGENTS_SKILLS_ROOT || freedHosts.includes('agents')) return undefined;
+    if (dirname(kept.dir) === AGENTS_SKILLS_ROOT) return undefined;
+    if (isCheckoutOfRepositoryElsewhere(resolve(home, kept.dir)))
+      return checkoutElsewhere(kept.name);
+    if (freedHosts.includes('agents')) return undefined;
     const real = resolve(home, AGENTS_SKILLS_ROOT, kept.name);
     const linksToKept =
       linkTargetAt(real) !== undefined &&
@@ -1609,6 +1694,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     const fromAbs = resolve(home, row.dir);
     if (!isAdmittedMachineSkillPath(home, fromAbs, fromName))
       return invalid('Invalid skill file path.');
+    if (isCheckoutOfRepositoryElsewhere(fromAbs)) return checkoutElsewhere(fromName);
     const skillsRoot = dirname(fromAbs);
     const toAbs = join(skillsRoot, toName);
     const held = heldByLinkedOutCopy(toName);
@@ -1887,6 +1973,7 @@ export function createMachineSkillOperations(shared: MachineSkillCatalog): Machi
     selectionFailure,
     find,
     findDir,
+    selectFolder,
     heldByLinkedOutCopy,
     skillCreationBlocked,
     readSkill,

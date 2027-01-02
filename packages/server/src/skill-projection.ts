@@ -23,8 +23,10 @@ import {
   copyManagedSkillDir,
   isSymlinkNotPermitted,
   removeManagedSkillCopy,
+  setAsideSkillCopy,
 } from './managed-skill-copy.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
+import { ownsNothing, type SkillFolderOwnership, surrenderedTo } from './skill-folder-ownership.ts';
 import { inspectSkillPathEntry } from './skill-path-entry.ts';
 
 function detectBrainConfiguredTargets(cwd: string): EditorId[] {
@@ -133,6 +135,17 @@ function isStaleBundleProjection(dest: string, name: string): boolean {
   }
 }
 
+function removeIfSurrendered(
+  dest: string,
+  mayGo: (held: SkillFolderOwnership) => boolean,
+  contentHash?: string,
+): boolean {
+  const aside = setAsideSkillCopy(dest, mayGo, contentHash);
+  if (aside === undefined) return false;
+  removeManagedSkillCopy(aside);
+  return true;
+}
+
 export function classifyInPlaceDest(
   dest: string,
   canonicalAbs: string,
@@ -194,7 +207,10 @@ export function projectInPlaceSkill(opts: {
       if (own !== null && !hostSkillsRootEscapes(cwd, dirname(own))) {
         const cls = classifyInPlaceDest(own, canonicalAbs, canonicalHash);
         if (
-          (mode === 'link' && opts.convertCopies === true && cls === 'same-copy') ||
+          (mode === 'link' &&
+            opts.convertCopies === true &&
+            cls === 'same-copy' &&
+            removeIfSurrendered(own, surrenderedTo(canonicalAbs), canonicalHash)) ||
           (mode === 'copy' && opts.convertLinks === true && cls === 'link-to-canonical')
         ) {
           materialize(own, dirname(own), editor);
@@ -220,11 +236,17 @@ export function projectInPlaceSkill(opts: {
         hosts.push(editor);
         break;
       case 'same-copy':
-        if (mode === 'link' && opts.convertCopies === true) materialize(dest, hostRoot, editor);
+        if (mode === 'link' && opts.convertCopies === true) {
+          if (!removeIfSurrendered(dest, surrenderedTo(canonicalAbs), canonicalHash)) {
+            conflicted.push(editor);
+            break;
+          }
+          materialize(dest, hostRoot, editor);
+        }
         hosts.push(editor);
         break;
       case 'different':
-        if (isStaleBundleProjection(dest, name)) {
+        if (isStaleBundleProjection(dest, name) && removeIfSurrendered(dest, ownsNothing)) {
           materialize(dest, hostRoot, editor);
           hosts.push(editor);
           break;
@@ -298,16 +320,17 @@ export function removeInPlaceSkillCopies(opts: {
     if (hostSkillsRootEscapes(cwd, dirname(dest))) continue;
     switch (classifyInPlaceDest(dest, canonicalAbs, canonicalHash)) {
       case 'same-copy':
+        if (removeIfSurrendered(dest, surrenderedTo(canonicalAbs), canonicalHash))
+          removed.push(editor);
+        break;
       case 'link':
       case 'link-to-canonical':
         removeManagedSkillCopy(dest);
         removed.push(editor);
         break;
       case 'different':
-        if (isStaleBundleProjection(dest, name)) {
-          removeManagedSkillCopy(dest);
+        if (isStaleBundleProjection(dest, name) && removeIfSurrendered(dest, ownsNothing))
           removed.push(editor);
-        }
         break;
       default:
         break;

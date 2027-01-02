@@ -58,6 +58,19 @@ describe('buildSkillRegistry', () => {
     expect([...reg.excludedCopyDirs]).toEqual(['.cursor/skills/foo']);
   });
 
+  test('of two unranked folders with the same content, the default is the one that others are told apart from', () => {
+    const inputs = ['.b/skills', '.a/skills'].map((root) => ({
+      ...loc('foo', root as EditorId, 'h', `${root}/foo`),
+      ...(root === '.a/skills' ? { identityDiscriminator: '/home/.a/skills/foo' } : {}),
+    }));
+    for (const input of [inputs, inputs.toReversed()]) {
+      const reg = buildSkillRegistry(input);
+      expect(reg.canonicalDir.get(skillRegistryKey('project', 'foo'))).toBe('.b/skills/foo');
+      expect([...reg.admittedDirs].sort()).toEqual(['.a/skills/foo', '.b/skills/foo']);
+      expect(reg.excludedCopyDirs.size).toBe(0);
+    }
+  });
+
   test('a user-preferred source wins the by-name default over precedence', () => {
     const reg = buildSkillRegistry([
       loc('foo', 'claude', 'h1', '.claude/skills/foo'),

@@ -207,7 +207,7 @@ const renameLocalDeviceSkill = procedure(
     operationId: 'local_device_skills_rename',
     summary: 'Rename a Global skill',
     description:
-      'Renames the skill folder and its `name` frontmatter. Links that point into the folder follow it. A skill that does not exist answers `404`, and a name another Global skill uses, also a copy that the list leaves out, answers `409`.',
+      'Renames the skill folder and its `name` frontmatter. Links that point into the folder follow it. A skill that does not exist answers `404`, and a name another Global skill uses, also a copy that the list leaves out, answers `409`. A linked Git worktree or a submodule is not renamed and answers `400`.',
     tags,
   },
   { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
@@ -257,7 +257,7 @@ const moveLocalDeviceSkillToAgents = procedure(
     operationId: 'local_device_skills_moveToAgents',
     summary: 'Move a Global skill into ~/.agents/skills',
     description:
-      "Moves the skill's folder into `~/.agents/skills`, leaving a link at the old path. If it is already there, `moved` is false and identical copies elsewhere become links to it. If `~/.agents/skills` holds a different skill of that name, `moved` is false and nothing changes; `local_device_skills_resolveFork` settles it. Answers `409` `SKILL_FOLDER_LINKED` when `~/.agents` or `~/.agents/skills` is a link, and `409` when another copy or file of that name is in the way.",
+      "Moves the skill's folder into `~/.agents/skills`, leaving a link at the old path. If it is already there, `moved` is false and identical copies elsewhere become links to it. If a different skill of that name is there, `moved` is false and nothing changes; `local_device_skills_resolveFork` settles it. Answers `409` `SKILL_FOLDER_LINKED` when `~/.agents` or `~/.agents/skills` is a link, `409` when another copy or file of that name is in the way, and `400` for a linked Git worktree or submodule.",
     tags,
   },
   { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
@@ -273,7 +273,7 @@ const resolveLocalDeviceSkillFork = procedure(
     operationId: 'local_device_skills_resolveFork',
     summary: 'Choose which copy of a forked Global skill wins',
     description:
-      'Settles a skill whose differing copies the list shows as `forks`. With `keep: agents` the `~/.agents/skills` copy wins; with another host id, that copy moves into `~/.agents/skills`. Every losing copy is replaced by a link to it and removed for good, since the home folder has no trash, even in folders made by hand. Answers `409` `NOT_FORKED` when there is nothing to resolve, and `400` when `keep` names a folder with no copy.',
+      'Settles a skill whose differing copies the list shows as `forks`. With `keep: agents` the `~/.agents/skills` copy wins; with another host id, that copy moves into `~/.agents/skills`. Every losing copy, even in a folder made by hand, is removed for good and replaced by a link to it. Answers `409` `NOT_FORKED` when there is nothing to resolve, and `400` when `keep` names a folder with no copy, or one to move that is a linked Git worktree or submodule.',
     tags,
   },
   { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },

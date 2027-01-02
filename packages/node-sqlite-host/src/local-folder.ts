@@ -93,6 +93,7 @@ import {
 } from '@inkeep/openknowledge-server/brain-runtime';
 import { migrateLegacySkillFolders } from '@inkeep/openknowledge-server/legacy-skill-migration';
 import { createLocalSkillHost } from '@inkeep/openknowledge-server/local-skill-host';
+import { canConvertRecordedSkillCopy } from '@inkeep/openknowledge-server/skill-placements';
 import {
   carryOverSkillsLock,
   createFolderSkillProvenance,
@@ -1119,7 +1120,14 @@ async function openLocalFolderBrain(
       conversion: {
         converted: () => placements.converted(),
         convert: (rows, finish) =>
-          composedRuntime.convertSkillCopies?.(rows, finish) ?? Promise.resolve(false),
+          composedRuntime.convertSkillCopies?.(rows, finish, (copy, source) =>
+            canConvertRecordedSkillCopy(
+              contentDir,
+              copy,
+              source,
+              (path) => registry.symlinkAt?.(path) !== undefined,
+            ),
+          ) ?? Promise.resolve(false),
         markConverted: () => placements.finishConversion(),
       },
     });

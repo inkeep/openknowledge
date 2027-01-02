@@ -1106,13 +1106,13 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             }
             if (chosen !== undefined && chosen !== rows[0] && host !== undefined) {
               const gone: string[] = [];
+              const copies = [...chosen.hosts.filter((h) => h !== host).toReversed(), host].map(
+                (copyHost) => ({ copyHost, selected: operations.selectFolder(name, copyHost) }),
+              );
               try {
-                for (const copyHost of [
-                  ...chosen.hosts.filter((h) => h !== host).toReversed(),
-                  host,
-                ]) {
+                for (const { copyHost, selected } of copies) {
                   if (find(name, copyHost)?.contentHash !== chosen.contentHash) continue;
-                  const removed = await operations.deleteSkill(name, copyHost);
+                  const removed = await operations.deleteSkill(name, copyHost, { selected });
                   if (removed.ok ? removed.existed : removed.removed === true) gone.push(copyHost);
                   if (!removed.ok && removed.status !== 404) throw refusal(removed);
                 }
@@ -1243,10 +1243,13 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             const losers = rows
               .filter((row) => row !== winner)
               .flatMap((row) =>
-                row.hosts
-                  .toReversed()
-                  .map((host) => ({ host, expectedContentHash: row.contentHash })),
+                row.hosts.toReversed().map((host) => ({
+                  host,
+                  expectedContentHash: row.contentHash,
+                  selected: operations.selectFolder(name, host),
+                })),
               );
+            const kept = operations.selectFolder(name, keep);
             const refused = operations.agentsFolderRefusal(
               winner,
               losers.map(({ host }) => host),
@@ -1266,8 +1269,8 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             let keptBefore: { readonly dir: string | undefined } | undefined;
             let linked: { conflicted: readonly string[] } = { conflicted: [] };
             try {
-              for (const { host, expectedContentHash } of losers) {
-                const removed = await operations.deleteSkill(name, host, { expectedContentHash });
+              for (const { host, ...expected } of losers) {
+                const removed = await operations.deleteSkill(name, host, { ...expected, kept });
                 if (removed.ok) {
                   if (removed.existed) gone.push(host);
                   continue;
@@ -1278,18 +1281,18 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               keptBefore = { dir: find(name)?.dir };
               const moved = await operations.moveToAgents(name);
               if (!moved.ok) throw refusal(moved);
-              const kept = find(name);
+              const survivor = find(name);
               const targets = losers
                 .map(({ host }) => host)
                 .filter(
                   (host): host is SkillHostId => host !== 'agents' && isSkillInstallTarget(host),
                 );
-              if (kept !== undefined)
+              if (survivor !== undefined)
                 linked = await changing(() =>
                   projectInPlaceSkill({
-                    canonicalAbs: resolve(home, kept.dir),
-                    canonicalHash: kept.contentHash,
-                    canonicalRootRel: dirname(kept.dir),
+                    canonicalAbs: resolve(home, survivor.dir),
+                    canonicalHash: survivor.contentHash,
+                    canonicalRootRel: dirname(survivor.dir),
                     name,
                     cwd: home,
                     targets,
