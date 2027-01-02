@@ -43,6 +43,7 @@ import {
 import { stageTextOnlyContentInto } from '@inkeep/openknowledge-server/text-only-write';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import type { NodeBrainDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
+import { ROOT_PARENT_SENTINEL } from '@inkeep/openknowledge-sqlite-storage/db/schema';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { EMPTY_LOG_HEAD, readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
 import { openImportWindow } from '@inkeep/openknowledge-sqlite-storage/link-tables/mirror-wait';
@@ -453,6 +454,33 @@ interface ImportRow {
   content_hash: string;
   seen_round: string;
   deleted_at: number | null;
+}
+
+function findLiveFolder(
+  tx: BrainTransaction,
+  brainId: string,
+  parent: string | null,
+  name: string,
+  fallbackName?: string,
+): { folder_id: string; name: string } | undefined {
+  const parentKey = parent ?? ROOT_PARENT_SENTINEL;
+  const exact = (candidate: string) =>
+    tx.query<{ folder_id: string; name: string }>(
+      `SELECT folder_id, name FROM folders
+       WHERE brain_id = ? AND coalesce(parent_folder_id, '${ROOT_PARENT_SENTINEL}') = ?
+         AND parent_folder_id IS ? AND name = ? AND deleted_at IS NULL`,
+      [brainId, parentKey, parent, candidate],
+    ).rows[0];
+  return (
+    exact(name) ??
+    tx.query<{ folder_id: string; name: string }>(
+      `SELECT folder_id, name FROM folders
+       WHERE brain_id = ? AND coalesce(parent_folder_id, '${ROOT_PARENT_SENTINEL}') = ?
+         AND parent_folder_id IS ? AND name_fold = ? AND deleted_at IS NULL`,
+      [brainId, parentKey, parent, foldCatalogName(name)],
+    ).rows[0] ??
+    (fallbackName === undefined ? undefined : exact(fallbackName))
+  );
 }
 
 export class LocalBrainImport {
@@ -1023,13 +1051,7 @@ export class LocalBrainImport {
     let parent: string | null = null;
     const traversed: string[] = [];
     for (const [index, part] of parts.entries()) {
-      const found: { folder_id: string; name: string } | undefined = tx.query<{
-        folder_id: string;
-        name: string;
-      }>(
-        'SELECT folder_id, name FROM folders WHERE brain_id = ? AND parent_folder_id IS ? AND (name IN (?, ?) OR name_fold = ?) AND deleted_at IS NULL ORDER BY name = ? DESC LIMIT 1',
-        [brainId, parent, part, storedParts[index], foldCatalogName(part), part],
-      ).rows[0];
+      const found = findLiveFolder(tx, brainId, parent, part, storedParts[index]);
       if (found === undefined) return;
       if (found.name !== part) {
         const previous = [...traversed, found.name].join('/');
@@ -1112,13 +1134,7 @@ export class LocalBrainImport {
       if (!leaf) throw new Error('Missing imported document name');
       let parent: string | null = null;
       for (const part of parts) {
-        const found: { folder_id: string; name: string } | undefined = tx.query<{
-          folder_id: string;
-          name: string;
-        }>(
-          'SELECT folder_id, name FROM folders WHERE brain_id = ? AND parent_folder_id IS ? AND (name = ? OR name_fold = ?) AND deleted_at IS NULL ORDER BY name = ? DESC LIMIT 1',
-          [brainId, parent, part, foldCatalogName(part), part],
-        ).rows[0];
+        const found = findLiveFolder(tx, brainId, parent, part);
         const id: string = found?.folder_id ?? generateResourceId('folder');
         if (!found) {
           const timestamp = Date.now();

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { renameSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -986,6 +987,83 @@ test.each([
     expect(await LocalProjectionJournal.pending(db, options.bindingId)).toEqual([]);
   },
 );
+
+test('a folder renamed to another case during an interrupted pass and then to the Unicode form of its first name still imports', async () => {
+  const lower = cafeNfc.toLowerCase();
+  let beforeWalk = () => {};
+  importer.close();
+  importer = await LocalBrainImport.open({
+    ...options,
+    filter: {
+      ...options.filter,
+      createWalkSnapshot: () => {
+        beforeWalk();
+        return options.filter;
+      },
+    },
+  });
+  await mkdir(join(folder, cafeNfc));
+  await writeFile(join(folder, cafeNfc, 'a.md'), '# a\n');
+  await importer.stage();
+  const [first] = await liveImportPages();
+
+  beforeWalk = () => {
+    beforeWalk = () => {};
+    renameSync(join(folder, cafeNfc), join(folder, lower));
+  };
+  await expect(
+    importer.stage(({ phase }) => {
+      if (phase === 'importing') throw new Error('interrupted');
+    }),
+  ).rejects.toThrow('interrupted');
+  expect(await liveFolderPaths()).toEqual([cafeNfc, lower]);
+
+  await rename(join(folder, lower), join(folder, cafeNfd));
+  await importer.stage();
+
+  expect(await liveFolderPaths()).toEqual([cafeNfd]);
+  expect(await liveImportPages()).toEqual([{ ...first, rel_path: `${cafeNfd}/a.md` }]);
+  await importer.activate();
+});
+
+test('folder lookups during staging seek the live sibling folder indexes without a temp sort', async () => {
+  const folderQueries: string[] = [];
+  let recording = false;
+  importer.close();
+  db.close();
+  db = openNodeSqliteDb(join(stateDir, 'instrumented.sqlite'), {
+    interceptor: (text) => {
+      if (recording && text.trimStart().startsWith('SELECT folder_id, name FROM folders'))
+        folderQueries.push(text);
+    },
+  });
+  await applyLocalBrainMigrations(db);
+  importer = await LocalBrainImport.open({ ...options, db });
+
+  await mkdir(join(folder, 'Docs', 'Sub'), { recursive: true });
+  await writeFile(join(folder, 'Docs', 'Sub', 'note.md'), '# Note\n');
+  recording = true;
+  await importer.stage();
+  recording = false;
+
+  const distinct = [...new Set(folderQueries)];
+  expect(distinct.length).toBeGreaterThanOrEqual(2);
+  for (const sql of distinct) {
+    const paramCount = (sql.match(/\?/g) ?? []).length;
+    const plan = (
+      await db.query<{ detail: string }>(
+        `EXPLAIN QUERY PLAN ${sql}`,
+        Array.from({ length: paramCount }, (_, i) =>
+          i === 0 ? options.projectId : i === 1 ? '~root' : i === 2 ? null : 'Docs',
+        ),
+      )
+    ).rows.map(({ detail }) => detail);
+    expect(plan.join('\n')).not.toContain('USE TEMP B-TREE');
+    expect(plan.join('\n')).toMatch(
+      /USING INDEX folders_brain_parent_name(?:_fold)?_live_unique \(brain_id=\? AND <expr>=\? AND name(?:_fold)?=\?\)/,
+    );
+  }
+});
 
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
   {

@@ -275,6 +275,37 @@ test('unresolved custody lists each held page once per reason at its own path, a
   }
 });
 
+test('unresolved custody skips reading doc_mapping when no conflict or quarantine row exists', async () => {
+  const statements: string[] = [];
+  const db = openNodeSqliteDb(':memory:', {
+    interceptor: (text) => statements.push(text),
+  });
+  try {
+    await applyLocalBrainMigrations(db);
+    const brainId = randomUUID();
+    const workspaceId = `${brainId}:generation-1:1`;
+    const docId = parseDocId(randomUUID());
+    await db.transaction((tx) => {
+      tx.query('INSERT INTO brains (brain_id, name) VALUES (?, ?)', [brainId, 'Project']);
+      tx.query(
+        `INSERT INTO local_projection_bindings (binding_id, brain_id, generation, binding_epoch, state, root_path)
+         VALUES (?, ?, 'generation-1', 1, 'active', '/notes')`,
+        [brainId, brainId],
+      );
+      tx.query(
+        'INSERT INTO doc_mapping (workspace_id, doc_id, rel_path, seq) VALUES (?, ?, ?, 1)',
+        [workspaceId, docId, 'notes/clean.md'],
+      );
+    });
+    statements.length = 0;
+
+    expect(await unresolvedCustodyRows(db, brainId, [])).toEqual([]);
+    expect(statements.filter((sql) => sql.includes('doc_mapping'))).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 async function seedPageWithComments(
   db: ReturnType<typeof openNodeSqliteDb>,
   threads: readonly { readonly target?: string; readonly bodies: readonly string[] }[],

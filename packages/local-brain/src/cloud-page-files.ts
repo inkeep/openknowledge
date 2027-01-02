@@ -34,12 +34,15 @@ async function onDiskAt(
   const path = join(folder, relPath);
   let stat: Awaited<ReturnType<typeof lstat>>;
   try {
-    if (await passesLink(folder, relPath)) return { kind: 'symlink' };
+    const slash = relPath.lastIndexOf('/');
+    if (slash > 0 && (await passesLink(folder, relPath.slice(0, slash))))
+      return { kind: 'symlink' };
     stat = await lstat(path);
   } catch (error) {
     const code = errorCode(error);
     return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'missing' } : { kind: 'unavailable' };
   }
+  if (stat.isSymbolicLink()) return { kind: 'symlink' };
   if (!stat.isFile()) return { kind: 'other' };
   let bytes: Uint8Array;
   try {

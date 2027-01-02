@@ -604,6 +604,7 @@ export async function unresolvedCustodyRows(
      UNION SELECT doc_id, 'quarantine' FROM quarantine WHERE workspace_id = ?`,
     [workspaceId, workspaceId],
   );
+  if (rows.length === 0) return [];
   const paths = new Map(documents.map((doc) => [doc.docId, doc.path]));
   const mapped = await docMappings(db, workspaceId);
   return rows

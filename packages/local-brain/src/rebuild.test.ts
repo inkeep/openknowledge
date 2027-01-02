@@ -26,6 +26,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { importProgressPath } from '@inkeep/openknowledge-core/brain-discovery';
 import { Trash } from '@inkeep/openknowledge-daemon';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
@@ -761,3 +762,32 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     expect((await open()).projectId).toBe(old.projectId);
   },
 );
+
+test('a second connection committing to the original database during activation defers rebuild and keeps the later commit', async () => {
+  const { old, backups } = await beforeSquash();
+  const dbPath = join(old.stateDirectory, 'project.sqlite');
+  {
+    using writer = new DatabaseSync(dbPath);
+    writer.exec("UPDATE brains SET description = 'before'");
+  }
+  let activated = 0;
+  await expect(
+    open((progress) => {
+      if (progress.phase !== 'activating') return;
+      activated += 1;
+      using writer = new DatabaseSync(dbPath);
+      const result = writer.prepare("UPDATE brains SET description = 'after'").run();
+      expect(result.changes).toBe(1);
+    }),
+  ).rejects.toThrow('database changed during the rebuild');
+
+  expect(activated).toBe(1);
+  const [stamp] = await readdir(backups);
+  expect(stamp).toBeDefined();
+  const readDescription = (file: string) => {
+    using reader = new DatabaseSync(file, { readOnly: true });
+    return reader.prepare('SELECT description FROM brains').get()?.description;
+  };
+  expect(readDescription(join(backups, stamp ?? '', 'project.sqlite'))).toBe('before');
+  expect(readDescription(dbPath)).toBe('after');
+});
