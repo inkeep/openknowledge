@@ -40,7 +40,7 @@ import { isInHiddenNote } from '../extensions/hidden-note.ts';
 import { linkNewWords, styleOfLink, wholeAddressIn } from '../extensions/link-end';
 import { TabSelection } from '../extensions/tab-selection';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
-import type { GfmLinkToken } from '../gfm-link-detector.ts';
+import { detectGfmLinkToken, type GfmLinkToken } from '../gfm-link-detector.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { inOneStep, marksWholeLines, withoutNextBlock } from '../selection/marked-lines.ts';
@@ -82,10 +82,12 @@ import { isPageText } from './is-page-text.ts';
 import { lineEndsForPlace, partAtLineEnds, withLineEnds } from './line-ends.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import {
+  detectCopiedLink,
   detectCopiedLinkHref,
   detectLoneGfmUrl,
   detectLoneTrustedUrl,
   isOnlyAddress,
+  labelSpellsHref,
 } from './lone-url.ts';
 import {
   copiedCommand,
@@ -272,10 +274,13 @@ function handleDropOrPaste(
       }
       const mayHideWords = html ? /%%/ : /%%.+%%/;
       const gfmToken = mayHideWords.test(plain) ? null : detectLoneGfmUrl(plain);
+      const link = gfmToken && lineOfItsOwnLink(gfmToken, html);
       const address = isFromEditor ? edges : '';
       if (
         gfmToken &&
-        tryBranchMarkdown(view, gfmToken, deps, 'url', source, address, undefined, copiedSlice)
+        (link
+          ? applyJsonSlice(view, link, source, 'url', address, undefined, undefined, copiedSlice)
+          : tryBranchMarkdown(view, gfmToken, deps, 'url', source, address, undefined, copiedSlice))
       ) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
@@ -554,6 +559,20 @@ function linkToPastedPage(
 
 function lineOf(...content: JSONContent[]): JSONContent {
   return { type: 'doc', content: [{ type: 'paragraph', content }] };
+}
+
+function lineOfItsOwnLink(token: string, html: string): JSONContent | null {
+  const address = detectGfmLinkToken(token);
+  if (!address) return null;
+  const copied = detectCopiedLink(token, html);
+  const leadsElsewhere =
+    copied && copied.href !== address.href && !labelSpellsHref(address.href, copied.href);
+  const { label, href } = leadsElsewhere ? copied : { label: address.text, href: address.href };
+  const linkStyle = styleOfLink(label, href);
+  if (linkStyle === 'gfm-autolink') return null;
+  const link = { type: 'text', text: label, marks: [{ type: 'link', attrs: { href, linkStyle } }] };
+  const behind = token.slice(label.length);
+  return behind ? lineOf(link, { type: 'text', text: behind }) : lineOf(link);
 }
 
 function readsBackBesideItsOwnWords(

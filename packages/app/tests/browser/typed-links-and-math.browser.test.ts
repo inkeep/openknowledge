@@ -3519,6 +3519,7 @@ describe('the end of a link is closed', () => {
   test.each([
     ['a named link with the same target', '[www.a.example guide](https://a.example)'],
     ['an address with a sign that typing it leaves out', 'https://api.example.com/users/{id}'],
+    ['an address with an unpaired brace that typing it leaves out', 'https://a.example/id}'],
   ])('typing elsewhere in the paragraph leaves %s as it is', async (_what, other) => {
     const { editor } = openPage(`[https://a.example](https://a.example) and ${other} now`);
     const before = shown(editor).slice(0, -1);

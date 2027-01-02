@@ -36,6 +36,8 @@ test.each([
 test.each([
   ['https://example.com.', 'https://example.com'],
   ['https://example.com)', 'https://example.com'],
+  ['https://example.com/{name}.', 'https://example.com/{name}'],
+  ['https://example.com/{a(b)}.', 'https://example.com/{a(b)}'],
   ['https://пример.рф.', 'https://пример.рф'],
 ])('"%s" is a link up to its punctuation, the same as once saved', (token, href) => {
   expect(detectGfmLinkToken(token)).toEqual({ href, text: href });

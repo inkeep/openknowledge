@@ -610,6 +610,96 @@ describe.each([
   },
 );
 
+describe('a web link pasted at the cursor', () => {
+  const url = 'https://guide.example/map';
+  const linkTo = (href: string, words: string) => `<a href="${href}">${words}</a>`;
+  const pasteIntoSentence = async (plain: string, html: string) => {
+    const editor = await mountClipboardEditor('See .');
+    pasteClipboard(editor, { plain, html }, '.', 'caret');
+    return editor;
+  };
+
+  test.each([
+    [url, `${url}?route=7`],
+    [url, `${url}#route`],
+    [url, `${url}/`],
+    [url, 'https://www.guide.example/map'],
+    ['www.guide.example/map', 'https://www.guide.example/map'],
+  ])('keeps the destination when %s points to %s', async (plain, href) => {
+    const editor = await pasteIntoSentence(plain, linkTo(href, plain));
+    expect(markdown.serialize(editor.getJSON())).toBe(`See [${plain}](${href}).\n`);
+  });
+
+  test('keeps what stands behind the address', async () => {
+    const jane = 'https://social.example/jane_';
+    const editor = await pasteIntoSentence(`${jane},`, `${linkTo(jane, jane)},`);
+    expect(markdown.serialize(editor.getJSON())).toBe(
+      `See [https://social.example/jane\\_](${jane}),.\n`,
+    );
+  });
+
+  test.each([
+    ['https://guide.example', 'https://guide.example/'],
+    ['https://guide.example/Köln/{id}', 'https://guide.example/K%C3%B6ln/%7Bid%7D'],
+  ])('stays bare when the browser wrote %s out as %s', async (plain, href) => {
+    const editor = await pasteIntoSentence(plain, linkTo(href, plain));
+    expect(markdown.serialize(editor.getJSON())).toBe(`See ${plain}.\n`);
+  });
+
+  test.each([
+    [`${url}_(old)`, `${linkTo(`${url}_(old`, `${url}_(old`)})`],
+    [`${url}?id=5`, `${linkTo(url, url)}?id=5`],
+    [`${url}/old`, `https://${linkTo('http://guide.example/map/old', 'guide.example/map/old')}`],
+    [`${url}/old`, `${linkTo(url, url)}${linkTo(`${url}/new`, '/old')}`],
+    [url, linkTo(url, 'Map')],
+    [url, linkTo('#route', url)],
+    [url, linkTo('/map?route=7', url)],
+    [url, linkTo('&lt;\n\n# Route\n\n&gt;', url)],
+  ])(
+    'links the whole of %s when no single link leads from it to a website: %s',
+    async (plain, html) => {
+      const editor = await pasteIntoSentence(plain, html);
+      expect(markdown.serialize(editor.getJSON())).toBe(`See ${plain}.\n`);
+    },
+  );
+
+  test.each([
+    ['a heading', `<h2>${linkTo(`${url}?route=7`, url)}</h2>`],
+    ['a table', `<table><tr><td>${linkTo(`${url}?route=7`, url)}</td></tr></table>`],
+    ['bold words', `<b>${linkTo(`${url}?route=7`, url)}</b>`],
+  ])('copied out of %s comes in as a link alone', async (_from, html) => {
+    const editor = await pasteIntoSentence(url, html);
+    editor.commands.insertContent(' now');
+    expect(markdown.serialize(editor.getJSON())).toBe(`See [${url}](${url}?route=7) now.\n`);
+  });
+
+  test.each([
+    ['https://social.example/jane_', ''],
+    [
+      'https://social.example/jane_',
+      linkTo('https://social.example/jane_', 'https://social.example/jane_'),
+    ],
+    [
+      'https://guide.example/__tests__/map',
+      linkTo('https://guide.example/__tests__/map#L20', 'https://guide.example/__tests__/map'),
+    ],
+  ])(
+    'reads back whole when the address holds underscores: %s, copied as %s',
+    async (plain, html) => {
+      const editor = await pasteIntoSentence(plain, html);
+      const href = /href="([^"]*)"/.exec(html)?.[1] ?? plain;
+      const links = new Map<string, string>();
+      markdown
+        .parse(markdown.serialize(editor.getJSON()))
+        .content?.[0]?.content?.forEach((node) => {
+          const target = node.marks?.find(({ type }) => type === 'link')?.attrs?.href;
+          if (target) links.set(target, `${links.get(target) ?? ''}${node.text}`);
+        });
+      expect([...links]).toEqual([[href, plain]]);
+    },
+  );
+});
+
 describe('a bare link pasted over selected words', () => {
   test.each([
     {

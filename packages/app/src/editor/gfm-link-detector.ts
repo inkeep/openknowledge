@@ -42,20 +42,18 @@ export function splitUrl(url: string): [string, string] {
   const trailMatch = /[!"&'),.:;<>?\]}]+$/.exec(url);
   if (!trailMatch) return [url, ''];
 
-  let head = url.slice(0, trailMatch.index);
-  let trail = trailMatch[0];
-  let closingParenIndex = trail.indexOf(')');
-  const openingParens = countChar(head, '(');
-  let closingParens = countChar(head, ')');
-
-  while (closingParenIndex !== -1 && openingParens > closingParens) {
-    head += trail.slice(0, closingParenIndex + 1);
-    trail = trail.slice(closingParenIndex + 1);
-    closingParenIndex = trail.indexOf(')');
-    closingParens++;
+  let end = trailMatch.index;
+  const head = url.slice(0, end);
+  let parens = countChar(head, '(') - countChar(head, ')');
+  let braces = countChar(head, '{') - countChar(head, '}');
+  for (let i = end; i < url.length; i++) {
+    if (url[i] === ')' && parens > 0) parens--;
+    else if (url[i] === '}' && braces > 0) braces--;
+    else continue;
+    end = i + 1;
   }
 
-  return [head, trail];
+  return [url.slice(0, end), url.slice(end)];
 }
 
 function detectUrl(token: string): GfmLinkToken | null {

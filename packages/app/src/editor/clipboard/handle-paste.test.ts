@@ -486,14 +486,6 @@ describe('a paste into an empty paragraph', () => {
       'https://inkeep.com',
     ],
     [
-      'a lone address wins over the titled link beside it',
-      {
-        'text/plain': 'https://inkeep.com',
-        'text/html': '<a href="https://inkeep.com">Inkeep</a>',
-      },
-      'https://inkeep.com',
-    ],
-    [
       'a copied comment comes back when the HTML is a ProseMirror slice',
       {
         [OK_INTERNAL_CLIPBOARD_MIME]: 'Before %%hidden note%% after.',

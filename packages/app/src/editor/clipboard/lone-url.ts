@@ -66,18 +66,27 @@ export function detectLoneTrustedUrl(
   return isAllowedLinkUri(href) ? href : null;
 }
 
-export function detectCopiedLinkHref(plain: string, html: string): string | null {
+interface CopiedLink {
+  readonly label: string;
+  readonly href: string;
+}
+
+export function detectCopiedLink(plain: string, html: string): CopiedLink | null {
   const token = loneToken(plain);
   if (!token || !html) return null;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   if (doc.body.textContent?.trim() !== token) return null;
   const anchors = doc.body.querySelectorAll('a[href]');
   const anchor = anchors.length === 1 ? anchors[0] : undefined;
-  const href = anchor?.getAttribute('href');
-  if (!anchor || !href || !isAllowedLinkUri(href)) return null;
+  const href = detectClipboardPrefillUrl(anchor?.getAttribute('href') ?? '');
+  if (!anchor || !href) return null;
   const label = anchor.textContent?.trim() ?? '';
-  if (!labelCoversToken(label, token)) return null;
-  return labelSpellsHref(label, href) ? href : null;
+  return labelCoversToken(label, token) ? { label, href } : null;
+}
+
+export function detectCopiedLinkHref(plain: string, html: string): string | null {
+  const link = detectCopiedLink(plain, html);
+  return link && labelSpellsHref(link.label, link.href) ? link.href : null;
 }
 
 export function isOnlyAddress(plain: string, slice: Slice | undefined): boolean {
