@@ -452,31 +452,37 @@ export class SqliteNamespaceRepository {
   }
 
   async fileById(kind: StoredFileKind, id: string): Promise<StoredFileRow | undefined> {
-    return this.#db.transaction((tx) => {
-      const pathOf = this.#folderPathOf(tx);
-      const where = (column: string) => `brain_id = ? AND ${column} = ?`;
-      switch (kind) {
-        case 'folder':
-          return this.#folderRows(
-            tx,
-            `n.brain_id = ? AND n.folder_id = ? AND n.deleted_at IS NULL`,
-            [this.#brainId, id],
-          ).flatMap((folder) => this.#rowAt(pathOf, folder))[0];
-        case 'symlink':
-          return this.#symlinkRows(tx, `${where('symlink_id')} AND deleted_at IS NULL`, [
-            this.#brainId,
-            id,
-          ]).flatMap((link) => this.#rowAt(pathOf, link))[0];
-        case 'asset':
-          return [
-            ...this.#assetRows(tx, `${where('asset_id')} AND deleted_at IS NULL`, [
+    return this.#db.transaction(
+      (tx) => {
+        const pathOf = this.#folderPathOf(tx);
+        const where = (column: string) => `brain_id = ? AND ${column} = ?`;
+        switch (kind) {
+          case 'folder':
+            return this.#folderRows(
+              tx,
+              `n.brain_id = ? AND n.folder_id = ? AND n.deleted_at IS NULL`,
+              [this.#brainId, id],
+            ).flatMap((folder) => this.#rowAt(pathOf, folder))[0];
+          case 'symlink':
+            return this.#symlinkRows(tx, `${where('symlink_id')} AND deleted_at IS NULL`, [
               this.#brainId,
               id,
-            ]),
-            ...this.#uploadRows(tx, `${where('asset_id')} AND ${HELD_UPLOAD}`, [this.#brainId, id]),
-          ].flatMap((asset) => this.#rowAt(pathOf, asset))[0];
-      }
-    });
+            ]).flatMap((link) => this.#rowAt(pathOf, link))[0];
+          case 'asset':
+            return [
+              ...this.#assetRows(tx, `${where('asset_id')} AND deleted_at IS NULL`, [
+                this.#brainId,
+                id,
+              ]),
+              ...this.#uploadRows(tx, `${where('asset_id')} AND ${HELD_UPLOAD}`, [
+                this.#brainId,
+                id,
+              ]),
+            ].flatMap((asset) => this.#rowAt(pathOf, asset))[0];
+        }
+      },
+      { mode: 'deferred' },
+    );
   }
 
   async fileAtPath(kind: 'folder' | 'asset', path: string): Promise<StoredFileRow | undefined> {

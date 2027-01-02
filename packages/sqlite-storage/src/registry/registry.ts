@@ -1010,7 +1010,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       })
       .from(assets)
       .where(and(eq(assets.brainId, this.brainId), isNull(assets.deletedAt)));
-    const heldUploads = await this.db.transaction((conn) => sqlReadHeldUploads(conn, this.brainId));
+    const heldUploads = await this.db.transaction(
+      (conn) => sqlReadHeldUploads(conn, this.brainId),
+      { mode: 'deferred' },
+    );
     const symlinkRows = await this.db.drizzle
       .select({
         symlinkId: symlinks.symlinkId,
@@ -3709,15 +3712,21 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 
   async readUpload(uploadId: string): Promise<UploadRecord | undefined> {
-    return this.db.transaction((conn) => sqlReadUpload(conn, this.brainId, uploadId));
+    return this.db.transaction((conn) => sqlReadUpload(conn, this.brainId, uploadId), {
+      mode: 'deferred',
+    });
   }
 
   async readUploadByPartTokenHash(hash: string): Promise<UploadRecord | undefined> {
-    return this.db.transaction((conn) => sqlReadUploadByPartTokenHash(conn, this.brainId, hash));
+    return this.db.transaction((conn) => sqlReadUploadByPartTokenHash(conn, this.brainId, hash), {
+      mode: 'deferred',
+    });
   }
 
   async readPrincipalDisplay(principalId: string): Promise<UploadPrincipalDisplay | undefined> {
-    return this.db.transaction((conn) => sqlReadPrincipalDisplay(conn, principalId));
+    return this.db.transaction((conn) => sqlReadPrincipalDisplay(conn, principalId), {
+      mode: 'deferred',
+    });
   }
 
   async listUploadsStartedBy(
@@ -3726,11 +3735,15 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       readonly limit: number;
     },
   ): Promise<UploadsStartedByPage> {
-    return this.db.transaction((conn) => sqlListUploadsStartedBy(conn, this.brainId, query));
+    return this.db.transaction((conn) => sqlListUploadsStartedBy(conn, this.brainId, query), {
+      mode: 'deferred',
+    });
   }
 
   async countUploadsStartedBy(query: UploadsStartedByQuery): Promise<number> {
-    return this.db.transaction((conn) => sqlCountUploadsStartedBy(conn, this.brainId, query));
+    return this.db.transaction((conn) => sqlCountUploadsStartedBy(conn, this.brainId, query), {
+      mode: 'deferred',
+    });
   }
 
   async recordRequestPageAnswer(
@@ -3808,7 +3821,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 
   async readUploadParts(uploadId: string): Promise<readonly UploadPartRecord[]> {
-    return this.db.transaction((conn) => sqlReadParts(conn, uploadId));
+    return this.db.transaction((conn) => sqlReadParts(conn, uploadId), { mode: 'deferred' });
   }
 
   async reserveUpload(request: UploadReserveRequest): Promise<UploadReserveResult> {
@@ -3816,7 +3829,9 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 
   async readUploadByKey(uploadedBy: string, key: string): Promise<UploadRecord | undefined> {
-    return this.db.transaction((conn) => sqlReadUploadByKey(conn, this.brainId, uploadedBy, key));
+    return this.db.transaction((conn) => sqlReadUploadByKey(conn, this.brainId, uploadedBy, key), {
+      mode: 'deferred',
+    });
   }
 
   async replayUploadKey(request: UploadKeyReplayRequest): Promise<UploadKeyReplay | undefined> {
@@ -3833,11 +3848,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   ): Promise<UploadKeyReplay | { readonly kind: 'unanswered'; readonly staleReceipt?: string }> {
     const key = request.idempotencyKey;
     const existing =
-      key === undefined
-        ? undefined
-        : await this.db.transaction((conn) =>
-            sqlReadUploadByKey(conn, this.brainId, request.uploadedBy, key),
-          );
+      key === undefined ? undefined : await this.readUploadByKey(request.uploadedBy, key);
     if (existing === undefined) return { kind: 'unanswered' };
     const recordedHash = existing.requestHash;
     if (
@@ -4828,7 +4839,9 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 
   async storedKeyForDigest(digest: UploadDigest, ext: string): Promise<string | undefined> {
-    return this.db.transaction((conn) => sqlStoredKeyForDigest(conn, this.brainId, digest, ext));
+    return this.db.transaction((conn) => sqlStoredKeyForDigest(conn, this.brainId, digest, ext), {
+      mode: 'deferred',
+    });
   }
 
   settleAssembledObject(
@@ -4843,22 +4856,30 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 
   async readStorageUsage(): Promise<UploadStorageUsage> {
-    return this.db.transaction((conn) => sqlReadStorageUsage(conn, this.brainId));
+    return this.db.transaction((conn) => sqlReadStorageUsage(conn, this.brainId), {
+      mode: 'deferred',
+    });
   }
 
   async dueUploadExpiries(now: number, limit: number): Promise<readonly string[]> {
-    return this.db.transaction((conn) => sqlDueExpiries(conn, this.brainId, now, limit));
+    return this.db.transaction((conn) => sqlDueExpiries(conn, this.brainId, now, limit), {
+      mode: 'deferred',
+    });
   }
 
   async dueUploadExpiriesStartedBy(
     query: UploadsStartedByQuery,
     now: number,
   ): Promise<readonly string[]> {
-    return this.db.transaction((conn) => sqlDueExpiriesStartedBy(conn, this.brainId, query, now));
+    return this.db.transaction((conn) => sqlDueExpiriesStartedBy(conn, this.brainId, query, now), {
+      mode: 'deferred',
+    });
   }
 
   async dueUploadAborts(now: number, limit: number): Promise<readonly UploadRecord[]> {
-    return this.db.transaction((conn) => sqlDueAborts(conn, this.brainId, now, limit));
+    return this.db.transaction((conn) => sqlDueAborts(conn, this.brainId, now, limit), {
+      mode: 'deferred',
+    });
   }
 
   async releaseStagedPart(staged: StagedUploadPart, now: number): Promise<void> {
