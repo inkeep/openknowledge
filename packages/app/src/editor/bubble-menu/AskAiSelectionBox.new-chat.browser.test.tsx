@@ -217,14 +217,29 @@ test.each([
     await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
 
     emitLocalMenuAction('toggle-agent-panel');
+    const input = agentPanel.getByTestId('agent-thread-composer').element();
+    expect(input).toHaveFocus();
     await userEvent.keyboard('why violet');
+    expect(input).toHaveTextContent('why violet');
 
     await expect.element(agentPanel.getByTestId('agent-thread-composer')).toHaveFocus();
     await expect
       .element(agentPanel.getByTestId('agent-thread-pending-passage'))
       .toMatchTextContent(PASSAGE);
     await expect.element(source).toHaveTextContent(`${PASSAGE}${NEXT_PASSAGE}`);
+    await expect.element(agentPanel.getByTestId('agent-thread-send')).toBeEnabled();
     expect(messages()).toHaveLength(threads.length === 0 ? 1 : 0);
+    expect(input).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => messages().filter((frame) => frame.op === 'prompt'))
+      .toMatchObject([
+        {
+          threadId: THREAD_ID,
+          content: 'why violet',
+          attachments: expect.arrayContaining([expect.objectContaining({ data: PASSAGE })]),
+        },
+      ]);
   },
 );
 

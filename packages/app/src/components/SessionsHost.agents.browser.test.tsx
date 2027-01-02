@@ -1721,12 +1721,18 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     const onVisibleChange = vi.fn((_v: boolean) => {});
     render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} control={control} />);
 
+    const answer = Promise.withResolvers<'started'>();
+    launchAgentThread.mockImplementationOnce(() => answer.promise);
+
     act(() => control.current?.setVisible(true));
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
     act(() => control.current?.setVisible(false));
-    act(() =>
-      setOpenThreads([makeThread({ threadId: 'seeded', title: 'Seeded', agent: FIRST_AGENT })]),
-    );
+    const seeded = makeThread({ threadId: 'seeded', title: 'Seeded', agent: FIRST_AGENT });
+    await act(async () => {
+      launchAgentThread.mock.calls[0]?.[0].onCreated?.(seeded);
+      setOpenThreads([seeded]);
+      answer.resolve('started');
+    });
 
     expect(onVisibleChange).not.toHaveBeenCalledWith(true);
     expect(await screen.findByRole('tab', { name: /Seeded/ })).toBeDefined();
@@ -3383,7 +3389,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         source: 'registry',
         id: 'claude-acp',
       });
-      expect(screen.getByText('Starting the agent…')).toBeDefined();
+      expect(screen.getByRole('tab', { name: 'New chat' })).toBeDefined();
       expect(agentSetup.open).not.toHaveBeenCalled();
     });
 
@@ -3465,15 +3471,29 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
     });
 
-    test('a retry that fails again focuses the replacement retry action', async () => {
+    async function openPanelForAQuestionThatFails() {
       setDetectedRegisteredAgentSuggestions([CLAUDE]);
       mockLaunchOutcome = 'failed';
       setInitialRosterIds(new Set());
-
-      render(<Harness initialVisible />);
-
+      const control = makeControl();
+      render(<Harness initialVisible={false} control={control} />);
+      act(() => {
+        control.current?.requestThreadLaunch({
+          agent: { source: CLAUDE.source, id: CLAUDE.id },
+          prompt: 'do it',
+          documentPath: null,
+          titleHint: null,
+          attachments: null,
+        });
+        control.current?.setVisible(true);
+      });
       const retry = page.getByRole('button', { name: 'Try again', exact: true });
       await expect.element(retry).toBeVisible();
+      return retry;
+    }
+
+    test('a retry that fails again focuses the replacement retry action', async () => {
+      const retry = await openPanelForAQuestionThatFails();
       const original = retry.element();
       const attempt = Promise.withResolvers<'failed'>();
       launchAgentThread.mockReturnValueOnce(attempt.promise);
@@ -3487,13 +3507,8 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     });
 
     test('typing stays on a page that is getting a new name when a chat fails to start again', async () => {
-      setDetectedRegisteredAgentSuggestions([CLAUDE]);
-      mockLaunchOutcome = 'failed';
-      setInitialRosterIds(new Set());
-      render(<Harness initialVisible />);
-      const retry = page.getByRole('button', { name: 'Try again', exact: true });
+      const retry = await openPanelForAQuestionThatFails();
       const attempt = Promise.withResolvers<'failed'>();
-      await expect.element(retry).toBeVisible();
       launchAgentThread.mockReturnValueOnce(attempt.promise);
       await retry.click();
       await expect.element(page.getByTestId('sessions-dock-loading')).toBeVisible();
@@ -3573,6 +3588,26 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         source: 'custom',
         id: 'handoff-agent',
       });
+    });
+
+    test('reopening the panel after its only chat was closed while it opened gives a new message box', async () => {
+      setInitialRosterIds(new Set());
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
+      const control = makeControl();
+      render(<Harness initialVisible={false} control={control} />);
+      launchAgentThread.mockImplementationOnce(() => {
+        mockInflightLaunch = true;
+        return new Promise(() => {});
+      });
+      act(() => control.current?.setVisible(true));
+      expect(launchAgentThread).toHaveBeenCalledTimes(1);
+
+      await page.getByRole('button', { name: 'Close New chat' }).click();
+      act(() => control.current?.setVisible(false));
+      act(() => control.current?.setVisible(true));
+
+      await expect.element(page.getByRole('tab', { name: 'New chat' })).toBeVisible();
+      await expect.element(page.getByRole('tabpanel').getByRole('textbox')).toBeVisible();
     });
 
     test('a launch that fails to land re-enables reveal-seed once it is no longer in flight', () => {

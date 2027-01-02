@@ -10,6 +10,7 @@ export interface ActiveTerminalInputDetail {
   readonly newTab: boolean;
   readonly submit: boolean;
   readonly target?: 'agents';
+  readonly fromMarkdown?: boolean;
   readonly passage?: PassageAttachment;
   readonly scratchText?: string;
   readonly onSettled?: (outcome: ThreadLaunchOutcome) => void;

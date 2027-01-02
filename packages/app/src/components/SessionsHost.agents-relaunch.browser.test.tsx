@@ -442,7 +442,7 @@ describe('SessionsHost — launch notices', () => {
     expect(onSettled.mock.calls).toEqual([['deduped']]);
   });
 
-  test('Send from the Ask AI box with no chat open starts one carrying the passage card, and Add to draft stages it instead', async () => {
+  test('Send from the Ask AI box while the first chat opens starts one carrying the passage card, and Add to draft gives it to the box that waits', async () => {
     const card = passageAttachment(
       {
         surface: 'wysiwyg',
@@ -476,13 +476,16 @@ describe('SessionsHost — launch notices', () => {
       });
     });
 
-    await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(2));
-    const [sent, staged] = launchAgentThread.mock.calls.map(([request]) => request);
+    expect(launchAgentThread).toHaveBeenCalledTimes(1);
+    const [sent] = launchAgentThread.mock.calls.map(([request]) => request);
     expect(sent).toMatchObject({ attachments: [card] });
     expect(sent?.prompt).toBeNull();
     expect(sent?.stageDraft).toBeUndefined();
-    expect(staged).toMatchObject({ stageDraft: { attachments: [card] } });
-    expect(staged?.attachments).toBeUndefined();
+    const box = page.getByRole('tabpanel');
+    await expect
+      .element(box.getByTestId('agent-thread-pending-passage'))
+      .toMatchTextContent('Why first?');
+    await expect.element(box.getByRole('textbox')).toHaveFocus();
   });
 
   test.each([
@@ -515,10 +518,14 @@ describe('SessionsHost — launch notices', () => {
       cleanup();
       await mountLaunchPanel();
       await ask();
+      if (!submit) {
+        await expect
+          .element(page.getByRole('tabpanel').getByRole('textbox'))
+          .toHaveTextContent('fallback paste');
+        return;
+      }
       expect(launchAgentThread).toHaveBeenCalledWith(
-        expect.objectContaining(
-          submit ? { prompt: 'fallback paste' } : { stageDraft: 'fallback paste' },
-        ),
+        expect.objectContaining({ prompt: 'fallback paste' }),
       );
       expect(onSettled.mock.calls).toEqual([['failed'], ['started']]);
     },
@@ -592,6 +599,36 @@ describe('SessionsHost — launch notices', () => {
       await expect.poll(() => second.mock.calls).toEqual([['started']]);
       expect(first.mock.calls).toEqual([['failed']]);
     });
+
+    test.for(['stays', 'is closed'])(
+      'waits behind a new chat that itself waits for an earlier question, unless that chat is closed (it %s)',
+      async (fate) => {
+        await mountLaunchPanel({ initialVisible: false });
+        await ask('explain the first passage');
+        await expect.poll(creates).toHaveLength(1);
+        await page.getByRole('button', { name: 'New chat', exact: true }).click();
+        await expect.poll(() => launchAgentThread.mock.calls).toHaveLength(2);
+        if (fate === 'is closed')
+          await page.getByRole('button', { name: 'Close New chat' }).click();
+        const second = await ask('explain the second passage');
+
+        await acceptCreate(creates()[0]);
+        if (fate === 'stays') {
+          await expect.poll(creates).toHaveLength(2);
+          await answerCreate(creates()[1], {
+            op: 'created',
+            info: liveChat('empty', 'Empty', 2),
+          });
+        }
+
+        const sent = ['explain the first passage', 'explain the second passage'];
+        await expect
+          .poll(() => creates().map((create) => create.prompt))
+          .toEqual(fate === 'stays' ? [sent[0], undefined, sent[1]] : sent);
+        await acceptCreate(creates().at(-1));
+        await expect.poll(() => second.mock.calls).toEqual([['started']]);
+      },
+    );
 
     test.for(['brain', 'Home'])(
       'marks the same prompt from %s as sending while Try again starts its chat',
@@ -710,14 +747,18 @@ describe('SessionsHost — launch notices', () => {
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
 
     await act(async () => {
-      requestActiveTerminalInput('fix this lint error', { submit: false, target: 'agents' });
+      requestActiveTerminalInput('fix this lint error', {
+        newTab: true,
+        submit: false,
+        target: 'agents',
+      });
     });
 
     await expectLaunchError();
-    expect(screen.getByText('Starting the agent…')).toBeVisible();
+    expect(tabTitles()).toEqual(['New chat']);
     await act(async () => tracked.resolve('failed'));
 
-    expect(await screen.findByText("Couldn't start the agent thread.")).toBeVisible();
+    expect(await screen.findByText("Couldn't open the chat. Try again.")).toBeVisible();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 
@@ -774,17 +815,49 @@ describe('SessionsHost — launch notices', () => {
     ]);
   });
 
+  test('a new chat waits while the agent service is down, beside its own retry, and starts once the service is back', async () => {
+    registeredAgents = [CLAUDE];
+    const client = getAgentThreadClient();
+    const endpoint = { threadUrl: 'ws://replacement.test/thread', apiBase: '', token: '' };
+    onTestFinished(() => noteAgentHostAnswer(endpoint));
+    const current = liveChat('current', 'Current', 1);
+    renderWithI18n(<AgentsPanel bridge={null} />);
+    deliverRoster([current]);
+    await waitFor(() => composerOf(current.threadId));
+    act(() => {
+      client.retireEndpoint();
+      client.showAt(null);
+      noteAgentHostAnswer(null);
+    });
+
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    await userEvent.keyboard('Rose');
+    const panel = page.getByRole('tabpanel');
+    await expect.element(panel.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(panel.getByRole('alert').query()).toBeNull();
+    expect(launchAgentThread).not.toHaveBeenCalled();
+
+    act(() => {
+      noteAgentHostAnswer(endpoint);
+      client.showAt(endpoint.threadUrl);
+    });
+    deliverRoster([current]);
+    await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
+    await expect.element(panel.getByRole('textbox')).toHaveTextContent('Rose');
+  });
+
   test('a failed automatic launch offers a retry', async () => {
     registeredAgents = [CLAUDE];
-    launchAgentThread.mockResolvedValueOnce('failed').mockResolvedValueOnce('deduped');
+    launchAgentThread.mockResolvedValue('failed');
     await mountLaunchPanel();
 
-    expect(await screen.findByText("Couldn't start the agent thread.")).toBeVisible();
+    const failure = page.getByText("Couldn't open the chat. Try again.");
+    await expect.element(failure).toBeVisible();
     await page.getByRole('button', { name: 'Try again' }).click();
 
-    await expectLaunchError();
-    const retry = expectRetryForCollision();
-    await waitFor(() => expect(document.activeElement).toBe(retry));
+    await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(2));
+    await expect.element(failure).toBeVisible();
+    await expect.element(page.getByRole('tabpanel').getByRole('textbox')).toHaveFocus();
   });
 });
 
@@ -881,17 +954,20 @@ describe("SessionsHost — the first chat while this computer's agent choices lo
     });
   const launchedDrafts = () => launchAgentThread.mock.calls.map(([request]) => request.stageDraft);
 
-  test('text sent after New chat during the wait starts its chat at once, and the wait starts no second one', async () => {
+  test('text sent after New chat during the wait goes into the box that waits, and one chat starts for both', async () => {
     const read = await openPanelWhileSettingsLoad();
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await sendText('Tidy this paragraph');
-    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+    const box = page.getByRole('tabpanel').getByRole('textbox');
+    await expect.element(box).toHaveTextContent('Tidy this paragraph');
+    expect(launchedAgents()).toEqual([]);
 
     await act(async () => read.resolve(turnedOff(ACME)));
-    await waitFor(() => expect(getEnabledOverrides()).not.toEqual({}));
+    await waitFor(() => expect(launchedAgents()).toEqual([OTHER.id]));
     await act(async () => {});
 
-    expect(launchedDrafts()).toEqual(['Tidy this paragraph']);
+    expect(launchedAgents()).toEqual([OTHER.id]);
+    await expect.element(box).toHaveTextContent('Tidy this paragraph');
     expect(shownNotices()).toEqual([]);
   });
 
@@ -1152,6 +1228,25 @@ describe('SessionsHost: agents panel after a desktop relaunch', () => {
       activeKey: 'thread-alpha',
     });
     expect(agentsWrites.filter((write) => write.order?.length === 0)).toEqual([]);
+  });
+
+  test('saves a chat closed while a new one opens in front, and keeps the chat behind it as the selected one', async () => {
+    const { bridge, setDockState } = relaunchedBridge(async () => ({ agents: SAVED }));
+    renderWithI18n(<AgentsPanel bridge={bridge} />);
+    await act(async () => {});
+    deliverRoster([ALPHA, BETA]);
+    await waitFor(() => expect(tabTitles()).toEqual(['Beta', 'Alpha']));
+
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    expect(selectedTabTitle()).toBe('New chat');
+    act(() => getAgentThreadClient().closeThread('thread-beta'));
+
+    await waitFor(() =>
+      expect(lastAgentsWrite(setDockState)).toMatchObject({
+        order: ['thread-alpha'],
+        activeKey: 'thread-alpha',
+      }),
+    );
   });
 
   test('shows the two chats that were shown together at quit, with the saved one focused', async () => {
@@ -1458,6 +1553,8 @@ describe('SessionsHost: agents panel after a desktop relaunch', () => {
       savedLayout.resolve({ agents: SAVED_PAIR });
     });
 
+    expect(selectedTabTitle()).toBe('New chat');
+    await page.getByRole('button', { name: 'Close New chat' }).click();
     await waitFor(() => expect(shownChatIds()).toEqual(['thread-beta', 'thread-alpha']));
     expect(selectedTabTitle()).toBe('Alpha');
   });
@@ -1712,7 +1809,7 @@ describe('SessionsHost: agents panel after a desktop relaunch', () => {
     deliverRoster([ALPHA, BETA]);
 
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
-    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(tabTitles()).toEqual(['New chat']);
     expect(subscribedThreadIds()).toEqual([]);
   });
 
@@ -1726,6 +1823,6 @@ describe('SessionsHost: agents panel after a desktop relaunch', () => {
     deliverRoster([ALPHA]);
 
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
-    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(tabTitles()).toEqual(['New chat']);
   });
 });

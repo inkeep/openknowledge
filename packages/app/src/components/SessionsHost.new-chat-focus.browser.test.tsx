@@ -51,6 +51,9 @@ vi.doMock('@/components/acp/ThreadView', async (importOriginal) => {
           >
             Move {info.threadId} to Codex
           </button>
+          <button type="button" tabIndex={-1} onClick={() => choice?.onOpenChat(CODEX)}>
+            New chat with Codex
+          </button>
         </>
       ) : null;
     },
@@ -180,6 +183,10 @@ async function answerCreate(before: number, onAsked: () => void = () => {}): Pro
   receive({ op: 'created', reqId: create?.reqId, info: liveChat('new-chat', 2) });
 }
 
+function sessionBox(): HTMLElement {
+  return screen.getByRole('textbox', { name: 'Message Acme' });
+}
+
 async function clickNewChat(onAsked?: () => void): Promise<void> {
   const before = sentFrames.length;
   await userEvent.click(screen.getByTestId('terminal-new-chat'));
@@ -202,15 +209,15 @@ afterEach(() => {
 });
 
 describe('SessionsHost: a chat opened from the new chat button', () => {
-  test('moves focus to its composer as soon as the composer mounts', async () => {
+  test('keeps focus in the editor when the conversation mounts', async () => {
     await openPanelWithOneChat();
 
     await clickNewChat();
-    expect(screen.getByTestId('terminal-new-chat')).toHaveFocus();
+    const composer = page.getByRole('tabpanel').getByRole('textbox').element();
+    expect(composer).toHaveFocus();
     releaseComposers();
-
-    const composer = await screen.findByRole('textbox', { name: 'Composer new-chat' });
-    await waitFor(() => expect(composer).toHaveFocus());
+    await screen.findByRole('textbox', { name: 'Composer new-chat' });
+    expect(composer).toHaveFocus();
   });
 
   test('keeps typing in the page when Agents restores a conversation', async () => {
@@ -301,7 +308,9 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
   });
 
   async function waitOutTheComposer(): Promise<Locator> {
-    await clickNewChat(useControlledTime);
+    const before = sentFrames.length;
+    await page.getByRole('button', { name: 'New chat with Codex' }).click();
+    await answerCreate(before, useControlledTime);
     const tab = page.getByRole('tab', { selected: true });
     expect(tab.element()).not.toHaveFocus();
     await advanceTime(COMPOSER_WAIT_MS);
@@ -360,21 +369,21 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  test('the new chat shortcut moves focus from the page into the new composer', async () => {
+  test('the new chat shortcut moves focus from the page into the message box at once', async () => {
     await openPanelWithOneChat();
-    const pageTitle = screen.getByRole('textbox', { name: 'Page title' });
-    await userEvent.click(pageTitle);
+    await userEvent.click(screen.getByRole('textbox', { name: 'Page title' }));
 
     const before = sentFrames.length;
     act(() => {
       requestPreferredSession();
     });
+    const box = page.getByRole('tabpanel').getByRole('textbox').element();
+    expect(box).toHaveFocus();
     await answerCreate(before);
-    expect(pageTitle).toHaveFocus();
     releaseComposers();
 
-    const composer = await screen.findByRole('textbox', { name: 'Composer new-chat' });
-    await waitFor(() => expect(composer).toHaveFocus());
+    await screen.findByRole('textbox', { name: 'Composer new-chat' });
+    expect(box).toHaveFocus();
   });
 
   test.each(['automatic landing', 'deliberate return'])(
@@ -401,33 +410,29 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
       expect(revealRequested).toBe(true);
 
       view.rerender(<AgentsPanel onVisibleChange={onVisibleChange} />);
-      const landing = screen.getByRole('button', { name: 'New chat' });
-      expect(landing).toHaveFocus();
+      const box = page.getByRole('tabpanel').getByRole('textbox').element();
+      const newChat = screen.getByRole('button', { name: 'New chat' });
+      await waitFor(() => expect(box).toHaveFocus());
 
       if (focus === 'deliberate return') {
-        await userEvent.tab();
-        expect(screen.getByRole('button', { name: 'Chat width' })).toHaveFocus();
-        await userEvent.tab({ shift: true });
-        expect(landing).toHaveFocus();
+        newChat.focus();
+        expect(newChat).toHaveFocus();
       }
 
-      expect(screen.queryByRole('tab', { selected: true })).toBeNull();
       await answerCreate(before);
       expect(screen.getByRole('tab', { selected: true })).toHaveAttribute(
         'data-tab-id',
         'new-chat',
       );
-      expect(screen.queryByRole('textbox', { name: 'Composer new-chat' })).toBeNull();
       await act(async () => releaseComposers());
 
-      const composer = await screen.findByRole('textbox', { name: 'Composer new-chat' });
-      expect(composer).toBeVisible();
-      expect(focus === 'deliberate return' ? landing : composer).toHaveFocus();
+      await screen.findByRole('textbox', { name: 'Composer new-chat' });
+      expect(focus === 'deliberate return' ? newChat : box).toHaveFocus();
     },
   );
 
   test.each(['a hidden panel', 'a passively revealed panel'])(
-    'the new chat shortcut moves focus from the page into the new composer with %s',
+    'the new chat shortcut moves focus from the page into the message box with %s',
     async (panel) => {
       let revealRequested = false;
       function onVisibleChange(visible: boolean) {
@@ -464,17 +469,16 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
       if (panel === 'a hidden panel') {
         expect(revealRequested).toBe(true);
         view.rerender(<AgentsPanel onVisibleChange={onVisibleChange} />);
-        await expect.element(existingComposer).toBeVisible();
       }
+      const box = page.getByRole('tabpanel').getByRole('textbox');
+      await expect.element(box).toHaveFocus();
 
       await answerCreate(before);
       await expect.element(selectedTab).toHaveAttribute('data-tab-id', 'new-chat');
-      const composer = page.getByRole('textbox', { name: 'Composer new-chat' });
-      expect(composer.query()).toBeNull();
       await act(async () => releaseComposers());
 
-      await expect.element(composer).toBeVisible();
-      await waitFor(() => expect(composer.element()).toHaveFocus());
+      await expect.element(page.getByRole('textbox', { name: 'Composer new-chat' })).toBeVisible();
+      expect(sessionBox()).toHaveFocus();
     },
   );
 });

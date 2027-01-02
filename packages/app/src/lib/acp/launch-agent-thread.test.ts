@@ -98,6 +98,32 @@ beforeEach(() => {
 });
 
 describe('launchAgentThread dedup guard', () => {
+  test('a launch whose message box waits starts after the one in flight, and not for a brain that was left', async () => {
+    const agent = nextAgent();
+    const first = Promise.withResolvers<ReturnType<typeof startedThread>>();
+    createThread.mockReturnValueOnce(first.promise).mockResolvedValue(startedThread('second'));
+    const inFlight = launchAgentThread({ agent, prompt: 'first prompt' });
+    const waiting = launchAgentThread({ agent, boxIsOpen: true });
+    expect(createThread).toHaveBeenCalledTimes(1);
+
+    first.resolve(startedThread('first'));
+
+    expect(await inFlight).toBe('started');
+    expect(await waiting).toBe('started');
+    expect(createThread).toHaveBeenCalledTimes(2);
+
+    const held = Promise.withResolvers<ReturnType<typeof startedThread>>();
+    createThread.mockReturnValueOnce(held.promise);
+    void launchAgentThread({ agent, prompt: 'third prompt' });
+    const abandoned = launchAgentThread({ agent, boxIsOpen: true });
+    const scope = getBrainScope();
+    onTestFinished(() => switchBrainScope(scope));
+    switchBrainScope({ brainPath: '/elsewhere' });
+    held.resolve(startedThread('third'));
+    expect(await abandoned).toBe('failed');
+    expect(createThread).toHaveBeenCalledTimes(3);
+  });
+
   test('a second launch for the same agent while one is in flight is dropped, not duplicated', async () => {
     const agent = nextAgent();
     const first = Promise.withResolvers<{ threadId: string }>();

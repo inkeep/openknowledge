@@ -134,7 +134,9 @@ test("a chat started elsewhere comes to the front even when this window's own fi
   server.startedElsewhere(chat('elsewhere', 'Started elsewhere'));
   dropConnections();
   await expect.element(agentsCard()).toBeVisible();
-  await expect.element(onlyChatTab()).toHaveAttribute('data-tab-id', 'elsewhere');
+  await expect
+    .element(agentsCard().getByRole('tab', { selected: true }))
+    .toHaveAttribute('data-tab-id', 'elsewhere');
   await heldCreate(1);
   await expect.element(editorCard()).not.toBeVisible();
 });

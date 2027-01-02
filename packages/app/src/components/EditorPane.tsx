@@ -16,6 +16,7 @@ import { EmojiInsertPopover } from '@/editor/components/EmojiInsertPopover';
 import { TagDialog } from '@/editor/components/TagDialog';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { RAW_MDX_NAV_EVENT, type RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
+import { getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
 import { captureModeSwitchAnchor, requestViewInSource } from '@/editor/mode-switch-landing';
 import { askForChat } from '@/editor/page-taking-typing';
 import { requestPreviewTabPromotion } from '@/editor/preview-tab-promotion';
@@ -24,6 +25,7 @@ import {
   getSelectionContext,
   readCurrentSelectionContext,
   type SelectionSnapshot,
+  selectionSnapshotFromSource,
   subscribeSelectionContext,
 } from '@/editor/selection-context';
 import type { EditorSurface } from '@/editor/selection-stats';
@@ -374,14 +376,28 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
             : { scratchText: pasteFor({ kind: 'command', command: cliCommandName }) }),
         };
         if (newTab && target === undefined && holdShortcut({ text, ...selection })) return;
-        requestActiveTerminalInput(text, { newTab, submit, target, onSettled, ...selection });
+        requestActiveTerminalInput(text, {
+          newTab,
+          submit,
+          target,
+          onSettled,
+          ...selection,
+          ...(target === 'agents' && snapshot.surface === 'source' ? { fromMarkdown: true } : {}),
+        });
       },
   );
   const [sendSelectionToTerminal] = useState(() => (newTab: boolean, target?: 'agents') => {
     const { activePath, editingSurface, effectiveEditorVisible } = current.current;
     if (!effectiveEditorVisible || activePath == null) return false;
-    const snapshot = readCurrentSelectionContext(activePath, editingSurface);
+    const view =
+      target === 'agents' && editingSurface === 'source'
+        ? getMarkdownSourceViewForDoc(activePath)
+        : null;
+    const snapshot = view
+      ? selectionSnapshotFromSource(view, activePath)
+      : readCurrentSelectionContext(activePath, editingSurface);
     if (snapshot === null || snapshot.markdown.trim() === '') return false;
+    if (target === 'agents' && editingSurface === 'source') cancelRenameFocusIntent();
     stageSelection(snapshot, { newTab, target });
     return true;
   });

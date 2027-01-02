@@ -991,6 +991,7 @@ export class AgentThreadClient {
       readonly clickedAt?: number;
       readonly entryPoint?: ChatEntryPoint;
       readonly holdArrivals?: boolean;
+      readonly waitsForConnection?: boolean;
       readonly claim?: () => boolean;
       readonly onClosedWhileStarting?: () => void;
     } = {},
@@ -1184,13 +1185,18 @@ export class AgentThreadClient {
       readonly sentAt: number;
       readonly sentWallMs: number;
     },
-    intent: { readonly stillWanted?: () => boolean; readonly repeatSignal?: AbortSignal },
+    intent: {
+      readonly stillWanted?: () => boolean;
+      readonly repeatSignal?: AbortSignal;
+      readonly waitsForConnection?: boolean;
+    },
   ): Promise<boolean> {
     if (first.submissionScope === undefined) return false;
     this.connectNow();
+    const waitMs = intent.waitsForConnection ? undefined : CHANNEL_WAIT_MS;
     try {
-      await this.waitForOpen(CHANNEL_WAIT_MS, intent.repeatSignal);
-      await this.waitUntil(() => this.handshakeReady(), CHANNEL_WAIT_MS, intent.repeatSignal);
+      await this.waitForOpen(waitMs, intent.repeatSignal);
+      await this.waitUntil(() => this.handshakeReady(), waitMs, intent.repeatSignal);
     } catch {
       return false;
     }
@@ -1917,7 +1923,7 @@ export class AgentThreadClient {
     this.connect(true);
   }
 
-  private waitForOpen(timeoutMs: number, stop?: AbortSignal): Promise<void> {
+  private waitForOpen(timeoutMs: number | undefined, stop?: AbortSignal): Promise<void> {
     return this.waitUntil(
       () => this.ws !== null && this.ws.readyState === WebSocket.OPEN,
       timeoutMs,
@@ -1925,7 +1931,11 @@ export class AgentThreadClient {
     );
   }
 
-  private waitUntil(reached: () => boolean, timeoutMs: number, stop?: AbortSignal): Promise<void> {
+  private waitUntil(
+    reached: () => boolean,
+    timeoutMs: number | undefined,
+    stop?: AbortSignal,
+  ): Promise<void> {
     if (reached()) return Promise.resolve();
     if (stop?.aborted === true) return Promise.reject(new ThreadChannelUnavailableError());
     return new Promise((resolve, reject) => {
@@ -1940,7 +1950,7 @@ export class AgentThreadClient {
       const unsubscribe = this.subscribe(() => {
         if (reached()) settle(true);
       });
-      const timer = setTimeout(giveUp, timeoutMs);
+      const timer = timeoutMs === undefined ? undefined : setTimeout(giveUp, timeoutMs);
       stop?.addEventListener('abort', giveUp, { once: true });
     });
   }

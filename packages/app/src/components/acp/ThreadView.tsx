@@ -54,9 +54,11 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  type ComponentProps,
   type CSSProperties,
   createContext,
   type Dispatch,
+  type DragEvent,
   Fragment,
   type MouseEvent,
   type ReactNode,
@@ -153,6 +155,7 @@ import { terminalLaunchAvailable, useHarnessTerminalCli } from '@/lib/acp/harnes
 import { isChatHeldAcrossBrains } from '@/lib/acp/held-chats';
 import { collectAllFiles, logAttachmentRejection } from '@/lib/acp/image-attachment';
 import { computeDiffRows, gitPatchRows } from '@/lib/acp/inline-diff';
+import { handOverDraftLeftInUnsentChat } from '@/lib/acp/launch-agent-thread';
 import {
   type BrainFileAttachment,
   isOpenPage,
@@ -328,6 +331,7 @@ import { AgentMarkdown } from './AgentMarkdown';
 import { AgentReplyActions } from './AgentReplyActions';
 import { type AgentTurnCopy, agentTurnCopies } from './agent-turn-copy';
 import { BinaryConsentPrompt } from './BinaryConsentPrompt';
+import { type ChatDraft, newChatDraft, ThreadComposerLayout, useChatRoot } from './ChatDraft';
 import { setChatFileLinkScope } from './chat-file-links';
 import { useChatSpeech } from './chat-speech';
 import { CHAT_COLUMN_CLASS, CHAT_WIDTHS, useChatWidth } from './chat-width';
@@ -723,20 +727,24 @@ type DraftRecoveryProblem =
   | 'unavailable';
 
 export function ThreadView({
+  draft,
   info,
   active = true,
 }: {
   info: ThreadInfo;
   active?: boolean;
+  draft?: ChatDraft;
 }): ReactNode {
   const { t, i18n } = useLingui();
   const state = useAgentThread(info.threadId);
   const client = useAgentThreadClient();
   const draftBrain = useShownBrain();
   const workspace = useBrain();
-  const composerRef = useRef<ComposerMentionInputHandle>(null);
+  const [ownDraft] = useState(() => newChatDraft());
+  const box = draft ?? ownDraft;
+  const inlineRef = useRef<ComposerMentionInputHandle>(null);
+  const composerRef = draft?.input ?? inlineRef;
   useEffect(trackInputModality, []);
-  const rootRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -856,6 +864,18 @@ export function ThreadView({
     );
     if (missing.length > 0) attachments.appendParts(missing);
   };
+  const takeOverDraft = useEffectEvent((waiting: ChatDraft) => {
+    const given = waiting.handOver();
+    if (given?.edited === false) {
+      handOverDraftLeftInUnsentChat(info.threadId, draftBrain, client);
+      return;
+    }
+    if (given === null && attachments.getAttachments().length > 0) return;
+    const source = given ?? loadStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
+    const parts = withDraftFiles(source?.passages ?? [], restoreFiles());
+    if (parts.length > 0) attachments.appendParts(parts);
+    if (given !== null) saveComposerDraftSoon(composerRef.current?.getDoc());
+  });
   const clearSentDraft = (
     draftKey: string,
     doc: string | null,
@@ -892,6 +912,37 @@ export function ThreadView({
     }
     return upload(accepted);
   };
+  const showDrop = (event: DragEvent<HTMLDivElement>): void => {
+    if (!isExternalFileDrag(event)) return;
+    event.preventDefault();
+    if (event.type === 'dragover') event.dataTransfer.dropEffect = 'copy';
+    setDragActive(true);
+  };
+  const dropTarget = {
+    onDragEnter: showDrop,
+    onDragOver: showDrop,
+    onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && event.currentTarget.contains(next)) return;
+      setDragActive(false);
+    },
+    onDrop: (event: DragEvent<HTMLDivElement>) => {
+      if (!isExternalFileDrag(event)) return;
+      event.preventDefault();
+      setDragActive(false);
+      const files = collectAllFiles(event.dataTransfer);
+      if (files.length === 0) {
+        dropNoticeIdRef.current += 1;
+        setDropNotice({
+          text: t`Folders and empty files can't be attached — drop the files themselves.`,
+          id: dropNoticeIdRef.current,
+        });
+        return;
+      }
+      void ingestFiles(files);
+    },
+  };
+  const { rootRef, rendersRoot } = useChatRoot();
   const followFile = useFollowFilePref();
   const chatWidth = useChatWidth();
   const followedAgent = useFollowedAgent();
@@ -1005,7 +1056,7 @@ export function ThreadView({
       removedOpenFilePath: readRemovedOpenFile(),
       uploadsPending,
     }));
-  }, [info.threadId, uploadsPending]);
+  }, [info.threadId, uploadsPending, composerRef]);
 
   useEffect(() => {
     const stopStaging = subscribeStagedThreadDraft(info.threadId, (text) => {
@@ -1024,6 +1075,7 @@ export function ThreadView({
         composerRef.current?.focus();
       return accepted;
     });
+    if (draft) takeOverDraft(draft);
     const stopSending = subscribeThreadDraftSend(info.threadId, (followOnAccept) => {
       if (!holdsDetachedDraft()) stageSend(followOnAccept);
       else if (detachedDraftCanReopen()) holdDetachedSend(followOnAccept);
@@ -1033,7 +1085,7 @@ export function ThreadView({
       stopStagingContent();
       stopStaging();
     };
-  }, [info.threadId]);
+  }, [info.threadId, draft, composerRef]);
 
   const transcriptCaughtUp = state !== null && state.lastSeq >= info.lastSeq;
   const questionPlace = threadDraftPlace(info.threadId, draftBrain);
@@ -2612,47 +2664,16 @@ export function ThreadView({
           preview={imagePreview}
           onOpenChange={(open) => !open && setImagePreview(null)}
         />
-        <div // oxlint-disable-line jsx-a11y/no-static-element-interactions -- drop-target — keyboard/AT users have the + picker button in the composer; drop is a pointer-only affordance.
-          className="relative flex min-h-0 flex-1 flex-col text-(--ok-agent-thread-text)"
+        <div
+          {...(rendersRoot ? { ...dropTarget, ref: rootRef, 'data-agent-thread-root': '' } : {})}
+          className={cn(
+            'flex min-h-0 flex-1 flex-col text-(--ok-agent-thread-text)',
+            rendersRoot && 'relative',
+          )}
           style={{ '--ok-chat-column': CHAT_WIDTHS[chatWidth].maxWidth } as CSSProperties}
-          ref={rootRef}
-          data-agent-thread-root=""
           data-thread-recovery-state={recovery.kind}
           data-thread-turn-request-state={turnRequest.kind}
           data-composer-send-state={composerSendLabel(composerSend)}
-          onDragEnter={(event) => {
-            if (isExternalFileDrag(event)) {
-              event.preventDefault();
-              setDragActive(true);
-            }
-          }}
-          onDragOver={(event) => {
-            if (isExternalFileDrag(event)) {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'copy';
-              setDragActive(true);
-            }
-          }}
-          onDragLeave={(event) => {
-            const next = event.relatedTarget;
-            if (next instanceof Node && event.currentTarget.contains(next)) return;
-            setDragActive(false);
-          }}
-          onDrop={(event) => {
-            if (!isExternalFileDrag(event)) return;
-            event.preventDefault();
-            setDragActive(false);
-            const files = collectAllFiles(event.dataTransfer);
-            if (files.length === 0) {
-              dropNoticeIdRef.current += 1;
-              setDropNotice({
-                text: t`Folders and empty files can't be attached — drop the files themselves.`,
-                id: dropNoticeIdRef.current,
-              });
-              return;
-            }
-            void ingestFiles(files);
-          }}
         >
           <DocPathResolverContext value={docPathResolver}>
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
@@ -3159,6 +3180,8 @@ export function ThreadView({
                 </div>
               ) : null}
               <ThreadComposer
+                box={box}
+                dropTarget={dropTarget}
                 info={info}
                 composerRef={composerRef}
                 settingsTriggerRef={settingsTriggerRef}
@@ -6547,6 +6570,8 @@ function ContextUsageRing({
 }
 
 function ThreadComposer({
+  box,
+  dropTarget,
   info,
   composerRef,
   settingsTriggerRef,
@@ -6580,6 +6605,8 @@ function ThreadComposer({
   agentRow,
 }: {
   info: ThreadInfo;
+  box: ChatDraft;
+  dropTarget: ComponentProps<typeof ThreadComposerLayout>['dropTarget'];
   composerRef: RefObject<ComposerMentionInputHandle | null>;
   settingsTriggerRef: RefObject<HTMLButtonElement | null>;
   composerDisabled: boolean;
@@ -6623,7 +6650,7 @@ function ThreadComposer({
   const agentName = agentDisplayName(info.agent.name);
   const steerCopy = useSteerCopy(info.steerMode);
 
-  const [isEmpty, setIsEmpty] = useState(true);
+  const { empty: isEmpty } = useSyncExternalStore(box.subscribe, box.read);
 
   const usagePercent =
     usage !== null && usage.used !== undefined && usage.size !== undefined && usage.size > 0
@@ -6719,62 +6746,70 @@ function ThreadComposer({
   };
 
   return (
-    <Composer.Provider
-      state={{
-        empty: isEmpty,
-        commands: info.availableCommands ?? null,
-        pages: mentionsShownBrain ? OPEN_BRAIN_PAGES : NO_MENTION_PAGES,
+    <ThreadComposerLayout
+      provider={{
+        state: {
+          empty: isEmpty,
+          commands: info.availableCommands ?? null,
+          pages: mentionsShownBrain ? OPEN_BRAIN_PAGES : NO_MENTION_PAGES,
+        },
+        actions: { attachFiles: onIngestAllFiles },
+        meta: { inputRef: composerRef },
       }}
-      actions={{ attachFiles: onIngestAllFiles }}
-      meta={{ inputRef: composerRef }}
-    >
-      <div className="px-4 pt-2 pb-4" data-testid="agent-thread-composer-region">
-        <span
-          role="status"
-          aria-live="polite"
-          className="sr-only"
-          data-testid="composer-submission-status"
-        >
-          {submissionBusy ? t`Sending` : ''}
-        </span>
+      paste={pasteFiles}
+      dropTarget={dropTarget}
+      before={
+        <>
+          <span
+            role="status"
+            aria-live="polite"
+            className="sr-only"
+            data-testid="composer-submission-status"
+          >
+            {submissionBusy ? t`Sending` : ''}
+          </span>
 
-        {queue.length > 0 && !archived ? (
-          <QueuedMessageList
-            threadId={info.threadId}
-            queue={queue}
-            status={info.status}
-            turnActive={turnActive}
-            heldForUpdate={info.heldForUpdate === true}
-            steerMode={info.steerMode}
-          />
-        ) : null}
-        <Composer.Frame
-          onPasteFiles={pasteFiles}
-          className="relative rounded-lg border border-input bg-transparent dark:bg-input/30"
-        >
-          {openFile !== null ? (
-            <OpenFileChip file={openFile} onRemove={() => onRemoveOpenFile(openFile.path)} />
-          ) : null}
-          {pendingAttachments.length > 0 ||
-          pendingUploads.length > 0 ||
-          refusedAttachments.length > 0 ? (
-            <PendingImageStrip
-              testIdPrefix="agent-thread"
-              images={pendingAttachments}
-              refused={refusedAttachments}
-              onRemoveRefused={onRemoveRefused}
-              imagesAccepted={imagesAccepted}
-              uploads={pendingUploads}
-              onRemove={onRemovePendingAttachment}
+          {queue.length > 0 && !archived ? (
+            <QueuedMessageList
+              threadId={info.threadId}
+              queue={queue}
+              status={info.status}
+              turnActive={turnActive}
+              heldForUpdate={info.heldForUpdate === true}
+              steerMode={info.steerMode}
             />
           ) : null}
-          <div className="relative">
+        </>
+      }
+      controls={{
+        attachments: (
+          <>
+            {openFile !== null ? (
+              <OpenFileChip file={openFile} onRemove={() => onRemoveOpenFile(openFile.path)} />
+            ) : null}
+            {pendingAttachments.length > 0 ||
+            pendingUploads.length > 0 ||
+            refusedAttachments.length > 0 ? (
+              <PendingImageStrip
+                testIdPrefix="agent-thread"
+                images={pendingAttachments}
+                refused={refusedAttachments}
+                onRemoveRefused={onRemoveRefused}
+                imagesAccepted={imagesAccepted}
+                uploads={pendingUploads}
+                onRemove={onRemovePendingAttachment}
+              />
+            ) : null}
+          </>
+        ),
+        input: (
+          <>
             <Composer.Input
               onReady={onComposerReady}
               onContentChange={onComposerContentChange}
               ariaLabel={t`Message ${agentName}`}
               ariaDescribedBy={placeholderRotating ? composerHintId : undefined}
-              onEmptyChange={setIsEmpty}
+              onEmptyChange={box.setEmpty}
               onSubmit={onSubmit}
               attachmentDrop={{ kind: 'host' }}
               onEscape={() => {
@@ -6801,8 +6836,10 @@ function ThreadComposer({
                 testId="agent-thread-composer-placeholder"
               />
             ) : null}
-          </div>
-          <div className="flex items-center gap-0.5 px-1.5 pt-1 pb-1.5">
+          </>
+        ),
+        actions: (
+          <>
             <Composer.AddMenu
               disabled={composerDisabled}
               disabledFocusTargetRef={settingsTriggerRef}
@@ -6905,10 +6942,10 @@ function ThreadComposer({
                 sendButton
               )}
             </div>
-          </div>
-        </Composer.Frame>
-      </div>
-    </Composer.Provider>
+          </>
+        ),
+      }}
+    />
   );
 }
 

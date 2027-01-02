@@ -615,6 +615,30 @@ describe('a new chat whose connection drops before the answer, on a host that an
     expect(outcome()).toMatchObject({ kind: 'resolved', value: { threadId: 'made-once' } });
   });
 
+  test.each([
+    ['is sent again after a wait of minutes', 4 * 60_000, 1],
+    [
+      'is named a drop, once the connection is back, when a repeat is no longer safe',
+      6 * 60_000,
+      0,
+    ],
+  ])('with its box open already, it %s', async (_ending, outage, repeats) => {
+    const { client, socket } = connectedClient(ANSWERS_REPEATS);
+    vi.useFakeTimers();
+    const outcome = track(newChat(client, { waitsForConnection: true }));
+    await flush();
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(outage);
+    expect(outcome().kind).toBe('pending');
+    const back = latestSocket();
+    back.open();
+    rosterArrives(back, ANSWERS_REPEATS);
+    await flush();
+    expect(createFrames(back)).toHaveLength(repeats);
+    if (repeats === 0) expectNamedADrop(outcome());
+    else expect(outcome().kind).toBe('pending');
+  });
+
   test('new chats carry different submission ids, also from two windows', async () => {
     const oneWindow = connectedClient(ANSWERS_REPEATS);
     const otherWindow = connectedClient(ANSWERS_REPEATS);

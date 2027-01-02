@@ -73,7 +73,7 @@ export function tabBrains(
 
 export function neighbourOf(order: readonly TabKey[], key: TabKey): TabKey | null {
   const index = order.indexOf(key);
-  if (index === -1) return null;
+  if (index === -1) return order.at(-1) ?? null;
   return order[index - 1] ?? order[index + 1] ?? null;
 }
 
@@ -96,6 +96,7 @@ export interface PublishedGroupTabs {
   readonly activeId: string;
   readonly actions: GroupTabActions;
   readonly restoring?: boolean;
+  readonly hasDraft?: boolean;
 }
 
 export function samePublished(a: PublishedGroupTabs | undefined, b: PublishedGroupTabs): boolean {
@@ -104,6 +105,7 @@ export function samePublished(a: PublishedGroupTabs | undefined, b: PublishedGro
     a.activeId === b.activeId &&
     a.actions === b.actions &&
     a.restoring === b.restoring &&
+    a.hasDraft === b.hasDraft &&
     a.tabs.length === b.tabs.length &&
     a.tabs.every(
       (tab, index) =>

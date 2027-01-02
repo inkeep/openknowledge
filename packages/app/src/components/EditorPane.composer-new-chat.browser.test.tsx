@@ -20,6 +20,7 @@ import { dispatchNoteWindowMainAction } from './NoteWindowMainActionReceiver';
 import { openPaneDocument, paneButton } from './pane-window.test-helper';
 
 const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
+const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex' } as const;
 const OPEN_CHAT_DRAFT = 'half-written reply';
 const COMPOSER_PROMPT = 'Draft a launch checklist';
 
@@ -228,13 +229,13 @@ test.each([
     resumeEditing: true,
   },
   {
-    scenario: 'reopening Agents after last-tab close',
+    scenario: 'closing the other chat and reopening Agents',
     outcome: 'focuses its composer',
     closeOldChat: true,
     resumeEditing: false,
   },
   {
-    scenario: 'reopening Agents after last-tab close',
+    scenario: 'closing the other chat and reopening Agents',
     outcome: 'respects a return to Ask AI',
     closeOldChat: true,
     resumeEditing: true,
@@ -304,18 +305,17 @@ test.each([
   assert(create);
 
   if (closeOldChat) {
-    await expect.element(selected).toHaveAttribute('data-tab-id', openChat.threadId);
     await panel.getByRole('button', { name: 'Close Weekly notes', exact: true }).click();
     expect(closedThreadIds).toEqual([openChat.threadId]);
-  } else {
-    await agents.click();
+    await expect.element(panel.getByRole('tab')).toHaveLength(1);
   }
+  await agents.click();
   await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
   await expect.element(panel).not.toBeInTheDocument();
   await agents.click();
   await expect.element(agents).toHaveAttribute('aria-pressed', 'true');
-  await expect.element(panel.getByRole('button', { name: 'New chat', exact: true })).toHaveFocus();
-  expect(selected.query()).toBeNull();
+  const composer = panel.getByRole('tabpanel').getByRole('textbox', { name: 'Message Claude' });
+  await expect.element(composer).toHaveFocus();
 
   if (resumeEditing) {
     await ask.click();
@@ -329,7 +329,6 @@ test.each([
   create.deliver();
 
   await expect.element(selected).toHaveAttribute('data-tab-id', chat.threadId);
-  const composer = panel.getByRole('tabpanel').getByRole('textbox', { name: 'Message Claude' });
   await expect.element(composer).toBeVisible();
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   expect(window.location.href).toBe(documentUrl);
@@ -343,6 +342,89 @@ test.each([
   await userEvent.keyboard(resumeEditing ? ' after' : 'New prompt');
   expect(destination).toHaveTextContent(resumeEditing ? 'Draft before after' : 'New prompt');
 });
+
+test('a closed chat picked in Chat history takes the keyboard', async () => {
+  const closed = { ...openChat, threadId: 'closed-chat', title: 'Launch plan', archived: true };
+  await openBrainWithChatOpen([openChat, closed]);
+  await openPaneDocument();
+  await paneButton('Agents').click();
+  await expectSelectedChat(openChat.threadId);
+  await agentPanel().getByRole('button', { name: 'Chat history', exact: true }).click();
+  await page.getByTestId(`agent-thread-history-open-${closed.threadId}`).click();
+
+  await expectSelectedChat(closed.threadId);
+  await expect.element(agentPanel().getByRole('tabpanel').getByRole('textbox')).toHaveFocus();
+});
+
+test.each([
+  { place: 'the page', meanwhile: '' },
+  { place: 'Ask AI', meanwhile: '' },
+  { place: 'the page', meanwhile: ' and a chat with another agent still opens' },
+])(
+  'a chat asked for from Ask AI leaves the keyboard in $place when it is ready$meanwhile',
+  async ({ place, meanwhile }) => {
+    registerAgent(CODEX);
+    registerAgent(CLAUDE);
+    let chats = 0;
+    const threadServer = brainThreadServer({
+      threads: [],
+      maxThreads: 8,
+      createThread: ({ agent }) => {
+        chats += 1;
+        return {
+          ...chatStartedFromComposer(`chat-${chats}`),
+          agent: agent.id === CODEX.id ? CODEX : CLAUDE,
+          status: 'ready',
+        };
+      },
+    });
+    const heldCreates: Array<() => void> = [];
+    let holdsCreates = false;
+    class HeldCreateSocket extends threadServer.WebSocket {
+      override send(raw: string) {
+        if (holdsCreates && parseThreadClientFrame(raw)?.op === 'create')
+          heldCreates.push(() => super.send(raw));
+        else super.send(raw);
+      }
+    }
+    await openBrainWindow({
+      viewport: { width: 1600, height: 900 },
+      documents: ['note.md'],
+      threadServer: { ...threadServer, WebSocket: HeldCreateSocket },
+    });
+    await openPaneDocument();
+    await paneButton('Agents').click();
+    await expectSelectedChat('chat-1');
+    const message = agentPanel().getByRole('tabpanel').getByRole('textbox');
+    await expect.element(message).toHaveFocus();
+    holdsCreates = true;
+    if (meanwhile) {
+      await agentPanel().getByRole('button', { name: 'New chat', exact: true }).click();
+      await expect.poll(() => heldCreates).toHaveLength(1);
+    }
+    const ask = askComposer().getByRole('textbox', { name: 'Ask AI' });
+    if (meanwhile) {
+      await page.getByTestId('ask-ai-agent-trigger').click();
+      await page.getByTestId(`ask-ai-agent-option-thread-registry:${CODEX.id}`).click();
+    }
+    await ask.click();
+    await userEvent.keyboard('Summarize{Enter}');
+    await expect.poll(() => heldCreates).toHaveLength(meanwhile ? 2 : 1);
+    const target =
+      place === 'Ask AI' ? ask : page.getByRole('textbox', { name: 'Page content', exact: true });
+    if (place === 'the page') await target.click();
+    await userEvent.keyboard('{End} Send');
+
+    heldCreates.at(-1)?.();
+    await expectSelectedChat('chat-2');
+    await expect.element(message).toBeVisible();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await userEvent.keyboard(' the price');
+
+    await expect.element(target).toMatchTextContent(/ Send the price$/);
+    expect(message.element()).toHaveTextContent('');
+  },
+);
 
 const openChatWithChoices: ThreadInfo = {
   ...openChat,

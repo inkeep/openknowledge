@@ -18,6 +18,8 @@ function isBehind(text: Element, keyboard: HTMLElement | null): boolean {
   if (text.closest(`${COVERED}, ${IN_ANOTHER_PANE}`) !== null) return true;
   const layer = openLayerAround(keyboard);
   if (layer !== null || isOverlayLayerOpen()) return !layer?.contains(text);
+  const chat = keyboard?.closest('[data-testid="agent-thread-composer-region"]');
+  if (chat) return !chat.contains(text);
   const panel = panelBesideText(keyboard);
   return panel !== null && panelBesideText(text) !== panel;
 }

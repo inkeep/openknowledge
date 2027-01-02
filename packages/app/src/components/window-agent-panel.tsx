@@ -1105,6 +1105,7 @@ export function WindowAgentPanel({
       const released = held.filter(
         ({ host, client }) =>
           published.get(host)?.restoring === false &&
+          !published.get(host)?.hasDraft &&
           published.get(host)?.tabs.length === 0 &&
           client.getOpenTabs().length === 0,
       );

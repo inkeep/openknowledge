@@ -22,8 +22,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { type ThreadAgentChoice, ThreadAgentChoiceContext } from '@/components/acp/AgentChoiceSub';
+import { type ChatDraft, ChatDraftView, newChatDraft } from '@/components/acp/ChatDraft';
 import { ChatHistorySideMenuItem } from '@/components/acp/ChatHistorySideMenuItem';
 import { ChatWidthMenu } from '@/components/acp/ChatWidthMenu';
 import { ChatThreadView, preloadThreadView } from '@/components/acp/lazy-thread-view';
@@ -81,7 +82,7 @@ import {
   type LauncherSelection,
   resolveLauncherSelection,
 } from '@/lib/acp/launcher-selection';
-import { outgoingMessage } from '@/lib/acp/passage-attachment';
+import { isPassageAttachment, outgoingMessage } from '@/lib/acp/passage-attachment';
 import {
   type RegisteredAgent,
   registerAgent,
@@ -101,6 +102,7 @@ import {
   useOpenAgentThreadTabs,
 } from '@/lib/acp/thread-client';
 import {
+  hasThreadDraft,
   isEmptyThreadDraft,
   readThreadDraft,
   requestThreadDraftSend,
@@ -108,6 +110,13 @@ import {
   stageThreadDraftContent,
   type ThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
+import {
+  loadStoredDraftFiles,
+  loadStoredThreadDraft,
+  saveStoredThreadDraft,
+  threadDraftPlace,
+  warnOnceWhenUnsaved,
+} from '@/lib/acp/thread-draft-storage';
 import {
   agentHostUnavailableCopy,
   threadChannelUnavailableCopy,
@@ -219,11 +228,20 @@ interface TerminalSessionDescriptor extends BaseSessionDescriptor {
   readonly restartLaunch: OkTerminalRestartLaunch | null;
   readonly rerunOffered: boolean;
 }
+interface OpeningChat extends BaseSessionDescriptor {
+  readonly kind: 'opening';
+  readonly draft: ChatDraft;
+  readonly agent: RegisteredAgent;
+  readonly clickedAt: number;
+  readonly seeded?: true;
+  readonly failed?: string;
+}
 interface ThreadSessionDescriptor extends BaseSessionDescriptor {
+  readonly draft?: ChatDraft;
   readonly kind: 'thread';
   readonly threadId: string;
 }
-type SessionDescriptor = TerminalSessionDescriptor | ThreadSessionDescriptor;
+type SessionDescriptor = TerminalSessionDescriptor | ThreadSessionDescriptor | OpeningChat;
 
 type SessionOpenProvenance = 'user' | 'restore-seed';
 
@@ -364,12 +382,11 @@ function focusComposerFromFallbackTab(id: string, hostEl: HTMLElement): (() => v
 type NewChatFocus = {
   readonly threadId: string;
   readonly launchFocus: Element | null;
-  readonly request?: AgentPaneLaunchRequest | undefined;
 };
 
 type RevealFocus = {
   pendingThreadId: string | null;
-  finishForNewChat?: (focus: NewChatFocus) => HTMLElement | null | undefined;
+  finishForNewChat?: () => void;
 };
 
 const NEW_CHAT_LAUNCHERS =
@@ -385,19 +402,9 @@ function focusMovedSinceLaunch(launchFocus: Element | null): boolean {
   return !(focusOnPage || focused.closest(NEW_CHAT_LAUNCHERS) !== null);
 }
 
-function focusNewChatOnceMounted(
-  focus: NewChatFocus,
-  hostEl: HTMLElement,
-  automaticLanding?: HTMLElement,
-): () => void {
+function focusNewChatOnceMounted(focus: NewChatFocus, hostEl: HTMLElement): () => void {
   let stopFallbackFocus: (() => void) | undefined;
-  const focusMoved = () => {
-    if (automaticLanding === undefined) return focusMovedSinceLaunch(focus.launchFocus);
-    const focused = document.activeElement;
-    return (
-      focused !== automaticLanding && !(focused === document.body && !automaticLanding.isConnected)
-    );
-  };
+  const focusMoved = () => focusMovedSinceLaunch(focus.launchFocus);
   const attempt = () => {
     if (focusMoved()) {
       stop();
@@ -415,11 +422,8 @@ function focusNewChatOnceMounted(
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(deadline);
-    unwatchLanding?.();
     stopFallbackFocus?.();
   };
-  const unwatchLanding =
-    automaticLanding === undefined ? undefined : watchFocusDeparture(automaticLanding, stop);
   observer.observe(hostEl, {
     subtree: true,
     childList: true,
@@ -793,22 +797,17 @@ export function SessionsHost({
   const seedOwedRef = useRef(false);
   const newTabsOwedRef = useRef(0);
   const terminalLaunchBeforeSeedRef = useRef<readonly SessionDescriptor[] | null>(null);
-  const seededThreadLaunchRef = useRef<{
-    agentKey: string;
-    connectionGeneration: number;
-  } | null>(null);
-  const seededThreadIdRef = useRef<string | null>(null);
   const initialVisibleSeedAttemptedRef = useRef(false);
   const [restoreExpired, setRestoreExpired] = useState(false);
   const [emptyAgentLaunchState, setEmptyAgentLaunchState] = useState<EmptyAgentLaunchState>('idle');
   const pendingAgentLaunchRequestRef = useRef<AgentPaneLaunchRequest | null>(null);
-  const pendingNewChatRequestsRef = useRef(new Set<AgentPaneLaunchRequest>());
   const retryAgentLaunchRequestRef = useRef<AgentPaneLaunchRequest | null>(null);
   const emptyAgentActionButtonRef = useRef<HTMLButtonElement>(null);
   const revealFocusRef = useRef<RevealFocus | null>(null);
   const revealFocusWasShowingRef = useRef(false);
   const retryFocusRequestedRef = useRef(false);
   const newChatFocusRef = useRef<NewChatFocus | null>(null);
+  const stopNewChatFocusRef = useRef<(() => void) | null>(null);
   const restoreAbandonedRef = useRef(false);
   const restoreUnreadRef = useRef(false);
   const userArrangedRef = useRef(false);
@@ -843,7 +842,40 @@ export function SessionsHost({
     if (!isShowing) revealFocusRef.current = null;
   }, [isShowing]);
 
-  const openThreadTabs = useOpenAgentThreadTabs();
+  const initialRosterThreadIds = useInitialRosterThreadIds();
+  const agentHostUnavailable = useAgentHostUnavailable();
+  const prevOpenThreadIdsRef = useRef<readonly string[]>([]);
+  const listedTabs = useOpenAgentThreadTabs();
+  const [starting, setStarting] = useState<{ chat: OpeningChat; isCutOff?: true } | null>(null);
+  const startingRef = useRef<OpeningChat | null>(null);
+  const passiveArrivals = useRef(new Set<string>());
+  const opening = sessions.find(
+    (s): s is OpeningChat => s.kind === 'opening' && s.failed === undefined,
+  );
+  const [requestedChat, setRequestedChat] = useState<string | null>(null);
+  const awaited =
+    starting?.isCutOff && !visible && sessions.includes(starting.chat)
+      ? undefined
+      : (starting?.chat ?? opening);
+  const openThreadTabs =
+    awaited === undefined
+      ? listedTabs
+      : listedTabs.filter(
+          (info) =>
+            info.threadId === requestedChat ||
+            info.commentThreadId !== undefined ||
+            chatAgentKey(info.agent) !== chatAgentKey(awaited.agent) ||
+            sessions.some((s) => s.kind === 'thread' && s.threadId === info.threadId),
+        );
+  useLayoutEffect(() => {
+    if (!awaited) return;
+    for (const info of listedTabs)
+      if (
+        !prevOpenThreadIdsRef.current.includes(info.threadId) &&
+        info.threadId !== requestedThreadIdRef.current
+      )
+        passiveArrivals.current.add(info.threadId);
+  }, [awaited, listedTabs]);
   const agentThreads = useAgentThreads();
   const listStatus = useAgentThreadListStatus();
   const threadScope = useAgentThreadScope();
@@ -852,7 +884,6 @@ export function SessionsHost({
     void threadScope;
     initialVisibleSeedAttemptedRef.current = false;
     pendingAgentLaunchRequestRef.current = null;
-    pendingNewChatRequestsRef.current.clear();
     retryAgentLaunchRequestRef.current = null;
     retryFocusRequestedRef.current = false;
     setEmptyAgentLaunchState('idle');
@@ -874,6 +905,9 @@ export function SessionsHost({
     if (hostThreads && visible) preloadThreadView();
   }, [hostThreads, visible]);
   const threadConnectionDown = threadConnection === 'connecting' || threadConnection === 'closed';
+  useLayoutEffect(() => {
+    if (threadConnectionDown) setStarting((was) => was && { ...was, isCutOff: true });
+  }, [threadConnectionDown]);
   const agentCatalog = useAgentCatalogQuery(hostThreads);
   const registeredAgents = useRegisteredAgents();
   const enabledOverrides = useEnabledOverrides();
@@ -933,6 +967,8 @@ export function SessionsHost({
       return;
     }
     requestedThreadIdRef.current = threadId;
+    newChatFocusRef.current = { threadId, launchFocus: document.activeElement };
+    setRequestedChat(threadId);
     threadClient.openArchivedThread(threadId, clickStamp());
   }
 
@@ -1132,7 +1168,6 @@ export function SessionsHost({
 
   function launchAgentForPane(
     request: AgentPaneLaunchRequest,
-    provenance: SessionOpenProvenance,
     onCreated?: (info: ThreadInfo) => void,
     requestClickedAt?: number,
   ) {
@@ -1151,14 +1186,13 @@ export function SessionsHost({
       owner: { brain: shownBrain, client: threadClient },
       agent: { source: request.agent.source, id: request.agent.id },
       clickedAt,
-      entryPoint: launch.entryPoint ?? (provenance === 'user' ? 'sessions' : 'seed'),
+      entryPoint: launch.entryPoint ?? 'sessions',
       onCreated: (info) => {
-        if (provenance === 'user') {
-          windowTabsRef.current?.selectOwn(info.threadId);
-          noteUserArrangement();
-          pendingActiveKeyRef.current = null;
-        }
+        windowTabsRef.current?.selectOwn(info.threadId);
+        noteUserArrangement();
+        pendingActiveKeyRef.current = null;
         onCreated?.(info);
+        bringPastWaitingChat(info.threadId);
       },
     }).then((result) => {
       const outcome = result.kind;
@@ -1193,6 +1227,22 @@ export function SessionsHost({
     });
   }
 
+  function bringPastWaitingChat(threadId: string) {
+    const current = sessionsRef.current;
+    if (!current.some((s) => s.kind === 'opening')) return;
+    if (!current.some((s) => s.id === threadId)) {
+      requestedThreadIdRef.current = threadId;
+      setRequestedChat(threadId);
+      return;
+    }
+    setActiveSessionId(threadId);
+    const focus = newChatFocusRef.current;
+    if (focus?.threadId !== threadId || hostEl === null) return;
+    newChatFocusRef.current = null;
+    stopNewChatFocusRef.current?.();
+    stopNewChatFocusRef.current = focusNewChatOnceMounted(focus, hostEl);
+  }
+
   function retryFailedAgentLaunch() {
     dismissCoveringHistory();
     retryFocusRequestedRef.current = true;
@@ -1202,19 +1252,23 @@ export function SessionsHost({
       return;
     }
     if (request.retry?.() === false) return;
-    void launchAgentForPane(request, 'user', focusNewChatOnceCreated());
+    void launchAgentForPane(request, focusNewChatOnceCreated());
   }
 
-  function focusNewChatOnceCreated(request?: AgentPaneLaunchRequest): (info: ThreadInfo) => void {
+  function focusNewChatOnceCreated(): (info: ThreadInfo) => void {
     const launchFocus = document.activeElement;
     return (info) => {
-      newChatFocusRef.current = { threadId: info.threadId, launchFocus, request };
+      newChatFocusRef.current = { threadId: info.threadId, launchFocus };
     };
   }
 
   function launchSelectedNewTab() {
     if (!hasNewSessionDestination) return;
     setRestoreExpired(true);
+    if (newSessionChoice.kind === 'agent' && newSessionChoice.agent !== null) {
+      showDraft(newSessionChoice.agent);
+      return;
+    }
     dismissCoveringHistory();
     if (newChatWaits) {
       newTabsOwedRef.current = hostThreads ? 1 : newTabsOwedRef.current + 1;
@@ -1222,35 +1276,49 @@ export function SessionsHost({
     }
     if (newSessionChoice.kind === 'terminal') openSession(null, null, 'user');
     else if (newSessionChoice.kind === 'cli') openNewChatSession(newSessionChoice.cli, 'user');
-    else if (newSessionChoice.kind === 'agent' && newSessionChoice.agent != null) {
-      const request = { agent: newSessionChoice.agent };
-      const pendingRequests = pendingNewChatRequestsRef.current;
-      pendingRequests.add(request);
-      void launchAgentForPane(request, 'user', focusNewChatOnceCreated(request)).finally(() => {
-        pendingRequests.delete(request);
-      });
-    } else configureAgents?.();
+    else configureAgents?.();
+  }
+
+  function openingChat(agent: RegisteredAgent): OpeningChat {
+    return {
+      kind: 'opening',
+      id: crypto.randomUUID(),
+      ordinal: ++sessionCounterRef.current,
+      draft: newChatDraft(),
+      agent,
+      clickedAt: clickStamp(),
+    };
+  }
+
+  function showDraft(agent: RegisteredAgent): ChatDraft {
+    const previous = sessionsRef.current.find(
+      (s): s is OpeningChat =>
+        s.kind === 'opening' &&
+        s.failed === undefined &&
+        chatAgentKey(s.agent) === chatAgentKey(agent),
+    );
+    const chat = previous ?? openingChat(agent);
+    seedOwedRef.current = false;
+    newTabsOwedRef.current = 0;
+    dismissCoveringHistory();
+    flushSync(() => {
+      requestHostPaneReveal();
+      windowTabsRef.current?.selectOwn(chat.id);
+      setActiveSessionId(chat.id);
+      if (!previous) setSessions((list) => [...list, chat]);
+    });
+    revealFocusRef.current = null;
+    if (!focusThreadComposer(chat.id) && !isShowing) revealFocusRequestedRef.current = true;
+    return chat.draft;
   }
 
   function seedOnReveal(): boolean {
     if (newChatWaits) return false;
     if (hostThreads) {
       if (newSessionChoice.kind !== 'agent' || newSessionChoice.agent == null) return false;
-      const agent = newSessionChoice.agent;
-      const seededLaunch = {
-        agentKey: chatAgentKey(agent),
-        connectionGeneration: threadClient.getConnectionGeneration(),
-      };
-      seededThreadIdRef.current = null;
-      seededThreadLaunchRef.current = seededLaunch;
-      void launchAgentForPane({ agent }, 'restore-seed', (info) => {
-        if (seededThreadLaunchRef.current !== seededLaunch) return;
-        seededThreadIdRef.current = info.threadId;
-        seededThreadLaunchRef.current = null;
-      }).then(({ kind }) => {
-        if (kind !== 'started' && seededThreadLaunchRef.current === seededLaunch)
-          seededThreadLaunchRef.current = null;
-      });
+      const seed: OpeningChat = { ...openingChat(newSessionChoice.agent), seeded: true };
+      setSessions((list) => [...list, seed]);
+      setActiveSessionId(seed.id);
       return true;
     }
     if (newSessionChoice.kind === 'terminal') openSession(null, null, 'restore-seed');
@@ -1307,7 +1375,16 @@ export function SessionsHost({
   }
 
   function dispatchAskAi(
-    { text, newTab, submit, target, passage, scratchText, onSettled }: ActiveTerminalInputDetail,
+    {
+      text,
+      newTab,
+      submit,
+      target,
+      passage,
+      scratchText,
+      onSettled,
+      fromMarkdown = false,
+    }: ActiveTerminalInputDetail,
     delivery: 'event' | 'startup' = 'event',
   ): boolean | Promise<unknown> {
     const question = passage === undefined ? undefined : outgoingMessage('', [passage]);
@@ -1324,7 +1401,36 @@ export function SessionsHost({
       windowTabsRef.current?.guestActiveId != null
         ? undefined
         : sessionsRef.current.find((s) => s.id === activeId);
-    if (!newTab && active != null) {
+    if (hostThreads && !newTab && !submit) {
+      let box = active?.kind === 'terminal' ? undefined : active?.draft;
+      if (fromMarkdown && active === undefined && selection.kind === 'thread') {
+        box = showDraft(selection.agent);
+      } else if (fromMarkdown) {
+        const cold =
+          active?.kind === 'thread' &&
+          box === undefined &&
+          threadInfoById.has(active.threadId) &&
+          !hostEl?.querySelector(threadSessionFocusSelector(active.id));
+        flushSync(() => {
+          if (cold) {
+            const stored = loadStoredThreadDraft(threadDraftPlace(active.threadId, shownBrain));
+            const draft = newChatDraft(stored?.doc, stored?.passages);
+            box = draft;
+            setSessions((list) => list.map((s) => (s === active ? { ...active, draft } : s)));
+          }
+          requestHostPaneReveal();
+        });
+      }
+      if (box !== undefined && !box.read().handedOver) {
+        for (const part of question?.attachments ?? [])
+          if (isPassageAttachment(part)) box.add(part);
+        box.input.current?.appendText(question?.text ?? text);
+        revealFocusRef.current = null;
+        if (active !== undefined) focusThreadComposer(active.id);
+        return true;
+      }
+    }
+    if (!newTab && active != null && active.kind !== 'opening') {
       if (active.kind === 'thread') {
         const asked =
           submit && passage !== undefined ? { text: '', attachments: [passage] } : question;
@@ -1332,7 +1438,10 @@ export function SessionsHost({
         if (asked !== undefined)
           stageThreadDraftContent(active.threadId, { attachments: asked.attachments });
         if (submit) requestThreadDraftSend(active.threadId);
-        queueMicrotask(() => focusSession(active));
+        if (fromMarkdown) {
+          revealFocusRef.current = null;
+          focusThreadComposer(active.id);
+        } else queueMicrotask(() => focusSession(active));
         return true;
       }
       const livePtyId = ptyIdBySessionRef.current.get(active.id);
@@ -1369,7 +1478,7 @@ export function SessionsHost({
               attachments: question.attachments,
               ...(question.text === '' ? {} : { doc: composerDocOf(question.text) }),
             };
-      return launchAgentForPane({ agent, onSettled, stageDraft }, 'user');
+      return launchAgentForPane({ agent, onSettled, stageDraft }, focusNewChatOnceCreated());
     } else if (selection.kind === 'cli') {
       const scratch = scratchText === undefined ? {} : { scratchPrompt: scratchText };
       if (delivery === 'startup') {
@@ -1416,11 +1525,7 @@ export function SessionsHost({
 
   function openChatWithAgent(agent: RegisteredAgent) {
     rememberAgentChoice(agent);
-    void launchAgentForPane(
-      { agent, entryPoint: 'thread-view' },
-      'user',
-      focusNewChatOnceCreated(),
-    );
+    void launchAgentForPane({ agent, entryPoint: 'thread-view' }, focusNewChatOnceCreated());
   }
 
   function switchThreadAgent(threadId: string, agent: RegisteredAgent) {
@@ -1450,7 +1555,7 @@ export function SessionsHost({
     };
     const switchingClient = threadClient;
     setSwitchingThreads((previous) => new Set(previous).add(threadId));
-    void launchAgentForPane(request, 'user', focusNewChatOnceCreated()).then(({ kind }) => {
+    void launchAgentForPane(request, focusNewChatOnceCreated()).then(({ kind }) => {
       setSwitchingThreads((previous) => {
         if (!previous.has(threadId)) return previous;
         const next = new Set(previous);
@@ -1479,6 +1584,7 @@ export function SessionsHost({
   function renameSession(id: string, label: string) {
     const session = sessionsRef.current.find((s) => s.id === id);
     if (session == null) return;
+    if (session.kind === 'opening') return;
     if (session.kind === 'thread') {
       threadClient.renameThread(session.threadId, label);
       return;
@@ -1499,6 +1605,7 @@ export function SessionsHost({
     if (session.kind === 'terminal') {
       return session.customLabel ?? session.title ?? t`Terminal ${session.ordinal}`;
     }
+    if (session.kind === 'opening') return t`New chat`;
     return threadInfoById.get(session.threadId)?.title ?? t`Agent`;
   }
 
@@ -1603,8 +1710,8 @@ export function SessionsHost({
     const current = sessionsRef.current;
     const index = current.findIndex((session) => session.id === id);
     if (index === -1) return;
-    noteUserArrangement();
     const session = current[index];
+    if (session.kind !== 'opening') noteUserArrangement();
     notifySignInExitOnce(session);
     const isLast = current.length === 1 && (windowTabsRef.current?.otherTabs ?? 0) === 0;
     pendingActiveKeyRef.current = null;
@@ -1615,7 +1722,11 @@ export function SessionsHost({
         : undefined;
     if (pair !== null && splitPairHas(pair, id)) setSplitPair(null);
     if (id === activeSessionIdRef.current) {
-      const neighbor = splitPartner ?? current[index - 1] ?? current[index + 1];
+      const saved =
+        session.kind === 'opening'
+          ? current.find((s) => s.id === savedActiveKeyRef.current)
+          : undefined;
+      const neighbor = splitPartner ?? saved ?? current[index - 1] ?? current[index + 1];
       const neighborId = neighbor?.id ?? '';
       setActiveSessionId(neighborId);
       if (neighbor != null) queueMicrotask(() => focusSession(neighbor));
@@ -1624,7 +1735,7 @@ export function SessionsHost({
     if (session.kind === 'thread') {
       threadClient.closeThread(session.threadId);
     } else {
-      session.launch?.receipt?.settle(false);
+      if (session.kind === 'terminal') session.launch?.receipt?.settle(false);
       setSessions(current.filter((s) => s.id !== id));
     }
     if (isLast) {
@@ -1707,7 +1818,7 @@ export function SessionsHost({
     activeSessionIdRef.current = activeSessionId;
     splitPairRef.current = splitPair;
     sessionsRef.current = sessions;
-    if (sessions.length > 0) rosterPopulatedRef.current = true;
+    if (sessions.some((s) => s.kind !== 'opening')) rosterPopulatedRef.current = true;
     closeActiveRef.current = () => {
       const active = sessionsRef.current.find((s) => s.id === activeSessionIdRef.current);
       if (active?.kind === 'terminal') {
@@ -1719,6 +1830,97 @@ export function SessionsHost({
     };
   });
 
+  const launchOpening = useEffectEvent((session: OpeningChat) => {
+    if (startingRef.current !== null) return;
+    const agent =
+      enabledRegisteredAgents.find((a) => chatAgentKey(a) === chatAgentKey(session.agent)) ??
+      effectiveDefaultAgent;
+    const fail = (failed: string) =>
+      setSessions((list) => list.map((s) => (s === session ? { ...session, failed } : s)));
+    if (agent === null) {
+      fail(t`No agents enabled.`);
+      return;
+    }
+    startingRef.current = session;
+    setStarting({ chat: session });
+    const { draft, id } = session;
+    let bound = false;
+    let problem = t`Couldn't open the chat. Try again.`;
+    const bind = (info: ThreadInfo) => {
+      if (startingRef.current !== session || bound) return;
+      const next = info.threadId;
+      passiveArrivals.current.add(next);
+      if (!sessionsRef.current.includes(session)) {
+        if (!sessionsRef.current.some((s) => s.id === next))
+          queueMicrotask(() => threadClient.closeThread(next));
+        return;
+      }
+      const place = threadDraftPlace(next, shownBrain);
+      if (
+        hasThreadDraft(next) ||
+        loadStoredThreadDraft(place) !== null ||
+        loadStoredDraftFiles(place).length > 0
+      )
+        return;
+      bound = true;
+      const doc = draft.input.current?.getDoc();
+      const { edited, passages } = draft.read();
+      if (place && doc && edited)
+        warnOnceWhenUnsaved(
+          next,
+          { current: false },
+          saveStoredThreadDraft(place, doc, { passages }),
+        );
+      noteUserArrangement();
+      pendingActiveKeyRef.current = null;
+      setSplitPair((pair) =>
+        pair && splitPairHas(pair, id) ? replaceInSplitPair(pair, id, next) : pair,
+      );
+      setSessions((list) =>
+        list
+          .filter((s) => s.id !== next)
+          .map((s) =>
+            s === session
+              ? { kind: 'thread', ordinal: s.ordinal, id: next, threadId: next, draft }
+              : s,
+          ),
+      );
+      const renamed = (current: string) => (current === id ? next : current);
+      setActiveSessionId(renamed);
+      setTrackedActiveSessionId(renamed);
+      setPreviousActiveSessionId((current) => current && renamed(current));
+    };
+    void (chatLaunches?.launch ?? launchChat)({
+      agent: { source: agent.source, id: agent.id },
+      owner: { brain: shownBrain, client: threadClient },
+      clickedAt: session.clickedAt,
+      entryPoint: session.seeded ? 'seed' : 'sessions',
+      claim: () => sessionsRef.current.includes(session),
+      onCreated: bind,
+      onFailure: (message) => {
+        problem = message;
+      },
+      toastOnFailure: false,
+      boxIsOpen: true,
+    }).then(() => {
+      startingRef.current = null;
+      setStarting(null);
+      if (!bound) fail(problem);
+    });
+  });
+
+  useEffect(() => {
+    if (
+      opening &&
+      !held &&
+      !newChatWaits &&
+      starting === null &&
+      threadConnection === 'open' &&
+      listStatus === 'loaded'
+    )
+      launchOpening(opening);
+  }, [opening, held, newChatWaits, starting, threadConnection, listStatus]);
+
   useEffect(() => {
     if (sessions.length === 0) return;
     pendingAgentLaunchRequestRef.current = null;
@@ -1726,9 +1928,6 @@ export function SessionsHost({
     retryFocusRequestedRef.current = false;
     setEmptyAgentLaunchState('idle');
   }, [sessions.length]);
-
-  const initialRosterThreadIds = useInitialRosterThreadIds();
-  const agentHostUnavailable = useAgentHostUnavailable();
 
   useEffect(() => {
     if (!hostThreads || !persistsOrder) return;
@@ -1802,7 +2001,9 @@ export function SessionsHost({
       hostThreads &&
       (initialRosterThreadIds === null ||
         awaitingRestoredChatsRef.current ||
-        (sessions.length === 0 && !rosterPopulatedRef.current && initialRosterThreadIds.size > 0))
+        (sessions.every((s) => s.kind === 'opening') &&
+          !rosterPopulatedRef.current &&
+          initialRosterThreadIds.size > 0))
     ) {
       writeLevel();
       return;
@@ -1816,7 +2017,15 @@ export function SessionsHost({
       .map((session) => computePersistKey(session, ptyMap))
       .filter((key): key is string => key != null);
     const active = sessions.find((s) => s.id === activeSessionId);
-    const activeKey = active != null ? computePersistKey(active, ptyMap) : null;
+    const behind = lastSavedTabsRef.current?.activeKey ?? savedActiveKeyRef.current;
+    const activeKey =
+      active == null
+        ? null
+        : active.kind !== 'opening'
+          ? computePersistKey(active, ptyMap)
+          : behind !== null && order.includes(behind)
+            ? behind
+            : null;
     const snapshot = buildTerminalRestartSnapshot(sessions, activeSessionId);
     if (hostThreads) {
       const split = splitPair === null ? undefined : splitOfSessions(splitPair, sessions);
@@ -1873,7 +2082,10 @@ export function SessionsHost({
         ordinal: sessionCounterRef.current,
       });
     }
-    const removedAny = current.some((s) => s.kind === 'thread' && !openIds.has(s.threadId));
+    const before = prevOpenThreadIdsRef.current;
+    const removed = (s: SessionDescriptor) =>
+      s.kind === 'thread' && !openIds.has(s.threadId) && (!s.draft || before.includes(s.threadId));
+    const removedAny = current.some(removed);
     if (additions.length === 0 && !removedAny) return;
     if (replacements.size > 0) {
       setActiveSessionId((id) => replacements.get(id) ?? id);
@@ -1894,7 +2106,7 @@ export function SessionsHost({
           const id = session.kind === 'thread' ? replacements.get(session.threadId) : undefined;
           return id === undefined ? session : { ...session, id, threadId: id };
         })
-        .filter((s) => s.kind !== 'thread' || openIds.has(s.threadId));
+        .filter((s) => !removed(s));
       const keptThreadIds = new Set(
         kept
           .filter((s): s is ThreadSessionDescriptor => s.kind === 'thread')
@@ -1913,8 +2125,6 @@ export function SessionsHost({
     });
   }, [openThreadTabs, hostThreads]);
 
-  const prevOpenThreadIdsRef = useRef<readonly string[]>([]);
-  const stopNewChatFocusRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!hostThreads) return;
     const ids = openThreadTabs.map((info) => info.threadId);
@@ -1929,6 +2139,7 @@ export function SessionsHost({
       .filter(
         (info) =>
           !previous.includes(info.threadId) &&
+          (!passiveArrivals.current.has(info.threadId) || info.threadId === requested) &&
           info.recoveredFrom === undefined &&
           (info.cameWithItsPlace !== true || info.threadId === requested) &&
           (!reopened.has(info.threadId) || info.threadId === requested) &&
@@ -1948,19 +2159,12 @@ export function SessionsHost({
         newChatFocusRef.current?.threadId === newest ? newChatFocusRef.current : null;
       if (newChatFocus !== null) newChatFocusRef.current = null;
       if (newChatFocus !== null && attachedHostEl != null) {
-        const landing = revealFocusRef.current?.finishForNewChat?.(newChatFocus);
+        revealFocusRef.current?.finishForNewChat?.();
         revealFocusRef.current = null;
         stopNewChatFocusRef.current?.();
-        stopNewChatFocusRef.current =
-          landing === null ? null : focusNewChatOnceMounted(newChatFocus, attachedHostEl, landing);
+        stopNewChatFocusRef.current = focusNewChatOnceMounted(newChatFocus, attachedHostEl);
       } else if (revealFocusRef.current != null) {
         revealFocusRef.current.pendingThreadId = newest;
-      } else if (windowTabsRef.current?.guestActiveId == null) {
-        queueMicrotask(() => {
-          const focused = document.activeElement;
-          if (newest === seededThreadIdRef.current && isEditableShortcutTarget(focused)) return;
-          focusThreadSession(newest);
-        });
       }
     }
   }, [openThreadTabs, hostThreads, attachedHostEl]);
@@ -1992,27 +2196,8 @@ export function SessionsHost({
         ? liveThreadIds.filter((id) => !initialRosterThreadIds.has(id))
         : liveThreadIds.filter((id) => !previous.includes(id));
     if (added.length === 0) return;
-    const seededLaunch = seededThreadLaunchRef.current;
-    const seededThreadId = added.find((id) => {
-      if (id === seededThreadIdRef.current) return true;
-      if (
-        seededLaunch === null ||
-        seededLaunch.connectionGeneration !== threadClient.getConnectionGeneration()
-      )
-        return false;
-      const info = openThreadTabs.find((thread) => thread.threadId === id);
-      return (
-        initialRosterThreadIds?.has(id) !== true &&
-        info !== undefined &&
-        chatAgentKey(info.agent) === seededLaunch.agentKey
-      );
-    });
-    if (seededThreadId !== undefined) {
-      seededThreadIdRef.current = seededThreadId;
-      seededThreadLaunchRef.current = null;
-    }
     if (visible) return;
-    const newArrival = added.filter((id) => id !== seededThreadId);
+    const newArrival = added.filter((id) => !passiveArrivals.current.has(id));
     if (newArrival.length === 0) return;
     const absorbsReloadSnapshot = newArrival.every(
       (id) => initialRosterThreadIds?.has(id) === true,
@@ -2020,14 +2205,12 @@ export function SessionsHost({
     if (!absorbsReloadSnapshot && !held) onVisibleChange(true);
   }, [
     liveThreadIds,
-    openThreadTabs,
     hostThreads,
     agentsVisibilityRestoreSettled,
     visible,
     initialRosterThreadIds,
     onVisibleChange,
     held,
-    threadClient,
   ]);
 
   const handOffRestoredFocus = useEffectEvent((targetId: string) => {
@@ -2043,8 +2226,13 @@ export function SessionsHost({
     );
   });
 
+  useEffect(() => {
+    for (const info of openThreadTabs) passiveArrivals.current.delete(info.threadId);
+  }, [openThreadTabs]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: rehydrationSettled is dep-only, so a saved chat that was already open when the read settled is selected then, not at a later change.
   useEffect(() => {
+    if (sessions.some((s) => s.id === activeSessionId && s.kind === 'opening')) return;
     const pending = pendingActiveKeyRef.current;
     if (pending != null) {
       const ptyMap = ptyIdBySessionRef.current;
@@ -2067,6 +2255,7 @@ export function SessionsHost({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rehydrationSettled is dep-only, so a pair read after its chats arrived is applied when the read settles.
   useEffect(() => {
+    if (sessions.some((s) => s.id === activeSessionId && s.kind === 'opening')) return;
     const pending = pendingSplitRef.current;
     if (pending === null) return;
     if (userArrangedRef.current) {
@@ -2104,6 +2293,7 @@ export function SessionsHost({
           : null;
       const sessionId = pane?.dataset.sessionId;
       if (pane == null || sessionId === undefined || !attachedHostEl.contains(pane)) return;
+      if (sessionsRef.current.some((s) => s.id === sessionId && s.kind === 'opening')) return;
       engagedSessionIdRef.current = sessionId;
       pendingActiveKeyRef.current = null;
       const engaged = sessionsRef.current.find((s) => s.id === sessionId);
@@ -2162,10 +2352,11 @@ export function SessionsHost({
       terminalLaunchBeforeSeedRef.current = sessionsRef.current;
     }
     if (newTabsOwedRef.current > 0 && !newChatWaits) {
-      while (newTabsOwedRef.current > 0) {
-        newTabsOwedRef.current -= 1;
-        launchSelectedNewTabRef.current();
-      }
+      const owed = newTabsOwedRef.current;
+      newTabsOwedRef.current = 0;
+      queueMicrotask(() => {
+        for (let tab = 0; tab < owed; tab++) launchSelectedNewTabRef.current();
+      });
       terminalLaunchBeforeSeedRef.current = sessionsRef.current;
     }
   });
@@ -2194,6 +2385,7 @@ export function SessionsHost({
     terminalLaunchBeforeSeedRef.current = null;
 
     const threadLaunchPending = hostThreads && waitingThreadLaunch !== null;
+    const otherLaunchRuns = () => startingRef.current === null && hasInflightThreadLaunch();
     const threadTabsOpen =
       openThreadTabs.length > 0 ||
       awaitingRestoredChatsRef.current ||
@@ -2206,7 +2398,7 @@ export function SessionsHost({
       !wasVisible &&
       sessions.length === 0 &&
       !threadLaunchPending &&
-      !(hostThreads && hasInflightThreadLaunch())
+      !(hostThreads && otherLaunchRuns())
     ) {
       if (restoredVisibility && !restoreAbandonedRef.current) return;
       if (hostThreads) {
@@ -2228,12 +2420,7 @@ export function SessionsHost({
       initialRosterThreadIds !== null
     ) {
       initialVisibleSeedAttemptedRef.current = true;
-      if (
-        !threadTabsOpen &&
-        sessions.length === 0 &&
-        !threadLaunchPending &&
-        !hasInflightThreadLaunch()
-      ) {
+      if (!threadTabsOpen && sessions.length === 0 && !threadLaunchPending && !otherLaunchRuns()) {
         seedOwedRef.current = !seedOnRevealRef.current();
       }
       return;
@@ -2266,12 +2453,7 @@ export function SessionsHost({
     if (!hostThreads || chatLaunches === null) return;
     return chatLaunches.serve({
       launch: ({ clickedAt, onCreated: _onCreated, ...request }, onSettled, retry) => {
-        void launchAgentForPaneRef.current(
-          { ...request, onSettled, retry },
-          'user',
-          undefined,
-          clickedAt,
-        );
+        void launchAgentForPaneRef.current({ ...request, onSettled, retry }, undefined, clickedAt);
       },
       openAgentSettings: () => configureAgentsRef.current?.(),
     });
@@ -2529,7 +2711,7 @@ export function SessionsHost({
         );
       },
     );
-    onPreferredSessionHostReady?.();
+    queueMicrotask(() => onPreferredSessionHostReady?.());
     return unsubscribe;
   }, [held, hostThreads, isWindow, onPreferredSessionHostReady]);
 
@@ -2728,9 +2910,6 @@ export function SessionsHost({
         return;
       }
     }
-    const pendingNewChats = new Set(
-      focusRevealRequested || !revealFocusHoldRef.current ? pendingNewChatRequestsRef.current : [],
-    );
     const emptySurfaceLanding =
       hostThreads && initialActive == null && !preserveFocusOrigin
         ? (focusAvailableButton(emptyAgentActionButtonRef.current) ??
@@ -2738,15 +2917,6 @@ export function SessionsHost({
             emptyAgentStateFallbackButton(attachedHostEl) ?? historyToggleRef.current,
           ))
         : null;
-    let emptyLandingDeparted = false;
-    const unwatchEmptyLanding =
-      pendingNewChats.size > 0 &&
-      emptySurfaceLanding !== null &&
-      emptySurfaceLanding !== focusOrigin
-        ? watchFocusDeparture(emptySurfaceLanding, () => {
-            emptyLandingDeparted = true;
-          })
-        : undefined;
     let retryFrame: number | null = null;
     let stopFallbackFocus: (() => void) | undefined;
     const retryFocus = () => {
@@ -2801,22 +2971,12 @@ export function SessionsHost({
     const finishReveal = () => {
       if (revealFocusRef.current === revealFocus) revealFocusRef.current = null;
       stopTrackingFallbackFocus();
-      unwatchEmptyLanding?.();
       observer.disconnect();
       if (retryFrame != null) window.cancelAnimationFrame(retryFrame);
       retryFrame = null;
       window.clearTimeout(deadline);
     };
-    revealFocus.finishForNewChat = (focus) => {
-      const matchesEmptyLanding =
-        unwatchEmptyLanding !== undefined &&
-        focus.request !== undefined &&
-        pendingNewChats.has(focus.request) &&
-        (focusRevealRequested || focus.launchFocus === focusOrigin);
-      finishReveal();
-      if (!matchesEmptyLanding) return undefined;
-      return emptyLandingDeparted ? null : emptySurfaceLanding;
-    };
+    revealFocus.finishForNewChat = finishReveal;
     const deadline = window.setTimeout(() => {
       const isCurrentReveal = revealFocusRef.current === revealFocus;
       finishReveal();
@@ -2916,6 +3076,7 @@ export function SessionsHost({
   const ownTabDescriptors: TerminalTabDescriptor[] = sessions.map((session) => {
     const label = sessionLabel(session);
     if (session.kind === 'terminal') return { id: session.id, label, icon: terminalTabIcon() };
+    if (session.kind === 'opening') return { id: session.id, label };
     const info = threadInfoById.get(session.threadId);
     return {
       id: session.id,
@@ -3102,7 +3263,7 @@ export function SessionsHost({
         </TabsContent>
       ) : (
         <div
-          key={session.id}
+          key={session.draft ? `draft-${session.ordinal}` : session.id}
           role="tabpanel"
           id={sessionPanelElementId(session.id)}
           aria-labelledby={sessionTabElementId(windowTabs?.labelTabId(session.id) ?? session.id)}
@@ -3127,9 +3288,21 @@ export function SessionsHost({
             />
           ) : null}
           <ThreadPanel
-            threadId={session.threadId}
-            info={threadInfoById.get(session.threadId)}
-            showConnectionBanner={threadConnectionDown && session.id === activeSessionId}
+            session={session}
+            retry={() =>
+              setSessions((list) =>
+                list.map((s) =>
+                  s === session && s.kind === 'opening'
+                    ? { ...s, failed: undefined, clickedAt: clickStamp() }
+                    : s,
+                ),
+              )
+            }
+            info={session.kind === 'thread' ? threadInfoById.get(session.threadId) : undefined}
+            showConnectionBanner={
+              (threadConnectionDown || (session.kind === 'opening' && agentHostUnavailable)) &&
+              session.id === activeSessionId
+            }
             active={
               (!held || windowTabs?.overlaid === true) &&
               guestActiveId === null &&
@@ -3188,6 +3361,7 @@ export function SessionsHost({
       activeId: activeSessionId,
       actions: windowTabActions,
       restoring: restoringTabs,
+      hasDraft: sessions.some((s) => s.kind === 'opening'),
     });
   });
 
@@ -3337,18 +3511,19 @@ export function SessionsHost({
 const REORDER_QUIET_MS = 60;
 
 function ThreadPanel({
-  threadId,
+  session,
+  retry,
   info,
   showConnectionBanner,
   active,
 }: {
-  threadId: string;
+  session: ThreadSessionDescriptor | OpeningChat;
+  retry: () => void;
   info: ThreadInfo | undefined;
   showConnectionBanner: boolean;
   active: boolean;
 }) {
   const { t } = useLingui();
-  if (info === undefined) return null;
   const loading = (
     <div
       role="status"
@@ -3358,15 +3533,47 @@ function ThreadPanel({
       <Spinner className="size-5" aria-hidden="true" />
     </div>
   );
+  const banner = showConnectionBanner ? <ThreadConnectionBanner threadId={session.id} /> : null;
+  const problem = session.kind === 'opening' ? session.failed : undefined;
+  const view =
+    problem !== undefined || (info === undefined && banner !== null) ? (
+      <>
+        {banner}
+        <div className="flex-1" />
+      </>
+    ) : info === undefined ? (
+      <>
+        <div
+          role="status"
+          aria-busy="true"
+          className="flex min-h-0 flex-1 items-center justify-center gap-2 text-muted-foreground text-sm"
+        >
+          <Spinner className="size-4" aria-hidden="true" />
+          <span>{t`Starting the agent…`}</span>
+        </div>
+      </>
+    ) : (
+      <>
+        {banner}
+        <RegionErrorBoundary title={t`Couldn't display this chat`}>
+          <Suspense fallback={loading}>
+            <ChatThreadView
+              key={info.threadId}
+              draft={session.draft}
+              info={info}
+              active={active}
+              loading={loading}
+            />
+          </Suspense>
+        </RegionErrorBoundary>
+      </>
+    );
+  if (!session.draft) return info === undefined ? null : view;
+  const agent = session.kind === 'opening' ? session.agent.name : (info?.agent.name ?? t`Agent`);
   return (
-    <>
-      {showConnectionBanner ? <ThreadConnectionBanner threadId={threadId} /> : null}
-      <RegionErrorBoundary title={t`Couldn't display this chat`}>
-        <Suspense fallback={loading}>
-          <ChatThreadView key={threadId} info={info} active={active} loading={loading} />
-        </Suspense>
-      </RegionErrorBoundary>
-    </>
+    <ChatDraftView draft={session.draft} agent={agent} problem={problem} retry={retry}>
+      {view}
+    </ChatDraftView>
   );
 }
 
@@ -3607,6 +3814,7 @@ function computePersistKey(
   session: SessionDescriptor,
   ptyMap: ReadonlyMap<string, string>,
 ): string | null {
+  if (session.kind === 'opening') return null;
   if (session.kind === 'thread') return session.threadId;
   return session.adoptPtyId ?? ptyMap.get(session.id) ?? null;
 }

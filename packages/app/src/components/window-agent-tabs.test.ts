@@ -69,9 +69,10 @@ describe('tabBrains', () => {
   });
 });
 
-test('neighbourOf picks the tab before, else the tab after', () => {
+test('neighbourOf picks the tab before, else the tab after, and the last one for a chat that has no tab in the window yet', () => {
   const order = keys([P, 'p1'], [Q, 'q1'], [P, 'p2']);
   expect(neighbourOf(order, tabKey(Q, 'q1'))).toBe(tabKey(P, 'p1'));
   expect(neighbourOf(order, tabKey(P, 'p1'))).toBe(tabKey(Q, 'q1'));
   expect(neighbourOf(keys([P, 'p1']), tabKey(P, 'p1'))).toBeNull();
+  expect(neighbourOf(order, tabKey(P, 'waiting'))).toBe(tabKey(P, 'p2'));
 });

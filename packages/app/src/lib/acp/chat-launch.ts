@@ -176,8 +176,10 @@ export function createChatLaunches({
   const launch = (request: ChatLaunchRequest): Promise<ChatLaunchResult> => {
     const launching = launchChat(request);
     const key = chatAgentKey(request.agent);
-    if (!inFlight.has(key)) {
-      const release = () => inFlight.delete(key);
+    if (!inFlight.has(key) || request.boxIsOpen === true) {
+      const release = () => {
+        if (inFlight.get(key) === launching) inFlight.delete(key);
+      };
       inFlight.set(key, launching);
       void launching.then(release, release);
     }
