@@ -161,8 +161,10 @@ export function acquiredBundleTooLarge(dir: string): string | null {
   return failure;
 }
 
-export function parseSkillDir(dir: string): AcquiredSkill | null {
-  const skillMdPath = join(dir, 'SKILL.md');
+export function parseSkillDir(
+  dir: string,
+  skillMdPath = join(dir, 'SKILL.md'),
+): AcquiredSkill | null {
   if (!existsSync(skillMdPath)) return null;
   const skillMd = readFileSync(skillMdPath, 'utf-8');
   return acquiredSkill(dir, skillMd, readBundleFiles(dir));
