@@ -44333,7 +44333,7 @@
       "delete": {
         "operationId": "brains_delete",
         "summary": "Delete a brain",
-        "description": "Deletes the brain and revokes access while retaining stored data. Pending document invitations are canceled. Sessions and the published site stop shortly afterward. Pass `expectedWorkspaceId` to guard against a transfer. Send no body.\n\n### Required permissions\n\nRequires `can_delete` on the brain (Owners only) and `can_discover` on its workspace. Without `can_view`, the API returns `404`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`).",
+        "description": "Deletes the brain for good: everyone loses access, and it can't be restored, though stored data is retained. Pending document invitations are canceled. Sessions and the published site stop shortly afterward. Pass `expectedWorkspaceId` to guard against a transfer. Send no body.\n\n### Required permissions\n\nRequires `can_delete` on the brain (Owners only) and `can_discover` on its workspace. Without `can_view`, the API returns `404`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`).",
         "tags": ["brains"],
         "parameters": [
           {

@@ -116,8 +116,8 @@ If macOS asks the user for access to the folder, `create_from_folder` and `bind_
 | Target | Effect of `delete` |
 | --- | --- |
 | Local brain | Saves pages whose latest changes aren't in the folder, then permanently detaches the brain and attempts to remove its database and settings. Backups and diagnostic logs remain. Omit `expectedWorkspaceId`. |
-| Cloud brain through the local gateway or CLI | Stops folder sync on this computer for this account before requesting deletion. |
-| Cloud brain through hosted MCP | Deletes the cloud brain without managing local folders. Omit `moveFolderToTrash` entirely. |
+| Cloud brain through the local gateway or CLI | Stops folder sync on this computer for this account before requesting deletion. Deletion can't be undone and removes the brain for everyone who can open it. |
+| Cloud brain through hosted MCP | Deletes the cloud brain for everyone who can open it, without managing local folders. This can't be undone. Omit `moveFolderToTrash` entirely. |
 
 The local gateway and CLI keep the folder by default. On supported systems, `op.moveFolderToTrash: true` moves it before local deletion or after cloud deletion. Omit the flag on Windows and for a brain without a local folder.
 

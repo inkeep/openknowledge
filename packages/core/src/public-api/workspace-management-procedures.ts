@@ -574,7 +574,7 @@ export const deleteBrainProcedure = procedure(
     operationId: 'brains_delete',
     summary: 'Delete a brain',
     description:
-      'Deletes the brain and revokes access while retaining stored data. Pending document invitations are canceled. Sessions and the published site stop shortly afterward. Pass `expectedWorkspaceId` to guard against a transfer. Send no body.',
+      "Deletes the brain for good: everyone loses access, and it can't be restored, though stored data is retained. Pending document invitations are canceled. Sessions and the published site stop shortly afterward. Pass `expectedWorkspaceId` to guard against a transfer. Send no body.",
   },
   {
     credentials: 'api-client',

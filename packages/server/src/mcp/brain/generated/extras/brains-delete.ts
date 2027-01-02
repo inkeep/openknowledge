@@ -22,7 +22,7 @@ const hostedDelete = z
   })
   .meta({
     description:
-      'Delete a Cloud brain only when the user asks. Name the brain explicitly and pass its expectedWorkspaceId. Cloud retains its data. This connection cannot manage folders on a computer',
+      "Delete a Cloud brain only when the user asks. Deletion can't be undone and removes the brain for everyone who can open it. Cloud retains its data but can't restore it. Name the brain explicitly and pass its expectedWorkspaceId. This connection cannot manage folders on a computer",
   });
 
 export const brainsDeleteBranch = hostedDelete
@@ -37,7 +37,7 @@ export const brainsDeleteBranch = hostedDelete
   })
   .meta({
     description:
-      'Delete a brain only when the user asks. Name the brain explicitly. Local deletion is permanent. For Cloud, pass expectedWorkspaceId. Folder sync here stops before Cloud deletion. Set moveFolderToTrash to move the folder before local deletion or after Cloud deletion',
+      "Delete a brain only when the user asks. Name the brain explicitly. Local deletion is permanent. Cloud deletion can't be undone and removes the brain for everyone who can open it. Cloud retains its data but can't restore it. For Cloud, pass expectedWorkspaceId. Folder sync here stops before Cloud deletion. Set moveFolderToTrash to move the folder before local deletion or after Cloud deletion",
   });
 
 export type BrainsDeleteOp = z.infer<typeof brainsDeleteBranch>;

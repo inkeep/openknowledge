@@ -78,7 +78,7 @@ export const brainsCreateLocal: RunHandWrittenOp = {
   effect: 'create',
   localOnly: {
     toolDescription:
-      '`create_local` makes a brain in a folder on this computer, a new one or an existing folder of notes, when the user asks for one there; `create` makes a Cloud brain.',
+      '`create_local` makes a brain in a new or existing folder on this computer when the user asks for that; `create` makes a Cloud brain.',
   },
   branch: createLocalBranch,
   output,
