@@ -27,6 +27,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useGroupRef } from 'react-resizable-panels';
 import { documentPathForNavigationTarget } from '@/components/navigation-targets';
 import {
@@ -365,6 +366,8 @@ function holdLayoutWhilePressed(
   let releaseFrame = 0;
   let playerTimer: ReturnType<typeof setTimeout> | undefined;
   const stopWaiting = () => {
+    window.removeEventListener('keydown', finishBeforeTheNextKey, true);
+    window.removeEventListener('click', finishBeforeTheNextKey);
     cancelAnimationFrame(releaseFrame);
     clearTimeout(playerTimer);
   };
@@ -373,6 +376,9 @@ function holdLayoutWhilePressed(
     press?.release?.();
     press = null;
   };
+  const finishBeforeTheNextKey = () => flushSync(finish);
+  const listenForTheNextKey = () =>
+    window.addEventListener('keydown', finishBeforeTheNextKey, true);
   const down = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary) return;
     if (press === null && !applies(event.target)) return;
@@ -385,6 +391,12 @@ function holdLayoutWhilePressed(
     press = { release: begin() };
     playerTimer = setTimeout(finish, PLAYER_PRESS_MS);
   };
+  const crossFrame = (event: PointerEvent) => {
+    if (press?.pointerId !== event.pointerId) return;
+    if (event.target instanceof HTMLIFrameElement) listenForTheNextKey();
+    else if (event.relatedTarget instanceof HTMLIFrameElement && event.buttons === 0)
+      finishBeforeTheNextKey();
+  };
   const up = (event: PointerEvent) => {
     if (event.pointerId !== press?.pointerId) return;
     if (
@@ -392,13 +404,18 @@ function holdLayoutWhilePressed(
       !(event.target instanceof Node && host.contains(event.target))
     )
       finish();
-    else
+    else {
+      listenForTheNextKey();
+      const shortcutHasBegun = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+      if (shortcutHasBegun) window.addEventListener('click', finishBeforeTheNextKey);
       releaseFrame = requestAnimationFrame(() => {
-        releaseFrame = requestAnimationFrame(finish);
+        releaseFrame = requestAnimationFrame(finishBeforeTheNextKey);
       });
+    }
   };
   host.addEventListener('pointerdown', down, true);
   host.addEventListener('focusin', focusPlayer, true);
+  host.ownerDocument.addEventListener('pointerover', crossFrame, true);
   host.ownerDocument.addEventListener('pointerup', up, true);
   host.ownerDocument.addEventListener('pointercancel', up, true);
   host.ownerDocument.addEventListener('contextmenu', finish, true);
@@ -409,6 +426,7 @@ function holdLayoutWhilePressed(
       finish();
       host.removeEventListener('pointerdown', down, true);
       host.removeEventListener('focusin', focusPlayer, true);
+      host.ownerDocument.removeEventListener('pointerover', crossFrame, true);
       host.ownerDocument.removeEventListener('pointerup', up, true);
       host.ownerDocument.removeEventListener('pointercancel', up, true);
       host.ownerDocument.removeEventListener('contextmenu', finish, true);

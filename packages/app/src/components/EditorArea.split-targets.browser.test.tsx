@@ -12,6 +12,8 @@ import { pushRoute } from '@/lib/app-route';
 import { onePagePdf, wavBytes } from '@/lib/cloud-media-window.test-helper';
 import { deviceSkill } from '@/lib/device-skills.test-helper';
 import { hashFromSkillFile } from '@/lib/doc-hash';
+import { deepActiveElement } from '@/lib/focus-return';
+import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { versionIdOf, writtenBy } from '@/test-utils/asset-versions-fetch.test-helper';
 import {
   assetItem,
@@ -171,6 +173,106 @@ test('the page one marks a line in stays where it is when the prompt box comes t
     .element(target.getByRole('button', { name: /^Cove\.md \(selection\)/ }))
     .toBeVisible();
   expect((await atRest(places))[1]).toBe(before[1]);
+});
+
+function beforeTheNextFrame(press: () => void) {
+  const held: FrameRequestCallback[] = [];
+  const frames = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((callback) => held.push(callback));
+  onTestFinished(() => frames.mockRestore());
+  setTimeout(() => {
+    press();
+    frames.mockRestore();
+    for (const callback of held) callback(performance.now());
+  });
+}
+
+function inTheSecondFrame(press: () => void) {
+  requestAnimationFrame(() => requestAnimationFrame(press));
+}
+
+test.for([
+  { field: 'Find', moment: 'right after a click', on: 'pointerup', wait: beforeTheNextFrame },
+  { field: 'Find', moment: 'two frames after a click', on: 'click', wait: inTheSecondFrame },
+  { field: 'Ask AI', moment: 'right after a click', on: 'pointerup', wait: beforeTheNextFrame },
+  {
+    field: 'Ask AI',
+    moment: 'begun before a click',
+    on: 'pointerup',
+    wait: beforeTheNextFrame,
+    held: '{ControlOrMeta>}{Shift>}',
+  },
+])(
+  'the $field shortcut $moment in the other page goes to that page',
+  async ({ field, on, wait, held = '' }, { signal }) => {
+    const { target, beside } = await openPageSplit();
+    await expect.element(beside.getByRole('textbox', { name: 'Ask AI' })).toBeVisible();
+    await target.getByText('Buoy 3 rests.').hover();
+    const modifier = primaryModifierKey();
+    const modifiers = { [modifier === 'Meta' ? 'metaKey' : 'ctrlKey']: true };
+    const pressKey = (key: KeyboardEventInit) =>
+      deepActiveElement()?.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...modifiers, ...key }),
+      );
+    const pressShortcut = () => {
+      if (!held) pressKey({ key: modifier });
+      pressKey(
+        field === 'Find' ? { key: 'f', code: 'KeyF' } : { key: 'L', code: 'KeyL', shiftKey: true },
+      );
+    };
+    window.addEventListener(on, () => wait(pressShortcut), { capture: true, once: true, signal });
+    if (held) await userEvent.keyboard(held);
+    await commands.mouse(['down', 'up']);
+    await expect.element(target.getByRole('textbox', { name: field, exact: true })).toHaveFocus();
+    if (held) await userEvent.keyboard('{/Shift}{/ControlOrMeta}');
+  },
+);
+
+async function openPreviewSplit() {
+  await openPaneWindow({
+    viewport: SPLIT_VIEWPORT,
+    documents: ['Log.md', 'Cove.md'],
+    documentText: (path) =>
+      path === 'Log.md'
+        ? LOG_TEXT
+        : 'Two gulls rest.\n\n```html preview h=220\n<p>Itinerary</p>\n```\n\nOne gull sleeps.',
+  });
+  await openLog();
+  await row('Cove.md').dblClick();
+  const { target } = await splitBesideLog('right');
+  const preview = target.getByTitle('HTML preview');
+  await expect.element(preview).toBeVisible();
+  const middle = (part: Locator) => {
+    const { left, top, height } = part.element().getBoundingClientRect();
+    return { x: left + 1, y: top + height / 2 };
+  };
+  const overPreview = { x: middle(preview).x + 60, y: middle(preview).y };
+  onTestFinished(() => commands.mouse(['up']));
+  await commands.mouse([
+    { to: middle(target.getByText('Two gulls rest.')) },
+    'down',
+    { to: overPreview, steps: 5 },
+  ]);
+  return { target, overPreview, below: middle(target.getByText('One gull sleeps.')) };
+}
+
+test('the clicked page has Find at the next key after a selection ends over an HTML preview', async () => {
+  const { target } = await openPreviewSplit();
+  await commands.mouse(['up']);
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  await expect.element(target.getByRole('textbox', { name: 'Find', exact: true })).toHaveFocus();
+});
+
+test('a selection can cross an HTML preview undisturbed, and the prompt box comes once it has ended', async () => {
+  const { target, overPreview, below } = await openPreviewSplit();
+  const box = target.getByRole('textbox', { name: 'Ask AI' });
+  await commands.mouse([{ to: below, steps: 5 }]);
+  await twoFrames();
+  await twoFrames();
+  await expect.element(box).not.toBeInTheDocument();
+  await commands.mouse([{ to: overPreview, steps: 5 }, 'up', { to: below, steps: 5 }]);
+  await expect.element(box).toBeVisible();
 });
 
 test('a link in a skill opens in the half it was pressed in', async () => {
