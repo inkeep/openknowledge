@@ -12,6 +12,7 @@ import {
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Mappable } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
+import { lastInputWasKeyboard } from '@/lib/input-modality';
 import { revealEditorTarget } from '../reveal-editor-target';
 import { gapCursorAt, isShownAt, selectAnew } from '../selection/place-caret';
 import { caretInFirstClearedCell } from '../table-cell-context';
@@ -202,7 +203,12 @@ function isOutOfSight(view: EditorView, { depth, doc, pos }: ResolvedPos): boole
   return depth > 0 && doc === view.state.doc && !isShownAt(view, pos);
 }
 
-function shownEnd(view: EditorView, $end: ResolvedPos, $other: ResolvedPos): ResolvedPos {
+function shownEnd(
+  view: EditorView,
+  $end: ResolvedPos,
+  $other: ResolvedPos,
+  goesBack = $end.pos > $other.pos,
+): ResolvedPos {
   const { doc } = $end;
   const isBehind = $end.pos > $other.pos;
   const shared = $end.sharedDepth($other.pos);
@@ -211,7 +217,7 @@ function shownEnd(view: EditorView, $end: ResolvedPos, $other: ResolvedPos): Res
   }
   let $shown = $end;
   while (isTabs($shown.parent) || isOutOfSight(view, $shown))
-    $shown = doc.resolve(isBehind ? $shown.before() : $shown.after());
+    $shown = doc.resolve(goesBack ? $shown.before() : $shown.after());
   return $shown;
 }
 
@@ -319,10 +325,13 @@ function tabSelection(): Plugin {
       createSelectionBetween(view, $anchor, $head) {
         if ($anchor.pos === $head.pos)
           return pressOrRelease?.eventPhase ? caretBetweenBlocks(view, $head, pressedY) : null;
-        const $end = shownEnd(view, $head, $anchor);
+        const { doc, selection } = view.state;
+        const isRestored = $head.doc !== doc;
+        const isStep = !isRestored && lastInputWasKeyboard();
+        const goesBack = isStep ? $head.pos < selection.head : undefined;
+        const $end = shownEnd(view, $head, $anchor, goesBack);
         const $start = shownEnd(view, $anchor, $end);
         const text = TextSelection.between($start, $end);
-        const isRestored = $head.doc !== view.state.doc;
         const staysBesideBlock = ($place: ResolvedPos, $text: ResolvedPos, isMoved: boolean) =>
           entersAnotherTab($text, [$start, $end]) ||
           isOutOfSight(view, $text) ||

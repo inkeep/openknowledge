@@ -956,6 +956,219 @@ test.each(['ArrowUp', 'ArrowLeft'])('typing after %s skips an empty HTML preview
   expect(textsOf(editor)).toEqual(['StartX', '', 'Next']);
 });
 
+describe('marking past an HTML preview with Shift', () => {
+  const above = { from: 'alpha', edge: 'end' } as const;
+  const below = { from: 'omega', edge: 'start' } as const;
+  const mark = async (editor: Editor, ...keys: string[]) => {
+    for (const key of keys) {
+      const { head } = editor.state.selection;
+      await userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
+      await expect.poll(() => editor.state.selection.head).not.toBe(head);
+    }
+  };
+  const ends = ({ state: { selection } }: Editor) => [selection.anchor, selection.head];
+
+  test.each([
+    { key: 'ArrowDown', ...above },
+    { key: 'ArrowRight', ...above },
+    { key: 'ArrowUp', ...below },
+    { key: 'ArrowLeft', ...below },
+  ])('$key takes the preview as a whole', async ({ key, from, edge }) => {
+    const editor = await openBlocks(paragraph('alpha'), htmlPreview, paragraph('omega'));
+    await putCaretIn(editor, from, edge);
+
+    await mark(editor, key);
+    await userEvent.keyboard('{Delete}');
+
+    expect(textsOf(editor)).toEqual(['alpha', 'omega']);
+  });
+
+  test.each([
+    { key: 'ArrowDown', ...above, left: ['alpha'] },
+    { key: 'ArrowRight', ...above, left: ['alphamega'] },
+    { key: 'ArrowUp', ...below, left: ['omega'] },
+    { key: 'ArrowLeft', ...below, left: ['alphomega'] },
+  ])('$key goes on into the text behind two of them', async ({ key, from, edge, left }) => {
+    const editor = await openBlocks(
+      paragraph('alpha'),
+      htmlPreview,
+      htmlPreview,
+      paragraph('omega'),
+    );
+    await putCaretIn(editor, from, edge);
+
+    await mark(editor, key, key, key, key);
+    await userEvent.keyboard('{Delete}');
+
+    expect(textsOf(editor)).toEqual(left);
+  });
+
+  test.each([
+    { key: 'ArrowDown', blocks: [paragraph('alpha'), htmlPreview], ...above },
+    { key: 'ArrowRight', blocks: [paragraph('alpha'), htmlPreview], ...above },
+    { key: 'ArrowUp', blocks: [htmlPreview, paragraph('omega')], ...below },
+    { key: 'ArrowLeft', blocks: [htmlPreview, paragraph('omega')], ...below },
+  ])(
+    '$key, once more at the edge of the page, keeps it marked',
+    async ({ key, blocks, from, edge }) => {
+      const editor = await openBlocks(...blocks);
+      await putCaretIn(editor, from, edge);
+
+      await mark(editor, key);
+      await userEvent.keyboard(`{Shift>}{${key}}{/Shift}{Delete}`);
+
+      expect(textsOf(editor)).toEqual([from]);
+    },
+  );
+
+  test.each(['Control', 'Alt'])('%s+Shift goes on from beside it as well', async (modifier) => {
+    const editor = await openBlocks(paragraph('alpha'), htmlPreview, paragraph('omega'));
+    const press = (key: string) =>
+      userEvent.keyboard(`{${modifier}>}{Shift>}{${key}}{/Shift}{/${modifier}}`);
+
+    await putCaretIn(editor, 'alpha', 'end');
+    await mark(editor, 'ArrowDown');
+    await press('ArrowRight');
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'omega'));
+
+    await putCaretIn(editor, 'omega', 'start');
+    await mark(editor, 'ArrowUp');
+    await press('ArrowLeft');
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
+  });
+
+  const code = { type: 'codeBlock', content: [{ type: 'text', text: 'alpha' }] };
+  const list = { type: 'list', content: [{ type: 'listItem', content: [paragraph('alpha')] }] };
+
+  test.each([
+    { block: 'list', content: list },
+    { block: 'callout', content: callout(paragraph('alpha')) },
+    { block: 'code block', content: code },
+    { block: 'quote that begins with a preview', content: quote(htmlPreview, paragraph('alpha')) },
+  ])('a second ArrowDown goes on into the first words of a $block', async ({ content }) => {
+    const editor = await openBlocks(paragraph('start'), htmlPreview, content, paragraph('omega'));
+    await putCaretIn(editor, 'start', 'end');
+
+    await mark(editor, 'ArrowDown', 'ArrowDown');
+
+    const { anchor, head } = editor.state.selection;
+    expect(anchor).toBe(textPosition(editor, 'start') + 'start'.length);
+    expect(head).toBe(textPosition(editor, 'alpha'));
+  });
+
+  test.each([
+    { place: 'beside it', blocks: [table('alpha', 'beta')] },
+    { place: 'first in a quote', blocks: [quote(table('alpha', 'beta'), paragraph('beside'))] },
+  ])('a second ArrowDown takes a table $place as a whole', async ({ blocks }) => {
+    const editor = await openBlocks(paragraph('start'), htmlPreview, ...blocks, paragraph('omega'));
+    await putCaretIn(editor, 'start', 'end');
+    const { anchor } = editor.state.selection;
+
+    await mark(editor, 'ArrowDown', 'ArrowDown');
+
+    const [start, head] = ends(editor);
+    expect(start).toBe(anchor);
+    expect(editor.state.doc.resolve(head).nodeBefore?.type.name).toBe('table');
+  });
+
+  test('a second ArrowUp takes a table above it as a whole', async () => {
+    const editor = await openBlocks(table('alpha', 'beta'), htmlPreview, paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'start');
+    const { anchor } = editor.state.selection;
+
+    await mark(editor, 'ArrowUp', 'ArrowUp');
+
+    expect(ends(editor)).toEqual([anchor, 0]);
+  });
+
+  test('a second ArrowUp goes on into the open tab above it, not past the group', async () => {
+    const tab = (label: string, text: string) => component('Tab', { label }, paragraph(text));
+    const tabs = component('Tabs', {}, tab('Garden', 'alpha'), tab('Kitchen', 'hidden'));
+    const editor = await openBlocks(paragraph('start'), tabs, htmlPreview, paragraph('omega'));
+    await putCaretIn(editor, 'omega', 'start');
+
+    await mark(editor, 'ArrowUp', 'ArrowUp');
+
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
+  });
+
+  test('back at a start between two of them, the next letter stands there', async () => {
+    const editor = await openBlocks(htmlPreview, htmlPreview, paragraph('omega'));
+    const between = editor.state.doc.resolve(htmlPreview.content[0].text.length + 2);
+    editor.view.dispatch(editor.state.tr.setSelection(new GapCursor(between)));
+    editor.view.focus();
+
+    await userEvent.keyboard(EXTEND_TO_START);
+    await mark(editor, 'ArrowDown');
+    await userEvent.keyboard('!');
+
+    expect(textsOf(editor)).toEqual(['hidden', '!', 'hidden', 'omega']);
+  });
+
+  test.each([
+    { above: 'a picture, a line and a divider', blocks: [picture, paragraph('a'), divider], by: 2 },
+    { above: 'a line and two dividers', blocks: [paragraph('a'), divider, divider], by: 1 },
+  ])(
+    'a step back from the end of a page with $above lets go of the last divider alone',
+    async ({ blocks, by }) => {
+      const editor = await openBlocks(...blocks);
+      await userEvent.keyboard(`${TO_START}${EXTEND_TO_END}`);
+      const [anchor, end] = ends(editor);
+
+      await mark(editor, 'ArrowLeft');
+
+      expect(ends(editor)).toEqual([anchor, end - by]);
+    },
+  );
+
+  test.each(['ArrowDown', 'ArrowRight'])(
+    '%s from the start of a page lets go of a divider and keeps the table below it marked',
+    async (key) => {
+      const editor = await openBlocks(divider, table('alpha', 'beta'), paragraph('omega'));
+      await putCaretIn(editor, 'omega', 'start');
+      const { anchor } = editor.state.selection;
+      await userEvent.keyboard(EXTEND_TO_START);
+
+      await mark(editor, key);
+
+      expect(ends(editor)).toEqual([anchor, 1]);
+    },
+  );
+
+  test('a step back to a list item that was selected as a block leaves nothing marked', async () => {
+    const item = { type: 'listItem', content: [paragraph('alpha')] };
+    const editor = await openBlocks(divider, { type: 'list', content: [item] });
+    const beforeItem = textPosition(editor, 'alpha') - 2;
+    editor.chain().setNodeSelection(beforeItem).focus().run();
+    await userEvent.keyboard(EXTEND_TO_START);
+
+    await mark(editor, 'ArrowDown');
+
+    expect(editor.state.selection.empty).toBe(true);
+  });
+
+  test('a step that ends in the text of a closed accordion, as in Firefox, goes on past it', async () => {
+    const editor = await openBlocks(paragraph('alpha'), closedAccordion, paragraph('omega'));
+    await putCaretIn(editor, 'alpha', 'end');
+    await userEvent.keyboard('{Shift}');
+
+    const { node, offset } = editor.view.domAtPos(textPosition(editor, 'hidden') + 1);
+    getSelection()?.extend(node, offset);
+
+    await expect.poll(() => editor.state.selection.head).toBe(textPosition(editor, 'omega') - 1);
+  });
+
+  test('the way back takes it out again', async () => {
+    const editor = await openBlocks(paragraph('alpha'), htmlPreview, paragraph('omega'));
+    await putCaretIn(editor, 'alpha', 'end');
+
+    await mark(editor, 'ArrowDown', 'ArrowUp');
+    await userEvent.keyboard('!');
+
+    expect(textsOf(editor)).toEqual(['alpha!', 'hidden', 'omega']);
+  });
+});
+
 test.each([
   {
     place: 'behind the words of a cell',
