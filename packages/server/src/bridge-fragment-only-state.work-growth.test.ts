@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { cpuTimeGrowth } from '../../../test-support/work-growth.vitest.test-helper.ts';
 import {
   noteTypingInSourceBlocks,
+  withPreservedFragmentOnlyState,
   withSourceBlocksBeingTypedIn,
 } from './bridge-fragment-only-state.ts';
 import { mdManager, schema } from './md-manager.ts';
@@ -12,13 +13,18 @@ const TYPED = '<CustomWidget>\n\nAAA\n\n</CustomWidget>word';
 
 const block = (type: string, text: string) => ({ type, content: [{ type: 'text', text }] });
 
-function rebuildWhileTyping(blocks: readonly object[], source?: string): () => boolean {
+function pageOf(blocks: readonly object[]) {
   const page = schema.nodeFromJSON({ type: 'doc', content: blocks });
   const fragment = new Y.Doc().getXmlFragment('default');
   updateYFragment(fragment.doc as Y.Doc, fragment, page, {
     mapping: new Map(),
     isOMark: new Map(),
   });
+  return { page, fragment };
+}
+
+function rebuildWhileTyping(blocks: readonly object[], source?: string): () => boolean {
+  const { page, fragment } = pageOf(blocks);
   const target = fragment.get(
     page.children.findIndex(({ type }) => type.name === 'rawMdxFallback'),
   );
@@ -81,4 +87,23 @@ test.each([
   const step = counts.large / counts.small;
 
   expect(cpuTimeGrowth(small, large, step)).toBeLessThanOrEqual(step ** 1.5);
+});
+
+test('the work for emptied lines in one paragraph grows with the paragraph', () => {
+  const counts = { small: 1_024, large: 32_768 };
+  const rebuild = (count: number) => {
+    const { page, fragment } = pageOf([
+      block('paragraph', 'a\n\n'.repeat(count)),
+      block('paragraph', 'b'),
+    ]);
+    const text = mdManager.serialize(page.toJSON()).replace('b', 'c');
+    const read = schema.nodeFromJSON(mdManager.parseWithFallback(text));
+    return () => withPreservedFragmentOnlyState(fragment, schema, read, text);
+  };
+
+  const step = counts.large / counts.small;
+
+  expect(cpuTimeGrowth(rebuild(counts.small), rebuild(counts.large), step)).toBeLessThanOrEqual(
+    step ** 1.5,
+  );
 });

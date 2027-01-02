@@ -496,6 +496,48 @@ test('typing after pasted links stays after them when an agent edits another par
   expect(await reopen()).toBe(`Log.${text}All set.\n\nEvening.\n`);
 });
 
+test.each([
+  'Feed\nWater\nWalk\n\nAfternoon.\n',
+  '- Feed\n  Water\n  Walk\n\nAfternoon.\n',
+  '> Feed\n> Water\n> Walk\n\nAfternoon.\n',
+  'Feed\r\nWater\r\nWalk\r\n\r\nAfternoon.\r\n',
+])(
+  'words typed on a line just emptied stay there when an agent edits another paragraph: %j',
+  async (markdown) => {
+    const { server, replica, reopen } = await openPage(52, markdown);
+    const page = replica(Y.encodeStateAsUpdate(server));
+    const { editor, endOf } = pageEditor(page);
+    const sent = connect(server, page, listNetwork);
+    const to = endOf('Water');
+    editor.commands.setTextSelection({ from: to - 'Water'.length, to });
+    editor.commands.deleteSelection();
+    settle(server);
+    agentEdit(server, 'Afternoon', 'Evening');
+    settle(server);
+    editor.view.dispatch(editor.state.tr.insertText('Brush'));
+    settle(server);
+    sent();
+    const written = markdown.replace('Water', 'Brush').replace('Afternoon', 'Evening');
+    expect(await reopen()).toBe(written);
+  },
+);
+
+test('words typed on a line opened by a hard break stay there when an agent edits another paragraph', async () => {
+  const { server, replica, reopen } = await openPage(53, 'Feed\nWalk\n\nAfternoon.\n');
+  const page = replica(Y.encodeStateAsUpdate(server));
+  const { editor, endOf } = pageEditor(page);
+  const sent = connect(server, page, listNetwork);
+  editor.commands.setTextSelection(endOf('Feed'));
+  editor.commands.setHardBreak();
+  settle(server);
+  agentEdit(server, 'Afternoon', 'Evening');
+  settle(server);
+  editor.view.dispatch(editor.state.tr.insertText('Brush'));
+  settle(server);
+  sent();
+  expect(await reopen()).toBe('Feed\\\nBrush\nWalk\n\nEvening.\n');
+});
+
 function settledText(server: Y.Doc) {
   settle(server);
   const text = server.getText('source').toString();

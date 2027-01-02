@@ -19,6 +19,8 @@ import {
 const CARRIABLE_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading']);
 const DELIMITED_MARKS = new Set(['strong', 'emphasis', 'strike']);
 const SPELLING_MARK = 'sourceLiteral';
+const EMPTY_LINES = /(?<=^|[\n\v])(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
+const MAX_EMPTIED_LINES = 64;
 const MAX_MIDDLE_EDITS = 64;
 const MAX_CHANGED_ROWS = 512;
 
@@ -56,12 +58,28 @@ function holdsCarriableRun(text: Y.XmlText): boolean {
   );
 }
 
+const signOf = (node: string, sourceRaw: unknown): string =>
+  node === 'hardBreak' && !sourceRaw ? '\v' : '\ufffc';
+
+function holdsEmptyLines(paragraph: Y.XmlElement): boolean {
+  const letters = paragraph
+    .toArray()
+    .map((part) =>
+      part instanceof Y.XmlElement
+        ? signOf(part.nodeName, part.getAttribute('sourceRaw'))
+        : Y.Text.prototype.toString.call(part),
+    )
+    .join('');
+  return letters.search(EMPTY_LINES) >= 0;
+}
+
 function fragmentHoldsCarriableRun(node: Y.XmlFragment | Y.XmlElement): boolean {
   for (const child of node.toArray()) {
     if (!(child instanceof Y.XmlElement)) continue;
     if (CARRIABLE_BLOCKS.has(child.nodeName)) {
       if (child.toArray().some((part) => part instanceof Y.XmlText && holdsCarriableRun(part)))
         return true;
+      if (child.nodeName === 'paragraph' && holdsEmptyLines(child)) return true;
     } else if (fragmentHoldsCarriableRun(child)) {
       return true;
     }
@@ -100,6 +118,74 @@ function isBlankText(node: PMNode): boolean {
   );
 }
 
+const lettersIn = (block: PMNode): string =>
+  block.children
+    .map((node) => {
+      const sign = signOf(node.type.name, node.attrs.sourceRaw);
+      return node.text ?? sign.padEnd(node.nodeSize, '\ufffc');
+    })
+    .join('');
+
+function linesIn(block: PMNode) {
+  let start = 0;
+  return lettersIn(block)
+    .split(/[\n\v]/)
+    .map((letters) => {
+      const line = { start, words: letters.trim() };
+      start += letters.length + 1;
+      return line;
+    });
+}
+
+function emptyLinesIn(block: PMNode) {
+  const letters = block.type.name === 'paragraph' ? lettersIn(block) : '';
+  const found = [...letters.matchAll(EMPTY_LINES)];
+  if (found.length > MAX_EMPTIED_LINES) {
+    recordWhitespaceDropReason('budget-exceeded');
+    return [];
+  }
+  let taken = 0;
+  return found.map(({ 0: lines, index }) => {
+    const at = index - taken;
+    taken += lines.length;
+    return { from: index, to: index + lines.length, at };
+  });
+}
+
+function withoutEmptyLines(block: PMNode): PMNode {
+  const emptyLines = emptyLinesIn(block);
+  if (emptyLines.length === 0) return block;
+  const words = emptyLines.reduceRight(
+    (content, { from, to }) => content.cut(0, from).append(content.cut(to)),
+    block.content,
+  );
+  const written = block.copy(words);
+  return serializeBlock(written) === serializeBlock(block) ? written : block;
+}
+
+function withEmptyLinesOf(own: PMNode, written: PMNode, derived: PMNode): PMNode {
+  const before = linesIn(written);
+  const now = linesIn(derived);
+  const partners = pairsInOrder(now, before, (left, right) => left.words === right.words);
+  const placeOf = (line: number): number => {
+    const above = partners.get(before[line - 1]);
+    const below = partners.get(before[line]);
+    if (above) return now.indexOf(above) + 1;
+    return below ? now.indexOf(below) : line;
+  };
+  const content = emptyLinesIn(own).reduceRight((rest, { from, to, at }) => {
+    const place = placeOf(before.filter(({ start }) => start < at).length);
+    const start = now[place]?.start ?? derived.content.size;
+    const [above, below] = [rest.cut(0, start), rest.cut(start)];
+    const lines = own.content.cut(from, to).content.map((line) => {
+      const { marks } = below.firstChild ?? line;
+      return line.mark((above.lastChild ?? line).marks.filter((mark) => mark.isInSet(marks)));
+    });
+    return above.append(Fragment.from(lines)).append(below);
+  }, derived.content);
+  return derived.copy(content);
+}
+
 function withoutCarriableRun(block: PMNode): PMNode {
   if (!CARRIABLE_BLOCKS.has(block.type.name)) return block;
   const last = block.lastChild;
@@ -112,10 +198,12 @@ function withoutCarriableRun(block: PMNode): PMNode {
   return block.copy(Fragment.from(children));
 }
 
-function withoutCarriableRuns(node: PMNode): PMNode {
-  if (node.isTextblock) return withoutCarriableRun(node);
+function withoutCarriableRuns(node: PMNode, isInTable = false): PMNode {
+  if (node.isTextblock) return withoutCarriableRun(isInTable ? node : withoutEmptyLines(node));
   if (node.isLeaf) return node;
-  const children = childrenOf(node).map(withoutCarriableRuns);
+  const children = childrenOf(node).map((child) =>
+    withoutCarriableRuns(child, isInTable || node.type.name === 'table'),
+  );
   return children.every((child, i) => child === node.child(i))
     ? node
     : node.copy(Fragment.from(children));
@@ -277,8 +365,11 @@ function withCarriableRunOf(own: PMNode, stripped: PMNode, derived: PMNode): PMN
   )
     return own;
   if (own === stripped) return derived;
-  const run = own.content.cut(stripped.content.size);
-  const kept = derived.copy(derived.content.append(run));
+  const isWrittenOut = emptyLinesIn(stripped).length > 0;
+  const written = isWrittenOut ? own : withoutEmptyLines(own);
+  const run = written.content.cut(stripped.content.size);
+  const spaced = derived.copy(derived.content.append(run));
+  const kept = written === own ? spaced : withEmptyLinesOf(own, written, spaced);
   return serializeBlock(kept) === serializeBlock(derived) ? kept : derived;
 }
 
@@ -411,14 +502,14 @@ function sameWords(left: PMNode, right: PMNode): boolean {
   );
 }
 
-function pairsInOrder(
-  own: readonly PMNode[],
-  derived: PMNode[],
-  isSame: (left: PMNode, right: PMNode) => boolean,
+function pairsInOrder<Item>(
+  own: readonly Item[],
+  derived: Item[],
+  isSame: (left: Item, right: Item) => boolean,
   maxEditLength = MAX_MIDDLE_EDITS,
-): Map<PMNode, PMNode> {
+): Map<Item, Item> {
   const parts = diffArrays([...own], derived, { comparator: isSame, maxEditLength });
-  const pairs = new Map<PMNode, PMNode>();
+  const pairs = new Map<Item, Item>();
   let o = 0;
   let d = 0;
   for (const { added, removed, count } of parts ?? []) {

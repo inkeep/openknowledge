@@ -933,7 +933,218 @@ describe('an empty line that somebody has just opened', () => {
   });
 });
 
+describe('a line that somebody has emptied in a paragraph of several lines', () => {
+  function emptied(markdown: string, ...words: readonly string[]): Session {
+    const page = seeded(markdown);
+    for (const gone of words) {
+      const text = xmlTextContaining(page.fragment, gone);
+      page.doc.transact(() => text.delete(plainText(text).indexOf(gone), gone.length));
+    }
+    return page;
+  }
+
+  test.each([
+    ['a paragraph', 'Feed\nWater\nWalk'],
+    ['a list item', '- Feed\n  Water\n  Walk'],
+    ['a task', '- [ ] Feed\n  Water\n  Walk'],
+    ['a quote', '> Feed\n> Water\n> Walk'],
+    ['a callout', '> [!NOTE]\n> Feed\n> Water\n> Walk'],
+    ['a callout tag', '<Callout>\n\nFeed\nWater\nWalk\n\n</Callout>'],
+    ['bold words', '**Feed\nWater\nWalk**'],
+  ])('stays in %s when other words change in the Markdown', (_where, block) => {
+    const page = emptied(`Start\n\n${block}\n\nEnd\n`, 'Water');
+    const next = page.drained().replace('Start', 'The start');
+
+    rederive(page, next);
+
+    expect(plainTextsContaining(page.fragment, 'Walk')).toEqual(['Feed\n\nWalk']);
+    expect(page.drained()).toBe(next);
+  });
+
+  test.each([
+    ['the first line, and the next one changes', ['Feed'], 'Water', 'Waters', '\nWaters\nWalk'],
+    ['the first line, and the last one changes', ['Feed'], 'Walk', 'Walks', '\nWater\nWalks'],
+    ['a line, and the one above changes', ['Water'], 'Feed', 'Feed them', 'Feed them\n\nWalk'],
+    ['a line, and the one below changes', ['Water'], 'Walk', 'Then walk', 'Feed\n\nThen walk'],
+    ['a line, and both beside it change', ['Water'], 'Feed\nWalk', 'Fed\nRun', 'Fed\n\nRun'],
+    ['a line, and one comes at the end', ['Water'], 'Walk', 'Walk\nRest', 'Feed\n\nWalk\nRest'],
+    ['a line, and one comes at the start', ['Water'], 'Feed', 'Up\nFeed', 'Up\nFeed\n\nWalk'],
+    [
+      'a line, one comes above and the one below changes',
+      ['Water'],
+      'Feed\nWalk',
+      'Up\nFeed\nRun',
+      'Up\nFeed\n\nRun',
+    ],
+    [
+      'a line, one comes above and the next changes',
+      ['Water'],
+      'Feed\nWalk',
+      'Up\nFed\nWalk',
+      'Up\nFed\n\nWalk',
+    ],
+    [
+      'a line, both beside it change and one comes',
+      ['Water'],
+      'Feed\nWalk',
+      'Fed\nRun\nRest',
+      'Fed\n\nRun\nRest',
+    ],
+    ['a line, and one comes in its place', ['Water'], 'Feed', 'Feed\nRest', 'Feed\n\nRest\nWalk'],
+    ['a line, and one comes at each end', ['Water'], /^|$/g, 'Up\n', 'Up\nFeed\n\nWalk\nUp'],
+    ['the last line, and the one above changes', ['Walk'], 'Water', 'Waters', 'Feed\nWaters\n'],
+    ['the last line, and the first one changes', ['Walk'], 'Feed', 'Fed', 'Fed\nWater\n'],
+    ['two lines, and the one left changes', ['Feed', 'Walk'], 'Water', 'Waters', '\nWaters\n'],
+  ])('stays in its place: %s', (_what, words, from, to, expected) => {
+    const page = emptied('Feed\nWater\nWalk\n', ...words);
+    const next = page.drained().replace(from, to);
+
+    rederive(page, next);
+
+    expect(page.projected().textContent).toBe(expected);
+    expect(page.drained()).toBe(next);
+  });
+
+  test.each([
+    ['the first line', 'Feed', '\r\nWaters\r\nWalk'],
+    ['a line', 'Water', 'Feed\r\n\r\nWalks'],
+    ['the last line', 'Walk', 'Feed\r\nWaters\r\n'],
+  ])('stays in a file with Windows line endings: %s', (_what, gone, expected) => {
+    const page = emptied('Feed\r\nWater\r\nWalk\r\n', gone);
+    const next = page.drained().replace(/(Water|Walk)$/m, '$1s');
+
+    rederive(page, next);
+
+    expect(page.projected().textContent).toBe(expected);
+    expect(page.drained()).toBe(next);
+  });
+
+  test('takes the words that come next, also when a letter arrives in the line below', () => {
+    const page = emptied('Feed\nWater\nWalk\n', 'Water');
+    const text = xmlTextContaining(page.fragment, 'Walk');
+    const caret = Y.createRelativePositionFromTypeIndex(text, 'Feed\n'.length);
+
+    rederive(page, 'Feed\nWalk!\n');
+    const at = Y.createAbsolutePositionFromRelativePosition(caret, page.doc);
+    expect(at?.type).toBe(text);
+    page.doc.transact(() => text.insert(at?.index ?? -1, 'Brush'));
+
+    expect(page.drained()).toBe('Feed\nBrush\nWalk!\n');
+  });
+
+  test.each([
+    ['the spaces typed in it', 'Water', 'Feed\n', '  ', 'Feed\n  \nWalks'],
+    ['the space typed above it', 'Walk', 'Feed\nWater', ' ', 'Feed\nWaters \n'],
+  ])('stays with %s', (_what, gone, above, typed, expected) => {
+    const page = emptied('Feed\nWater\nWalk\n', gone);
+    const text = xmlTextContaining(page.fragment, 'Feed');
+    page.doc.transact(() => text.insert(above.length, typed));
+    const next = page.drained().replace(/(Water|Walk)$/m, '$1s');
+
+    rederive(page, next);
+
+    expect(page.projected().textContent).toBe(expected);
+    expect(page.drained()).toBe(next);
+  });
+
+  test.each([
+    ['other words change', 'The start\n\nFeed\\\nWalk\n', '\nWalk'],
+    ['the line below changes', 'Start\n\nFeed\\\nWalks\n', '\nWalks'],
+  ])('stays when a hard break opened it above the next line and %s', (_what, next, expected) => {
+    const page = seeded('Start\n\nFeed\\\nWalk\n');
+    const text = xmlTextContaining(page.fragment, 'Walk');
+    page.doc.transact(() => text.insert(0, '\n'));
+    expect(page.drained()).toBe('Start\n\nFeed\\\nWalk\n');
+
+    rederive(page, next);
+
+    expect(plainTextsContaining(page.fragment, 'Walk')).toEqual([expected]);
+    expect(page.drained()).toBe(next);
+  });
+
+  test('stays between the same two lines when the last one goes to the top', () => {
+    const page = emptied('Start\nFeed\nWater\nWalk\nEnd\n', 'Water');
+
+    rederive(page, 'End\nStart\nFeed\nWalk\n');
+
+    expect(page.projected().textContent).toBe('End\nStart\nFeed\n\nWalk');
+  });
+
+  test.each([
+    ['holds a written-out space', 'Feed\n&#x20;\nWalk\n', 'Feed\nWalk\n'],
+    ['is the end of some code', '`npm test\n`\n', '`npm test`\n'],
+  ])('goes when it %s and the Markdown loses it', (_what, written, next) => {
+    const page = seeded(written);
+
+    expectDerivedWins(page, rederive(page, next));
+  });
+
+  test.each([
+    ['~~Feed\nWater\nWalk~~\n', 'Feed\nWalk\n', 'Feed\n\nWalk'],
+    ['Feed\nWater\nWalk\n', '~~Feed\nWalk~~\n', 'Feed\n\nWalk'],
+    ['~~Feed\nWater~~\n', 'Feed\n', 'Feed\n'],
+  ])('takes on the format that the lines beside it get: %j becomes %j', (written, next, shown) => {
+    const page = emptied(written, 'Water');
+
+    rederive(page, next);
+
+    const paragraph = page.projected().child(0);
+    expect(paragraph.textContent).toBe(shown);
+    expect(paragraph.childCount).toBe(1);
+    expect(page.drained()).toBe(next);
+  });
+
+  test.each([
+    ['\n', 'Walk', 'Walk'],
+    ['\n', 'Walks', 'Walks'],
+    ['\n ', 'Walks', 'Walks '],
+  ])(
+    'goes from a table cell with %j at its end when the Markdown says %j there',
+    (typed, words, expected) => {
+      const page = seeded('| Task | Day |\n| --- | --- |\n| Walk | Mon |\n');
+      typeAtEnd(page, 'Walk', typed);
+      const markdown = page.drained();
+      expect(markdown).toContain('| Walk<br /> |');
+      const next = markdown.replace('Walk<br />', words);
+
+      rederive(page, next);
+
+      expect(plainTextsContaining(page.fragment, 'Walk')).toEqual([expected]);
+      expect(page.drained()).toBe(next);
+    },
+  );
+
+  test('goes when somebody parts its paragraph there', () => {
+    const page = emptied('Feed\nWater\nWalk\n', 'Water');
+
+    expectDerivedWins(page, rederive(page, 'Feed\n\nWalk\n'));
+  });
+
+  test('takes its words back by Undo after somebody else wrote', () => {
+    const page = seeded('Start\n\nFeed\nWater\nWalk\n');
+    const history = new Y.UndoManager(page.fragment, { trackedOrigins: new Set(['me']) });
+    const text = xmlTextContaining(page.fragment, 'Water');
+    page.doc.transact(() => text.delete('Feed\n'.length, 'Water'.length), 'me');
+
+    rederive(page, 'The start\n\nFeed\nWalk far\n');
+    history.undo();
+
+    expect(page.drained()).toBe('The start\n\nFeed\nWater\nWalk far\n');
+  });
+});
+
 describe('withPreservedFragmentOnlyState returns the derived node untouched', () => {
+  test.each([
+    ['pictures stand on lines of their own', '![Kit](kit.png)\n![Bag](bag.png)\n\nEnd\n'],
+    ['a tag ends a line', 'Feed<br>\nWater\n\nEnd\n'],
+  ])('when %s', (_what, markdown) => {
+    const session = seeded(markdown);
+    const next = markdown.replace('End', 'The end');
+    const derived = parse(next);
+
+    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived, next)).toBe(derived);
+  });
+
   test('when no paragraph or heading in the fragment ends in typed whitespace', () => {
     const session = seeded('- Bob: started\n- Carol: started\n');
     const next = '- Bob: started\n- Carol: started!\n';
