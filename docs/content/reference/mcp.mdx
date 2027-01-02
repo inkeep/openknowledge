@@ -92,7 +92,7 @@ These `brains` operations need the local background process. Uploading a folder 
 | Operation | Inputs |
 | --- | --- |
 | `create_from_folder` | Pass `folder` to create a cloud brain and sync it. You can set `name`, `alias` and `workspaceId`. |
-| `bind_folder` | Pass `folder` and an existing cloud `brain`. At most one can contain files. |
+| `bind_folder` | Pass `folder` and an existing cloud `brain`. At most one can contain files, unless the folder synced with that brain before. Files missing from it then come back from the cloud. |
 | `sync_folder` | Pass either `folder` or `brain` to run one sync. |
 
 For `upload-consent-required`, tell the user the file count, size, destination, who can open the files and who can edit them. If `error.data.localBrain` is set, the folder is already a local brain: also tell the user what it says about two brains writing to the same files and [Move to cloud](../cloud/move-to-cloud.mdx). Once such a folder is linked, `next` names the local brain too, even when there was nothing to ask, unless it couldn't be checked. Check `uploadTo`. Set `uploadConsent: true` only after they agree to that destination. For `workspace-required`, ask which workspace to use and pass its `workspaceId`.
@@ -106,7 +106,7 @@ If macOS asks the user for access to the folder, `create_from_folder` and `bind_
 - `synced` means the pass finished. `syncing` means the wait ended first.
 - `blocked` includes a `blocked.code` and instructions to resume.
 - If the approved brain is gone or sync stopped, `cloud-brain-required` can block a late approval. Check for an existing brain before retrying. To make a different brain, choose a different name or alias, omit `uploadConsent` and `approvalId`, and ask again before uploading. An empty folder skips upload confirmation but can still be refused.
-- If `invalid-arguments` says setup is still in progress, retry `create_from_folder` without the name, alias or workspace overrides. If the response recommends `bind_folder`, wait until the brain is ready. Check its workspace, and who can open and edit it. If both sides have files, choose an empty folder. Ask again before uploading.
+- If `invalid-arguments` says setup is still in progress, retry `create_from_folder` without the name, alias or workspace overrides. If the response recommends `bind_folder`, wait until the brain is ready. Check its workspace, and who can open and edit it. If both sides have files, choose an empty folder, unless this one synced with the brain before. Ask again before uploading.
 - `created-not-synced` means the brain exists. Follow `retry` for that brain after addressing `failure`. Don't create a second one.
 
 ### Delete a brain

@@ -811,7 +811,10 @@ export class BindingSafetyGate implements EffectGate {
           'another account turned off folder sync for this folder; only that account can turn it back on',
         status: this.status,
       };
-    if (!this.clear('binding-disabled'))
+    this.#replacementRestore =
+      this.#persist('missing-files-restored', (store) => store.writeReplacementRestore(true)) ||
+      this.#replacementRestore;
+    if (!this.#replacementRestore || !this.clear('binding-disabled'))
       return this.#refuseRoot(
         'persist-failed',
         'turning folder sync back on could not be recorded',

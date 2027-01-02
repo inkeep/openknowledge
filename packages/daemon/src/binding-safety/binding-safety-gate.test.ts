@@ -700,7 +700,7 @@ describe('BindingSafetyGate over real custody', () => {
     expect(reloaded.isOpen()).toBe(false);
   });
 
-  test('turning a folder back on without a running daemon clears only its off switch, and only for the account that turned it off', () => {
+  test('turning a folder back on without a running daemon clears only its off switch, only for the account that turned it off, and restores what is missing even where no off switch was stored', () => {
     const custody = openCustody();
     const gate = loadGate(custody);
     gate.finishChecking();
@@ -718,10 +718,18 @@ describe('BindingSafetyGate over real custody', () => {
 
     expect(persistBindingReenabled({ ...target, principalId: 'u2' })).toBe('not-owned');
     expect(persistBindingReenabled(target)).toBe('reenabled');
+    const linked = openCustody();
+    const linkedGate = loadGate(linked);
+    expect(linkedGate.holds()).toEqual(['branch-mismatch']);
+    expect(linkedGate.generation).toBeGreaterThan(before);
+    expect(linkedGate.replacementRestorePending).toBe(true);
+    linkedGate.finishReplacementRestore();
+    linkedGate.dispose();
+    linked.close();
+    open.splice(open.indexOf(linked), 1);
+
     expect(persistBindingReenabled(target)).toBe('not-held');
-    const reloaded = loadGate();
-    expect(reloaded.holds()).toEqual(['branch-mismatch']);
-    expect(reloaded.generation).toBeGreaterThan(before);
+    expect(loadGate().replacementRestorePending).toBe(true);
   });
 
   test('a folder with no saved sync state has no off switch to clear', () => {

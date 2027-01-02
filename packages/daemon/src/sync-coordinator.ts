@@ -553,8 +553,10 @@ import {
 import {
   assetItemId,
   type BaselineEntity,
+  buildSettledPlan,
   type CloudSnapshotSource,
   documentItemId,
+  type LocalEntry,
 } from './settled-plan.ts';
 import { StagingCopies } from './staging-copies.ts';
 import {
@@ -1800,7 +1802,7 @@ export class SyncCoordinator {
   #assetsReconnectOwed = false;
   readonly #ownEffects = new Map<PathFold, OwnEffect>();
   #movingPage: { from: string; to: string; text: string } | null = null;
-  #pendingRestore: { readonly documents: readonly string[]; readonly whole: boolean } | null = null;
+  #pendingRestore: { readonly documents: string[]; readonly whole: boolean } | null = null;
   #lastListing: ServerListing | null = null;
   readonly #git: GitCoverageGuard;
   readonly #serverChangeTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -6700,13 +6702,36 @@ export class SyncCoordinator {
   async #observeSettled(dirty: DirtySet): Promise<SettledObservation> {
     const observation = await this.#observeFolder(this.#withVanishedPages(dirty));
     if (!this.#gate.replacementRestorePending) return observation;
-    const missing = observation.local.filter((entry) => entry.kind === 'absent');
+    const { plan } = buildSettledPlan({ ...observation, cloud: NO_CLOUD_SNAPSHOT });
+    const deleted = new Set(plan.flatMap((op) => (op.kind === 'delete' ? [op.path] : [])));
+    const filesHere = new Map(
+      observation.local.flatMap((entry) =>
+        entry.kind === 'present' ? [[entry.inode, entry] as const] : [],
+      ),
+    );
+    for (const { lane, relPath, inode, digest, fileBirth } of observation.baseline) {
+      const file = filesHere.get(inode);
+      if (lane !== 'document' || inode === null || file === undefined) continue;
+      if (file.digest === digest || bornTogether(fileBirth, this.#hints(file.relPath).fileBirth))
+        deleted.delete(relPath);
+    }
+    const isMissing = ({ kind, relPath }: LocalEntry) => kind === 'absent' && deleted.has(relPath);
+    const missing = observation.local.filter(isMissing);
     return {
       ...observation,
-      local: observation.local.filter((entry) => entry.kind !== 'absent'),
+      local: observation.local.filter((entry) => !isMissing(entry)),
       excluded: [...observation.excluded, ...missing.map((entry) => entry.relPath)],
       restore: missing,
     };
+  }
+
+  #listedElsewhere(relPath: string): boolean {
+    const page = this.#custody.findMappingByPath(this.#workspaceId, relPath);
+    if (page === null) return false;
+    const pageId = this.#savedCloudIdentity({ workspaceId: this.#workspaceId, docId: page.docId });
+    for (const [path, listed] of this.#serverDocIdentity)
+      if (listed === pageId) return pathFold(path) !== pathFold(relPath);
+    return false;
   }
 
   #prepareReplacementRestore(observation: SettledObservation): void {
@@ -6716,7 +6741,9 @@ export class SyncCoordinator {
     const documents: string[] = [];
     for (const entry of observation.restore ?? []) {
       if (entry.lane === 'document') {
-        documents.push(entry.relPath);
+        if (this.#listedElsewhere(entry.relPath) && this.#letGo(entry.relPath))
+          this.#requestReconcile();
+        else documents.push(entry.relPath);
         continue;
       }
       const settled = this.#custody.assets.byFold(this.#workspaceId, pathFold(entry.relPath));
@@ -6739,7 +6766,7 @@ export class SyncCoordinator {
     this.#pendingRestore = null;
     if (pending === null || !this.#gate.isOpen()) return;
     for (const relPath of pending.documents) await this.#restoreMissing(relPath);
-    if (!this.#gate.isOpen()) return;
+    if (this.#stopRequested() || !this.#gate.isOpen()) return;
     if (pending.whole) this.#gate.finishReplacementRestore();
     else this.#settling.signal({ scope: 'binding' }, 'relevant');
   }
@@ -7622,9 +7649,12 @@ export class SyncCoordinator {
             event.kind === 'unlink' && event.heldAs !== undefined ? [pathFold(event.relPath)] : [],
           ),
         );
-        const ops = (await this.#classify(nonEcho)).filter(
-          (op) => op.kind !== 'delete' || !held.has(pathFold(op.fromPath)),
-        );
+        const ops = (await this.#classify(nonEcho)).filter((op) => {
+          if (op.kind !== 'delete') return true;
+          if (held.has(pathFold(op.fromPath))) return false;
+          this.#pendingRestore?.documents.push(op.fromPath);
+          return this.#pendingRestore === null;
+        });
         for (const op of ops)
           if (op.kind === 'rename')
             this.#incoming.track([{ kind: 'outgoing', docId: op.docId, from: op.fromPath }]);

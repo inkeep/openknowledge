@@ -277,7 +277,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 | Command | What it does |
 | --- | --- |
 | `brains create_from_folder --op.folder PATH` | Create a cloud brain from the folder and sync it. Optional: `--op.name`, `--op.alias`, `--op.workspaceId`. |
-| `brains bind_folder --brain acme/wiki --op.folder PATH` | Link an existing cloud brain. One side must be empty. |
+| `brains bind_folder --brain acme/wiki --op.folder PATH` | Link an existing cloud brain. One side must be empty, unless the folder synced with that brain before. Pages and attachments missing from it then come back from the cloud; stay online until they're back. |
 | `brains sync_folder --brain acme/wiki` | Run one sync pass. Add `--watch` to keep syncing. |
 
 Before uploading a folder with files, the CLI shows the file count, workspace, and who can open and edit it. Uploading a folder sends its files only; review comments and version history from a local brain stay on this computer. If the folder is already a local brain, it also names that brain, says that two brains would write to the same files and points to [Move to cloud](../cloud/move-to-cloud.mdx) in the desktop app. The report after linking names it too, even when there was nothing to ask, unless it couldn't be checked. Without a terminal to ask in, it returns `upload-consent-required` with those details and the size. Add `--op.uploadConsent`, and `--op.approvalId` when the error includes one, only after the user agrees. If `error.data.approvalExpired` is true, drop both and ask again.
@@ -303,7 +303,7 @@ Without `--brain`, the CLI checks the folder containing the current directory, t
 | `folder-sync reconnect` | Recheck a missing folder that's back. Use **Locate folder** in the app if it moved. |
 | `folder-sync replace-root --confirm` | Accept a replacement folder at the linked path. Without `--confirm`, it explains the effect and exits `64`. |
 | `folder-sync off` | Unlink the folder. Files stay on both sides. |
-| `folder-sync on` | Resume a link, when `status` offers it. |
+| `folder-sync on` | Resume a link, when `status` offers it. Pages and attachments missing from the folder come back from the cloud; stay online until they're back. |
 
 For changes to a link, branch or review, pass `--generation` from `status` so the command is refused if the state changed. Without it, the command acts on the current state. `status` and plain `off` work when sync isn't running; the rest need it.
 

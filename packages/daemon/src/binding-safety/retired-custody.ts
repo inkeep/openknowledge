@@ -39,13 +39,12 @@ export function persistBindingReenabled(
   );
   try {
     const store = custody.safetyFor(target.workspaceId);
-    if (!store.holds().some((hold) => hold.kind === 'binding-disabled')) return 'not-held';
     const stored = store.read();
-    if (
-      stored === null ||
-      (stored.principalId !== null && stored.principalId !== target.principalId)
-    )
-      return 'not-owned';
+    const owned =
+      stored !== null && (stored.principalId === null || stored.principalId === target.principalId);
+    if (owned) store.writeReplacementRestore(true);
+    if (!store.holds().some((hold) => hold.kind === 'binding-disabled')) return 'not-held';
+    if (!owned) return 'not-owned';
     store.writeGeneration(stored.generation + 1);
     store.deleteHold('binding-disabled');
     return 'reenabled';
