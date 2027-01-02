@@ -24,7 +24,7 @@ import {
   withActionRenewal,
 } from '../brain-action-authority.ts';
 import { isLinkSourceExcludedDoc, isReservedForUserTree } from '../cc1-broadcast.ts';
-import { wikiLinkStem } from '../doc-extensions.ts';
+import { isSupportedDocFile, wikiLinkStem } from '../doc-extensions.ts';
 import {
   type AdmissionRefusalReason,
   DocumentAdmissionRefusedError,
@@ -279,6 +279,7 @@ export function referenceRewriter(
   for (const [from, to] of wikiContext.renames) {
     if (!textDocuments.has(from)) {
       pageRenames.set(from, to);
+      if (!isSupportedDocFile(from)) moves.set(from, to);
       continue;
     }
     const linkText = wikiLinkStem(from);
@@ -297,7 +298,11 @@ export function referenceRewriter(
     }
   }
   const files = [...filePaths, ...textDocuments, ...renamedAssets.map(({ fromPath }) => fromPath)];
-  const context = createAssetMoveRewriteContext(moves, [...new Set([...files, ...moves.keys()])]);
+  const names = [...new Set([...files, ...moves.keys()])];
+  const context = createAssetMoveRewriteContext(
+    moves,
+    names.filter((name) => !pageRenames.has(name)),
+  );
   const { before, after, renames } =
     textDocuments.size === 0
       ? wikiContext

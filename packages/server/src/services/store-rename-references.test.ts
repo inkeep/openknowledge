@@ -1739,6 +1739,20 @@ describe('pages that link to a moved code, config or data file', () => {
     });
   });
 
+  test('a text file that becomes a page leaves links to a page of its old name alone', () => {
+    const moves = new Map([['docs/LICENSE', 'docs/Guide.md']]);
+    const rewrite = referenceRewriter(
+      createWikiRenameContext(['LICENSE.md', 'docs/LICENSE', 'home.md'], moves),
+      [],
+      [],
+      [],
+    );
+
+    expect(rewrite('[[LICENSE]] [l](docs/LICENSE)\n', 'home.md', 'home.md').markdown).toBe(
+      '[[LICENSE]] [l](docs/Guide)\n',
+    );
+  });
+
   test('a renamed page with the same name as a code file is still rewritten as a page', () => {
     const moves = new Map([['notes.md', 'journal.md']]);
     const rewrite = referenceRewriter(
