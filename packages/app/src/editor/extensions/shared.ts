@@ -20,6 +20,7 @@ import { getSlashCommandItems } from '../slash-command/items';
 import { getSkillReferenceItems } from '../slash-command/skill-reference-items';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
 
+import { ArrivalsInAnEmptyPage } from './arrivals-in-an-empty-page';
 import { ArrivingAssetLinks } from './arriving-asset-links';
 import { BlockMover } from './block-mover';
 import { BridgeIdPlugin } from './bridge-id-plugin';
@@ -132,6 +133,7 @@ export const sharedExtensions = [
   TabFocusTrap,
   TabSelectionExtension,
   CursorStaysShown,
+  ArrivalsInAnEmptyPage,
   Extension.create({
     name: 'uploadTransferBreadcrumbs',
     addProseMirrorPlugins() {

@@ -134,6 +134,108 @@ describe('a change from someone else after the page has opened', () => {
   });
 });
 
+describe('words from someone else in a page that had none', () => {
+  const arriveIn = (shared: Y.Doc) =>
+    applyRemoteChange(shared, (page) => {
+      insertParagraphAt(page.getXmlFragment('default'), 0, 'from a colleague');
+      insertParagraphAt(page.getXmlFragment('default'), 1, 'and more');
+    });
+  const takeKeyboard = async (editor: Editor) => {
+    editor.commands.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  };
+  const press = (key: string) => userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`);
+
+  test.each([
+    ['the app put the cursor there', takeKeyboard],
+    [
+      'everything was selected',
+      async (editor: Editor) => {
+        await takeKeyboard(editor);
+        await press('a');
+      },
+    ],
+    ['it was clicked', async ({ view }: Editor) => userEvent.click(view.dom)],
+  ])('stay there when one types after %s', async (_how, goInto) => {
+    const { editor, shared } = await openPage([]);
+    await goInto(editor);
+
+    arriveIn(shared);
+    await userEvent.keyboard('mine');
+
+    expect(sharedParagraphs(shared)).toEqual(['mine', 'from a colleague', 'and more']);
+  });
+
+  test('stay there when one types after everything was selected in its one blank line', async () => {
+    const { editor, shared } = await openPage(['']);
+    await takeKeyboard(editor);
+    await press('a');
+    expect(editor.state.selection.toJSON()).toEqual({ type: 'all' });
+
+    arriveIn(shared);
+    await userEvent.keyboard('mine');
+
+    expect(sharedParagraphs(shared)).toEqual(['mine', 'from a colleague', 'and more', '']);
+  });
+
+  const addPicture = (shared: Y.Doc) =>
+    applyRemoteChange(shared, (page) => {
+      const picture = new Y.XmlElement('jsxComponent');
+      picture.setAttribute('componentName', 'img');
+      picture.setAttribute('props', { src: 'map.png', alt: 'Map' } as never);
+      page.getXmlFragment('default').insert(0, [picture]);
+    });
+  const blocksOf = ({ state }: Editor) => state.doc.children.map(({ type }) => type.name);
+
+  test('stay there when they are a picture alone and one types', async () => {
+    const { editor, shared } = await openPage([]);
+    await takeKeyboard(editor);
+
+    addPicture(shared);
+    await expect.poll(() => blocksOf(editor)).toEqual(['jsxComponent']);
+    await userEvent.keyboard('mine');
+
+    expect(blocksOf(editor)).toEqual(['paragraph', 'jsxComponent']);
+  });
+
+  test('join a selection of the whole page that held a picture alone', async () => {
+    const { editor, shared } = await openPage([]);
+    addPicture(shared);
+    await expect.poll(() => blocksOf(editor)).toEqual(['jsxComponent']);
+    await takeKeyboard(editor);
+    editor.commands.selectAll();
+
+    arriveIn(shared);
+
+    expect(editor.state.doc.childCount).toBe(3);
+    expect(editor.state.selection.toJSON()).toEqual({ type: 'all' });
+  });
+
+  test('join a selection of the whole page that held words', async () => {
+    const { editor, shared } = await openPage(['hello world']);
+    await takeKeyboard(editor);
+    await press('a');
+
+    arriveIn(shared);
+
+    expect(shownParagraphs(editor)).toEqual(['from a colleague', 'and more', 'hello world']);
+    expect(editor.state.selection.toJSON()).toEqual({ type: 'all' });
+  });
+
+  test('come back selected when one undoes emptying the page oneself', async () => {
+    const { editor } = await openPage(['hello world']);
+    await takeKeyboard(editor);
+    await press('a');
+    await userEvent.keyboard('{Backspace}');
+    expect(shownParagraphs(editor)).toEqual(['']);
+
+    await press('z');
+
+    expect(shownParagraphs(editor)).toEqual(['hello world']);
+    expect(editor.state.selection.toJSON()).toEqual({ type: 'all' });
+  });
+});
+
 test('a page nobody else is editing has its text before it is shown and is drawn once', async () => {
   let textBeforeShown: string | null = null;
   let changes = 0;
