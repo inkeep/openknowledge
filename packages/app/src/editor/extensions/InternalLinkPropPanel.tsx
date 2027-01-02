@@ -77,7 +77,7 @@ import {
   wikiHrefAnchor,
 } from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
-import { leaveLinkAsWritten, linkNewWords } from './link-end';
+import { leaveLinkAsWritten, linkEveryPiece, linkNewWords, plainWordsIn } from './link-end';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
 import { useHeadings } from './use-headings';
@@ -118,7 +118,7 @@ interface EditMarkdownLinkDialogProps {
   open: boolean;
   href: string;
   classified: ClassifiedLinkTarget | null;
-  text: string;
+  text: string | null;
   onOpenChange: (open: boolean) => void;
   onSave: (edit: LinkEdit) => void;
 }
@@ -152,14 +152,14 @@ function EditMarkdownLinkDialog({
     if (prevOpenRef.current) return;
     prevOpenRef.current = true;
     setTypedTarget(null);
-    setEditLabel(text);
+    setEditLabel(text ?? '');
     setEditMode(getInitialMarkdownLinkEditMode(classified));
     const target =
       classified?.kind === 'doc'
         ? (resolveName(pages, classified.documentPath) ?? classified.documentPath)
         : href.trim();
     const anchor = classified?.kind === 'doc' ? (classified.anchor ?? '') : '';
-    initial.current = { target, anchor, text };
+    initial.current = { target, anchor, text: text ?? '' };
     setSelectedTarget(target);
     setEditAnchor(anchor);
   }, [open, href, classified, text, pages]);
@@ -234,19 +234,22 @@ function EditMarkdownLinkDialog({
             />
           </Field>
 
-          <Field>
-            <FieldLabel>
-              <Trans>
-                Label <span className="font-normal text-muted-foreground">(visible link text)</span>
-              </Trans>
-            </FieldLabel>
-            <Input
-              value={editLabel}
-              onChange={(e) => setEditLabel(e.target.value)}
-              placeholder={t`Display text`}
-              onKeyDown={handleKeyDown}
-            />
-          </Field>
+          {text === null ? null : (
+            <Field>
+              <FieldLabel>
+                <Trans>
+                  Label{' '}
+                  <span className="font-normal text-muted-foreground">(visible link text)</span>
+                </Trans>
+              </FieldLabel>
+              <Input
+                value={editLabel}
+                onChange={(e) => setEditLabel(e.target.value)}
+                placeholder={t`Display text`}
+                onKeyDown={handleKeyDown}
+              />
+            </Field>
+          )}
 
           {docTargetMode ? (
             <LinkSectionField
@@ -357,15 +360,16 @@ export function InternalLinkPropPanel({
   const wholeLink = ({ from, to, attrs }: typeof info) =>
     getMarkRange(editor.state.doc.resolve(from), editor.schema.marks.link, attrs) ?? { from, to };
   const shown = wholeLink(info);
-  const linkText = editor.state.doc.textBetween(shown.from, shown.to);
+  const linkText = plainWordsIn(editor.state.doc, shown);
 
-  function handleSave({ destination, leadsElsewhere, label }: LinkEdit) {
+  function handleSave({ destination, leadsElsewhere, label: typedLabel }: LinkEdit) {
     const live = getCurrentMarkInfo(editor.state, nodeId);
     const linkType = editor.schema.marks.link;
     if (!live || !linkType) return;
     const { from, to } = wholeLink(live);
     editor.commands.focus(to);
     const { doc, tr } = editor.state;
+    const label = plainWordsIn(doc, { from, to }) === null ? null : typedLabel;
     leaveLinkAsWritten(tr);
     if (!leadsElsewhere && label === null) return editor.view.dispatch(tr);
     const { attrs } = live;
@@ -400,7 +404,7 @@ export function InternalLinkPropPanel({
         text = getWikiLinkText(next);
       }
     }
-    if (text === oldText) tr.addMark(from, to, linkMark);
+    if (text === oldText) linkEveryPiece(tr, { from, to }, linkMark);
     else linkNewWords(tr, { from, to }, text, linkMark);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
     editor.view.dispatch(tr.setMeta(ARRIVED_WHOLE_META, true));

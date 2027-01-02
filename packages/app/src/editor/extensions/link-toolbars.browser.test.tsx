@@ -1695,6 +1695,76 @@ describe('the edit dialog of a link', () => {
     expect(savedText(editor)).toBe(`See ${saved} now today`);
   });
 
+  test.each([
+    ['a formula', '[Area $x$ now](https://a.example)'],
+    ['a picture', '[A ![Map](map.png) here](https://a.example)'],
+    ['an embedded picture', '[See ![[map.png]] here](https://a.example)'],
+    ['an unknown tag', '[See <Unregistered /> here](https://a.example)'],
+    ['a page name', '[See [[Budget]] now](https://a.example)'],
+    ['a hidden note', '[Plan %%draft%% two](https://a.example)'],
+  ])('leaves the words of a link alone that hold %s', async (_what, link) => {
+    const { editor } = mountNote(`See ${link} today`);
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    const target = dialog().getByRole('combobox', { name: 'Link target' });
+    await expect.element(target).toBeVisible();
+    expect(
+      dialog()
+        .getByRole('textbox', { name: /^Label/ })
+        .query(),
+    ).toBeNull();
+
+    await target.fill('https://b.example');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    expect(savedText(editor)).toBe(`See ${link.replace('a.example', 'b.example')} today`);
+    expect(editor.getJSON()).toEqual(mountNote(savedText(editor)).editor.getJSON());
+  });
+
+  test('keeps a formula that comes into a link while its dialog is open', async () => {
+    const { editor } = mountNote('See [Area now](https://a.example) today');
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    await dialog()
+      .getByRole('textbox', { name: /^Label/ })
+      .fill('Areas now');
+    const { doc, schema, tr } = editor.state;
+    const attrs = { formula: 'x', sourceDelimiter: '$' };
+    const formula = schema.nodes.mathInline.create(attrs, null, doc.resolve(7).marks());
+    editor.view.dispatch(tr.insert(10, formula));
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    expect(savedText(editor)).toBe('See [Area $x$now](https://a.example) today');
+  });
+
+  test('shows the words of a link over two lines with a space between them', async () => {
+    const { editor } = mountNote('See [quarterly\nbudget](https://a.example) today');
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    const label = dialog().getByRole('textbox', { name: /^Label/ });
+    await expect.element(label).toHaveValue('quarterly budget');
+
+    await label.fill('quarterly budgets');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    expect(savedText(editor)).toBe('See [quarterly budgets](https://a.example) today');
+  });
+
+  test('keeps a link over two lines so when only its address changes', async () => {
+    const { editor } = mountNote('See [quarterly\nbudget](https://a.example) today');
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    const target = dialog().getByRole('combobox', { name: 'Link target' });
+    await target.fill('https://b.example');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+
+    expect(savedText(editor)).toBe('See [quarterly\nbudget](https://b.example) today');
+  });
+
   test('takes a new link away again on Cancel', async () => {
     const editor = mountNewLink();
     setPendingLinkEdit(linkIds(editor)[0] ?? '');

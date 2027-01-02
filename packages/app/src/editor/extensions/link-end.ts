@@ -427,6 +427,25 @@ function settleLinks({ state }: Editor, tr: Transaction, writing: Readonly<Writi
   }
 }
 
+export function plainWordsIn(doc: PmNode, { from, to }: Range): string | null {
+  const pieces: PmNode[] = [];
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isInline) pieces.push(node);
+  });
+  const isInNote = ({ marks }: PmNode) => marks.some(({ type }) => type.name === 'comment');
+  const isPlain = pieces.every((node) => node.isText && isInNote(node) === isInNote(pieces[0]));
+  return isPlain ? doc.textBetween(from, to).replace(/[\r\n]+/g, ' ') : null;
+}
+
+export function linkEveryPiece(tr: Transaction, { from, to }: Range, link: Mark) {
+  tr.doc.nodesBetween(from, to, (node, at) => {
+    if (!node.isInline) return true;
+    if (node.isAtom) tr.addMark(Math.max(from, at), Math.min(to, at + node.nodeSize), link);
+    else tr.addNodeMark(at, link);
+    return false;
+  });
+}
+
 export function linkNewWords(tr: Transaction, { from, to }: Range, words: string, link: Mark) {
   const format = tr.doc.nodeAt(from)?.marks.filter(({ type }) => !SPELLING_MARKS.has(type.name));
   tr.replaceWith(from, to, tr.doc.type.schema.text(words, link.addToSet(format ?? [])));
