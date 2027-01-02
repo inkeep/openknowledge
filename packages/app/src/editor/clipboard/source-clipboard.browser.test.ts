@@ -10,7 +10,7 @@ import {
   composerMentionExtensions,
   serializeComposerContent,
 } from '../composer-mention/composer-mention';
-import { textPosition } from '../editor-rig.test-helper';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
 import { createNestedCMExtensions } from '../extensions/nested-cm-extensions';
 import { markdownSourceModeSetup } from '../source-mode-setup';
 import {
@@ -2023,6 +2023,90 @@ describe('text copied in the Markdown view', () => {
       '| a |\n| --- |\n| See [map].<br />[map]: /map.md |',
     ],
     [
+      'a passage from the middle of a tab to the text below all of them, in a callout',
+      '<Tabs>\n  <Tab label="Oven">\n    Mix.\n\n    ‸Bake *it*. %%ask Ana%%\n  </Tab>\n\n  <Tab label="Pan">\n    Fry it.\n  </Tab>\n</Tabs>\n\nServe.‸',
+      '<Callout>\n\nEat.\n\n@\n\n</Callout>',
+      '<Callout>\n  Eat.\n\n  Bake *it*. %%ask Ana%%\n\n<Tabs>\n<Tab label="Pan">\n  Fry it.\n</Tab>\n</Tabs>\n\n  Serve.\n</Callout>',
+    ],
+    [
+      'the end of a callout in a sentence',
+      '<Callout>\n  Soak, ‸then *rinse*.\n</Callout>‸',
+      'Eat @ now.',
+      'Eat then *rinse*. now.',
+    ],
+    [
+      'a whole line of a callout that starts with a number',
+      '<Callout>\n‸  24. Dezember\n‸</Callout>',
+      'Bis @ offen.',
+      'Bis 24\\. Dezember offen.',
+    ],
+    [
+      'a passage from a callout to a program below it that starts with a comment',
+      '<Callout>\n  ‸Soak.\n</Callout>\n\nRun:\n\n    <!-- Set it -->\n    a()‸',
+      '@',
+      'Soak.\n\nRun:\n\n    <!-- Set it -->\n    a()',
+    ],
+    [
+      'a passage whose link would take over the address of one in the page, as code',
+      '<Callout>\n  ‸Soak.\n</Callout>\n\nSee [map].\n\n[map]: /new.md‸',
+      '@\n\nKeep [the map][map].\n\n[map]: /old.md',
+      '```\nSoak.\n</Callout>\n\nSee [map].\n\n[map]: /new.md\n```\n\nKeep [the map][map].\n\n[map]: /old.md',
+    ],
+    [
+      'a passage that brings another address for a picture of the page, as code',
+      '<Callout>\n  ‸Soak.\n</Callout>\n\n[map]: /new.png‸',
+      '@\n\n![Map][map]\n\n[map]: /old.png',
+      '```\nSoak.\n</Callout>\n\n[map]: /new.png\n```\n\n![Map][map]\n\n[map]: /old.png',
+    ],
+    [
+      'a passage that brings a link with its address',
+      '<Callout>\n  ‸See [it][map].\n</Callout>\n\n[map]: /new.md\n\nDone.‸',
+      '@\n\nDry.\n\n[sun]: /old.md',
+      'See [it][map].\n\n[map]: /new.md\n\nDone.\n\nDry.\n\n[sun]: /old.md',
+    ],
+    [
+      'a passage that brings another note for a number of the page, as code',
+      '<Callout>\n  ‸Soak[^1].\n</Callout>\n\n[^1]: Ask Ana.‸',
+      '@\n\nDry[^1].\n\n[^1]: Ask Ben.',
+      '```\nSoak[^1].\n</Callout>\n\n[^1]: Ask Ana.\n```\n\nDry[^1].\n\n[^1]: Ask Ben.',
+    ],
+    [
+      'two lines of a callout with the space behind them',
+      '<Callout>\n  ‸Soak\n  your ‸beans.\n</Callout>',
+      'Please @peas.',
+      'Please Soak\nyour peas.',
+    ],
+    [
+      'two lines of a callout with a space in front of them',
+      '<Callout>\n ‸ Soak\n  your beans‸.\n</Callout>',
+      'Please@ now.',
+      'Please Soak\nyour beans now.',
+    ],
+    [
+      'a passage that ends in the title of the next tab, as code',
+      '<Tabs>\n  <Tab label="Oven">\n    ‸Mix.\n  </Tab>\n\n  <Tab label="Node >= 1‸8">\n    Fry it.\n  </Tab>\n</Tabs>',
+      '@',
+      '```\nMix.\n  </Tab>\n\n  <Tab label="Node >= 1\n```',
+    ],
+    [
+      'a passage from a callout to the text below it, in a comment, with its signs',
+      '<Callout>\n  ‸Soak.\n</Callout>\n\nDone.‸',
+      'Eat %%soon @ now%% here.',
+      'Eat %%soon Soak. \\</Callout>  Done. now%% here.',
+    ],
+    [
+      'a numbered line up to the closing tag of its step, inside a sentence, with its number',
+      '<Steps>\n  <Step>\n    ‸3. Install *kit*\n  </Step>‸\n</Steps>',
+      'See @ now.',
+      'See 3\\. Install *kit* now.',
+    ],
+    [
+      'a bare number up to the closing tag of its callout, into a point, as code',
+      '<Callout>\n  ‸12.\n</Callout>‸',
+      '- Dig.\n- @',
+      '- Dig.\n- ```\n  12.\n  </Callout>\n  ```',
+    ],
+    [
       'a setting between two rules inside a page',
       'Beans.\n\n‸---\n\ntitle: Garden\n\n---\n\nPeas.‸',
       '@',
@@ -2030,6 +2114,57 @@ describe('text copied in the Markdown view', () => {
     ],
   ])('%s arrives in a page as Markdown', async (_what, marked, page, pasted) => {
     expect(await pasteInto(page, copyFrom(marked))).toBe(`${pasted}\n`);
+  });
+
+  test('a passage from a callout keeps its formatting in a page where a comment was just typed', async () => {
+    const editor = await mountClipboardEditor('Go # now.\n\n@');
+    const typed = textPosition(editor, '#');
+    editor.view.dispatch(editor.state.tr.insertText('%%ask Bo%%', typed, typed + 1));
+    const from = textPosition(editor, '@');
+    editor.commands.setTextSelection({ from, to: from + 1 });
+    const passage = copyFrom('<Callout>\n  ‸Soak.\n</Callout>\n\nThen *rinse*.‸');
+    dispatchClipboardEvent(editor, 'paste', passage);
+    expect(pageMarkdown.serialize(editor.getJSON())).toMatch(/\n\nSoak\.\n\nThen \*rinse\*\.\n$/);
+  });
+
+  test('Undo of a letter typed behind a passage from a callout leaves the passage', async () => {
+    const shared = new Y.Doc();
+    onTestFinished(() => shared.destroy());
+    const editor = await mountClipboardEditor('Eat @ now.', null, { shared });
+    joinQuickChangesIntoOneUndoStep(editor);
+    const from = textPosition(editor, '@');
+    editor.commands.setTextSelection({ from, to: from + 1 });
+    dispatchClipboardEvent(editor, 'paste', copyFrom('<Callout>\n  ‸Rinse.\n</Callout>‸'));
+    editor.commands.insertContent('x');
+    expect(editor.state.doc.textContent).toBe('Eat Rinse.x now.');
+    editor.commands.undo();
+    expect(editor.state.doc.textContent).toBe('Eat Rinse. now.');
+  });
+
+  test('a copied passage holds no word that was not marked, and its text stays as it was', () => {
+    const copied = copyFrom(
+      '---\ntitle: Garden\n---\n\n<Callout title="Mind %%ask Ana%%">\n  Wear gloves.\n\n  ‸Soak.\n</Callout>\n\nDone.‸ %%tell Ben%%',
+    );
+    expect(copied.getData('text/plain')).toBe('Soak.\n</Callout>\n\nDone.');
+    const html = decodeURIComponent(copied.getData('text/html'));
+    expect(html).toContain('Soak.\n\nDone.');
+    expect(html).not.toMatch(/Mind|Ana|gloves|Ben|Garden/);
+  });
+
+  test('a passage with an address of another window stays out', async () => {
+    const copied = copyFrom('<Callout>\n  ‸Soak.\n</Callout>\n\nDone.‸');
+    const html = copied.getData('text/html').replace('Done.', '![Map](ok-local-asset%3A%2F%2Fmap)');
+    const sent = clipboardWith({ 'text/plain': copied.getData('text/plain'), 'text/html': html });
+    expect(await pasteInto('@', sent)).toBe('```\nSoak.\n</Callout>\n\nDone.\n```\n');
+  });
+
+  test('a copied passage whose text was changed on the way arrives as it reads then', async () => {
+    const copied = copyFrom('<Callout>\n  ‸Soak.\n</Callout>\n\nDone.‸');
+    const changed = clipboardWith({
+      'text/plain': copied.getData('text/plain').replace('Soak', 'Heat'),
+      'text/html': copied.getData('text/html').replace('<code>Soak', '<code>Heat'),
+    });
+    expect(await pasteInto('@', changed)).toBe('```\nHeat.\n</Callout>\n\nDone.\n```\n');
   });
 
   test('a whole page that was cut keeps its properties, which stand nowhere else', async () => {

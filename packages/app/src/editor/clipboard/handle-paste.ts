@@ -8,6 +8,7 @@ import {
   joinAcrossBlankLines,
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { normalizeReferenceLabel } from '@inkeep/openknowledge-core/markdown/reference-label';
 import { t } from '@lingui/core/macro';
 import {
   findParentNodeClosestToPos,
@@ -68,6 +69,7 @@ import {
   markdownViewCopyForPage,
   onlyCodeIn,
   singleCodeLine,
+  wholePassageFor,
   withoutLineEnd,
 } from './html-flavor.ts';
 import {
@@ -80,7 +82,11 @@ import {
 import { hasEnoughSigns, hasInlineSigns, isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { lineEndsForPlace, partAtLineEnds, withLineEnds } from './line-ends.ts';
-import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
+import {
+  carriesLocalRenderUrl,
+  refuseLocalRenderUrls,
+  transferCarriesLocalRenderUrl,
+} from './local-render-transfer.ts';
 import {
   detectCopiedLink,
   detectCopiedLinkHref,
@@ -326,12 +332,13 @@ function handleDropOrPaste(
       );
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
   const written = isFromMarkdownView ? withoutOuterIndent(copied) : plain;
+  const withNumberInWords = (words: string) =>
+    isNumberedLineOfNoList(words, html) && goesOnWithWords(marked)
+      ? words.trim().replace(/\d+/, '$&\\')
+      : undefined;
   const markdown =
-    isNumberedLineOfNoList(plain, html) && goesOnWithWords(marked)
-      ? plain.trim().replace(/\d+/, '$&\\')
-      : lineInText && !LIST_MARKER_RE.test(plain)
-        ? withoutLineEnd(plain)
-        : written;
+    withNumberInWords(plain) ??
+    (lineInText && !LIST_MARKER_RE.test(plain) ? withoutLineEnd(plain) : written);
 
   if (
     internal &&
@@ -377,6 +384,23 @@ function handleDropOrPaste(
   }
 
   const isWholeCellsFromEditor = isFromEditor && slice !== undefined && isWholeCells(slice);
+
+  const passage = isFromMarkdownView && !inNote ? wholePassageFor(plain, html) : undefined;
+  if (
+    passage !== undefined &&
+    pasteWholePassage(
+      view,
+      { passage, markdown: withNumberInWords(passage) ?? passage },
+      plain,
+      deps,
+      source,
+      rebase,
+    )
+  ) {
+    logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
+    logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
+    return true;
+  }
 
   if (
     plain &&
@@ -1197,6 +1221,84 @@ function tryBranchA(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
+}
+
+const addressOf = ({ attrs, marks }: JSONContent): string =>
+  marks?.find(({ type }) => type === 'link')?.attrs?.href ?? attrs?.src ?? '';
+
+function wordsInTheirParts({ type, attrs, marks, text = '', content = [] }: JSONContent): string {
+  const inside = content.map((node, i) => {
+    const address = addressOf(node);
+    const isNext = i > 0 && addressOf(content[i - 1]) === address;
+    return `${isNext ? '' : address}${wordsInTheirParts(node)}`;
+  });
+  const words = text.replace(/\s+/g, '') + inside.join('');
+  const isNote = type === 'commentBlock' || marks?.some((mark) => mark.type === 'comment');
+  if (isNote) return `<note ${words}>`;
+  const isPart = type === 'jsxComponent' || type === 'rawMdxFallback';
+  return isPart ? `<${attrs?.componentName ?? type} ${words}>` : words;
+}
+
+function changeBetween(before: string, after: string): string {
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < most - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  const between = (words: string) => words.slice(start, words.length - end);
+  return `${between(before)}\n${between(after)}`;
+}
+
+function namesDefinedIn(page: ProseMirrorNode): Set<string> {
+  const names = new Set<string>();
+  page.descendants(({ type, attrs }) => {
+    if (type.name === 'linkRefDef') names.add(normalizeReferenceLabel(attrs.label));
+    if (type.name === 'footnoteDefinition') names.add(`^${attrs.identifier}`);
+  });
+  return names;
+}
+
+function pasteWholePassage(
+  view: EditorView,
+  { passage, markdown }: { readonly passage: string; readonly markdown: string },
+  plain: string,
+  { mdManager }: PasteDispatcherDeps,
+  source: ClipboardSource,
+  rebase?: Rebase,
+): boolean {
+  if (carriesLocalRenderUrl(passage)) return false;
+  let json: JSONContent;
+  try {
+    json = mdManager.parse(markdown);
+  } catch (err) {
+    logConversionFail({
+      view: 'wysiwyg',
+      stage: 'mdManagerParse',
+      source,
+      branch: 'B',
+      reason: (err as Error)?.message ?? 'unknown',
+      errorClass: classifyError(err),
+    });
+    return false;
+  }
+  if (showsNothing(json)) return false;
+  const names = namesDefinedIn(view.state.doc);
+  const brought = namesDefinedIn(view.state.schema.nodeFromJSON(json));
+  if ([...brought].some((name) => names.has(name))) return false;
+  const readings = (page: ProseMirrorNode) => {
+    const shown: JSONContent = page.toJSON();
+    const reopened = mdManager.parseWithFallback(mdManager.serialize(shown));
+    return [wordsInTheirParts(shown), wordsInTheirParts(reopened)];
+  };
+  const [spaceBefore = ''] = /^[ \t\u00a0]+/.exec(withoutIndent(plain)) ?? [];
+  const [spaceBehind = ''] = /[ \t\u00a0]+$/.exec(plain) ?? [];
+  const copied = spaceBefore + passage.trim() + spaceBehind;
+  return applyJsonSlice(view, json, source, 'B', copied, undefined, rebase, undefined, (page) => {
+    const [shown, reopened] = readings(page);
+    if (shown === reopened) return true;
+    const [shownBefore, reopenedBefore] = readings(view.state.doc);
+    return changeBetween(shownBefore, shown) === changeBetween(reopenedBefore, reopened);
+  });
 }
 
 function tryBranchMarkdown(
@@ -2041,6 +2143,7 @@ function applyJsonSlice(
   size?: { htmlBytes?: number; copiedRows: number },
   rebase?: Rebase,
   copiedSlice?: Slice,
+  accepts?: (page: ProseMirrorNode) => boolean,
 ): boolean {
   try {
     const doc = view.state.schema.nodeFromJSON(json);
@@ -2077,8 +2180,9 @@ function applyJsonSlice(
     const tr = cells ?? inOneStep(view.state, state, onMarkedLines());
     endHighlight(state, tr);
     tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
+    if (accepts && !accepts(tr.doc)) return false;
     const isValue = inlineParagraph ? isOneLineOfText(inlineParagraph) : cells;
-    if (isValue && node === pasted) view.dispatch(tr);
+    if (isValue && node === pasted && !accepts) view.dispatch(tr);
     else dispatchAsOwnUndoStep(view, tr);
     return true;
   } catch (err) {

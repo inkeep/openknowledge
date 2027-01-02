@@ -1,4 +1,4 @@
-import { readFmRegionWithError } from '@inkeep/openknowledge-core/bridge';
+import { fnv1aDigest, readFmRegionWithError } from '@inkeep/openknowledge-core/bridge';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import {
   HTML_MAX_BYTES,
@@ -38,6 +38,20 @@ export function isCopyOfMarkdownView(html: string): boolean {
 
 export const WHOLE_PAGE_ATTR = 'data-ok-whole-page';
 const WHOLE_PAGE_RE = new RegExp(`^<pre\\b[^>]*\\s${WHOLE_PAGE_ATTR}(?=[\\s=>])`, 'i');
+
+export const WHOLE_PASSAGE_ATTR = 'data-ok-whole-passage';
+const WHOLE_PASSAGE_RE = new RegExp(`^<pre\\b[^>]*\\s${WHOLE_PASSAGE_ATTR}="(\\w+) ([^"]*)"`, 'i');
+
+export function wholePassageFor(plain: string, html: string): string | undefined {
+  const [, digest, passage] = WHOLE_PASSAGE_RE.exec(withoutWrapper(html)) ?? [];
+  const isOfThisText = digest === fnv1aDigest(plain.replaceAll('\r\n', '\n'));
+  if (passage === undefined || !isOfThisText) return undefined;
+  try {
+    return decodeURIComponent(passage);
+  } catch {
+    return undefined;
+  }
+}
 
 export function markdownViewCopyForPage(plain: string, html: string): string {
   if (!WHOLE_PAGE_RE.test(withoutWrapper(html))) return plain;

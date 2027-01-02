@@ -17,7 +17,13 @@ import {
   Transaction,
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { asideToCallout, type PlaceReading, readingsAt } from '@inkeep/openknowledge-core/markdown';
+import { fnv1aDigest } from '@inkeep/openknowledge-core/bridge';
+import {
+  asideToCallout,
+  type PlaceReading,
+  readingsAt,
+  wholePassage,
+} from '@inkeep/openknowledge-core/markdown';
 import {
   formulasInLines,
   htmlToMdast,
@@ -41,6 +47,7 @@ import {
   isCopyOfMarkdownView,
   onlyCodeIn,
   WHOLE_PAGE_ATTR,
+  WHOLE_PASSAGE_ATTR,
   withoutLineEnd,
 } from './html-flavor.ts';
 import {
@@ -112,10 +119,17 @@ function isInsideCode(state: EditorState, { from, to }: SelectionRange): boolean
   return false;
 }
 
-function buildSourceModeHtml(markdown: string, isCode: boolean, wholePage: boolean): string {
+function buildSourceModeHtml(
+  markdown: string,
+  isCode: boolean,
+  wholePage: boolean,
+  passage: string | undefined,
+): string {
   const pre = document.createElement('pre');
   if (isCode) pre.setAttribute('data-pm-slice', '1 1 []');
   if (wholePage) pre.setAttribute(WHOLE_PAGE_ATTR, '');
+  if (passage !== undefined)
+    pre.setAttribute(WHOLE_PASSAGE_ATTR, `${fnv1aDigest(markdown)} ${encodeURIComponent(passage)}`);
   pre.className = 'mdx-component';
   const code = document.createElement('code');
   code.textContent = isCode ? markdown.replace(/\n$/, '') : markdown;
@@ -147,7 +161,13 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
         ranges.length === 1 &&
         ranges[0].from === 0 &&
         ranges[0].to === state.doc.length;
-      dt.setData('text/html', buildSourceModeHtml(markdown, isCode, wholePage));
+      const [{ from, to }] = ranges;
+      const readPage = (text: string) => getSharedMarkdownManager().parseToMdast(text);
+      const passage =
+        ranges.length > 1 || isCode
+          ? undefined
+          : wholePassage(state.doc.toString(), from, to, readPage);
+      dt.setData('text/html', buildSourceModeHtml(markdown, isCode, wholePage, passage));
     } catch (err) {
       logSerializeFail({
         view: 'source',

@@ -163,6 +163,7 @@ export { parseMarkdownToMdast } from './pipeline.ts';
 export { type PlaceReading, readingsAt } from './readings-at.ts';
 export { isProseAfterAmount } from './single-dollar-math-promoter.ts';
 export { maskCodeAndHtml, visibleMarkdown } from './visible-markdown.ts';
+export { wholePassage } from './whole-passage.ts';
 export { withoutMarkdownComments } from './without-comments.ts';
 export type { ParserContextLayers };
 export { parseWithFallback };

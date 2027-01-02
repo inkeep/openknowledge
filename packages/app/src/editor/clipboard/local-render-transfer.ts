@@ -19,7 +19,7 @@ interface WritableTransferData extends TransferData {
   setData(type: string, value: string): void;
 }
 
-function carriesLocalRenderUrl(value: string): boolean {
+export function carriesLocalRenderUrl(value: string): boolean {
   return value.toLowerCase().includes(SCHEME_PREFIX);
 }
 
