@@ -242,6 +242,14 @@ interface TerminalTabStripProps {
   readonly onCloseSplit?: () => void;
   readonly listHidden?: boolean;
   readonly ownsTab?: (id: string) => boolean;
+  readonly askedSessionId?: string | null;
+}
+
+function scrollToTab(tabList: HTMLElement | null, id: string) {
+  const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
+  tabList
+    ?.querySelector<HTMLElement>(`[data-tab-id="${safeId}"]`)
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 export function TerminalTabStrip({
@@ -269,6 +277,7 @@ export function TerminalTabStrip({
   onCloseSplit,
   listHidden = false,
   ownsTab = () => true,
+  askedSessionId = null,
 }: TerminalTabStripProps) {
   const { t } = useLingui();
   const brainSuffix = (brainName: string) => t`, ${brainName}`;
@@ -368,14 +377,17 @@ export function TerminalTabStrip({
       ? null
       : `${activeSessionId}\u0000${sessions.map((session) => session.id).join('\u0000')}`;
 
+  const askedTab = askedSessionId !== null && tabOpen(askedSessionId) ? askedSessionId : null;
+
   useEffect(() => {
     if (activeTabScrollKey === null) return;
     const [activeId] = activeTabScrollKey.split('\u0000', 1);
-    const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(activeId) : activeId;
-    tabListRef.current
-      ?.querySelector<HTMLElement>(`[data-tab-id="${safeId}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    scrollToTab(tabListRef.current, activeId);
   }, [activeTabScrollKey]);
+
+  useEffect(() => {
+    if (askedTab !== null) scrollToTab(tabListRef.current, askedTab);
+  }, [askedTab]);
 
   function handleDragStart() {
     setTabReorderBounds(measureTabReorderBounds(rowRef.current, TERMINAL_TAB_SORTABLE_SELECTOR));

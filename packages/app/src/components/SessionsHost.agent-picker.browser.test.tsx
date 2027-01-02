@@ -20,6 +20,7 @@ import { SessionsHost } from '@/components/SessionsHost';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { type ChatLaunches, createChatLaunches } from '@/lib/acp/chat-launch';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -97,18 +98,20 @@ function chat(threadId: string, overrides: Partial<ThreadInfo> = {}): ThreadInfo
   };
 }
 
-function AgentsPanel() {
+function AgentsPanel({ chatLaunches }: { chatLaunches?: ChatLaunches }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(true);
   return (
     <>
       <BaseToaster />
+      <input aria-label="Ask AI" />
       <div ref={setContainer} className="flex h-[40rem] w-[40rem] flex-col" />
       <SessionsHost
         surface="agents-panel"
         bridge={null}
         visible={visible}
         agentsVisibilityRestoreSettled
+        chatLaunches={chatLaunches}
         onVisibleChange={setVisible}
         installedClis={{}}
         container={container}
@@ -439,6 +442,175 @@ test('a chat from another window that is picked in Chat history comes to the fro
   await receive({ op: 'created', reqId, info: chat('made', { createdAt: 3 }) });
   await expect.element(tabs).toHaveLength(3);
   await expect.element(selectedTab).toHaveAttribute('data-tab-id', 'elsewhere');
+});
+
+async function askFromPage(
+  more: readonly ThreadInfo[] = [],
+): Promise<(threadId: string) => Promise<void>> {
+  const launches = createChatLaunches();
+  const first = chat('first', { title: 'First chat' });
+  connectThreads([first, chat('second', { title: 'Second chat', createdAt: 2 }), ...more]);
+  onTestFinished(renderWithI18n(<AgentsPanel chatLaunches={launches} />).unmount);
+  await expect.element(messageTo('Atlas')).toBeVisible();
+  await page.getByRole('tab', { name: /First chat/ }).click();
+  await userEvent.keyboard('We meet ');
+  await page.getByRole('textbox', { name: 'Ask AI' }).click();
+  const asked = framesOf('create').length + 1;
+  act(() =>
+    launches.request({
+      agent: ATLAS,
+      prompt: 'What changed?',
+      documentPath: null,
+      titleHint: null,
+      attachments: null,
+    }),
+  );
+  const reqId = await nextFrame('create', asked);
+  return (threadId) =>
+    receive({ op: 'created', reqId, info: chat(threadId, { title: 'Asked chat', createdAt: 3 }) });
+}
+
+const askedTab = page.getByRole('tab', { name: /Asked chat/ });
+
+const putKeyboardBack = async () =>
+  act(() => (messageTo('Atlas').element() as HTMLElement).focus());
+
+test.for([
+  ['after a click into its box', () => messageTo('Atlas').click()],
+  ['when the keyboard is put back into its box', putKeyboardBack],
+] as const)(
+  'the chat of a question from the page opens behind the chat somebody writes on in %s',
+  async ([, goBack]) => {
+    const getReady = await askFromPage();
+    await goBack();
+    await userEvent.keyboard('{End}after l');
+    await getReady('asked');
+    await expect.element(askedTab).toBeVisible();
+
+    await userEvent.keyboard('unch');
+    await expect.element(messageTo('Atlas')).toHaveTextContent('We meet after lunch');
+    await expect.element(selectedTab).toHaveAttribute('data-tab-id', 'first');
+  },
+);
+
+test('the tab of a chat that opens behind is in view also when the row is full', async () => {
+  const older = Array.from({ length: 6 }, (_, n) =>
+    chat(`older-${n}`, { title: `Older chat ${n}`, createdAt: -n }),
+  );
+  const getReady = await askFromPage(older);
+  await messageTo('Atlas').click();
+  await userEvent.keyboard('{End}after l');
+  await getReady('asked');
+
+  await expect.element(askedTab).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('unch');
+  await expect.element(messageTo('Atlas')).toHaveTextContent('We meet after lunch');
+});
+
+test.for([
+  ['by its tab', 'Lunch', () => page.getByRole('tab', { name: /Second chat/ }).click()],
+  [
+    'by the tab that was in front already',
+    'We meet Lunch',
+    () => page.getByRole('tab', { name: /First chat/ }).click(),
+  ],
+  [
+    'in Chat history',
+    'Lunch',
+    async () => {
+      await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+      await page.getByTestId('agent-thread-history-open-second').click();
+    },
+  ],
+  ['as a new one', 'Lunch', () => newChat.click()],
+] as const)(
+  'the chat of a question from the page opens behind the chat somebody has just chosen %s',
+  async ([, words, choose]) => {
+    const getReady = await askFromPage();
+    await choose();
+    await expect.element(messageTo('Atlas')).toHaveFocus();
+    await getReady('asked');
+    await expect.element(askedTab).toBeVisible();
+
+    await userEvent.keyboard('{End}Lunch');
+    await expect.element(messageTo('Atlas')).toHaveTextContent(words);
+    await expect.element(askedTab).toHaveAttribute('aria-selected', 'false');
+  },
+);
+
+test.for([
+  ['stays in the page', async () => {}],
+  [
+    'is back in the page after a look into another chat',
+    async () => {
+      await messageTo('Atlas').click();
+      await page.getByRole('textbox', { name: 'Ask AI' }).click();
+    },
+  ],
+  ['is only put back into the box it was in before', putKeyboardBack],
+  [
+    'is on the text of another chat and not in its box',
+    () => page.getByRole('tabpanel').click({ position: { x: 20, y: 20 } }),
+  ],
+] as const)(
+  'the chat of a question from the page comes to the front when the keyboard %s',
+  async ([, move]) => {
+    const getReady = await askFromPage();
+    await move();
+    await getReady('asked');
+    await expect.element(selectedTab).toHaveAttribute('data-tab-id', 'asked');
+  },
+);
+
+const half = (name: RegExp) => page.getByRole('tabpanel', { name });
+
+async function changeAgentInSplitView(): Promise<() => Promise<void>> {
+  connectThreads([
+    chat('first', { title: 'First chat' }),
+    chat('second', { title: 'Second chat', createdAt: 2 }),
+  ]);
+  onTestFinished(renderWithI18n(<AgentsPanel />).unmount);
+  await page.getByRole('tab', { name: /First chat/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Open in split view' }).click();
+  await expect.element(page.getByRole('tabpanel')).toHaveLength(2);
+  await half(/First chat/)
+    .getByRole('textbox')
+    .click();
+  await half(/First chat/)
+    .getByRole('button', { name: /^Agent settings/ })
+    .click();
+  await agentRow.click();
+  await agentChoice('Borealis').click();
+  const reqId = await nextFrame('create', 1);
+  return async () => {
+    const info = chat('third', { agent: BOREALIS, title: 'Third chat', createdAt: 3 });
+    await receive({ op: 'created', reqId, info });
+    await expect.poll(() => framesOf('close')).toMatchObject([{ threadId: 'first' }]);
+  };
+}
+
+test('a chat in split view gives its place to the one that replaces it, also when somebody writes in it meanwhile', async () => {
+  const getReady = await changeAgentInSplitView();
+  await half(/First chat/)
+    .getByRole('textbox')
+    .click();
+  await userEvent.keyboard('Lunch');
+  await getReady();
+  await expect.element(half(/Third chat/)).toBeVisible();
+  await expect.element(half(/Second chat/)).toBeVisible();
+});
+
+test('a chat that replaces another one opens behind when somebody writes in a third chat', async () => {
+  const getReady = await changeAgentInSplitView();
+  await half(/Second chat/)
+    .getByRole('textbox')
+    .click();
+  await userEvent.keyboard('Lun');
+  await getReady();
+  await expect.element(page.getByRole('tab', { name: /Third chat/ })).toBeVisible();
+
+  await userEvent.keyboard('ch');
+  await expect.element(half(/Second chat/).getByRole('textbox')).toHaveTextContent('Lunch');
 });
 
 test('the shortcut for a new chat gives its box at once, and the button leads to the same one', async () => {

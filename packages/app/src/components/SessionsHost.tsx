@@ -249,6 +249,7 @@ type AgentPaneLaunchRequest = AgentThreadLaunchRequest & {
   readonly onCreated?: never;
   readonly clickedAt?: never;
   readonly retry?: () => boolean;
+  readonly replaces?: string;
   readonly onSettled?: (outcome: ThreadLaunchOutcome) => void;
 };
 
@@ -434,8 +435,10 @@ function focusNewChatOnceMounted(focus: NewChatFocus, hostEl: HTMLElement): () =
   return stop;
 }
 
+const SESSION_PANE = '[role="tabpanel"][data-session-id]';
+
 function sessionHoldingFocus(hostEl: HTMLElement): string | null {
-  const pane = document.activeElement?.closest<HTMLElement>('[role="tabpanel"][data-session-id]');
+  const pane = document.activeElement?.closest<HTMLElement>(SESSION_PANE);
   if (pane != null && hostEl.contains(pane)) return pane.dataset.sessionId ?? null;
   const tab = document.activeElement?.closest<HTMLElement>('[role="tab"][data-tab-id]');
   if (tab != null && hostEl.contains(tab)) return tab.dataset.tabId ?? null;
@@ -807,6 +810,7 @@ export function SessionsHost({
   const revealFocusWasShowingRef = useRef(false);
   const retryFocusRequestedRef = useRef(false);
   const newChatFocusRef = useRef<NewChatFocus | null>(null);
+  const turnedToChatAtRef = useRef(Number.NEGATIVE_INFINITY);
   const stopNewChatFocusRef = useRef<(() => void) | null>(null);
   const restoreAbandonedRef = useRef(false);
   const restoreUnreadRef = useRef(false);
@@ -953,6 +957,7 @@ export function SessionsHost({
   }));
 
   function selectHistoryThread(threadId: string) {
+    turnedToChatAtRef.current = clickStamp();
     windowTabsRef.current?.selectOwn(threadId);
     noteUserArrangement();
     pendingActiveKeyRef.current = null;
@@ -1180,7 +1185,7 @@ export function SessionsHost({
       pendingAgentLaunchRequestRef.current = request;
       setEmptyAgentLaunchState('launching');
     }
-    const { onSettled, retry: _retry, ...launch } = request;
+    const { onSettled, retry: _retry, replaces, ...launch } = request;
     return (chatLaunches?.launch ?? launchChat)({
       ...launch,
       owner: { brain: shownBrain, client: threadClient },
@@ -1188,8 +1193,13 @@ export function SessionsHost({
       clickedAt,
       entryPoint: launch.entryPoint ?? 'sessions',
       onCreated: (info) => {
-        windowTabsRef.current?.selectOwn(info.threadId);
         noteUserArrangement();
+        if (isWritingInChatSince(clickedAt, replaces)) {
+          passiveArrivals.current.add(info.threadId);
+          setRequestedChat(info.threadId);
+          return;
+        }
+        windowTabsRef.current?.selectOwn(info.threadId);
         pendingActiveKeyRef.current = null;
         onCreated?.(info);
         bringPastWaitingChat(info.threadId);
@@ -1225,6 +1235,13 @@ export function SessionsHost({
           return assertNeverThreadLaunchOutcome(outcome);
       }
     });
+  }
+
+  function isWritingInChatSince(askedAt: number, replaced?: string): boolean {
+    const box = document.activeElement;
+    if (turnedToChatAtRef.current <= askedAt || !isEditableShortcutTarget(box)) return false;
+    const chat = box?.closest<HTMLElement>(SESSION_PANE)?.dataset.sessionId;
+    return chat !== replaced && sessionsRef.current.some((session) => session.id === chat);
   }
 
   function bringPastWaitingChat(threadId: string) {
@@ -1298,6 +1315,7 @@ export function SessionsHost({
         chatAgentKey(s.agent) === chatAgentKey(agent),
     );
     const chat = previous ?? openingChat(agent);
+    turnedToChatAtRef.current = clickStamp();
     seedOwedRef.current = false;
     newTabsOwedRef.current = 0;
     dismissCoveringHistory();
@@ -1537,6 +1555,7 @@ export function SessionsHost({
     const request: AgentPaneLaunchRequest = {
       agent,
       entryPoint: 'thread-view',
+      replaces: threadId,
       onClosedWhileStarting: () => {
         destinationClosed = true;
       },
@@ -1660,6 +1679,7 @@ export function SessionsHost({
       windowTabs.selectGuest(id);
       return;
     }
+    turnedToChatAtRef.current = clickStamp();
     windowTabs?.selectOwn(id);
     if (id !== activeSessionIdRef.current) noteUserArrangement();
     pendingActiveKeyRef.current = null;
@@ -2288,11 +2308,10 @@ export function SessionsHost({
     let tabbingEnd: number | null = null;
     const engage = (event: Event) => {
       const pane =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>('[role="tabpanel"][data-session-id]')
-          : null;
+        event.target instanceof Element ? event.target.closest<HTMLElement>(SESSION_PANE) : null;
       const sessionId = pane?.dataset.sessionId;
       if (pane == null || sessionId === undefined || !attachedHostEl.contains(pane)) return;
+      turnedToChatAtRef.current = clickStamp();
       if (sessionsRef.current.some((s) => s.id === sessionId && s.kind === 'opening')) return;
       engagedSessionIdRef.current = sessionId;
       pendingActiveKeyRef.current = null;
@@ -3388,11 +3407,14 @@ export function SessionsHost({
       sessionKind={hostThreads ? 'agent' : 'terminal'}
       activeSessionId={guestActiveId ?? activeSessionId}
       listHidden={windowTabs?.overlaid === true}
+      askedSessionId={requestedChat}
       ownsTab={held ? (id) => windowTabs?.isGuest(id) !== true : undefined}
       onSelect={selectStripTab}
       onTabActivate={(id) => {
         const session = sessionsRef.current.find((s) => s.id === id);
-        if (session != null) queueMicrotask(() => focusSession(session));
+        if (session == null) return;
+        turnedToChatAtRef.current = clickStamp();
+        queueMicrotask(() => focusSession(session));
       }}
       splitPartnerId={guestActiveId === null ? shownSplitPartner : null}
       splitOffers={hostThreads ? { offerFor: splitOfferFor, open: openSplitOffer } : undefined}

@@ -537,6 +537,7 @@ describe('SessionsHost — launch notices', () => {
     async function ask(text: string) {
       const onSettled = vi.fn();
       await act(async () => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         requestActiveTerminalInput(text, { submit: true, target: 'agents', onSettled });
       });
       return onSettled;
