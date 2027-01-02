@@ -292,7 +292,7 @@ export function renderNotes({
   provenance = null,
 }) {
   const unioned = {};
-  const seenHashes = new Set();
+  const seenEntries = new Set();
   for (const pkg of CHANGELOG_PKGS) {
     const section = packageDeltas[pkg];
     if (!section) continue;
@@ -305,8 +305,9 @@ export function renderNotes({
         if (trimmed.startsWith('Updated dependencies')) continue;
         if (/^@inkeep\/[\w-]+@\d/.test(trimmed)) continue;
         if (entry.hash) {
-          if (seenHashes.has(entry.hash)) continue;
-          seenHashes.add(entry.hash);
+          const key = `${entry.hash}\0${trimmed}`;
+          if (seenEntries.has(key)) continue;
+          seenEntries.add(key);
         }
         unioned[group].push(entry);
       }

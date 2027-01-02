@@ -168,6 +168,36 @@ describe('renderNotes', () => {
     expect(bullets).toHaveLength(1);
   });
 
+  test('keeps distinct changesets from the same commit while deduping identical entries across packages', () => {
+    const packageDeltas = {
+      cli: `### Minor Changes
+
+- abc1234: Breaking change from the commit
+
+- abc1234: Second minor change from the same commit
+
+### Patch Changes
+
+- abc1234: Patch fix from the same commit
+`,
+      app: `### Minor Changes
+
+- abc1234: Second minor change from the same commit
+
+### Patch Changes
+
+- abc1234: Patch fix from the same commit
+`,
+    };
+    const notes = renderNotes({ ...baseInput, newCount: 3, packageDeltas });
+    const bullets = notes.split('\n').filter((l) => l.startsWith('- '));
+    expect(bullets).toEqual([
+      '- Breaking change from the commit',
+      '- Second minor change from the same commit',
+      '- Patch fix from the same commit',
+    ]);
+  });
+
   test('drops "Updated dependencies" boilerplate entries', () => {
     const packageDeltas = {
       app: `### Patch Changes
