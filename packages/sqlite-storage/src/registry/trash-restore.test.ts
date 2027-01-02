@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CLOUD_TRASH_LIFETIME_MS } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
 import { createSqliteDocRegistry, type SqliteDocRegistry } from './registry.ts';
@@ -598,6 +598,84 @@ test('a text document that would come back at a credentials path is refused', as
 
   expect(await restore(entryId)).toEqual({ ok: false, reason: 'secret-path' });
   expect(registry.list()).toEqual([]);
+});
+
+describe.each([
+  {
+    kind: 'an uploaded file',
+    put: (folder: string, name: string) => upload(folder, name),
+    remove: deleteAsset,
+    idAt: (path: string) => registry.resolveAssetPath(path)?.assetId,
+  },
+  {
+    kind: 'a text document',
+    put: async (folder: string, name: string) => {
+      const draft = storedDocumentPath(`${folder}/draft-${name}`);
+      await page(draft);
+      await db.transaction((conn) =>
+        conn.query('UPDATE docs SET name = $1, name_fold = $1 WHERE doc_id = $2', [
+          name,
+          registry.idForPath(draft),
+        ]),
+      );
+      await registry.load();
+    },
+    remove: (path: string) => deletePage(storedDocumentPath(path)),
+    idAt: (path: string) => registry.idForPath(storedDocumentPath(path)),
+  },
+])('$kind deleted by itself', ({ put, remove, idAt }) => {
+  test('comes back to where it was deleted', async () => {
+    await put('plans', 'service-account-plan.json');
+    const id = idAt('plans/service-account-plan.json');
+    await remove('plans/service-account-plan.json');
+
+    expect(await restore(await trashOnly())).toMatchObject({
+      ok: true,
+      state: 'restored',
+      restoredPath: 'plans/service-account-plan.json',
+    });
+    expect(idAt('plans/service-account-plan.json')).toBe(id);
+    expect(await registry.listTrash()).toEqual([]);
+  });
+
+  test('comes back numbered when its name was taken', async () => {
+    await put('plans', 'service-account-plan.json');
+    const id = idAt('plans/service-account-plan.json');
+    await remove('plans/service-account-plan.json');
+    const entryId = await trashOnly();
+    await put('plans', 'service-account-plan.json');
+
+    expect(await restore(entryId)).toMatchObject({
+      ok: true,
+      restoredPath: 'plans/service-account-plan-1.json',
+    });
+    expect(idAt('plans/service-account-plan-1.json')).toBe(id);
+  });
+
+  test('and deleted again is judged by where it was the second time', async () => {
+    await put('.config/gh', 'hosts.yml');
+    await remove('.config/gh/hosts.yml');
+    await renameFolder('.config', 'cfg');
+    expect(await restore(await trashOnly())).toMatchObject({
+      ok: true,
+      restoredPath: 'cfg/gh/hosts.yml',
+    });
+    now += 1_000;
+    await remove('cfg/gh/hosts.yml');
+    await renameFolder('cfg', '.config');
+
+    expect(await restore(await trashOnly())).toEqual({ ok: false, reason: 'secret-path' });
+    expect(idAt('.config/gh/hosts.yml')).toBeUndefined();
+  });
+
+  test('stays in Trash when nothing says where it was deleted', async () => {
+    await put('plans', 'service-account-plan.json');
+    await remove('plans/service-account-plan.json');
+    await db.transaction((conn) => conn.query("DELETE FROM catalog_events WHERE op = 'delete'"));
+
+    expect(await restore(await trashOnly())).toEqual({ ok: false, reason: 'secret-path' });
+    expect(await trashPaths()).toEqual(['plans/service-account-plan.json']);
+  });
 });
 
 test('deleting a folder entry for good also ends the entries deleted earlier inside it', async () => {

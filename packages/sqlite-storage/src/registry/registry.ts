@@ -217,7 +217,6 @@ import {
   parseTrashEntryId,
   sqlDeleteTrashEntryForGood,
   sqlEmptyTrash,
-  sqlFolderDeletedFrom,
   sqlListTrashEntries,
   sqlLiveEntryOf,
   sqlLiveFilePathsUnder,
@@ -469,6 +468,12 @@ type CatalogMutationResult<T, F> =
   | { readonly ok: false; readonly refusal: F };
 
 type TrashedRow = Extract<TrashRowState, { kind: 'trashed' }>;
+
+function comesBackToNewSecretPath({ deletedFrom }: TrashedRow, restoredPath: string): boolean {
+  return deletedFrom === undefined
+    ? isHeldSecretPath(restoredPath)
+    : newlyEntersSecretPath(deletedFrom, restoredPath);
+}
 
 class TrashRestoreRefused extends Error {
   readonly reason: TrashEntryRestoreRefusal;
@@ -1419,8 +1424,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     conn: BrainTransaction,
     folderId: string,
     restoredPath: string,
+    deletedFrom: string | undefined,
   ): void {
-    const deletedFrom = sqlFolderDeletedFrom(conn, folderId);
     const wasSecretWhenDeleted = (file: string): boolean => {
       if (deletedFrom === undefined) return false;
       const before = `${deletedFrom}${file.slice(restoredPath.length)}`;
@@ -1484,7 +1489,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         );
         if (!restored.ok)
           throw new TrashRestoreRefused(restored.reason === 'stale' ? 'stale' : 'not-found');
-        this.refuseNewSecretPathsUnder(conn, ref.id, restoredPath);
+        this.refuseNewSecretPathsUnder(conn, ref.id, restoredPath, state.deletedFrom);
         return restored;
       },
       refusal: (err) => {
@@ -1522,8 +1527,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     );
     if (!resolved.ok) return { ok: false, reason: 'name-taken' };
     const restoredPath = joinFolderPath(placement.parentPath, resolved.name);
-    if (movesIntoSecretPath(state.entry.path, restoredPath))
-      return { ok: false, reason: 'secret-path' };
+    if (comesBackToNewSecretPath(state, restoredPath)) return { ok: false, reason: 'secret-path' };
     const tombstone = { scope: 'asset', assetId: ref.id, deletedAt: ref.deletedAt } as const;
     const mutation = await this.catalogMutation({
       scope: publicationScopeOf([]),
@@ -1578,7 +1582,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     const leaf = this.freePageLeaf(placement.parentFolderId, splitPath(state.entry.path).leaf);
     if (leaf === undefined) return { ok: false, reason: 'name-taken' };
     const path = storedDocumentPath(joinFolderPath(placement.parentPath, leaf));
-    if (movesIntoSecretPath(state.entry.path, path)) return { ok: false, reason: 'secret-path' };
+    if (comesBackToNewSecretPath(state, path)) return { ok: false, reason: 'secret-path' };
     const mutation = await this.catalogMutation({
       scope: publicationScopeOf([path]),
       body: (conn) => {

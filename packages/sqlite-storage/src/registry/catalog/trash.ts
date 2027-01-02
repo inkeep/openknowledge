@@ -221,6 +221,7 @@ export type TrashRowState =
       readonly kind: 'trashed';
       readonly parentFolderId: string | null;
       readonly name: string;
+      readonly deletedFrom: string | undefined;
       readonly entry: TrashEntry;
     };
 
@@ -271,6 +272,25 @@ function deletedWithItsFolder(
   return parent?.deleted_at === row.deleted_at;
 }
 
+const DELETED_BY_ITSELF: Readonly<Record<TrashRowKind, string>> = {
+  doc: 'doc_id = $2 AND folder_id IS NULL AND asset_id IS NULL AND symlink_id IS NULL',
+  asset: 'asset_id = $2 AND doc_id IS NULL AND folder_id IS NULL AND symlink_id IS NULL',
+  folder: 'folder_id = $2 AND doc_id IS NULL AND asset_id IS NULL AND symlink_id IS NULL',
+};
+
+function sqlDeletedFrom(
+  ctx: CatalogContext,
+  conn: BrainTransaction,
+  ref: TrashRowRef,
+): string | undefined {
+  return conn.query<{ from_name: string }>(
+    `SELECT from_name FROM catalog_events
+      WHERE brain_id = $1 AND ${DELETED_BY_ITSELF[ref.kind]} AND op = 'delete'
+      ORDER BY rowid DESC LIMIT 1`,
+    [ctx.brainId, ref.id],
+  ).rows[0]?.from_name;
+}
+
 export function sqlTrashRowState(
   ctx: CatalogContext,
   conn: BrainTransaction,
@@ -292,6 +312,7 @@ export function sqlTrashRowState(
     kind: 'trashed',
     parentFolderId: row.parent_folder_id,
     name: row.name,
+    deletedFrom: sqlDeletedFrom(ctx, conn, ref),
     entry: entryOf(
       ctx,
       conn,
@@ -359,16 +380,6 @@ export function sqlLiveFilePathsUnder(
       [folder.folderId, folder.path, ctx.brainId],
     )
     .rows.map((row) => `${row.folder}/${row.name}`);
-}
-
-export function sqlFolderDeletedFrom(conn: BrainTransaction, folderId: string): string | undefined {
-  return conn.query<{ from_name: string }>(
-    `SELECT from_name FROM catalog_events
-      WHERE folder_id = $1 AND doc_id IS NULL AND asset_id IS NULL AND symlink_id IS NULL
-        AND op = 'delete'
-      ORDER BY rowid DESC LIMIT 1`,
-    [folderId],
-  ).rows[0]?.from_name;
 }
 
 export type TrashEntryForDelete =
