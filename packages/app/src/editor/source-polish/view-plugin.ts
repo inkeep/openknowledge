@@ -21,15 +21,14 @@ const tableRowLine = Decoration.line({
   attributes: { style: '--list-hang: 2ch' },
 });
 
-function columnOfWrappedRows(text: string): number {
-  let column = 0;
-  let behindTab = 0;
+function countLeadingIndent(text: string): number {
+  let indent = 0;
   for (const ch of text) {
-    if (ch === ' ') column++;
-    else if (ch === '\t') behindTab = column += 4 - (column % 4);
+    if (ch === ' ') indent++;
+    else if (ch === '\t') indent += 4;
     else break;
   }
-  return behindTab || column;
+  return indent;
 }
 
 import { frontmatterFenceLines } from '../frontmatter-fence-lines';
@@ -93,7 +92,7 @@ export function buildDecorationsForRanges(
           const endLine = state.doc.lineAt(node.to);
           for (let lineNum = startLine.number + 1; lineNum < endLine.number; lineNum++) {
             const line = state.doc.line(lineNum);
-            const indent = columnOfWrappedRows(line.text);
+            const indent = countLeadingIndent(line.text);
             const lineDeco = Decoration.line({
               class: 'cm-fenced-code-line',
               attributes: { style: `--line-indent: ${indent}` },

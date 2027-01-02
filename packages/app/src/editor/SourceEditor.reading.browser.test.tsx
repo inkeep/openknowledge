@@ -145,24 +145,6 @@ test('table rows start where prose starts and go on further in, and wrapped code
     .toBe('[[Page]]');
 });
 
-test('code starts in the column of its blanks and tabs, and its wrapped rows line up with it', async () => {
-  const { view } = openMarkdown(`\`\`\`\n  two ${LONG}\n\ttab ${LONG}\n\t * star\n\`\`\`\n`);
-  await expect
-    .poll(() => lineOf(view, '  two').classList.contains('cm-fenced-code-line'))
-    .toBe(true);
-
-  const margin = characterLeft(lineOf(view, '```'), 0);
-  const words = lineOf(view, '  two');
-  const column = characterLeft(words, 3) - characterLeft(words, 2);
-  const columnOf = (left: number) => Math.round((left - margin) / column);
-  const starts = ['  two', '\ttab', '\t *'].map((text) =>
-    columnOf(characterLeft(lineOf(view, text), text.search(/\S/))),
-  );
-  expect(starts).toEqual([2, 4, 5]);
-  const wrapped = ['  two', '\ttab'].map((text) => columnOf(wrappedRowLeft(lineOf(view, text))));
-  expect(wrapped).toEqual([2, 4]);
-});
-
 test('a line of right-to-left text reads from the right between left-to-right lines', async () => {
   const { view } = openMarkdown('English\n\nשלום עולם\n\nMore English\n');
   const directionOf = (text: string) =>

@@ -155,7 +155,6 @@ export {
 } from '../utils/heading-links.ts';
 export { markdownSourcePositions } from './block-positions.ts';
 export { calloutTypeOf } from './callout-transformer.ts';
-export { componentTagsOf } from './component-tags.ts';
 export { splitDocumentHeadBom } from './doc-edge-blank-runs.ts';
 export { asideToCallout } from './notion-callouts.ts';
 export { codeBlockRows, parseMarkdownReferences } from './parse-markdown-references.ts';
