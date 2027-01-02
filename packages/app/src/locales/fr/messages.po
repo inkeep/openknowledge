@@ -7232,11 +7232,11 @@ msgstr "Tout le monde dans l’espace de travail peut ouvrir {docTitle}"
 msgid "Everyone in the workspace can open this link"
 msgstr "Tout le monde dans l’espace de travail peut ouvrir ce lien"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "Tout le monde perd l’accès et ses pages publiées sont retirées. Les autres personnes qui le synchronisent avec un dossier conservent leurs fichiers."
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "Tout le monde perd l’accès et ses pages publiées sont retirées. Les autres personnes qui le synchronisent avec un dossier conservent leurs fichiers. Cette action est irréversible."
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "Tout le monde perd l’accès et ses pages publiées sont retirées. Les personnes qui le synchronisent avec un dossier conservent leurs fichiers."
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "Tout le monde perd l’accès et ses pages publiées sont retirées. Les personnes qui le synchronisent avec un dossier conservent leurs fichiers. Cette action est irréversible."
 
 msgid "Everyone who can open it today"
 msgstr "Tous ceux qui peuvent l’ouvrir aujourd’hui"

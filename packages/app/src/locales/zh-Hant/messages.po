@@ -7232,11 +7232,11 @@ msgstr "工作區中的所有人都可以開啟 {docTitle}"
 msgid "Everyone in the workspace can open this link"
 msgstr "工作區中的所有人都可以開啟此連結"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "所有人都將失去存取權，其已發布的頁面也會下線。其他將它同步到資料夾的人會保留自己的檔案。"
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "所有人都將失去存取權，其已發布的頁面也會下線。其他將它同步到資料夾的人會保留自己的檔案。此操作無法復原。"
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "所有人都將失去存取權，其已發布的頁面也會下線。將它同步到資料夾的人會保留自己的檔案。"
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "所有人都將失去存取權，其已發布的頁面也會下線。將它同步到資料夾的人會保留自己的檔案。此操作無法復原。"
 
 msgid "Everyone who can open it today"
 msgstr "今天可以開啟它的所有人"

@@ -7234,11 +7234,11 @@ msgstr "Документ {docTitle} могут открыть все участ�
 msgid "Everyone in the workspace can open this link"
 msgstr "Эту ссылку могут открыть все участники рабочего пространства"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "Все потеряют доступ, а опубликованные страницы будут сняты с публикации. У других пользователей, которые синхронизируют его с папкой, файлы останутся."
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "Все потеряют доступ, а опубликованные страницы будут сняты с публикации. У других пользователей, которые синхронизируют его с папкой, файлы останутся. Это действие нельзя отменить."
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "Все потеряют доступ, а опубликованные страницы будут сняты с публикации. У тех, кто синхронизирует его с папкой, файлы останутся."
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "Все потеряют доступ, а опубликованные страницы будут сняты с публикации. У тех, кто синхронизирует его с папкой, файлы останутся. Это действие нельзя отменить."
 
 msgid "Everyone who can open it today"
 msgstr "Все, кто может открыть его сейчас"

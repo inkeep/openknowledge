@@ -7232,11 +7232,11 @@ msgstr "कार्यक्षेत्र में सभी {docTitle} ख�
 msgid "Everyone in the workspace can open this link"
 msgstr "कार्यक्षेत्र में सभी यह लिंक खोल सकते हैं"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "सभी का एक्सेस हट जाएगा, और इसके प्रकाशित पेज हटा दिए जाएँगे। जो दूसरे लोग इसे किसी फ़ोल्डर में सिंक करते हैं, उनकी फ़ाइलें बनी रहेंगी।"
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "सभी का एक्सेस हट जाएगा, और इसके प्रकाशित पेज हटा दिए जाएँगे। जो दूसरे लोग इसे किसी फ़ोल्डर में सिंक करते हैं, उनकी फ़ाइलें बनी रहेंगी। इसे पहले जैसा नहीं किया जा सकता।"
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "सभी का एक्सेस हट जाएगा, और इसके प्रकाशित पेज हटा दिए जाएँगे। जो लोग इसे किसी फ़ोल्डर में सिंक करते हैं, उनकी फ़ाइलें बनी रहेंगी।"
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "सभी का एक्सेस हट जाएगा, और इसके प्रकाशित पेज हटा दिए जाएँगे। जो लोग इसे किसी फ़ोल्डर में सिंक करते हैं, उनकी फ़ाइलें बनी रहेंगी। इसे पहले जैसा नहीं किया जा सकता।"
 
 msgid "Everyone who can open it today"
 msgstr "आज इसे खोल सकने वाले सभी लोग"

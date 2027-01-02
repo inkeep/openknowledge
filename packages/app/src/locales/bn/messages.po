@@ -7232,11 +7232,11 @@ msgstr "ওয়ার্কস্পেসের সবাই {docTitle} খ�
 msgid "Everyone in the workspace can open this link"
 msgstr "ওয়ার্কস্পেসের সবাই এই লিংকটি খুলতে পারেন"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "সবাই প্রবেশাধিকার হারাবেন, এবং এর প্রকাশিত পৃষ্ঠাগুলো সরিয়ে নেওয়া হবে। অন্য যাঁরা এটি কোনো ফোল্ডারে সিঙ্ক করেন, তাঁদের ফাইলগুলো থেকে যাবে।"
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "সবাই প্রবেশাধিকার হারাবেন, এবং এর প্রকাশিত পৃষ্ঠাগুলো সরিয়ে নেওয়া হবে। অন্য যাঁরা এটি কোনো ফোল্ডারে সিঙ্ক করেন, তাঁদের ফাইলগুলো থেকে যাবে। এটি আর ফিরিয়ে আনা যাবে না।"
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "সবাই প্রবেশাধিকার হারাবেন, এবং এর প্রকাশিত পৃষ্ঠাগুলো সরিয়ে নেওয়া হবে। যাঁরা এটি কোনো ফোল্ডারে সিঙ্ক করেন, তাঁদের ফাইলগুলো থেকে যাবে।"
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "সবাই প্রবেশাধিকার হারাবেন, এবং এর প্রকাশিত পৃষ্ঠাগুলো সরিয়ে নেওয়া হবে। যাঁরা এটি কোনো ফোল্ডারে সিঙ্ক করেন, তাঁদের ফাইলগুলো থেকে যাবে। এটি আর ফিরিয়ে আনা যাবে না।"
 
 msgid "Everyone who can open it today"
 msgstr "আজ যারা এটি খুলতে পারেন তারা সবাই"

@@ -175,7 +175,7 @@ describe('Brain Danger zone in General', () => {
     await vi.waitFor(() => expect(shellBrainNames()).toEqual(['Docs']));
     const dialog = await openDialog(h);
     expect(dialog.textContent).toContain(
-      'Everyone loses access, and its published pages come down. People who sync it to a folder keep their files.',
+      "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone.",
     );
     expect(within(dialog).getByRole('button', { name: 'Copy brain name' })).toBeTruthy();
     const confirmField = within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' });
@@ -503,6 +503,9 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
       name: 'Keep a copy on this computer',
     });
     expect(keep.getAttribute('aria-checked')).toBe('true');
+    expect(dialog.textContent).toContain(
+      "Other people who sync it to a folder keep their files. This can't be undone.",
+    );
     expect(dialog.textContent).toContain(FOLDER);
     expect(dialog.textContent).toContain(
       'Folder sync turns off, and this folder is kept on this computer as an ordinary folder. You can open it as a local brain later.',

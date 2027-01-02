@@ -573,12 +573,12 @@ function BrainDeletionDialog({
         shownFolder === null ? (
           <Trans>
             Everyone loses access, and its published pages come down. People who sync it to a folder
-            keep their files.
+            keep their files. This can't be undone.
           </Trans>
         ) : (
           <Trans>
             Everyone loses access, and its published pages come down. Other people who sync it to a
-            folder keep their files.
+            folder keep their files. This can't be undone.
           </Trans>
         )
       }

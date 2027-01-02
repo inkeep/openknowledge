@@ -7232,11 +7232,11 @@ msgstr "Semua orang di ruang kerja dapat membuka {docTitle}"
 msgid "Everyone in the workspace can open this link"
 msgstr "Semua orang di ruang kerja dapat membuka tautan ini"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "Semua orang kehilangan akses, dan halaman yang dipublikasikan diturunkan. Orang lain yang menyinkronkannya ke folder tetap menyimpan file mereka."
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "Semua orang kehilangan akses, dan halaman yang dipublikasikan diturunkan. Orang lain yang menyinkronkannya ke folder tetap menyimpan file mereka. Tindakan ini tidak dapat dibatalkan."
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "Semua orang kehilangan akses, dan halaman yang dipublikasikan diturunkan. Orang yang menyinkronkannya ke folder tetap menyimpan file mereka."
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "Semua orang kehilangan akses, dan halaman yang dipublikasikan diturunkan. Orang yang menyinkronkannya ke folder tetap menyimpan file mereka. Tindakan ini tidak dapat dibatalkan."
 
 msgid "Everyone who can open it today"
 msgstr "Semua orang yang dapat membukanya hari ini"

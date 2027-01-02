@@ -7232,11 +7232,11 @@ msgstr "ورک اسپیس میں سب {docTitle} کھول سکتے ہیں"
 msgid "Everyone in the workspace can open this link"
 msgstr "ورک اسپیس میں سب یہ لنک کھول سکتے ہیں"
 
-msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files."
-msgstr "سب کی رسائی ختم ہو جائے گی، اور اس کے شائع شدہ صفحات ہٹا دیے جائیں گے۔ جو دوسرے لوگ اسے کسی فولڈر کے ساتھ مطابقت پذیر کرتے ہیں، ان کی فائلیں برقرار رہیں گی۔"
+msgid "Everyone loses access, and its published pages come down. Other people who sync it to a folder keep their files. This can't be undone."
+msgstr "سب کی رسائی ختم ہو جائے گی، اور اس کے شائع شدہ صفحات ہٹا دیے جائیں گے۔ جو دوسرے لوگ اسے کسی فولڈر کے ساتھ مطابقت پذیر کرتے ہیں، ان کی فائلیں برقرار رہیں گی۔ یہ عمل واپس نہیں کیا جا سکتا۔"
 
-msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files."
-msgstr "سب کی رسائی ختم ہو جائے گی، اور اس کے شائع شدہ صفحات ہٹا دیے جائیں گے۔ جو لوگ اسے کسی فولڈر کے ساتھ مطابقت پذیر کرتے ہیں، ان کی فائلیں برقرار رہیں گی۔"
+msgid "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone."
+msgstr "سب کی رسائی ختم ہو جائے گی، اور اس کے شائع شدہ صفحات ہٹا دیے جائیں گے۔ جو لوگ اسے کسی فولڈر کے ساتھ مطابقت پذیر کرتے ہیں، ان کی فائلیں برقرار رہیں گی۔ یہ عمل واپس نہیں کیا جا سکتا۔"
 
 msgid "Everyone who can open it today"
 msgstr "آج اسے کھول سکنے والے سب لوگ"

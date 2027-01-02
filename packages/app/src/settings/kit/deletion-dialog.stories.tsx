@@ -18,7 +18,7 @@ const meta = {
   args: {
     name: 'Atwater Vineyards',
     description:
-      'Everyone loses access, and its published pages come down. People who sync it to a folder keep their files.',
+      "Everyone loses access, and its published pages come down. People who sync it to a folder keep their files. This can't be undone.",
     actionLabel: 'Delete brain',
     copyLabel: 'Copy brain name',
     pending: false,
