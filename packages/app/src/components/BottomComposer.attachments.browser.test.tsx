@@ -918,13 +918,13 @@ describe('a prompt whose place is left while its files are checked', () => {
       answers,
       missing,
       created,
-      async sendAndLeave(leave: () => void) {
+      async sendAndLeave(leave: () => unknown) {
         checking = check.promise;
         checkTargetExists.mockClear();
         await userEvent.click(sendButton());
         await expect.poll(() => checkTargetExists.mock.calls.length).toBeGreaterThan(0);
         composer.unmount();
-        act(leave);
+        await act(async () => leave());
         await act(async () => check.resolve());
       },
     };
@@ -1072,7 +1072,7 @@ describe('a prompt whose place is left while its files are checked', () => {
     missing.add('gone.pdf');
     confirmLaunches = false;
 
-    await sendAndLeave(() => void renderComposer());
+    await sendAndLeave(renderComposer);
 
     await waitFor(() => expect(launches).toHaveLength(1));
     expect(launches[0]?.attachments?.map(({ name }) => name)).toEqual(['first.pdf']);
@@ -1113,7 +1113,7 @@ describe('a prompt whose place is left while its files are checked', () => {
       refused: 'a file cannot be copied',
       refuses: 'stage',
       leaves: 'another page',
-      leave: () => void renderComposer(),
+      leave: renderComposer,
       ...ONE_REMOVED,
       says: KEPT_ALL,
     },
