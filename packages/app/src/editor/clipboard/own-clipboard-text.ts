@@ -9,6 +9,7 @@ import { OK_COPY_NAME_MIME, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.t
 import { headingNamesKept } from './copied-headings.ts';
 import { withoutLineEnd } from './html-flavor.ts';
 import { classifyError, logConversionFail } from './instrument.ts';
+import type { LineEnds } from './line-ends.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
 
 export interface CopyPage {
@@ -42,12 +43,19 @@ interface LastCopy {
 
 interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'page' | 'command'> {
   readonly slice: Slice | undefined;
+  readonly lineEnds?: LineEnds;
+}
+
+interface OfferedWords {
+  readonly plain: string;
+  readonly internal: string;
+  readonly lineEnds: LineEnds;
 }
 
 type CopyMessage = ({ kind: 'copied' } & LastCopy) | { kind: 'ask' };
 
 // precedent #project-scope-as-one-unit app-wide: the content offered during the copy being dispatched
-let offeredCopy: OfferedCopy | { plain: string; internal: string } | undefined;
+let offeredCopy: OfferedCopy | OfferedWords | undefined;
 // precedent #project-scope-as-one-unit app-wide: mirrors the system clipboard, which keeps a copy across a brain switch
 let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
@@ -73,6 +81,7 @@ export function offerCopiedMarkdown(
   source: string | CopiedCommand,
   slice: Slice,
   state: EditorState,
+  lineEnds?: LineEnds,
 ): string {
   const markdown = typeof source === 'string' ? source : source.markdown;
   offeredCopy = {
@@ -80,18 +89,23 @@ export function offerCopiedMarkdown(
     markdown: withUnixLineEndings(markdown),
     command: typeof source === 'string' ? undefined : source.words,
     slice: contentHtmlWouldChange(slice, state),
+    lineEnds,
   };
   return markdown;
 }
 
-export function offerCopiedPlainText(plain: string, internal: string): string {
-  offeredCopy = { plain, internal };
+export function offerCopiedPlainText(plain: string, internal: string, lineEnds: LineEnds): string {
+  offeredCopy = { plain, internal, lineEnds };
   return plain;
 }
 
 export const COPY_NAME_ATTRIBUTE = 'data-ok-copy';
 const OWN_MARK_RE = /(<[^>]*)\sdata-pm-slice="[^"]*"/;
 const COPY_NAME_RE = new RegExp(`<[^>]*\\s${COPY_NAME_ATTRIBUTE}="([^"]+)"`);
+const LINE_ENDS_ATTRIBUTE = 'data-ok-line-ends';
+const LINE_ENDS_RE = new RegExp(
+  ` ${COPY_NAME_ATTRIBUTE}="[^"]+" ${LINE_ENDS_ATTRIBUTE}="(before)? ?(behind)?"`,
+);
 
 const BLOCK = ':is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)';
 const LINE = `${BLOCK}:not(:has(${BLOCK}))`;
@@ -117,6 +131,11 @@ export function commandBehind(blanks: string, words: string): CopiedCommand {
 
 export function isNamedCopy(html: string): boolean {
   return COPY_NAME_RE.test(html);
+}
+
+export function lineEndsOfCopy(html: string): LineEnds {
+  const [, before, behind] = LINE_ENDS_RE.exec(html) ?? [];
+  return { before: before ? '\n' : '', behind: behind ? '\n' : '' };
 }
 
 export function copiedCommand(html: string, plain: string): CopiedCommand | undefined {
@@ -151,8 +170,10 @@ export function offerCopiedCells(slice: Slice, state: EditorState): void {
   };
 }
 
-function nameCopiedHtml(clipboard: DataTransfer): string {
+function nameCopiedHtml(clipboard: DataTransfer, lineEnds?: LineEnds): string {
   const name = randomUUID();
+  const sides = [lineEnds?.before && 'before', lineEnds?.behind && 'behind'].filter(Boolean);
+  const attribute = sides.length > 0 ? ` ${LINE_ENDS_ATTRIBUTE}="${sides.join(' ')}"` : '';
   const html = clipboard.getData('text/html');
   const bareCode =
     clipboard.getData(OK_INTERNAL_CLIPBOARD_MIME) &&
@@ -160,7 +181,7 @@ function nameCopiedHtml(clipboard: DataTransfer): string {
     /^<p\b[^>]*><code\b[^>]*>[^<]+<\/code><\/p>$/.test(html);
   const named = html.replace(
     OWN_MARK_RE,
-    `${bareCode ? '$1' : '$&'} ${COPY_NAME_ATTRIBUTE}="${name}"`,
+    `${bareCode ? '$1' : '$&'} ${COPY_NAME_ATTRIBUTE}="${name}"${attribute}`,
   );
   if (named !== html) clipboard.setData('text/html', named);
   else if (clipboard.getData(OK_INTERNAL_CLIPBOARD_MIME))
@@ -207,10 +228,11 @@ function tellOtherWindows(message: CopyMessage): void {
 
 function settleCopy(event: ClipboardEvent): void {
   const clipboard = event.clipboardData;
+  const lineEnds = offeredCopy?.lineEnds;
   const offered = takeOffer(clipboard);
   if (copiesNothing(event)) return;
   const text = withUnixLineEndings(clipboard?.getData('text/plain') ?? '');
-  const name = clipboard ? nameCopiedHtml(clipboard) : undefined;
+  const name = clipboard ? nameCopiedHtml(clipboard, lineEnds) : undefined;
   if (clipboard) rewriteHtmlOnLightPage(clipboard);
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
   if (event.type === 'cut' && name) cuts.set(event, { name, text, copiedAt });

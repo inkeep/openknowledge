@@ -1218,6 +1218,61 @@ test.each([
 });
 
 test.each([
+  [
+    'in front of the words of a cell',
+    '| Ana | ‸‸Friday |',
+    'behind',
+    '| Ana | Room<br />|Friday |',
+  ],
+  ['behind the words of a cell', '| Ana | Friday‸‸ |', 'before', '| Ana | Friday<br />Room| |'],
+  ['into an empty cell', '| Ana | ‸‸ |', 'before behind', '| Ana | Room| |'],
+])('a line copied with its line end leaves the row whole %s', (_where, row, ends, becomes) => {
+  const table = '| Who | When |\n| --- | --- |\n';
+  const copied = clipboardWith({
+    'text/plain': 'Room',
+    'text/html': `<p data-pm-slice="1 1 []" data-ok-copy="a" data-ok-line-ends="${ends}">Room</p>`,
+    [OK_INTERNAL_CLIPBOARD_MIME]: 'Room',
+  });
+  expect(typedBehindPaste(table + row, copied)).toBe(table + becomes);
+});
+
+test.each([
+  [
+    'in front of the words of a cell',
+    '| Who | When |\n| --- | --- |\n| Ana | ‸‸Friday |',
+    '| Who | When |\n| --- | --- |\n| Ana | **Room**<br />|Friday |',
+  ],
+  ['into an empty item', '- a\n- ‸‸\n- c', '- a\n- **Room**\n|\n- c'],
+  ['behind words', 'We need‸‸ soon', 'We need\n**Room**\n| soon'],
+])('a formatted line copied with both its line ends goes %s', (_where, page, becomes) => {
+  const html =
+    '<p data-pm-slice="1 1 []" data-ok-copy="a" data-ok-line-ends="before behind"><b>Room</b></p>';
+  const copied = clipboardWith({ 'text/plain': '\n**Room**\n', 'text/html': html });
+  expect(typedBehindPaste(page, copied)).toBe(becomes);
+});
+
+test('a line copied with its line end fits a sentence and a table row at once', () => {
+  const page = 'Ask soon\n\n| Who | When |\n| --- | --- |\n| Ana | Friday |';
+  const { view, ytext } = openMarkdown(page, { anchor: 4 });
+  const cursors = [4, page.indexOf('Friday')].map((at) => EditorSelection.cursor(at));
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+
+  send(
+    view,
+    'paste',
+    clipboardWith({
+      'text/plain': 'Room\n',
+      'text/html': '<p data-pm-slice="1 1 []" data-ok-copy="a" data-ok-line-ends="behind">Room</p>',
+      [OK_INTERNAL_CLIPBOARD_MIME]: 'Room',
+    }),
+  );
+
+  expect(ytext.toString()).toBe(
+    page.replace('soon', 'Room\nsoon').replace('Friday', 'Room<br />Friday'),
+  );
+});
+
+test.each([
   ['a piece of a hidden note goes in as its words', '**plan**', 'plan', 'Run `aplan`.'],
   ['a whole hidden note stays out', '%%plan%%', '', 'Run `a`.'],
 ])('between backticks in Markdown %s', (_what, written, words, source) => {

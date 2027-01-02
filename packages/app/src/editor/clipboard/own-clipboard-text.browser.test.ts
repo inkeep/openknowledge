@@ -285,6 +285,54 @@ test.each([
   expect(other.state.doc.children.map((block) => block.textContent)).toEqual(['24 blue badges']);
 });
 
+test.each([
+  ['a bold word', 'Take the **tram** now.', 'tram', '**tram**'],
+  ['a link', 'Take the [tram](https://rail.example) now.', 'tram', '[tram](https://rail.example)'],
+  ['words with a hidden note', 'Take a %%red%% tram now.', 'a red tram', 'a %%red%% tram'],
+  ['a bold word and the blank behind it', 'Take the **tram** now.', 'tram ', '**tram** '],
+  ['a bold word and a bold blank', 'Take **the tram** now.', 'the ', '**the&#x20;**'],
+  ['a whole line with a bold word', 'Take **it**', 'Take it', 'Take **it**'],
+  ['a line with a bold word and its line end', 'Take **it**\nnow', 'Take it\n', 'Take **it**\n'],
+])(
+  '%s, copied on the page, is pasted into a sentence in Markdown as it was marked',
+  async (_what, page, words, piece) => {
+    const editor = await mountClipboardEditor(page);
+    editor.view.focus();
+    const from = editor.state.doc.textBetween(0, editor.state.doc.content.size).indexOf(words) + 1;
+    editor.commands.setTextSelection({ from, to: from + words.length });
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    const source = new SourceView({
+      doc: 'We need  soon',
+      selection: { anchor: 8 },
+      extensions: [createSourceClipboardExtension()],
+      parent: document.body,
+    });
+    onTestFinished(() => source.destroy());
+    source.focus();
+
+    source.contentDOM.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+    );
+
+    expect(source.state.doc.toString()).toBe(`We need ${piece} soon`);
+  },
+);
+
+test('a bold word with the blank behind it stands apart from the next word on the page', async () => {
+  const editor = await mountClipboardEditor('Take the **tram** now.\n\nsoon');
+  editor.view.focus();
+  const from = textPosition(editor, 'tram');
+  editor.commands.setTextSelection({ from, to: from + 'tram '.length });
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  editor.commands.setTextSelection(textPosition(editor, 'soon'));
+
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+
+  expect(markdown.serialize(editor.getJSON())).toBe('Take the **tram** now.\n\n**tram** soon\n');
+});
+
 test('a literal copy keeps its punctuation when pasted into Markdown', async () => {
   const original = 'Room \\*12\\*\n\ncp "\\$SRC" "\\$DST"\n';
   const editor = await mountClipboardEditor(original);

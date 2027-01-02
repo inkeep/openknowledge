@@ -11,10 +11,12 @@ import {
   standsInOmitted,
 } from './comment-scrub.ts';
 import { logSerializeFail } from './instrument.ts';
+import { partAtLineEnds } from './line-ends.ts';
 import {
   createClipboardTextSerializer,
   numberedAsOnPage,
   sliceToDocJson,
+  sliceToMarkdown,
   stripEnclosingMarkerWrappers,
   wrapAsTableFragment,
 } from './serialize.ts';
@@ -85,9 +87,14 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
           standingAlone(selection, slice, schema),
           view.state,
         );
-        const copied = sliceToDocJson(internalSlice, schema);
-        data.setData(OK_INTERNAL_CLIPBOARD_MIME, deps.mdManager.serialize(copied));
+        const { piece, ends } = partAtLineEnds(internalSlice);
+        const markdown = sliceToMarkdown(piece, schema, deps.mdManager);
+        data.setData(
+          OK_INTERNAL_CLIPBOARD_MIME,
+          isOutOfNote ? ends.before + markdown + ends.behind : markdown,
+        );
         if (isOutOfNote && !sliceContainsClipboardOmitted(internalSlice, schema)) {
+          const copied = sliceToDocJson(internalSlice, schema);
           data.setData(
             OK_INTERNAL_TEXT_MIME,
             visibleBlocks(schema.nodeFromJSON(copied))

@@ -314,7 +314,7 @@ test.each([
     from: 'ABC-18',
     to: '.py',
     text: 'ABC-18 __init__.py',
-    copied: '[ABC-18](https://example.com/ABC-18) \\_\\_init\\_\\_.py\n',
+    copied: '[ABC-18](https://example.com/ABC-18) \\_\\_init\\_\\_.py',
   },
   {
     what: 'bold words',
@@ -322,7 +322,7 @@ test.each([
     from: 'ABC-18',
     to: 'due',
     text: 'ABC-18 due',
-    copied: '[ABC-18](https://example.com/ABC-18) **due**\n',
+    copied: '[ABC-18](https://example.com/ABC-18) **due**',
   },
   {
     what: 'the next line',
@@ -330,7 +330,7 @@ test.each([
     from: 'ABC-18',
     to: 'due',
     text: 'ABC-18\ndue',
-    copied: '[ABC-18](https://example.com/ABC-18)\ndue\n',
+    copied: '[ABC-18](https://example.com/ABC-18)\ndue',
   },
   {
     what: 'the next paragraph',
@@ -443,7 +443,7 @@ describe.each([
       const before = sender.state.doc;
       const payload = performClipboardAction(sender, action);
 
-      expect.soft(payload.plain).toBe(hrefs.length ? `${selected}\n` : selected);
+      expect.soft(payload.plain).toBe(selected);
       expect.soft(payload.htmlText).toBe(selected);
       expect.soft(payload.html).not.toMatch(unselected);
       const rich = new DOMParser().parseFromString(payload.html, 'text/html');
@@ -516,7 +516,7 @@ describe.each([
     copiedCallout: `> [!NOTE]\n> ${bareLinkLabel}\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkLabel} `,
-    ordinaryPlain: `${bareLinkLabel}\n`,
+    ordinaryPlain: `${bareLinkLabel} `,
   },
   {
     range: 'from the preceding paragraph boundary',
@@ -535,7 +535,7 @@ describe.each([
     copiedCallout: `> [!NOTE]\n> ${bareLinkWithPath}.\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath}.`,
-    ordinaryPlain: `${bareLinkWithPath}.\n`,
+    ordinaryPlain: `${bareLinkWithPath}.`,
   },
   {
     range: 'with a following unmatched closing parenthesis',
@@ -545,7 +545,7 @@ describe.each([
     copiedCallout: `> [!NOTE]\n> ${bareLinkWithPath})\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath})`,
-    ordinaryPlain: `${bareLinkWithPath})\n`,
+    ordinaryPlain: `${bareLinkWithPath})`,
   },
 ])(
   'a complete bare link $range',
@@ -731,13 +731,13 @@ test.each([
   {
     kind: "formatted editor selection, recording today's output rather than a settled result",
     fromEditor: true,
-    plain: '&#x20;   **alpha**\n',
+    plain: '&#x20;   **alpha**',
     nodeType: 'paragraph',
   },
   {
     kind: 'literal external Markdown',
     fromEditor: false,
-    plain: '    **alpha**\n',
+    plain: '    **alpha**',
     nodeType: 'codeBlock',
   },
 ])('preserves ordinary paste of $kind', async ({ fromEditor, plain, nodeType }) => {
@@ -753,7 +753,7 @@ test.each([
     pasteClipboard(editor, { plain, html: '' }, 'Paste destination.');
   }
   expect(editor.state.doc.firstChild?.type.name).toBe(nodeType);
-  expect(markdown.serialize(editor.getJSON())).toBe(plain);
+  expect(markdown.serialize(editor.getJSON())).toBe(`${plain}\n`);
 });
 
 describe('a whole page copied for another app', () => {

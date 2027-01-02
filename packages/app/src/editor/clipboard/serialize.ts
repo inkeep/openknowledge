@@ -30,6 +30,7 @@ import { singleCodeLine } from './html-flavor.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
 import { hasEnoughSigns } from './is-markdown.ts';
+import { partAtLineEnds } from './line-ends.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import {
   type CopiedCommand,
@@ -161,27 +162,28 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
         });
       }
     }
+    const marked = partAtLineEnds(rawSlice).ends;
     const offer = (selected: Slice, retained: Slice) => {
-      const markdown = sliceToMarkdown(selected, view.state.schema, deps.mdManager);
+      const { piece, ends } = partAtLineEnds(selected);
+      const markdown = sliceToMarkdown(piece, view.state.schema, deps.mdManager);
       const { selection } = view.state;
       const isWithinLine =
         selection instanceof TextSelection && selection.$from.sameParent(selection.$to);
       const plain =
         rawSlice === slice &&
-        ((isWithinLine && selectedCommand(selected, markdown, deps.mdManager)) ||
+        ((isWithinLine && piece === selected && selectedCommand(piece, markdown, deps.mdManager)) ||
           (isWithinLine && cutsAddress(selection) && wordsAtCutAddress(selected, deps.mdManager)) ||
           plainParagraphText(selected));
       if (typeof plain === 'string' && plain) {
         const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
         const body = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');
-        if (body !== plain) {
-          const trailing = /\S([ \t]+)$/.exec(plain)?.[1] ?? '';
-          const written = body.replace(/&#(?:x20|x9|32|9);/gi, ' ');
-          const missing = trailing.slice(written.length - written.trimEnd().length);
-          return offerCopiedPlainText(plain, body + missing);
+        if (body !== plain || /[ \t]$/.test(plain)) {
+          return offerCopiedPlainText(plain, withLastBlanksOf(plain, body), marked);
         }
       }
-      return offerCopiedMarkdown(plain || markdown, retained, view.state);
+      const written = ends.behind ? markdown.replace(/\n$/, '') : markdown;
+      const text = plain || ends.before + written + ends.behind;
+      return offerCopiedMarkdown(text, retained, view.state, marked);
     };
     if (view.state.selection instanceof TextSelection && !view.state.selection.empty) {
       if (isPartOfGfmAutolink(view.state.selection)) {
@@ -608,14 +610,26 @@ export function createClipboardHtmlSerializer(
   };
 }
 
-function sliceToMarkdown(slice: Slice, schema: Schema, mdManager: MarkdownManager): string {
+function withLastBlanksOf(text: string, markdown: string): string {
+  const [, blanks = ''] = /\S([ \t]+)$/.exec(text) ?? [];
+  const written = markdown.replace(/&#(?:x20|x9|32|9);/gi, ' ');
+  return markdown + blanks.slice(written.length - written.trimEnd().length);
+}
+
+export function sliceToMarkdown(slice: Slice, schema: Schema, mdManager: MarkdownManager): string {
   const only = slice.content.childCount === 1 ? slice.content.firstChild : null;
   const word = only?.type.name === 'paragraph' && only.childCount === 1 ? only.firstChild : only;
   const words = (word?.marks.length === 0 && word.text) || '';
   const address = detectGfmLinkToken(words)?.text;
   if (address && !address.includes('<') && /^[&?!.,:;'")]*$/.test(words.slice(address.length)))
     return words;
-  return mdManager.serialize(sliceToDocJson(slice, schema));
+  const markdown = mdManager.serialize(sliceToDocJson(slice, schema));
+  const { content } = slice;
+  const last = content.lastChild;
+  if (!last?.isInline || last.type.name === 'hardBreak') return markdown;
+  const piece = markdown.replace(/\n$/, '');
+  if (!looksPlain(last)) return piece;
+  return withLastBlanksOf(content.textBetween(0, content.size, '', '\ufffc'), piece);
 }
 
 export function sliceToFallbackHtml(

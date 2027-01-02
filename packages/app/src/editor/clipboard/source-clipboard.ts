@@ -52,7 +52,12 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
-import { copiedCommand, isLastCopiedMarkdown, watchClipboardCopies } from './own-clipboard-text.ts';
+import {
+  copiedCommand,
+  isLastCopiedMarkdown,
+  lineEndsOfCopy,
+  watchClipboardCopies,
+} from './own-clipboard-text.ts';
 import { isPlainPaste } from './plain-paste-request';
 import { installShiftTracker } from './shift-tracker.ts';
 
@@ -254,7 +259,7 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
 
   const command = apartFromCode(view, copiedCommand(html, plain)?.markdown);
   const written = command || dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
-  const literal = written ? '' : dt.getData(OK_INTERNAL_TEXT_MIME);
+  const literal = written ? '' : dt.getData(OK_INTERNAL_TEXT_MIME) || markedLine(html, plain);
   const internal =
     written ||
     literal ||
@@ -269,8 +274,9 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   if (internal) {
     event.preventDefault();
     const fitted = literal || fittedToLine(view, internal);
+    const line = withLineEndsAround(view, fitted, html);
     if (command) insertMarkdown(view, spelledForEachPlace(view.state, fitted));
-    else insertMarkdown(view, fitted, 'fitted');
+    else insertMarkdown(view, line, line === fitted ? 'fitted' : undefined);
     logSourceDetected({ view: 'source', branch: 'internal', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'internal', source });
     return true;
@@ -618,11 +624,14 @@ function isOverLineEnd({ doc, selection }: EditorState, { from, to }: SelectionR
   return from < to && doc.lineAt(to).from === to && isWholeLine && !isLineEndAlone;
 }
 
-function isBehindWords({ doc, selection }: EditorState): boolean {
-  if (selection.ranges.length > 1) return false;
-  const { from } = selection.main;
+function hasWordsInFront({ doc }: EditorState, { from }: SelectionRange): boolean {
   const before = doc.sliceString(doc.lineAt(from).from, from);
   return /[^\s|]\s*$/.test(before.replace(LINE_START_RE, ''));
+}
+
+function isBehindWords(state: EditorState): boolean {
+  const { main, ranges } = state.selection;
+  return ranges.length === 1 && hasWordsInFront(state, main);
 }
 
 function keepsLineEnd(state: EditorState, isPartOfLine = false): boolean {
@@ -665,6 +674,27 @@ function fittedToLine({ state }: PasteTarget, markdown: string, isNextLine = fal
   const needsGap = isTableAtEnd || (isBeforeWords && isBlockAtEnd);
   const gapBelow = needsGap ? '\n\n' : markdown.slice(words.length);
   return gapAbove + piece + gapBelow;
+}
+
+function markedLine(html: string, plain: string): string {
+  const { before, behind } = lineEndsOfCopy(html);
+  if (!before && !behind) return '';
+  const words = before ? plain.replace(/^[\r\n]+/, '') : plain;
+  return behind ? words.replace(/[\r\n]+$/, '') : words;
+}
+
+function withLineEndsAround({ state }: PasteTarget, piece: string, html: string): Pasted {
+  const { before, behind } = lineEndsOfCopy(html);
+  if (!before && !behind) return piece;
+  return (range) => {
+    const isInRow = isInCell(state, range);
+    const rest = state.sliceDoc(range.to, state.doc.lineAt(range.to).to);
+    const isLastInCell = isInRow && /^\s*(?:\||$)/.test(rest);
+    const lineEnd = isInRow ? '<br />' : '\n';
+    const startsLine = before !== '' && hasWordsInFront(state, range);
+    const endsLine = behind !== '' && !isLastInCell && !piece.endsWith('\n');
+    return (startsLine ? lineEnd : '') + piece + (endsLine ? lineEnd : '');
+  };
 }
 
 function separateUndoStep(field: HTMLTextAreaElement): void {

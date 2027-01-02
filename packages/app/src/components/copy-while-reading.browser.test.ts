@@ -62,7 +62,7 @@ test('Copy after following a footnote takes its mark', async () => {
   });
   await visual.getByRole('link', { name: '[1]' }).click();
   await userEvent.keyboard(copy);
-  expect((await commands.readSystemClipboard()).text).toBe('[^1]\n');
+  expect((await commands.readSystemClipboard()).text).toBe('[^1]');
 });
 
 test.each([
@@ -86,7 +86,7 @@ test('Copy takes the clicked formula unless text is selected in its field', asyn
   const field = page.getByRole('dialog', { name: 'Inline Math Properties' }).getByRole('textbox');
   await expect.element(field).toHaveFocus();
   await userEvent.keyboard(copy);
-  expect((await commands.readSystemClipboard()).text).toBe('$x^2$\n');
+  expect((await commands.readSystemClipboard()).text).toBe('$x^2$');
   await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}' + copy);
   expect((await commands.readSystemClipboard()).text).toBe('2');
 });

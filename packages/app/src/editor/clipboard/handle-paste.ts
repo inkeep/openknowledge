@@ -79,6 +79,7 @@ import {
 } from './instrument.ts';
 import { hasEnoughSigns, hasInlineSigns, isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
+import { lineEndsForPlace, partAtLineEnds, withLineEnds } from './line-ends.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import {
   detectCopiedLinkHref,
@@ -93,6 +94,7 @@ import {
   isNamedCopy,
   lastCopiedCommand,
   lastEditorCopy,
+  lineEndsOfCopy,
   pageOfLastCopy,
   withUnixLineEndings,
 } from './own-clipboard-text.ts';
@@ -180,7 +182,6 @@ function handleDropOrPaste(
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'drag', source });
     return false;
   }
-  const slice = surface === 'paste' ? parsed : undefined;
   const isFromEditor = /data-pm-slice/i.test(html);
   const command = copiedCommand(html, plain);
   const internal = privateMarkdown || command?.markdown;
@@ -196,6 +197,11 @@ function handleDropOrPaste(
     website && (ownPage?.href ?? detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
   if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
   const marked = withoutNextBlock(view.state);
+  const ends = lineEndsForPlace(marked, lineEndsOfCopy(html));
+  const slice = surface === 'paste' ? parsed && withLineEnds(parsed, ends) : undefined;
+  const copiedSlice = isFromEditor ? (copy?.slice ?? parsed) : undefined;
+  const bare = (internal || plain).replace(/^\n+|\n+$/g, '');
+  const edges = ends.before + bare + ends.behind;
 
   if (isPlainPasteForSurface(event, surface)) {
     if (words) {
@@ -266,7 +272,11 @@ function handleDropOrPaste(
       }
       const mayHideWords = html ? /%%/ : /%%.+%%/;
       const gfmToken = mayHideWords.test(plain) ? null : detectLoneGfmUrl(plain);
-      if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source)) {
+      const address = isFromEditor ? edges : '';
+      if (
+        gfmToken &&
+        tryBranchMarkdown(view, gfmToken, deps, 'url', source, address, undefined, copiedSlice)
+      ) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
         return true;
@@ -285,7 +295,6 @@ function handleDropOrPaste(
       getPageListCache(),
     );
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
-  const copiedSlice = isFromEditor ? (copy?.slice ?? parsed) : undefined;
   const isLiteralForCells =
     isFromEditor &&
     view.state.selection instanceof CellSelection &&
@@ -321,16 +330,7 @@ function handleDropOrPaste(
   if (
     internal &&
     !isLiteralForCells &&
-    tryBranchMarkdown(
-      view,
-      internal,
-      deps,
-      'internal',
-      source,
-      command?.markdown ?? plain,
-      rebase,
-      copiedSlice,
-    )
+    tryBranchMarkdown(view, internal, deps, 'internal', source, edges, rebase, copiedSlice)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
@@ -385,7 +385,7 @@ function handleDropOrPaste(
       deps,
       'B',
       source,
-      isFromMarkdownView ? withoutIndent(copied) : plain,
+      isFromMarkdownView ? withoutIndent(copied) : isFromEditor ? edges : plain,
       rebase,
       isFromMarkdownView ? 'markdown-view' : isFromEditor ? copiedSlice : 'plain-text',
     )
@@ -427,14 +427,16 @@ function handleDropOrPaste(
     const inCell = startsInTable(view.state) ? (rebased ?? slice) : undefined;
     const forCell = inCell && sliceForCell(inCell);
     const copied = forCell === inCell ? rebased : forCell;
-    if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
+    const placed = copied && withLineEnds(partAtLineEnds(copied).piece, ends);
+    if (placed && pasteSlice(view, event as ClipboardEvent, placed)) return true;
     if (surface === 'drop' && copiedSlice && isPutApart(view.state, copiedSlice))
       return pasteSlice(view, event as ClipboardEvent, copiedSlice);
     if (!slice?.size) return false;
     return (
       joinCopiedCode(view, slice) ||
       pasteWholeBlocks(view, event as ClipboardEvent, slice) ||
-      (marked !== view.state && pasteSlice(view, event as ClipboardEvent, slice))
+      ((marked !== view.state || slice !== parsed) &&
+        pasteSlice(view, event as ClipboardEvent, slice))
     );
   }
 
@@ -1729,6 +1731,12 @@ function withSpacesAround(
   );
 }
 
+function withLineEndsAround(words: ProseMirrorNode, copied: string): ProseMirrorNode {
+  const before = copied.startsWith('\n') ? '\n' : '';
+  const behind = copied.endsWith('\n') ? '\n' : '';
+  return words.copy(withLineEnds(new Slice(words.content, 0, 0), { before, behind }).content);
+}
+
 function replaceSelectionWithContent(state: EditorState, node: ProseMirrorNode): Transaction {
   return state.tr.replaceSelection(node.slice(0, node.content.size));
 }
@@ -2000,12 +2008,12 @@ function applyJsonSlice(
     const isApart = isPutApart(state, copiedSlice);
     const isBlock = isApart || listOfOneItem(copiedSlice) !== null;
     const inlineParagraph = isBlock ? null : inlineParagraphPayload(state, node);
-    const words =
+    const piece =
       inlineParagraph &&
-      replaceSelectionWithContent(
-        state,
-        withFormatsAtCursor(state, withSpacesAround(state, inlineParagraph, copied)),
-      );
+      withFormatsAtCursor(state, withSpacesAround(state, inlineParagraph, copied));
+    const words =
+      piece &&
+      replaceSelectionWithContent(state, copiedSlice ? withLineEndsAround(piece, copied) : piece);
     const cells = words
       ? null
       : pasteTableValues(view.state, node, size?.copiedRows, branchLabel === 'internal');

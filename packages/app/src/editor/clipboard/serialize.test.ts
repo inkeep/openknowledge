@@ -71,9 +71,9 @@ test('a line copied up to the start of the next one ends with one Enter', () => 
 });
 
 test.each([
-  ['a footnote', 'run `command`[^1] now\n\n[^1]: Later.', '`command`[^1]\n'],
+  ['a footnote', 'run `command`[^1] now\n\n[^1]: Later.', '`command`[^1]'],
   ['a line break', 'run `command`\nnow', '`command`\n'],
-  ['a blank in bold', 'run `command`**&#x20;now**', '`command`**&#x20;**\n'],
+  ['a blank in bold', 'run `command`**&#x20;now**', '`command`**&#x20;**'],
 ])('%s right behind a command is no part of it', (_what, source, expected) => {
   const copied = copiedText(source, (doc) => {
     const { from, to } = textEnds(doc, 'command', 'command');
@@ -141,8 +141,8 @@ describe('text copied from inside a block leaves the marker of that block behind
     ['a quote', '> run command now', 'command', 'command'],
     ['a quote, in inline code', '> run `command` now', 'command', 'command'],
     ['a blank between words', 'run now', ' ', ' '],
-    ['a command in bold', 'run **`command`** now', 'command', '**`command`**\n'],
-    ['a quote, in bold', '> run **command** now', 'command', '**command**\n'],
+    ['a command in bold', 'run **`command`** now', 'command', '**`command`**'],
+    ['a quote, in bold', '> run **command** now', 'command', '**command**'],
     ['a heading', '# run command now', 'command', 'command'],
     ['a bullet', '- one\n- two\n- three', 'wo', 'wo'],
     ['a numbered item', '1. one\n2. two\n3. three', 'wo', 'wo'],

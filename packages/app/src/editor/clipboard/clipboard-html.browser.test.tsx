@@ -1272,7 +1272,7 @@ describe('a private note in copied text', () => {
         expect(clipboard.getData(format), format).not.toMatch(NOTE_BYTES);
       expect(clipboard.getData('text/plain').trimEnd()).toBe(visible);
       expect(pageOf(clipboard).textContent?.trim()).toBe(visible);
-      expect(clipboard.getData(PRIVATE_FORMAT)).toBe(`${source}\n`);
+      expect(clipboard.getData(PRIVATE_FORMAT).trimEnd()).toBe(source);
       expect(clipboard.getData(OK_INTERNAL_TEXT_MIME)).toBe('');
 
       const pasted = await pasteInto('replace me', clipboard, (target) =>
@@ -1521,8 +1521,8 @@ describe('a private note in copied text', () => {
 
     const clipboard = take(editor);
 
-    expect(clipboard.getData(PRIVATE_FORMAT)).toBe('oted %%hidden note%% text\n');
-    expect(clipboard.getData('text/plain')).toBe('oted  text\n');
+    expect(clipboard.getData(PRIVATE_FORMAT)).toBe('oted %%hidden note%% text');
+    expect(clipboard.getData('text/plain')).toBe('oted  text');
   });
 });
 
