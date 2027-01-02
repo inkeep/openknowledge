@@ -1,5 +1,6 @@
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import type { LlmsTxtLink } from '@/lib/llms-txt';
+import { isOffVercelCi } from '@/lib/off-vercel-ci';
 import { SITE_URL } from '@/lib/site';
 
 export const BLOG_FEED_URL = `${SITE_URL}/blog/rss.xml`;
@@ -206,10 +207,6 @@ function readPosts(xml: string): LlmsTxtLink[] {
 }
 
 const ALLOW_BLOGLESS = 'OK_ALLOW_BLOGLESS_LLMS_TXT';
-
-function isOffVercelCi(): boolean {
-  return Boolean(process.env.CI) && !process.env.VERCEL;
-}
 
 export async function blogPostLinks(revalidateSeconds: number): Promise<LlmsTxtLink[]> {
   const building = process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD;

@@ -6,6 +6,7 @@ import {
   getReleasePages,
   releaseCard,
 } from '@/lib/changelog-source';
+import { isOffVercelCi } from '@/lib/off-vercel-ci';
 import {
   DocPageCard,
   dmSansFontsArg,
@@ -47,10 +48,8 @@ export async function GET(_request: Request, props: RouteProps) {
 }
 
 export async function generateStaticParams() {
+  const pages = [...source.generateParams(), { slug: ['changelog'] }];
+  if (isOffVercelCi()) return pages;
   const releases = getReleasePages(await getChangelogSource());
-  return [
-    ...source.generateParams(),
-    { slug: ['changelog'] },
-    ...releases.map((page) => ({ slug: ['changelog', page.slugs[0]] })),
-  ];
+  return [...pages, ...releases.map((page) => ({ slug: ['changelog', page.slugs[0]] }))];
 }

@@ -1,16 +1,19 @@
 import { FrameworkProvider } from 'fumadocs-core/framework';
 import { TreeContextProvider } from 'fumadocs-ui/contexts/tree';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { installChangelogFixture } from '@/lib/changelog.test-helper';
 
 installChangelogFixture();
+const DOCS_PAGE = { slug: ['get-started', 'overview'] };
 vi.doMock('@/lib/source', () => ({
-  source: { generateParams: () => [], getPage: () => undefined },
+  source: { generateParams: () => [DOCS_PAGE], getPage: () => undefined },
 }));
 const { default: ReleasePage, generateMetadata } = await import('./page');
 const { metadata: listMetadata } = await import('../page');
 const { generateStaticParams, GET } = await import('@/app/og/docs/[...slug]/route');
+
+afterEach(() => vi.unstubAllEnvs());
 
 test('release notes follow the version heading without skipping a level', async () => {
   const tag = 'v1.2.3';
@@ -62,6 +65,7 @@ test.each([
     read: () => listMetadata,
   },
 ])('a link to $page is shared with its own words and picture', async (shared) => {
+  vi.stubEnv('VERCEL', '1');
   const { openGraph, twitter } = await shared.read();
   const { title, description, slug } = shared;
   const card = { title, description, images: [`/og/docs/${slug.join('/')}`] };
@@ -70,6 +74,12 @@ test.each([
   expect(twitter).toMatchObject({ card: 'summary_large_image', ...card });
   expect(await generateStaticParams()).toContainEqual({ slug });
   expect((await pictureOf(...slug)).slice(1, 4)).toBe('PNG');
+});
+
+test('a CI build off Vercel, which publishes nothing, draws the docs pages’ pictures and no release’s', async () => {
+  vi.stubEnv('CI', 'true');
+  vi.stubEnv('VERCEL', undefined);
+  expect(await generateStaticParams()).toEqual([DOCS_PAGE, { slug: ['changelog'] }]);
 });
 
 test('the picture of a release differs from that of the list', async () => {
