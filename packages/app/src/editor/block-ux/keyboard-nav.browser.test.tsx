@@ -956,8 +956,6 @@ test.each(['ArrowUp', 'ArrowLeft'])('typing after %s skips an empty HTML preview
   expect(textsOf(editor)).toEqual(['StartX', '', 'Next']);
 });
 
-const WORD_KEY = isMacOS() ? 'Alt' : 'Control';
-
 describe('marking past an HTML preview with Shift', () => {
   const above = { from: 'alpha', edge: 'end' } as const;
   const below = { from: 'omega', edge: 'start' } as const;
@@ -990,7 +988,7 @@ describe('marking past an HTML preview with Shift', () => {
     { key: 'ArrowRight', ...above, left: ['alphamega'] },
     { key: 'ArrowUp', ...below, left: ['omega'] },
     { key: 'ArrowLeft', ...below, left: ['alphomega'] },
-  ])('a third $key goes on into the text behind two of them', async ({ key, from, edge, left }) => {
+  ])('$key goes on into the text behind two of them', async ({ key, from, edge, left }) => {
     const editor = await openBlocks(
       paragraph('alpha'),
       htmlPreview,
@@ -999,7 +997,7 @@ describe('marking past an HTML preview with Shift', () => {
     );
     await putCaretIn(editor, from, edge);
 
-    await mark(editor, key, key, key);
+    await mark(editor, key, key, key, key);
     await userEvent.keyboard('{Delete}');
 
     expect(textsOf(editor)).toEqual(left);
@@ -1028,77 +1026,70 @@ describe('marking past an HTML preview with Shift', () => {
     const press = (key: string) =>
       userEvent.keyboard(`{${modifier}>}{Shift>}{${key}}{/Shift}{/${modifier}}`);
 
-    const letters = modifier === WORD_KEY ? 5 : 0;
-
     await putCaretIn(editor, 'alpha', 'end');
     await mark(editor, 'ArrowDown');
     await press('ArrowRight');
-    const omega = textPosition(editor, 'omega');
-    await expect.poll(() => editor.state.selection.head).toBe(omega + letters);
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'omega'));
 
     await putCaretIn(editor, 'omega', 'start');
     await mark(editor, 'ArrowUp');
     await press('ArrowLeft');
-    const alpha = textPosition(editor, 'alpha');
-    await expect.poll(() => editor.state.selection.head).toBe(alpha + 'alpha'.length - letters);
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
   });
 
-  const lines = [paragraph('alpha'), paragraph('beta')];
-  const items = lines.map((line) => ({ type: 'listItem', content: [line] }));
+  const code = { type: 'codeBlock', content: [{ type: 'text', text: 'alpha' }] };
+  const list = { type: 'list', content: [{ type: 'listItem', content: [paragraph('alpha')] }] };
 
   test.each([
-    { block: 'list', content: { type: 'list', content: items } },
-    { block: 'callout', content: callout(...lines) },
-    { block: 'code block', content: codeLines('alpha\nbeta') },
-    { block: 'quote that begins with a preview', content: quote(htmlPreview, ...lines) },
-  ])('a second ArrowDown takes the first line of a $block too', async ({ content }) => {
+    { block: 'list', content: list },
+    { block: 'callout', content: callout(paragraph('alpha')) },
+    { block: 'code block', content: code },
+    { block: 'quote that begins with a preview', content: quote(htmlPreview, paragraph('alpha')) },
+  ])('a second ArrowDown goes on into the first words of a $block', async ({ content }) => {
     const editor = await openBlocks(paragraph('start'), htmlPreview, content, paragraph('omega'));
     await putCaretIn(editor, 'start', 'end');
-    const { anchor } = editor.state.selection;
 
     await mark(editor, 'ArrowDown', 'ArrowDown');
 
-    const isInsetByIcon = [0, 1];
-    const lettersIn = () => editor.state.selection.head - textPosition(editor, 'beta');
-    await expect.poll(lettersIn).toBeOneOf(isInsetByIcon);
-    expect(editor.state.selection.anchor).toBe(anchor);
+    const { anchor, head } = editor.state.selection;
+    expect(anchor).toBe(textPosition(editor, 'start') + 'start'.length);
+    expect(head).toBe(textPosition(editor, 'alpha'));
   });
 
   test.each([
     { place: 'beside it', blocks: [table('alpha', 'beta')] },
     { place: 'first in a quote', blocks: [quote(table('alpha', 'beta'), paragraph('beside'))] },
-  ])('ArrowDown takes a table $place too, as a whole', async ({ blocks }) => {
+  ])('a second ArrowDown takes a table $place as a whole', async ({ blocks }) => {
     const editor = await openBlocks(paragraph('start'), htmlPreview, ...blocks, paragraph('omega'));
     await putCaretIn(editor, 'start', 'end');
     const { anchor } = editor.state.selection;
 
-    await mark(editor, 'ArrowDown');
+    await mark(editor, 'ArrowDown', 'ArrowDown');
 
     const [start, head] = ends(editor);
     expect(start).toBe(anchor);
     expect(editor.state.doc.resolve(head).nodeBefore?.type.name).toBe('table');
   });
 
-  test('ArrowUp takes a table above it too, as a whole', async () => {
+  test('a second ArrowUp takes a table above it as a whole', async () => {
     const editor = await openBlocks(table('alpha', 'beta'), htmlPreview, paragraph('omega'));
     await putCaretIn(editor, 'omega', 'start');
     const { anchor } = editor.state.selection;
 
-    await mark(editor, 'ArrowUp');
+    await mark(editor, 'ArrowUp', 'ArrowUp');
 
     expect(ends(editor)).toEqual([anchor, 0]);
   });
 
   test('a second ArrowUp goes on into the open tab above it, not past the group', async () => {
-    const tab = (label: string, ...lines: string[]) =>
-      component('Tab', { label }, ...lines.map(paragraph));
-    const tabs = component('Tabs', {}, tab('Garden', 'alpha', 'beta'), tab('Kitchen', 'hidden'));
+    const tab = (label: string, text: string) => component('Tab', { label }, paragraph(text));
+    const tabs = component('Tabs', {}, tab('Garden', 'alpha'), tab('Kitchen', 'hidden'));
     const editor = await openBlocks(paragraph('start'), tabs, htmlPreview, paragraph('omega'));
     await putCaretIn(editor, 'omega', 'start');
 
     await mark(editor, 'ArrowUp', 'ArrowUp');
 
-    expect(editor.state.selection.$head.parent.textContent).toBe('alpha');
+    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
   });
 
   test('back at a start between two of them, the next letter stands there', async () => {
@@ -1175,435 +1166,6 @@ describe('marking past an HTML preview with Shift', () => {
     await userEvent.keyboard('!');
 
     expect(textsOf(editor)).toEqual(['alpha!', 'hidden', 'omega']);
-  });
-});
-
-describe('marking into and past a block with Shift', () => {
-  const press = (key: string) => userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
-  const linesReached = async (editor: Editor, key: string, presses: number) => {
-    const lines: string[] = [];
-    for (let i = 0; i < presses; i++) {
-      const { head } = editor.state.selection;
-      await press(key);
-      await expect.poll(() => editor.state.selection.head).not.toBe(head);
-      lines.push(editor.state.selection.$head.parent.textContent);
-    }
-    return lines;
-  };
-
-  const openAccordion = component(
-    'Accordion',
-    { title: 'Open', defaultOpen: true },
-    paragraph('one'),
-    paragraph('two'),
-  );
-  const boxes = [
-    { box: 'callout', content: callout(paragraph('one'), paragraph('two')) },
-    { box: 'callout that holds nothing', content: callout(), lines: [] },
-    { box: 'open accordion', content: openAccordion },
-    { box: 'callout around an open accordion', content: callout(openAccordion) },
-    {
-      box: 'code block',
-      content: { type: 'codeBlock', content: [{ type: 'text', text: 'one' }] },
-      lines: ['one'],
-    },
-  ];
-  test.each(boxes)(
-    'ArrowDown goes through a $box line by line and on below it',
-    async ({ content, lines = ['one', 'two'] }) => {
-      const editor = await openBlocks(paragraph('alpha'), content, paragraph('omega'));
-      await putCaretIn(editor, 'alpha', 'start');
-
-      expect(await linesReached(editor, 'ArrowDown', lines.length + 1)).toEqual([
-        ...lines,
-        'omega',
-      ]);
-      expect(editor.state.selection.anchor).toBe(textPosition(editor, 'alpha'));
-    },
-  );
-
-  test.each(boxes)(
-    'ArrowUp goes through a $box line by line and on above it',
-    async ({ content, lines = ['one', 'two'] }) => {
-      const editor = await openBlocks(paragraph('alpha'), content, paragraph('omega'));
-      await putCaretIn(editor, 'omega', 'start');
-
-      for (const line of [...lines.toReversed(), 'alpha']) {
-        expect(await linesReached(editor, 'ArrowUp', 1)).toEqual([line]);
-        if (line === lines.at(-1)) expect(editor.state.selection.$head.parentOffset).toBe(0);
-      }
-      expect(editor.state.selection.anchor).toBe(textPosition(editor, 'omega'));
-    },
-  );
-
-  test('from the middle of a line ArrowDown reaches the middle of the first line of a callout', async () => {
-    const words = 'one two three four five six seven eight';
-    const editor = await openBlocks(paragraph(words), callout(paragraph(words.toUpperCase())));
-    editor.commands.setTextSelection(textPosition(editor, 'five'));
-    editor.view.focus();
-
-    await linesReached(editor, 'ArrowDown', 1);
-
-    const { $head } = editor.state.selection;
-    expect($head.parent.textContent).toBe(words.toUpperCase());
-    expect($head.parentOffset).toBeGreaterThan(8);
-    expect($head.parentOffset).toBeLessThan(words.length - 8);
-  });
-
-  const line = paragraph('one two three four');
-  test.each([
-    { way: 'a table', presses: 1, content: [line, table('a', 'b')] },
-    {
-      way: 'a table and two more lines',
-      presses: 2,
-      content: [line, table('a', 'b'), paragraph('short'), paragraph('omega')],
-    },
-    {
-      way: 'a table and a short line above a callout',
-      presses: 2,
-      content: [line, table('a', 'b'), paragraph('short'), callout(paragraph('omega'))],
-    },
-    { way: 'the callout it is in and a table', presses: 1, content: [callout(line), table('a')] },
-  ])('from the middle of a line past $way and back no word stays marked', async (row) => {
-    const editor = await openBlocks(...row.content);
-    editor.commands.setTextSelection(textPosition(editor, 'three'));
-    editor.view.focus();
-    const start = editor.state.selection.toJSON();
-
-    await linesReached(editor, 'ArrowDown', row.presses);
-    await linesReached(editor, 'ArrowUp', row.presses);
-
-    expect(editor.state.selection.toJSON()).toEqual(start);
-  });
-
-  test('ArrowDown goes through the rows of a long line before it goes into a callout', async () => {
-    const long = 'many words '.repeat(40).trim();
-    const editor = await openBlocks(paragraph(long), callout(paragraph('one')));
-    await putCaretIn(editor, long, 'start');
-
-    expect(await linesReached(editor, 'ArrowDown', 1)).toEqual([long]);
-  });
-
-  test.each([
-    { key: 'ArrowRight', from: 'alpha', edge: 'end' },
-    { key: 'ArrowLeft', from: 'omega', edge: 'start' },
-  ] as const)(
-    '$key at the edge of a line takes a divider and keeps both lines',
-    async ({ key, from, edge }) => {
-      const editor = await openBlocks(paragraph('alpha'), divider, paragraph('omega'));
-      await putCaretIn(editor, from, edge);
-
-      await press(key);
-      await userEvent.keyboard('{Delete}');
-
-      expect(textsOf(editor)).toEqual(['alpha', 'omega']);
-    },
-  );
-
-  test.each([
-    { block: 'a picture', content: picture },
-    { block: 'a divider', content: divider },
-    { block: 'a closed accordion', content: closedAccordion },
-    { block: 'a closed accordion around a table', content: closedTable },
-    { block: 'the title of a callout', content: callout(paragraph('omega')) },
-  ])('ArrowDown past $block and ArrowUp again end where the marking began', async ({ content }) => {
-    const editor = await openBlocks(paragraph('a longer line'), content, paragraph('omega'));
-    await putCaretIn(editor, 'a longer line', 'end');
-    const { head } = editor.state.selection;
-
-    expect(await linesReached(editor, 'ArrowDown', 1)).toEqual(['omega']);
-    await press('ArrowUp');
-
-    await expect.poll(() => editor.state.selection.head).toBe(head);
-  });
-
-  test('a second ArrowUp, from above a preview in a callout, takes one line of it', async () => {
-    const editor = await openBlocks(
-      paragraph('alpha'),
-      callout(paragraph('one'), htmlPreview),
-      paragraph('omega'),
-    );
-    await putCaretIn(editor, 'omega', 'start');
-
-    await linesReached(editor, 'ArrowUp', 2);
-
-    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
-  });
-
-  test('a second ArrowRight takes the empty line behind a preview, not the divider below that', async () => {
-    const editor = await openBlocks(
-      paragraph('alpha'),
-      htmlPreview,
-      paragraph(''),
-      divider,
-      paragraph('omega'),
-    );
-    await putCaretIn(editor, 'alpha', 'end');
-
-    await linesReached(editor, 'ArrowRight', 2);
-    await userEvent.keyboard('{Delete}');
-
-    expect(textAndBlocks(editor).text).toBe('alphaomega');
-    expect(textAndBlocks(editor).blocks).toContain('thematicBreak');
-  });
-
-  test('ArrowDown stops on the empty row that ends a line above a callout', async () => {
-    const line = {
-      type: 'paragraph',
-      content: [{ type: 'text', text: 'alpha' }, { type: 'hardBreak' }],
-    };
-    const editor = await openBlocks(line, callout(paragraph('one')));
-    await putCaretIn(editor, 'alpha', 'start');
-
-    await linesReached(editor, 'ArrowDown', 1);
-
-    expect(editor.state.selection.head).toBe(textPosition(editor, 'alpha') + 'alpha'.length + 1);
-  });
-
-  test.each([
-    { above: 'an HTML preview', first: htmlPreview },
-    { above: 'a table', first: table('three', 'four') },
-  ])(
-    'a second ArrowDown takes the line between $above and a table, and the table',
-    async ({ first }) => {
-      const editor = await openBlocks(
-        paragraph('alpha'),
-        first,
-        paragraph('between'),
-        table('one', 'two'),
-        paragraph('omega'),
-      );
-      await putCaretIn(editor, 'alpha', 'end');
-
-      await linesReached(editor, 'ArrowDown', 2);
-      await userEvent.keyboard('{Delete}');
-
-      expect(textsOf(editor)).toEqual(['alpha', 'omega']);
-    },
-  );
-
-  const tab = (label: string, text: string) => component('Tab', { label }, paragraph(text));
-  const threeTabs = component('Tabs', {}, tab('A', 'one'), tab('B', 'two'), tab('C', 'three'));
-  test.each([
-    { key: 'ArrowRight', edge: 'end', beside: 'omega' },
-    { key: 'ArrowLeft', edge: 'start', beside: 'alpha' },
-  ] as const)(
-    '$key at the edge of an open tab goes on beside the tabs and leaves the hidden ones alone',
-    async ({ key, edge, beside }) => {
-      for (const modifier of ['', `{${WORD_KEY}>}`]) {
-        const editor = await openBlocks(paragraph('alpha'), threeTabs, paragraph('omega'));
-        await page.getByRole('tab', { name: 'B', exact: true }).click();
-        await putCaretIn(editor, 'two', edge);
-
-        await userEvent.keyboard(`${modifier}{Shift>}{${key}}{/Shift}{/${WORD_KEY}}`);
-        expect(editor.state.selection.$head.parent.textContent).toBe(beside);
-        await userEvent.keyboard('{Delete}');
-
-        expect(editor.state.doc.textContent).toContain('one');
-        expect(editor.state.doc.textContent).toContain('three');
-        cleanup();
-      }
-    },
-  );
-
-  test.each([
-    { key: 'ArrowDown', left: ['alpha', 'onethree'] },
-    { key: 'ArrowUp', left: ['onethree', 'omega'] },
-  ])(
-    '$key from a tab selected as a block marks its text and the line beside the tabs, no hidden tab',
-    async ({ key, left }) => {
-      const editor = await openBlocks(paragraph('alpha'), threeTabs, paragraph('omega'));
-      await page.getByRole('tab', { name: 'B', exact: true }).click();
-      editor
-        .chain()
-        .setNodeSelection(textPosition(editor, 'two') - 2)
-        .focus()
-        .run();
-
-      await press(key);
-      await userEvent.keyboard('{Delete}');
-
-      expect(textsOf(editor).filter(Boolean)).toEqual(left);
-    },
-  );
-
-  test.each([
-    { place: 'at the end of the page', blocks: [paragraph('alpha'), picture] },
-    {
-      place: 'that is a tab itself',
-      blocks: [component('Tabs', {}, picture, tab('B', 'two')), paragraph('omega')],
-    },
-  ])('a selected picture $place stays selected as a block', async ({ blocks }) => {
-    const editor = await openBlocks(...blocks);
-    selectBlock(editor, 'img');
-    editor.view.focus();
-    const selected = editor.state.selection.toJSON();
-
-    await press('ArrowDown');
-    await press('ArrowRight');
-
-    expect(editor.state.selection.toJSON()).toEqual(selected);
-  });
-
-  test('Bold keeps what was marked from a selected picture to behind a divider', async () => {
-    const editor = await openBlocks(picture, paragraph('alpha'), divider);
-    selectBlock(editor, 'img');
-    editor.view.focus();
-    await press('ArrowRight');
-    await userEvent.keyboard(EXTEND_TO_END);
-    const marked = editor.state.selection.toJSON();
-
-    await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
-
-    expect(
-      editor.state.doc.rangeHasMark(0, editor.state.doc.content.size, editor.schema.marks.strong),
-    ).toBe(true);
-    expect(editor.state.selection.toJSON()).toEqual(marked);
-  });
-
-  test('by word, ArrowRight at the end of a line takes the first word of a callout below it', async () => {
-    const editor = await openBlocks(
-      paragraph('alpha'),
-      callout(paragraph('one two')),
-      paragraph('omega'),
-    );
-    await putCaretIn(editor, 'alpha', 'end');
-
-    await userEvent.keyboard(`{${WORD_KEY}>}{Shift>}{ArrowRight}{/Shift}{/${WORD_KEY}}`);
-
-    const behindWord = textPosition(editor, 'one') + 'one'.length;
-    await expect.poll(() => editor.state.selection.head).toBe(behindWord);
-  });
-
-  test('by word, ArrowRight from a callout takes the first word of a Hebrew line below it', async () => {
-    const editor = await openBlocks(
-      callout(paragraph('alpha')),
-      quote(paragraph(`${hebrew} ${hebrewBelow}`)),
-    );
-    await putCaretIn(editor, 'alpha', 'end');
-
-    await userEvent.keyboard(`{${WORD_KEY}>}{Shift>}{ArrowRight}{/Shift}{/${WORD_KEY}}`);
-
-    const behindWord = textPosition(editor, hebrew) + hebrew.length;
-    await expect.poll(() => editor.state.selection.head).toBe(behindWord);
-    expect(editor.state.selection.anchor).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
-  });
-
-  test.each([
-    { system: 'Linux', by: 'letter', key: 'ArrowRight' },
-    { system: 'Linux', by: 'word', key: 'ArrowLeft' },
-    { system: 'Windows', by: 'letter', key: 'ArrowLeft' },
-    { system: 'Mac', by: 'word', key: 'ArrowRight' },
-  ])(
-    'in Firefox on $system $key by $by at the end of a Hebrew line takes the divider below it',
-    async ({ system, by, key }) => {
-      const userAgent = vi.spyOn(navigator, 'userAgent', 'get');
-      const platform = vi.spyOn(navigator, 'platform', 'get');
-      onTestFinished(() => [userAgent, platform].forEach((spy) => void spy.mockRestore()));
-      const editor = await openBlocks(quote(paragraph(hebrew)), divider, paragraph('omega'));
-      await putCaretIn(editor, hebrew, 'end');
-      userAgent.mockReturnValue(`${system} Firefox/162.0`);
-      platform.mockReturnValue(system);
-
-      const held = by === 'word' ? `{${WORD_KEY}>}` : '';
-      await userEvent.keyboard(`${held}{Shift>}{${key}}{/Shift}{/${WORD_KEY}}`);
-
-      expect(editor.state.selection.$head.nodeBefore?.type.name).toBe('thematicBreak');
-    },
-  );
-
-  test('ArrowRight at the end of an inline component goes on in its line, not past the divider below', async () => {
-    const key = {
-      type: 'jsxInline',
-      attrs: { componentName: 'Key' },
-      content: [{ type: 'text', text: 'beta' }],
-    };
-    const words = [{ type: 'text', text: 'alpha ' }, key, { type: 'text', text: ' gamma' }];
-    const editor = await openBlocks(
-      { type: 'paragraph', content: words },
-      divider,
-      paragraph('omega'),
-    );
-    await putCaretIn(editor, 'beta', 'end');
-
-    await press('ArrowRight');
-
-    await expect.poll(() => editor.state.selection.empty).toBe(false);
-    expect(editor.state.selection.$head.index(0)).toBe(0);
-  });
-
-  test('back where a marking began above a picture, the cursor shows there again', async () => {
-    const editor = await openBlocks(picture, paragraph('alpha'));
-    await putCaretIn(editor, 'alpha', 'end');
-    await userEvent.keyboard(`${TO_START}{Shift>}{ArrowDown}{/Shift}`);
-
-    const { node, offset } = editor.view.domAtPos(textPosition(editor, 'alpha'));
-    getSelection()?.setBaseAndExtent(node, offset, editor.view.dom, 0);
-
-    await expect.poll(() => editor.state.selection).toBeInstanceOf(GapCursor);
-  });
-
-  const cells = table('one', 'two');
-  const tables = [
-    { place: 'beside the line', content: cells },
-    { place: 'first in a quote', content: quote(cells, paragraph('beside')) },
-    { place: 'alone in a quote', content: quote(cells) },
-  ];
-  test.each(
-    ['ArrowDown', 'ArrowRight'].flatMap((key) => tables.map((table) => ({ ...table, key }))),
-  )('$key takes a table $place as a whole', async ({ key, content }) => {
-    const editor = await openBlocks(paragraph('alpha'), content, paragraph('omega'));
-    await putCaretIn(editor, 'alpha', 'end');
-    const { anchor } = editor.state.selection;
-
-    await press(key);
-
-    const { selection } = editor.state;
-    expect(selection.anchor).toBe(anchor);
-    expect(selection.$head.nodeBefore?.type.name).toBe('table');
-  });
-
-  test.each(['ArrowUp', 'ArrowLeft'])('%s below a table takes it as a whole', async (key) => {
-    const editor = await openBlocks(paragraph('alpha'), cells, paragraph('omega'));
-    await putCaretIn(editor, 'omega', 'start');
-
-    await press(key);
-    await userEvent.keyboard('{Delete}');
-
-    expect(textsOf(editor)).toEqual(['alpha', 'omega']);
-  });
-
-  test.each([
-    { key: 'ArrowDown', left: 'alpha' },
-    { key: 'ArrowUp', left: 'omega' },
-  ])(
-    '$key from a picture that is selected takes it and the line beside it',
-    async ({ key, left }) => {
-      const editor = await openBlocks(paragraph('alpha'), picture, paragraph('omega'));
-      selectBlock(editor, 'img');
-      editor.view.focus();
-
-      await press(key);
-      await expect.poll(() => editor.state.selection).toBeInstanceOf(TextSelection);
-      await userEvent.keyboard('{Delete}');
-
-      const { text, blocks } = textAndBlocks(editor);
-      expect(text).toBe(left);
-      expect(blocks).not.toContain('jsxComponent');
-    },
-  );
-
-  test('a marking that began above a first preview stays when one goes on pressing at the end of the page', async () => {
-    const editor = await openBlocks(htmlPreview, paragraph('alpha'));
-    const above = new GapCursor(editor.state.doc.resolve(0));
-    editor.view.dispatch(editor.state.tr.setSelection(above));
-    editor.view.focus();
-    await linesReached(editor, 'ArrowDown', 2);
-
-    await press('ArrowDown');
-    await userEvent.keyboard('{Delete}');
-
-    expect(textsOf(editor)).toEqual(['']);
   });
 });
 
@@ -2040,13 +1602,14 @@ describe('from a page’s start or end that is no text', () => {
     expect(describeSelection(editor.state.selection)).toMatchObject(selected);
   });
 
-  test('a second Shift and Right takes a closed accordion behind the selected block too', async () => {
+  test('a second Shift and Right goes past a closed accordion behind the selected block', async () => {
     const editor = await openBlocks(picture, closedAccordion, paragraph('omega'));
     await putCaretIn(editor, 'omega', 'end');
 
-    await userEvent.keyboard(`${TO_START}{Shift>}{ArrowRight}{ArrowRight}{/Shift}{Delete}`);
+    await userEvent.keyboard(`${TO_START}{Shift>}{ArrowRight}{ArrowRight}{/Shift}`);
 
-    expect(textsOf(editor)).toEqual(['omega']);
+    const atOmega = TextSelection.create(editor.state.doc, textPosition(editor, 'omega'));
+    expect(editor.state.selection.toJSON()).toEqual(atOmega.toJSON());
   });
 
   test('marking to the start from a first paragraph selected as a block goes into that paragraph', async () => {

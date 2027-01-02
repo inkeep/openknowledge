@@ -28,7 +28,7 @@ declare module '@tiptap/core' {
   }
 }
 
-export function isTabs({ type, attrs }: Node): boolean {
+function isTabs({ type, attrs }: Node): boolean {
   return type.name === 'jsxComponent' && attrs.componentName === 'Tabs';
 }
 
@@ -329,11 +329,6 @@ function tabSelection(): Plugin {
         const isRestored = $head.doc !== doc;
         const isStep = !isRestored && lastInputWasKeyboard();
         const goesBack = isStep ? $head.pos < selection.head : undefined;
-        const { $anchor: $began } = selection;
-        if (isStep && selection instanceof TextSelection && !$began.parent.inlineContent) {
-          const $last = shownEnd(view, $head, $began, goesBack);
-          return $last.pos === $began.pos ? gapCursorAt($began) : new TextSelection($began, $last);
-        }
         const $end = shownEnd(view, $head, $anchor, goesBack);
         const $start = shownEnd(view, $anchor, $end);
         const text = TextSelection.between($start, $end);
@@ -355,7 +350,7 @@ function tabSelection(): Plugin {
         !(selection instanceof TextSelection) ||
         selection.empty ||
         selection instanceof TabSelection ||
-        (selection.$from.parent.inlineContent && selection.$from.sameParent(selection.$to))
+        selection.$from.sameParent(selection.$to)
       )
         return null;
       const shown = selectionOfShownPieces(selection);

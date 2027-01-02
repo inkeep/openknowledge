@@ -3,17 +3,6 @@ import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
 import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 
-interface HardBreakArrowDownStorage {
-  columnX: number | null;
-  awaitsArrowMove: boolean;
-}
-
-declare module '@tiptap/core' {
-  interface Storage {
-    hardBreakArrowDown?: HardBreakArrowDownStorage;
-  }
-}
-
 const MODIFIER_KEYS = new Set(['Shift', 'Alt', 'Control', 'Meta']);
 
 function isInlineAtom(node: PmNode | null): boolean {
@@ -76,41 +65,40 @@ function hasUnreadCaretMove(view: EditorView): boolean {
   return view.posAtDOM(focusNode, domSelection.focusOffset) !== view.state.selection.head;
 }
 
-export const HardBreakArrowDown = Extension.create<object, HardBreakArrowDownStorage>({
+export const HardBreakArrowDown = Extension.create({
   name: 'hardBreakArrowDown',
 
-  addStorage: () => ({ columnX: null, awaitsArrowMove: false }),
-
   addProseMirrorPlugins() {
-    const { storage } = this;
+    let columnX: number | null = null;
+    let awaitingArrowMove = false;
     return [
       new Plugin({
         view: () => ({
           update: (view, prevState) => {
             if (view.state.selection.eq(prevState.selection)) return;
-            if (!storage.awaitsArrowMove) storage.columnX = null;
-            storage.awaitsArrowMove = false;
+            if (!awaitingArrowMove) columnX = null;
+            awaitingArrowMove = false;
           },
         }),
         props: {
           handleDOMEvents: {
             keydown: (view, event) => {
               if (isVerticalArrow(event)) {
-                storage.columnX ??= view.coordsAtPos(view.state.selection.head).left;
-                storage.awaitsArrowMove = true;
+                columnX ??= view.coordsAtPos(view.state.selection.head).left;
+                awaitingArrowMove = true;
               } else if (!MODIFIER_KEYS.has(event.key)) {
-                storage.columnX = null;
+                columnX = null;
               }
               return false;
             },
             keyup: (view) => {
-              if (!hasUnreadCaretMove(view)) storage.awaitsArrowMove = false;
+              if (!hasUnreadCaretMove(view)) awaitingArrowMove = false;
               return false;
             },
           },
           handleKeyDown: (view, event) => {
-            if (event.key !== 'ArrowDown' || storage.columnX === null) return false;
-            const tr = arrowDownPastHardBreak(view, event.shiftKey, storage.columnX);
+            if (event.key !== 'ArrowDown' || columnX === null) return false;
+            const tr = arrowDownPastHardBreak(view, event.shiftKey, columnX);
             if (!tr) return false;
             view.dispatch(tr);
             return true;
