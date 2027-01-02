@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { type BigIntStats, lstatSync } from 'node:fs';
+import { type BigIntStats, existsSync, type FSWatcher, lstatSync, watch } from 'node:fs';
 import { lstat, open, readdir, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -990,6 +990,9 @@ export class LocalFileSync {
   #movedAsideFolders: readonly MovedAsideFolderHold[] = [];
   #staleLockReported = false;
   #watcher: FolderWatcherHandle | undefined;
+  readonly #nativeCreates = new Set<string>();
+  readonly #extraWatches = new Map<string, { identity: FolderIdentity; watcher: FSWatcher }>();
+  #watchNewFolder: ((path: string, identity: FolderIdentity) => void) | undefined;
   readonly #clock: WatcherClock;
   #safetyFloorMs = SAFETY_PASS_FLOOR_MS;
   #passWakeup: WatcherTimer | undefined;
@@ -1013,7 +1016,7 @@ export class LocalFileSync {
   #schedule: (() => void) | undefined;
   #onError: ((error: unknown) => void) | undefined;
   readonly #unexamined = new Set<string>();
-  #checkedFolders: ReadonlyMap<string, CheckedFolder> = new Map();
+  #checkedFolders: ReadonlyMap<string, CheckedFolder> | undefined;
   readonly #savedFolders = new Map<string, 'report-expected' | 'reported'>();
   #examining = false;
   #projecting = false;
@@ -1238,25 +1241,81 @@ export class LocalFileSync {
         } else for (const dropped of this.#nativeBacklog.splice(0)) dropped.intake.resolve();
       }
     };
-    this.#watcher =
-      (await subscribeNativeFolderChanges(
-        this.#options.root.path,
-        (paths, rescanRequired, events) => {
-          this.#options.onWatchedPaths?.(paths);
-          this.#nativeBacklog.push({
-            rescanRequired,
-            events,
-            intake: Promise.withResolvers<void>(),
+    const takeIn = (
+      paths: readonly string[],
+      rescanRequired: boolean,
+      events: readonly NativeFolderEvent[],
+    ): void => {
+      this.#options.onWatchedPaths?.(paths);
+      this.#nativeBacklog.push({
+        rescanRequired,
+        events,
+        intake: Promise.withResolvers<void>(),
+      });
+      if (this.#nativeBacklog.length === 1) void drainNativeBacklog();
+    };
+    const noteNativeFolders = (events: readonly NativeFolderEvent[]): void => {
+      for (const { path: absolute, type } of events) {
+        if (type === 'update') continue;
+        const path = relative(this.#options.root.path, absolute);
+        if (type === 'delete') this.#nativeCreates.delete(path);
+        else if (this.#nativeCreates.size < OBSERVED_PATH_CAPACITY) this.#nativeCreates.add(path);
+        this.#extraWatches.get(path)?.watcher.close();
+        this.#extraWatches.delete(path);
+      }
+    };
+    const native = await subscribeNativeFolderChanges(
+      this.#options.root.path,
+      (paths, rescanRequired, events) => {
+        if (process.platform === 'linux') noteNativeFolders(events);
+        takeIn(paths, rescanRequired, events);
+      },
+      onError,
+      {
+        ignore: NATIVE_WATCH_IGNORE,
+        onResubscribed: () => {
+          this.#closeExtraWatches();
+          schedule();
+        },
+        coverageWhileLost: this.timedPassCoverage(),
+      },
+    );
+    if (native && process.platform === 'linux') {
+      this.#watchNewFolder = (path, identity) => {
+        if (!intakeLive() || this.#nativeCreates.has(path)) return;
+        const previous = this.#extraWatches.get(path);
+        const known = previous ?? this.#checkedFolders?.get(path);
+        if (holdsRecordedFolder(known?.identity, identity)) return;
+        const parent = dirname(path);
+        if (
+          !this.#checkedFolders &&
+          !this.#nativeCreates.has(parent) &&
+          !this.#extraWatches.has(parent)
+        )
+          return;
+        previous?.watcher.close();
+        const directory = join(this.#options.root.path, path);
+        try {
+          const watcher = watch(directory, (notice, name) => {
+            if (this.#extraWatches.get(path)?.watcher !== watcher) return;
+            if (name === null) return takeIn([], true, []);
+            const changed = join(directory, name);
+            const appeared = notice === 'rename' && existsSync(changed);
+            const type = notice === 'change' ? 'update' : appeared ? 'create' : 'delete';
+            takeIn([changed], false, [{ path: changed, type }]);
           });
-          if (this.#nativeBacklog.length === 1) void drainNativeBacklog();
-        },
-        onError,
-        {
-          ignore: NATIVE_WATCH_IGNORE,
-          onResubscribed: schedule,
-          coverageWhileLost: this.timedPassCoverage(),
-        },
-      )) ??
+          watcher.on('error', onError);
+          this.#extraWatches.set(path, { identity, watcher });
+        } catch (error) {
+          if (isMissingEntry(error))
+            throw new InventoryChangedError('Folder removed during inventory');
+          this.#watchNewFolder = undefined;
+          onError(error);
+        }
+      };
+    }
+    this.#watcher =
+      native ??
       (await startFolderWatcher({
         folder: this.#options.root.path,
         router: createLaneRouter({
@@ -1298,6 +1357,7 @@ export class LocalFileSync {
       });
     } catch (error) {
       subscribed = false;
+      this.#closeExtraWatches();
       this.#stopWakeups();
       await this.#watcher.close();
       this.#watcher = undefined;
@@ -1980,7 +2040,7 @@ export class LocalFileSync {
     for (const relPath of added) {
       if (!(await this.#takeInNewPage(relPath))) return false;
       taken.add(relPath);
-      this.#checkedFolders.get(posix.dirname(relPath))?.names.add(posix.basename(relPath));
+      this.#checkedFolders?.get(posix.dirname(relPath))?.names.add(posix.basename(relPath));
     }
     for (const folder of savedFolders) {
       if (!(await this.#onlyOurSaveChanged(folder, savedFolders))) return false;
@@ -2263,7 +2323,7 @@ export class LocalFileSync {
   }
 
   async #onlyOurSaveChanged(relPath: string, savedFolders: ReadonlySet<string>): Promise<boolean> {
-    const checked = this.#checkedFolders.get(relPath);
+    const checked = this.#checkedFolders?.get(relPath);
     if (checked === undefined || !savedFolders.has(relPath)) return false;
     const root = this.#options.root.path;
     const path = join(root, relPath);
@@ -3871,8 +3931,14 @@ export class LocalFileSync {
     this.stopProjection();
   }
 
+  #closeExtraWatches(): void {
+    for (const { watcher } of this.#extraWatches.values()) watcher.close();
+    this.#extraWatches.clear();
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
+    this.#closeExtraWatches();
     this.#waits.abort();
     this.#stopWakeups();
     this.#stopCatalogWatch();
@@ -4753,6 +4819,8 @@ export class LocalFileSync {
             onDirectoryListing: (directory, names, entries) => {
               directoryListings.set(directory, names);
               const nested = relative(root.path, directory).split(sep).join('/');
+              const identity = directoryIdentities.get(nested);
+              if (identity) this.#watchNewFolder?.(nested, identity);
               directoryNames.set(nested, lastingNames(entries.map(({ name }) => name)));
               if (nested !== '' && names.has('.git')) gitFence?.learnNestedRoot(nested);
             },
@@ -5646,6 +5714,12 @@ export class LocalFileSync {
     this.#nameHeldDocs = nameHeldDocs;
     this.#excluded = excluded;
     this.#movedAsideFolders = movedAsideFolders;
+    this.#nativeCreates.clear();
+    for (const [path, { watcher }] of this.#extraWatches) {
+      if (directoryIdentities.has(path)) continue;
+      watcher.close();
+      this.#extraWatches.delete(path);
+    }
     this.#checkedFolders = new Map(
       [...directoryIdentities].flatMap(([path, identity]) => {
         const names = directoryNames.get(path);

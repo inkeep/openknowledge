@@ -179,13 +179,20 @@ async function publishAt(time: Date, partial: string, directory: string): Promis
 }
 
 export async function keepVerifiedBackup(request: VerifiedBackupRequest): Promise<VerifiedBackup> {
-  const { storage, directory, partialName, leavesOut, keepsLinksIn, manifest } = request;
-  const partial = join(directory, partialName);
+  const partial = join(request.directory, request.partialName);
   await tracedRm(partial, { recursive: true, force: true });
   const identical = await identicalBackup(request);
-  if (identical !== undefined) return { path: identical, reused: true };
+  const path = identical ?? (await publishBackup(request, partial));
+  const published = join(path, MANIFEST);
+  await tracedFlush(published, async () => syncFileAndParents(published, true));
+  return { path, reused: identical !== undefined };
+}
+
+async function publishBackup(
+  { storage, directory, leavesOut, keepsLinksIn, manifest }: VerifiedBackupRequest,
+  partial: string,
+): Promise<string> {
   const startedAt = new Date();
-  let path: string;
   try {
     const expected = await storageDigest(storage, {
       copyTo: partial,
@@ -199,12 +206,9 @@ export async function keepVerifiedBackup(request: VerifiedBackupRequest): Promis
       `${JSON.stringify(manifest(startedAt.toISOString()), null, 2)}\n`,
       { flag: 'wx', mode: 0o600, flush: true },
     );
-    path = await publishAt(startedAt, partial, directory);
+    return await publishAt(startedAt, partial, directory);
   } catch (error) {
     await removePartial(partial);
     throw error;
   }
-  const published = join(path, MANIFEST);
-  await tracedFlush(published, async () => syncFileAndParents(published));
-  return { path, reused: false };
 }

@@ -250,6 +250,28 @@ async function brainWithUndatedEdits(edits: Readonly<Record<string, string>>) {
   return brain;
 }
 
+test('a page in a newly arrived folder tree picks up later edits without a scheduled scan', async () => {
+  const brain = await brainWith({});
+  const incoming = brain.path('../incoming');
+  await mkdir(join(incoming, 'week', 'monday'), { recursive: true });
+  await writeFile(join(incoming, 'week', 'monday', 'plan.md'), 'Morning.\n');
+  await brain.open();
+  await rename(incoming, brain.path('notes'));
+  const page = 'notes/week/monday/plan.md';
+  await expect.poll(() => brain.textOf(page), { timeout: 10_000 }).toBe('Morning.\n');
+
+  await writeFile(brain.path(page), 'Afternoon.\n');
+  await expect.poll(() => brain.textOf(page), { timeout: 10_000 }).toBe('Afternoon.\n');
+
+  const call = 'notes/week/monday/calls/anna.md';
+  await mkdir(brain.path('notes/week/monday/calls'));
+  await writeFile(brain.path(call), 'Planned.\n');
+  await expect.poll(() => brain.textOf(call), { timeout: 10_000 }).toBe('Planned.\n');
+
+  await writeFile(brain.path(call), 'Done.\n');
+  await expect.poll(() => brain.textOf(call), { timeout: 10_000 }).toBe('Done.\n');
+});
+
 test('after opening, a page picks up a file edit that left size and times unchanged', async () => {
   const brain = await brainWithUndatedEdits({ 'note.md': 'Friday.\n\nMorning.\n' });
   expect(await brain.open()).toEqual([]);

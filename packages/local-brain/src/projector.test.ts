@@ -48,12 +48,32 @@ import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { LocalProjector, localCustodyKey } from './projector.ts';
 
 const publication = vi.hoisted(() => ({
+  directorySync: undefined as ((path: string) => void) | undefined,
   beforeRename: undefined as ((to: string) => void) | undefined,
   beforeLink: undefined as ((to: string) => void) | undefined,
   removing: undefined as
     | { readonly relPath: string; readonly before?: () => void; readonly after?: () => void }
     | undefined,
 }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    open: async (...args: Parameters<typeof fs.open>) => {
+      const handle = await fs.open(...args);
+      const observe = publication.directorySync;
+      if (observe && (await handle.stat()).isDirectory()) {
+        const sync = handle.sync.bind(handle);
+        handle.sync = async () => {
+          await sync();
+          observe(String(args[0]));
+        };
+      }
+      return handle;
+    },
+  };
+});
 
 vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
   const server = await importOriginal<typeof import('@inkeep/openknowledge-server')>();
@@ -141,6 +161,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  publication.directorySync = undefined;
   publication.beforeRename = undefined;
   publication.beforeLink = undefined;
   publication.removing = undefined;
@@ -271,6 +292,58 @@ test('canonical edits reach real files and exact settlement shares the custody t
     expect(custody.readBase(localCustodyKey(last))?.seq).toBe(last.operationId);
   });
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a folder move syncs the old parent only after the new one syncs',
+  async () => {
+    const parent = randomUUID();
+    const child = randomUUID();
+    await db.query('INSERT INTO folders(folder_id, brain_id, name) VALUES (?, ?, ?), (?, ?, ?)', [
+      parent,
+      brain,
+      'archive',
+      child,
+      brain,
+      'notes',
+    ]);
+    await projector.drain();
+    const destination = join(folder, 'archive');
+    const synced: string[] = [];
+    publication.directorySync = (path) => {
+      if (existsSync(join(destination, 'notes'))) synced.push(path);
+    };
+    await db.query('UPDATE folders SET parent_folder_id = ? WHERE folder_id = ?', [parent, child]);
+    await projector.drain();
+    expect(synced).toEqual([destination, folder]);
+    await db.query('UPDATE folders SET name = ? WHERE folder_id = ?', ['drafts', child]);
+    publication.directorySync = (path) => synced.push(path);
+    await projector.drain();
+    expect(synced.slice(2)).toEqual([destination]);
+
+    publication.directorySync = (path) => {
+      synced.push(path);
+      throw new Error('Directory sync failed');
+    };
+    await db.query('UPDATE folders SET parent_folder_id = NULL WHERE folder_id = ?', [child]);
+    expect((await projector.drain()).heldFolders).toBeUndefined();
+    expect(synced.slice(3)).toEqual([folder]);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a page rename syncs the parent after the old name disappears',
+  async () => {
+    const synced: string[] = [];
+    publication.directorySync = (path) => {
+      if (!existsSync(join(folder, 'note.md'))) synced.push(path);
+    };
+    await append('retained');
+    await projector.drain();
+    await db.query('UPDATE docs SET name = ? WHERE doc_id = ?', ['renamed.md', doc]);
+    await projector.drain();
+    expect(synced).toEqual([folder]);
+  },
+);
 
 test('folder publication preserves assets and resumes a rename interrupted before bookkeeping', async () => {
   const folderId = randomUUID();

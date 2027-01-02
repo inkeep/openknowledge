@@ -1,8 +1,11 @@
-import { type BigIntStats, lstatSync, readdirSync } from 'node:fs';
+import { type BigIntStats, constants, lstatSync, readdirSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { CustodyStore } from '@inkeep/openknowledge-daemon';
 import {
+  getLogger,
   isRelativePathOutsideRoot,
+  tracedFlush,
   tracedMkdir,
   tracedRename,
   tracedRmdirSync,
@@ -64,6 +67,21 @@ export interface FolderFailures {
 class FolderAliasError extends Error {
   constructor() {
     super('Folder projection refuses aliases and non-directory paths');
+  }
+}
+
+export async function syncRenameParents(...paths: string[]): Promise<void> {
+  if (process.platform === 'win32') return;
+  for (const folder of new Set(paths.map(dirname))) {
+    try {
+      await tracedFlush(folder, async () => {
+        await using directory = await open(folder, constants.O_RDONLY | constants.O_DIRECTORY);
+        await directory.sync();
+      });
+    } catch (err) {
+      getLogger('local-projector').warn({ err, folder }, 'Could not sync a folder after a rename');
+      return;
+    }
   }
 }
 
@@ -748,6 +766,7 @@ export class LocalFolderProjector {
           )
             throw new DiskChangedDuringPassError('Folder rename changed during publication');
           await tracedRename(previous, target);
+          await syncRenameParents(target, previous);
         }
         const move = { folderId: folder.folder_id, from: mapping.rel_path, to: folder.path };
         const carried = await this.transact((tx) =>

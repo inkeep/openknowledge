@@ -17,8 +17,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import * as native from '@inkeep/openknowledge-native-config';
 import { isFolderLink } from '@inkeep/openknowledge-native-config';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { sha256Bytes } from './asset-model.ts';
@@ -171,6 +172,7 @@ test('damage SQLite reports only after the database opened is backed up once too
 
   expect(refusal.kind).toBe('damaged');
   expect((await refusedStart()).backup).toBe(refusal.backup);
+  if (process.platform !== 'win32') chmodSync(join(refusal.backup, 'manifest.json'), 0o400);
   expect((await refusedStart()).backup).toBe(refusal.backup);
   expect(keptBackups()).toHaveLength(1);
 });
@@ -335,6 +337,36 @@ test.runIf(process.platform === 'linux')(
     expect(readlinkSync(backedUp, 'buffer')).toEqual(target);
   },
 );
+
+test('a retry keeps the original records until the published backup syncs', async () => {
+  const original = Buffer.from('damaged records');
+  writeFileSync(custodyPath(), original);
+  const discard = () =>
+    preserveAfterStartFailure(unusableRecords(), {
+      folder,
+      stateDir,
+      brainId: BRAIN,
+      backupsRoot,
+      whenUnusable: { kind: 'discard' },
+      logger,
+    });
+  const sync = native.syncFileAndParents;
+  const failure = vi.spyOn(native, 'syncFileAndParents').mockImplementation((path) => {
+    if (basename(path) === 'manifest.json') throw new Error('Drive flush failed');
+    sync(path);
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await discard()).toMatchObject({
+      kind: 'refused',
+      error: expect.any(FolderSyncBackupError),
+    });
+    expect(readFileSync(custodyPath())).toEqual(original);
+    expect(keptBackups()).toHaveLength(1);
+  }
+  failure.mockRestore();
+  expect(await discard()).toEqual({ kind: 'records-discarded' });
+  expect(keptBackups()).toHaveLength(1);
+});
 
 test('a backup refuses a copy whose bytes differ from the original and removes its partial folder', async () => {
   const storage = join(root, 'verified-storage');

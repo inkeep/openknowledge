@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -33,6 +33,21 @@ vi.mock('../../server/src/native-watcher.ts', async () => {
 vi.mock('./event-loop-turn.ts', async (importOriginal) => {
   const { holdableEventLoopTurn } = await import('./event-loop-turn-hold.test-helper.ts');
   return holdableEventLoopTurn(await importOriginal<typeof import('./event-loop-turn.ts')>());
+});
+
+const folderWatches = vi.hoisted(() => ({ usedUp: false }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...fs,
+    watch: (...args: Parameters<typeof fs.watch>) => {
+      if (!folderWatches.usedUp) return fs.watch(...args);
+      throw Object.assign(new Error('System limit for number of file watchers reached'), {
+        code: 'ENOSPC',
+      });
+    },
+  };
 });
 
 const PASS_WAIT_MS = 10_000;
@@ -657,6 +672,54 @@ test('a folder learned by a pass without an event is still recorded as a folder 
   expect(f.kindsOf('late')).toEqual(['folder-delete']);
   expect(f.errors).toEqual([]);
 });
+
+test.runIf(process.platform === 'linux')(
+  'changes in a folder that only a pass found are recorded, and a name the folder rules cannot read is reported',
+  async () => {
+    const f = await watchedFolder();
+    await mkdir(join(f.folder, 'late'));
+    await f.files.reconcile();
+
+    await writeFile(join(f.folder, 'late', 'plan.pdf'), 'plan');
+    await expect
+      .poll(() => f.kindsOf('late/plan.pdf'), { timeout: 10_000 })
+      .toContain('asset-create');
+    await rm(join(f.folder, 'late', 'plan.pdf'));
+    await expect
+      .poll(() => f.kindsOf('late/plan.pdf'), { timeout: 10_000 })
+      .toContain('asset-delete');
+    await writeFile(join(f.folder, 'late', 'steps.log'), 'first\n');
+    await expect
+      .poll(() => f.kindsOf('late/steps.log'), { timeout: 10_000 })
+      .toContain('file-create');
+    expect(f.errors).toEqual([]);
+
+    await symlink('x'.repeat(300), join(f.folder, 'late', 'broken'));
+    await expect
+      .poll(() => f.errors[0], { timeout: 10_000 })
+      .toMatchObject({ code: 'ENAMETOOLONG' });
+  },
+);
+
+test.runIf(process.platform === 'linux')(
+  'when the system has no folder watches left, new folders report it once and their pages still arrive',
+  async () => {
+    const f = await watchedFolder();
+    folderWatches.usedUp = true;
+    onTestFinished(() => {
+      folderWatches.usedUp = false;
+    });
+    for (const day of ['monday', 'tuesday', 'wednesday']) {
+      await mkdir(join(f.folder, day));
+      await writeFile(join(f.folder, day, 'plan.md'), '# Plan\n');
+    }
+    await f.files.reconcile();
+
+    expect(f.errors).toEqual([expect.objectContaining({ code: 'ENOSPC' })]);
+    for (const day of ['monday', 'tuesday', 'wednesday'])
+      expect(f.docId(storedDocumentPath(`${day}/plan.md`))).toBeDefined();
+  },
+);
 
 test('a plain file path later learned as a folder is still recorded as a folder delete', async () => {
   const f = await watchedFolder();

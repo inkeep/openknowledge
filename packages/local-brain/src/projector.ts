@@ -98,6 +98,7 @@ import {
   pathCovers,
   recordedContentUnder,
   replacedFolder,
+  syncRenameParents,
 } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
 import { hasReadableHiddenText, unreadHiddenText } from './hidden-text.ts';
@@ -2167,6 +2168,7 @@ export class LocalProjector {
     const aside = this.#movableAside(publicationArtifactPath(duty.relPath, publication, 'capture'));
     if (aside === null) {
       await this.#removeWithoutMovingAside(key.docId, duty.relPath, source);
+      await syncRenameParents(source);
       return 'done';
     }
     try {
@@ -2206,6 +2208,7 @@ export class LocalProjector {
       },
     );
     if (!found) return 'nothing-aside';
+    if (outcome === 'published') await syncRenameParents(join(this.#folder, duty.relPath));
     return conflict ? 'conflict' : 'done';
   }
 
@@ -3279,7 +3282,7 @@ export class LocalProjector {
 
   async #renameToSpelling(from: string, to: string): Promise<void> {
     await this.#fs.rename(from, to);
-    if (await spelledOnDisk(to)) return;
+    if (await spelledOnDisk(to)) return syncRenameParents(to);
     const aside = atomicTempPath(join(dirname(from), '.ok-respell'));
     const publish = this.#fs.publish ?? publishNatively;
     this.#assertRoot();
