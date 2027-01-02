@@ -19,11 +19,17 @@ import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.
  * error.
  */
 
+const MEASURED_CI_RUNNER_CPUS = 4;
+const MEASURED_CI_PROCESSES = 6;
+
 const ciLinuxWorkersFor = (
   platform: string,
   ci: string | undefined,
   cpus: number,
-): { maxWorkers?: number } => (ci && platform === 'linux' && cpus >= 4 ? { maxWorkers: cpus } : {});
+): { maxWorkers?: number } => {
+  if (!ci || platform !== 'linux' || cpus < MEASURED_CI_RUNNER_CPUS) return {};
+  return { maxWorkers: cpus === MEASURED_CI_RUNNER_CPUS ? MEASURED_CI_PROCESSES : cpus };
+};
 
 const DESKTOP_ISOLATED_TEST_FILES: readonly string[] = [
   'src/main/desktop-logger.test.ts',
